@@ -1,0 +1,104 @@
+package wall
+import (
+ "bytes"
+ "crypto/rand"
+ "crypto/sha256"
+ "database/sql"
+ _ "embed"
+ "encoding/hex"
+ "errors"
+ "fmt"
+ "image"
+ _ "image/gif"
+ _ "image/jpeg"
+ _ "image/png"
+ "net/url"
+ "path"
+ "regexp"
+ "sort"
+ "strings"
+ "sync"
+ "time"
+ _ "modernc.org/sqlite"
+)
+//go:embed schema.sql
+var schema string
+var ErrNotFound=errors.New("card or attachment not found")
+var ErrInvalid=errors.New("invalid request")
+var ErrScope=errors.New("outside allowed scope")
+type Principal struct{ID,Name string;Owner bool}
+var owner=Principal{"owner","Owner",true}
+type Store struct{db *sql.DB;mu sync.Mutex;now func()time.Time}
+func OpenStore(db *sql.DB,clocks ...func()time.Time)(*Store,error){
+ db.SetMaxOpenConns(1);s:=&Store{db:db,now:time.Now};if len(clocks)>0{s.now=clocks[0]}
+ var v int;if e:=db.QueryRow("PRAGMA user_version").Scan(&v);e!=nil{return nil,e};if v>1{return nil,fmt.Errorf("unsupported schema %d",v)}
+ if _,e:=db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");e!=nil{return nil,e}
+ tx,e:=db.Begin();if e!=nil{return nil,e};defer tx.Rollback();if _,e=tx.Exec(schema);e!=nil{return nil,e};if e=tx.Commit();e!=nil{return nil,e};return s,nil
+}
+func(s *Store)Close()error{return s.db.Close()}
+func(s *Store)stamp()int64{return s.now().UnixMilli()}
+func randomID(n int)(string,error){b:=make([]byte,n);if _,e:=rand.Read(b);e!=nil{return "",e};return hex.EncodeToString(b),nil}
+func hash(v string)string{h:=sha256.Sum256([]byte(v));return hex.EncodeToString(h[:])}
+type Card struct{
+ ID string `json:"id"`;Title string `json:"title"`;Status string `json:"status"`;Link string `json:"link,omitempty"`;Namespace string `json:"namespace,omitempty"`;ExternalID string `json:"external_id,omitempty"`;Created int64 `json:"created_ms"`;Updated int64 `json:"updated_ms"`;DeferUntil int64 `json:"defer_until_ms"`;Tags []string `json:"tags"`;Unread bool `json:"unread"`;URL string `json:"url"`
+}
+type Post struct{ID int64 `json:"id"`;Actor string `json:"actor"`;Author string `json:"author"`;Body string `json:"body"`;Private bool `json:"agent_note"`;Created int64 `json:"created_ms"`;Images []ImageRef `json:"images"`}
+type ImageRef struct{ID string `json:"id"`;Name string `json:"name"`;MIME string `json:"mime"`;URL string `json:"url"`}
+type Thread struct{Card Card `json:"card"`;Posts []Post `json:"posts"`;NextAfter int64 `json:"next_after,omitempty"`}
+type Filter struct{Status string `json:"status,omitempty"`;Search string `json:"search,omitempty"`;Tag string `json:"tag,omitempty"`;Namespace string `json:"namespace,omitempty"`;ExternalID string `json:"external_id,omitempty"`;Deferred bool `json:"deferred,omitempty"`;Unread bool `json:"unread,omitempty"`;Since int64 `json:"updated_since_ms,omitempty"`;Limit int `json:"limit,omitempty"`;Offset int `json:"offset,omitempty"`}
+type Page struct{Cards []Card `json:"cards"`;NextOffset *int `json:"next_offset,omitempty"`}
+type Put struct{Title string `json:"title"`;Status string `json:"status,omitempty"`;Link string `json:"link,omitempty"`;Namespace string `json:"namespace,omitempty"`;ExternalID string `json:"external_id,omitempty"`;Tags []string `json:"tags,omitempty"`;DeferUntil int64 `json:"defer_until_ms,omitempty"`}
+type Update struct{ID string `json:"id"`;Title *string `json:"title,omitempty"`;Status *string `json:"status,omitempty"`;Link *string `json:"link,omitempty"`;Tags *[]string `json:"tags,omitempty"`;DeferUntil *int64 `json:"defer_until_ms,omitempty"`}
+type ImageInput struct{Name string;Data []byte}
+var tagRE=regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:/@+\-]{0,95}$`)
+func tagsValid(ts []string)([]string,error){if len(ts)>40{return nil,ErrInvalid};seen:=map[string]bool{};out:=[]string{};for _,t:=range ts{t=strings.TrimSpace(t);if !tagRE.MatchString(t)||strings.HasPrefix(t,"defer:"){return nil,ErrInvalid};if !seen[t]{seen[t]=true;out=append(out,t)}};sort.Strings(out);return out,nil}
+func contains(ts []string,t string)bool{for _,v:=range ts{if v==t{return true}};return false}
+func statusValid(v string)bool{return v=="inbox"||v=="done"||v=="blocked"||v=="scheduled"}
+func linkValid(v string)bool{if v==""{return true};u,e:=url.Parse(v);return e==nil&&(u.Scheme=="https"||u.Scheme=="http")&&u.Host!=""&&u.User==nil&&len(v)<=2048}
+func scope(p Principal)(string,[]any){if p.Owner{return "1=1",nil};return "EXISTS(SELECT 1 FROM tags t JOIN agent_tags a ON a.tag=t.tag JOIN agents g ON g.id=a.agent_id WHERE t.card_id=c.id AND a.agent_id=? AND g.revoked=0)",[]any{p.ID}}
+func(s *Store)grants(p Principal)([]string,error){rows,e:=s.db.Query("SELECT t.tag FROM agent_tags t JOIN agents a ON a.id=t.agent_id WHERE a.id=? AND a.revoked=0 ORDER BY tag",p.ID);if e!=nil{return nil,e};defer rows.Close();out:=[]string{};for rows.Next(){var t string;if e=rows.Scan(&t);e!=nil{return nil,e};out=append(out,t)};return out,rows.Err()}
+const cols="c.id,c.title,c.status,c.link,c.namespace,c.external_id,c.created,c.updated,c.defer_until"
+type scanner interface{Scan(...any)error}
+func scanCard(r scanner)(Card,error){var c Card;e:=r.Scan(&c.ID,&c.Title,&c.Status,&c.Link,&c.Namespace,&c.ExternalID,&c.Created,&c.Updated,&c.DeferUntil);return c,e}
+func(s *Store)get(p Principal,id string)(Card,error){q,a:=scope(p);a=append([]any{id},a...);c,e:=scanCard(s.db.QueryRow("SELECT "+cols+" FROM cards c WHERE c.id=? AND "+q,a...));if errors.Is(e,sql.ErrNoRows){e=ErrNotFound};return c,e}
+func(s *Store)enrich(p Principal,c *Card)error{rows,e:=s.db.Query("SELECT tag FROM tags WHERE card_id=? ORDER BY tag",c.ID);if e!=nil{return e};c.Tags=[]string{};for rows.Next(){var t string;if e=rows.Scan(&t);e!=nil{rows.Close();return e};c.Tags=append(c.Tags,t)};e=rows.Err();rows.Close();if e!=nil{return e};c.URL="/cards/"+c.ID;if c.DeferUntil>0{c.Tags=append(c.Tags,"defer:"+time.UnixMilli(c.DeferUntil).UTC().Format("2006-01-02"))};return s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM posts p WHERE p.card_id=? AND p.actor!=? AND (? OR p.private=0 OR p.actor=?) AND p.id>COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0))",c.ID,p.ID,p.Owner,p.ID,c.ID,p.ID).Scan(&c.Unread)}
+func(s *Store)List(p Principal,f Filter)(Page,error){
+ s.mu.Lock();defer s.mu.Unlock();out:=Page{Cards:[]Card{}};if f.Status==""{f.Status="inbox"};if f.Limit<=0{f.Limit=50};if f.Limit>100||f.Offset<0||f.Offset>100000||len(f.Search)>300{return out,ErrInvalid}
+ q,a:=scope(p);where:=[]string{q};add:=func(q string,v ...any){where=append(where,q);a=append(a,v...)}
+ if f.Deferred{add("c.defer_until>?",s.stamp())}else if f.Status=="inbox"{add("c.defer_until<=?",s.stamp())};if f.Status!="all"{if !statusValid(f.Status){return out,ErrInvalid};add("c.status=?",f.Status)}
+ if f.Tag!=""{add("EXISTS(SELECT 1 FROM tags WHERE card_id=c.id AND tag=?)",f.Tag)};if f.Namespace!=""{add("c.namespace=?",f.Namespace)};if f.ExternalID!=""{add("c.external_id=?",f.ExternalID)};if f.Since>0{add("c.updated>=?",f.Since)}
+ if f.Search!=""{v:=strings.ToLower(f.Search);add("(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR instr(lower(c.link),?)>0 OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0))",v,v,v,p.Owner,p.ID,v)}
+ if f.Unread{add("EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND x.actor!=? AND (? OR x.private=0 OR x.actor=?) AND x.id>COALESCE((SELECT last_post FROM reads WHERE card_id=c.id AND actor=?),0))",p.ID,p.Owner,p.ID,p.ID)}
+ a=append(a,f.Limit+1,f.Offset);rows,e:=s.db.Query("SELECT "+cols+" FROM cards c WHERE "+strings.Join(where," AND ")+" ORDER BY c.updated DESC,c.id LIMIT ? OFFSET ?",a...);if e!=nil{return out,e}
+ for rows.Next(){c,e:=scanCard(rows);if e!=nil{rows.Close();return out,e};out.Cards=append(out.Cards,c)};e=rows.Err();rows.Close();if e!=nil{return out,e}
+ if len(out.Cards)>f.Limit{out.Cards=out.Cards[:f.Limit];v:=f.Offset+f.Limit;out.NextOffset=&v};for i:=range out.Cards{if e=s.enrich(p,&out.Cards[i]);e!=nil{return out,e}};return out,nil
+}
+func(s *Store)Get(p Principal,id string,after int64,limit int)(Thread,error){
+ s.mu.Lock();defer s.mu.Unlock();var out Thread;c,e:=s.get(p,id);if e!=nil{return out,e};if e=s.enrich(p,&c);e!=nil{return out,e};out.Card=c;out.Posts=[]Post{};if limit<=0{limit=100};if limit>200||after<0{return out,ErrInvalid}
+ rows,e:=s.db.Query("SELECT id,actor,author,body,private,created FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?",id,after,p.Owner,p.ID,limit+1);if e!=nil{return out,e}
+ for rows.Next(){var v Post;if e=rows.Scan(&v.ID,&v.Actor,&v.Author,&v.Body,&v.Private,&v.Created);e!=nil{rows.Close();return out,e};v.Images=[]ImageRef{};out.Posts=append(out.Posts,v)};e=rows.Err();rows.Close();if e!=nil{return out,e}
+ if len(out.Posts)>limit{out.Posts=out.Posts[:limit];out.NextAfter=out.Posts[len(out.Posts)-1].ID}
+ for i:=range out.Posts{rows,e=s.db.Query("SELECT id,name,mime FROM images WHERE post_id=? ORDER BY id",out.Posts[i].ID);if e!=nil{return out,e};for rows.Next(){var im ImageRef;if e=rows.Scan(&im.ID,&im.Name,&im.MIME);e!=nil{rows.Close();return out,e};im.URL="/images/"+im.ID;out.Posts[i].Images=append(out.Posts[i].Images,im)};e=rows.Err();rows.Close();if e!=nil{return out,e}};return out,nil
+}
+func(s *Store)Put(p Principal,v Put)(Card,error){
+ s.mu.Lock();defer s.mu.Unlock();var c Card;v.Title=strings.TrimSpace(v.Title);if len(v.Title)==0||len(v.Title)>200||!linkValid(v.Link)||v.DeferUntil<0||len(v.ExternalID)>160||len(v.Namespace)>96{return c,ErrInvalid};if v.Status==""{v.Status="inbox"};if !statusValid(v.Status){return c,ErrInvalid}
+ ts,e:=tagsValid(v.Tags);if e!=nil{return c,e};if (v.ExternalID=="")!=(v.Namespace=="")||v.Namespace!=""&&!contains(ts,v.Namespace){return c,ErrInvalid}
+ if !p.Owner{allow,e:=s.grants(p);if e!=nil{return c,e};if v.Namespace==""||!contains(allow,v.Namespace){return c,ErrScope};for _,t:=range ts{if !contains(allow,t){return c,ErrScope}}}
+ if v.ExternalID!=""{var id string;e=s.db.QueryRow("SELECT id FROM cards WHERE namespace=? AND external_id=?",v.Namespace,v.ExternalID).Scan(&id);if e==nil{c,e=s.get(p,id);if e!=nil{return c,ErrScope};e=s.enrich(p,&c);return c,e};if !errors.Is(e,sql.ErrNoRows){return c,e}}
+ id,e:=randomID(16);if e!=nil{return c,e};now:=s.stamp();tx,e:=s.db.Begin();if e!=nil{return c,e};defer tx.Rollback();if _,e=tx.Exec("INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?)",id,v.Title,v.Status,v.Link,v.Namespace,v.ExternalID,now,now,v.DeferUntil);e!=nil{return c,e};for _,t:=range ts{if _,e=tx.Exec("INSERT INTO tags VALUES(?,?)",id,t);e!=nil{return c,e}};if e=tx.Commit();e!=nil{return c,e};c,e=s.get(p,id);if e==nil{e=s.enrich(p,&c)};return c,e
+}
+func(s *Store)Update(p Principal,v Update)(Card,error){
+ s.mu.Lock();defer s.mu.Unlock();c,e:=s.get(p,v.ID);if e!=nil{return c,e}
+ if v.Title!=nil{c.Title=strings.TrimSpace(*v.Title);if len(c.Title)==0||len(c.Title)>200{return c,ErrInvalid}};if v.Status!=nil{if !statusValid(*v.Status){return c,ErrInvalid};c.Status=*v.Status};if v.Link!=nil{if !linkValid(*v.Link){return c,ErrInvalid};c.Link=*v.Link};if v.DeferUntil!=nil{if *v.DeferUntil<0{return c,ErrInvalid};c.DeferUntil=*v.DeferUntil}
+ var ts []string;if v.Tags!=nil{ts,e=tagsValid(*v.Tags);if e!=nil{return c,e};if c.Namespace!=""&&!contains(ts,c.Namespace){return c,ErrInvalid};if !p.Owner{allow,e:=s.grants(p);if e!=nil{return c,e};if e=s.enrich(p,&c);e!=nil{return c,e};for _,t:=range ts{if !contains(allow,t)&&!contains(c.Tags,t){return c,ErrScope}};for _,t:=range c.Tags{if strings.HasPrefix(t,"defer:"){continue};if !contains(allow,t)&&!contains(ts,t){return c,ErrScope}};has:=false;for _,t:=range ts{if contains(allow,t){has=true}};if !has{return c,ErrScope}}}
+ tx,e:=s.db.Begin();if e!=nil{return c,e};defer tx.Rollback();if _,e=tx.Exec("UPDATE cards SET title=?,status=?,link=?,defer_until=?,updated=? WHERE id=?",c.Title,c.Status,c.Link,c.DeferUntil,s.stamp(),c.ID);e!=nil{return c,e};if v.Tags!=nil{if _,e=tx.Exec("DELETE FROM tags WHERE card_id=?",c.ID);e!=nil{return c,e};for _,t:=range ts{if _,e=tx.Exec("INSERT INTO tags VALUES(?,?)",c.ID,t);e!=nil{return c,e}}};if e=tx.Commit();e!=nil{return c,e};c,e=s.get(p,c.ID);if e==nil{e=s.enrich(p,&c)};return c,e
+}
+const MaxImageBytes=4<<20
+func validImage(v ImageInput)(string,string,error){if len(v.Data)==0||len(v.Data)>MaxImageBytes{return "","",ErrInvalid};cfg,kind,e:=image.DecodeConfig(bytes.NewReader(v.Data));if e!=nil||cfg.Width<=0||cfg.Height<=0||int64(cfg.Width)*int64(cfg.Height)>40000000{return "","",ErrInvalid};mime:=map[string]string{"png":"image/png","jpeg":"image/jpeg","gif":"image/gif"}[kind];name:=path.Base(strings.ReplaceAll(v.Name,"\\","/"));if mime==""||name=="."||name=="/"||len(name)>140||strings.ContainsAny(name,"\r\n\x00"){return "","",ErrInvalid};return mime,name,nil}
+func(s *Store)Append(p Principal,id,body string,private bool,images []ImageInput)(Post,error){
+ s.mu.Lock();defer s.mu.Unlock();var out Post;if _,e:=s.get(p,id);e!=nil{return out,e};body=strings.TrimSpace(body);if len(body)>24000||(body==""&&len(images)==0)||len(images)>3||p.Owner&&private{return out,ErrInvalid}
+ tx,e:=s.db.Begin();if e!=nil{return out,e};defer tx.Rollback();now:=s.stamp();res,e:=tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created) VALUES(?,?,?,?,?,?)",id,p.ID,p.Name,body,private,now);if e!=nil{return out,e};pid,e:=res.LastInsertId();if e!=nil{return out,e};out=Post{ID:pid,Author:p.Name,Actor:p.ID,Body:body,Private:private,Created:now,Images:[]ImageRef{}}
+ for _,im:=range images{mime,name,e:=validImage(im);if e!=nil{return out,e};iid,e:=randomID(16);if e!=nil{return out,e};if _,e=tx.Exec("INSERT INTO images VALUES(?,?,?,?,?)",iid,pid,mime,name,im.Data);e!=nil{return out,e};out.Images=append(out.Images,ImageRef{ID:iid,Name:name,MIME:mime,URL:"/images/"+iid})};if _,e=tx.Exec("UPDATE cards SET updated=? WHERE id=?",now,id);e!=nil{return out,e};if e=tx.Commit();e!=nil{return out,e};return out,nil
+}
+func(s *Store)MarkRead(p Principal,id string,through int64)error{s.mu.Lock();defer s.mu.Unlock();if _,e:=s.get(p,id);e!=nil{return e};var last int64;if e:=s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (?=0 OR id<=?)",id,p.Owner,p.ID,through,through).Scan(&last);e!=nil{return e};_,e:=s.db.Exec("INSERT INTO reads VALUES(?,?,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=MAX(last_post,excluded.last_post)",id,p.ID,last);return e}
+func(s *Store)Image(p Principal,id string)(ImageRef,[]byte,error){s.mu.Lock();defer s.mu.Unlock();var im ImageRef;var data []byte;q,a:=scope(p);a=append([]any{id,p.Owner,p.ID},a...);e:=s.db.QueryRow("SELECT i.id,i.name,i.mime,i.data FROM images i JOIN posts p ON p.id=i.post_id JOIN cards c ON c.id=p.card_id WHERE i.id=? AND (? OR p.private=0 OR p.actor=?) AND "+q,a...).Scan(&im.ID,&im.Name,&im.MIME,&data);if errors.Is(e,sql.ErrNoRows){e=ErrNotFound};if e!=nil{return im,nil,e};im.URL="/images/"+im.ID;return im,data,nil}

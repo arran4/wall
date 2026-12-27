@@ -1,0 +1,9 @@
+/data/
+/wall
+/dist/
+*.sqlite
+*.sqlite-*
+.env
+.env.*
+secrets/
+uploads/
