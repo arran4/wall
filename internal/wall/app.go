@@ -49,6 +49,7 @@ type pageData struct {
 	NextOffset                                                *int
 	Relations                                                 []RelationView
 	Guidance                                                  Guidance
+	GuidanceProposals                                         []GuidanceProposal
 	ErrorStatus                                               int
 	Resources                                                 []ResourceView
 	TagQuery, LabelQuery, FilterError                         string

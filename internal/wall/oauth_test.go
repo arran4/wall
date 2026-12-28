@@ -163,7 +163,7 @@ func TestOAuthProtocol(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names[tool.Name] = true
 	}
-	if !names["wall_list_cards"] || names["wall_update_card"] {
+	if !names["wall_list_cards"] || !names["wall_get_guidance"] || names["wall_update_card"] || names["wall_propose_guidance"] {
 		t.Fatal(names)
 	}
 	connection.Close()
