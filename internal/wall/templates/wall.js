@@ -1,15 +1,61 @@
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
- if(!status()||location.pathname==="/oauth/consent")return;let dirty=false,pending=false,generation=0;const note=t=>status().textContent=t;
+ if(!status()||location.pathname==="/oauth/consent")return;
+ let dirty=false,generation=1,pending=null,socket=null,subscribed=null;
+ const note=t=>status().textContent=t, route=()=>location.pathname+location.search;
+ function subscription(){
+  const path=location.pathname==="/"||location.pathname==="/guidance"||/^\/cards\/[a-f0-9]{32}$/.test(location.pathname)?route():"";
+  subscribed={path,generation};
+  if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"subscribe",...subscribed}));
+ }
+ function replace(html){
+  const doc=new DOMParser().parseFromString(html,"text/html"),next=doc.querySelector("main[data-wall]");
+  if(!next)return false;
+  main().replaceWith(next);document.title=next.dataset.title+" · Wall";dirty=false;pending=null;note("");return true;
+ }
+ function offer(event){
+  pending=event;note("New activity. ");
+  const button=document.createElement("button");button.type="button";button.textContent="Apply update";
+  button.addEventListener("click",()=>{if(dirty&&!confirm("Discard unsaved edit?"))return;if(pending&&pending.generation===generation&&pending.path===route())replace(pending.html)});
+  status().append(button);
+ }
  async function responseError(r){const doc=new DOMParser().parseFromString(await r.text(),"text/html");return doc.querySelector("[data-wall-error]")?.textContent.trim()||"Request failed ("+r.status+")"}
  async function navigate(url,push=true,force=false){
-  if(!force&&dirty){note("New activity. Finish your edit, then reload.");return}const n=++generation;
-  try{const r=await fetch(url,{headers:{"X-Wall-Fragment":"1"},credentials:"same-origin"});if(new URL(r.url).pathname==="/login"){location.assign("/login");return}if(!r.ok){if(force){location.assign(url);return}throw Error(await responseError(r))};const doc=new DOMParser().parseFromString(await r.text(),"text/html"),next=doc.querySelector("main[data-wall]");if(!next||n!==generation||(!force&&dirty))return;main().replaceWith(next);document.title=next.dataset.title+" · Wall";if(push)history.pushState({},"",url);dirty=false;note("")}catch(e){note(e.message)}
+  if(!force&&dirty){note("Finish your edit before navigating.");return}
+  const n=++generation;pending=null;
+  try{
+   const r=await fetch(url,{headers:{"X-Wall-Fragment":"1"},credentials:"same-origin"});
+   if(new URL(r.url).pathname==="/login"){location.assign("/login");return}
+   if(!r.ok){if(force){location.assign(url);return}throw Error(await responseError(r))}
+   const html=await r.text();if(n!==generation||(!force&&dirty))return;
+   if(!replace(html))return;if(push)history.pushState({},"",url);subscription();
+  }catch(e){note(e.message);subscription()}
  }
- document.addEventListener("input",e=>{if(e.target.closest("form[data-async]"))dirty=true});
+ document.addEventListener("input",e=>{if(e.target.closest("main form"))dirty=true});
+ document.addEventListener("change",e=>{if(e.target.closest("main form"))dirty=true});
  document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav]");if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(dirty&&!confirm("Discard unsaved edit?"))return;dirty=false;navigate(a.href,true,true)});
- document.addEventListener("submit",async e=>{const f=e.target;if(f.matches("form[data-search]")){e.preventDefault();const u=new URL(f.action);u.search=new URLSearchParams(new FormData(f));navigate(u.href,true,true);return}if(!f.matches("form[data-async]"))return;e.preventDefault();try{const r=await fetch(f.action,{method:"POST",body:new FormData(f),credentials:"same-origin"});if(!r.ok)throw Error(await responseError(r));dirty=false;navigate(r.url,r.url!==location.href,true)}catch(e){note(e.message)}});
+ document.addEventListener("submit",async e=>{
+  const f=e.target;
+  if(f.matches("form[data-search]")){e.preventDefault();const u=new URL(f.action);u.search=new URLSearchParams(new FormData(f));navigate(u.href,true,true);return}
+  if(!f.matches("form[data-async]"))return;
+  e.preventDefault();dirty=true;
+  try{const r=await fetch(f.action,{method:"POST",body:new FormData(f),credentials:"same-origin"});if(!r.ok)throw Error(await responseError(r));dirty=false;navigate(r.url,r.url!==location.href,true)}catch(e){note(e.message)}
+ });
  window.addEventListener("popstate",()=>{dirty=false;navigate(location.href,false,true)});
- let reconnect;function connect(){const u=new URL("/ws",location.href);u.protocol=location.protocol==="https:"?"wss:":"ws:";const ws=new WebSocket(u);let beat;ws.onopen=()=>{beat=setInterval(()=>ws.readyState===1&&ws.send("ping"),20000)};ws.onmessage=e=>{const ids=JSON.parse(e.data).ids,id=main().id;if(id==="wall-agents"||(!ids.includes("wall-content")&&!ids.includes(id)))return;if(dirty){note("New activity. Finish your edit, then reload.");return}if(!pending){pending=true;setTimeout(()=>{pending=false;navigate(location.href,false)},250)}};ws.onclose=()=>{clearInterval(beat);clearTimeout(reconnect);reconnect=setTimeout(connect,5000)}}connect();
+ let reconnect;
+ function connect(){
+  const u=new URL("/ws",location.href);u.protocol=location.protocol==="https:"?"wss:":"ws:";
+  const ws=new WebSocket(u);socket=ws;let beat;
+  ws.onopen=()=>{subscription();beat=setInterval(()=>ws.readyState===1&&ws.send("ping"),20000)};
+  ws.onmessage=e=>{
+   if(socket!==ws)return;
+   let event;try{event=JSON.parse(e.data)}catch{return}
+   if(event.type==="heartbeat"||!subscribed||event.generation!==generation||event.path!==route()||event.path!==subscribed.path)return;
+   if(event.type==="fragment_error"){note("Cannot refresh this view live. Reload when ready.");return}
+   if(event.type!=="fragment"||typeof event.html!=="string")return;
+   if(dirty)offer(event);else replace(event.html);
+  };
+  ws.onclose=()=>{clearInterval(beat);clearTimeout(reconnect);reconnect=setTimeout(connect,5000)};
+ }
+ connect();
 })();
-
