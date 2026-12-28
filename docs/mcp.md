@@ -12,6 +12,9 @@ Register an agent using the owner's Agents page. Give it the minimum exact tags 
 | wall_get_card | Read one card, chronological posts and image references; after_post/limit pagination |
 | wall_upsert_card | Idempotently create by (namespace, external ID) or return unchanged existing match |
 | wall_update_card | Update title/link/status/access tags/workflow labels/deferral; omitted values remain unchanged |
+| wall_list_resources | List external resource references and evidence for scoped cards |
+| wall_list_due_resource_checks | List scoped references due for independent provider checks |
+| wall_observe_resource | Record a revisioned agent observation or blocker; never applies a card action |
 | wall_list_relations | Read active directional rules when both endpoint cards are visible; inspect current condition chips |
 | wall_append_post | Append post (normal reply or agent-only note), up to three validated base64 images |
 | wall_mark_read | Advance this agent's read cursor through a post ID or latest visible post |
@@ -90,3 +93,7 @@ See [linked card actions](relations.md) for owner-configured conditions, label s
 ## Agent guidance
 
 The owner can open **Guidance** to review the folded built-in basics and append installation-wide operating conventions. Owner additions are private unless explicitly shared with all registered agents. Call `wall_get_guidance` without arguments to fetch the built-in version, effective revision, shared owner addition if present, application version, operating capabilities, and current allowed access tags. Poll the effective revision when guidance may have changed. Guidance is advisory context, not a permission grant; agents cannot edit it.
+
+## External resources
+
+See [external resource actions](resources.md). Call `wall_list_due_resource_checks`, independently verify the actual provider, then supply `resource_id`, `expected_revision`, stable `event_id`, and either a typed state with canonical `evidence_url` or a blocker to `wall_observe_resource`. Agent reports are unverified; only explicit owner confirmation can apply a mapping. No automatic polling, webhook receiver or external writes exist in this initial slice.

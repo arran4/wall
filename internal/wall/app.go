@@ -51,6 +51,7 @@ type pageData struct {
 	Relations                                                 []RelationView
 	Guidance                                                  Guidance
 	ErrorStatus                                               int
+	Resources                                                 []ResourceView
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -145,6 +146,12 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
 	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
 	m.HandleFunc("POST /cards/{id}/relations", a.action(a.createRelation))
+	m.HandleFunc("POST /cards/{id}/resources", a.action(a.resourceCreate))
+	m.HandleFunc("POST /cards/{id}/resources/{resource}/observe", a.action(a.resourceObserve))
+	m.HandleFunc("POST /cards/{id}/resources/{resource}/confirm", a.action(a.resourceConfirm))
+	m.HandleFunc("POST /cards/{id}/resources/{resource}/mapping", a.action(a.resourceMapping))
+	m.HandleFunc("POST /cards/{id}/resources/{resource}/mapping/remove", a.action(a.resourceRemoveMapping))
+	m.HandleFunc("POST /cards/{id}/resources/{resource}/pause", a.action(a.resourcePause))
 	m.HandleFunc("POST /cards/{id}/relations/{rule}/disable", a.action(a.disableRelation))
 	m.HandleFunc("POST /cards/{id}/done", a.action(a.done))
 	m.HandleFunc("POST /agents", a.action(a.newAgent))
@@ -348,7 +355,12 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations})
+	resources, e := a.store.ListResources(owner, ResourceFilter{CardID: x.Card.ID, Limit: 100})
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	x, e := a.store.Agents()

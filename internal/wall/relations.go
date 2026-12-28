@@ -367,55 +367,19 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 				}
 			}
 			if outcome != "scope_denied" && r.TargetCondition.matches(target) {
-				labels, e := actionLabels(target, r.Action)
+				next, changed, e := s.applyWorkflowAction(tx, target, r.Action)
 				if errors.Is(e, ErrInvalid) {
 					outcome = "invalid_target_labels"
 				} else if e != nil {
 					return e
+				} else if changed {
+					if e = visit(cardTransition{target, next}); e != nil {
+						return e
+					}
+					target = next
+					outcome = "applied"
 				} else {
-					next := target
-					if r.Action.Status != "" {
-						next.Status = r.Action.Status
-					}
-					labelsChanged := !slices.Equal(labels, target.Labels)
-					if next.Status == target.Status && !labelsChanged {
-						outcome = "unchanged"
-					} else {
-						next.Revision++
-						next.Updated = s.stamp()
-						res, e := tx.Exec("UPDATE cards SET status=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", next.Status, next.Updated, next.ID, target.Revision)
-						if e != nil {
-							return e
-						}
-						n, e := res.RowsAffected()
-						if e != nil {
-							return e
-						}
-						if n != 1 {
-							return ErrConflict
-						}
-						if labelsChanged {
-							if _, e = tx.Exec("DELETE FROM card_labels WHERE card_id=?", next.ID); e != nil {
-								return e
-							}
-							for _, l := range labels {
-								if _, e = tx.Exec("INSERT INTO card_labels VALUES(?,?)", next.ID, l); e != nil {
-									return e
-								}
-							}
-						}
-						if e = recordChange(tx, next.ID, "card_updated", 0, "", ""); e != nil {
-							return e
-						}
-						if e = enrichCard(tx, owner, &next); e != nil {
-							return e
-						}
-						if e = visit(cardTransition{target, next}); e != nil {
-							return e
-						}
-						target = next
-						outcome = "applied"
-					}
+					outcome = "unchanged"
 				}
 			}
 			if _, e = tx.Exec("INSERT INTO relation_runs(rule_id,source_revision,target_revision,outcome,created) VALUES(?,?,?,?,?)", r.ID, event.after.Revision, target.Revision, outcome, s.stamp()); e != nil {
@@ -425,4 +389,52 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 		return nil
 	}
 	return visit(cardTransition{before, after})
+}
+
+// applyWorkflowAction is the common transactional status/label mutation for
+// linked-card and explicitly verified external-resource rules. Access tags,
+// deferral and unrelated metadata are never written by this action.
+func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationAction) (Card, bool, error) {
+	labels, e := actionLabels(target, action)
+	if e != nil {
+		return target, false, e
+	}
+	next := target
+	if action.Status != "" {
+		next.Status = action.Status
+	}
+	labelsChanged := !slices.Equal(labels, target.Labels)
+	if next.Status == target.Status && !labelsChanged {
+		return target, false, nil
+	}
+	next.Revision++
+	next.Updated = s.stamp()
+	res, e := tx.Exec("UPDATE cards SET status=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", next.Status, next.Updated, next.ID, target.Revision)
+	if e != nil {
+		return target, false, e
+	}
+	n, e := res.RowsAffected()
+	if e != nil {
+		return target, false, e
+	}
+	if n != 1 {
+		return target, false, ErrConflict
+	}
+	if labelsChanged {
+		if _, e = tx.Exec("DELETE FROM card_labels WHERE card_id=?", next.ID); e != nil {
+			return target, false, e
+		}
+		for _, l := range labels {
+			if _, e = tx.Exec("INSERT INTO card_labels VALUES(?,?)", next.ID, l); e != nil {
+				return target, false, e
+			}
+		}
+	}
+	if e = recordChange(tx, next.ID, "card_updated", 0, "", ""); e != nil {
+		return target, false, e
+	}
+	if e = enrichCard(tx, owner, &next); e != nil {
+		return target, false, e
+	}
+	return next, true, nil
 }

@@ -28,6 +28,7 @@ archives:
       - docs/mcp.md
       - docs/reconciliation.md
       - docs/relations.md
+      - docs/resources.md
       - docs/releases.md
 checksum:
   name_template: checksums.txt
