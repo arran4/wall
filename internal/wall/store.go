@@ -168,12 +168,12 @@ type Put struct {
 type Update struct {
 	ExpectedRevision *int64    `json:"expected_revision,omitempty"`
 	EventID          string    `json:"event_id,omitempty"`
-	ID         string    `json:"id"`
-	Title      *string   `json:"title,omitempty"`
-	Status     *string   `json:"status,omitempty"`
-	Link       *string   `json:"link,omitempty"`
-	Tags       *[]string `json:"tags,omitempty"`
-	DeferUntil *int64    `json:"defer_until_ms,omitempty"`
+	ID               string    `json:"id"`
+	Title            *string   `json:"title,omitempty"`
+	Status           *string   `json:"status,omitempty"`
+	Link             *string   `json:"link,omitempty"`
+	Tags             *[]string `json:"tags,omitempty"`
+	DeferUntil       *int64    `json:"defer_until_ms,omitempty"`
 }
 type ImageInput struct {
 	Name string
@@ -260,6 +260,7 @@ func (s *Store) get(p Principal, id string) (Card, error) {
 	}
 	return c, e
 }
+
 type cardQueryer interface {
 	Query(string, ...any) (*sql.Rows, error)
 	QueryRow(string, ...any) *sql.Row
@@ -633,6 +634,14 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 			return c, fmt.Errorf("%w: card revision changed; refresh the card", ErrConflict)
 		}
 		c.Revision++
+	} else {
+		var revision int64
+		if e = tx.QueryRow("SELECT revision FROM cards WHERE id=?", c.ID).Scan(&revision); e != nil {
+			return c, e
+		}
+		if revision != before.Revision {
+			return c, fmt.Errorf("%w: card revision changed; refresh the card", ErrConflict)
+		}
 	}
 	if tagsChanged {
 		if _, e = tx.Exec("DELETE FROM tags WHERE card_id=?", c.ID); e != nil {

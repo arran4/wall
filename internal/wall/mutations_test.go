@@ -133,6 +133,10 @@ func TestAppendEventIsolationAndAtomicReceipt(t *testing.T) {
 	if err != nil || len(x.Posts) != 0 || x.Card.Updated != c.Updated || x.Card.Revision != c.Revision || x.Card.Unread {
 		t.Fatal("private note leaked through shared state", x, err)
 	}
+	page, err := s.List(peer, Filter{Status: "all", Since: now.UnixMilli()})
+	if err != nil || len(page.Cards) != 0 {
+		t.Fatal("private note leaked through updated filter", page, err)
+	}
 	if _, _, err = s.Image(peer, private.Images[0].ID); !errors.Is(err, ErrNotFound) {
 		t.Fatal("private image leaked", err)
 	}
@@ -165,6 +169,12 @@ func TestAppendEventIsolationAndAtomicReceipt(t *testing.T) {
 	}
 	if _, err = s.AppendEvent(alpha, c.ID, "Rolled back", false, images, "receipt:fail"); err != nil {
 		t.Fatal("safe retry failed", err)
+	}
+	if err = s.Revoke(alpha.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AppendEvent(alpha, c.ID, "Private", true, images, "external:post:1"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("revoked private replay", err)
 	}
 }
 

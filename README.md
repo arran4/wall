@@ -57,7 +57,7 @@ Back up the SQLite data using a SQLite-consistent online backup or stop the serv
 
 ## MCP integration
 
-See [MCP tools and access model](docs/mcp.md) for agent setup, exact IDs, scope rules, input contracts, and examples. The initial release supports authenticated Streamable HTTP and owner-issued bearer tokens. OAuth dynamic registration or particular hosted connector onboarding is not implemented in this release.
+See [MCP tools and access model](docs/mcp.md) for agent setup, exact IDs, scope rules, input contracts, guarded edits and idempotent retries. The initial release supports authenticated Streamable HTTP and owner-issued bearer tokens. OAuth dynamic registration or particular hosted connector onboarding is not implemented in this release.
 
 ## Development
 

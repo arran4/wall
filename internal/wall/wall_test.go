@@ -274,8 +274,18 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 		t.Fatal("stale browser form accepted", r.StatusCode)
 	}
 	thread, e := s.Get(owner, page.Cards[0].ID, 0, 20)
-	if e != nil || len(thread.Posts) != 2 || thread.Posts[1].Body != "Agent reply" {
+	if e != nil || thread.Card.Revision != 2 || thread.Card.Title != "Updated by agent" || len(thread.Posts) != 2 || thread.Posts[1].Body != "Agent reply" {
 		t.Fatal("MCP append verification", e)
+	}
+
+	r = post("/cards/"+thread.Card.ID+"/done", url.Values{"csrf": {session.CSRF}, "expected_revision": {fmt.Sprint(thread.Card.Revision)}}, base)
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatal("fresh browser form failed", r.StatusCode)
+	}
+	thread, e = s.Get(owner, thread.Card.ID, 0, 20)
+	if e != nil || thread.Card.Status != "done" || thread.Card.Revision != 3 {
+		t.Fatal("fresh browser update", thread.Card, e)
 	}
 
 	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_set_post_done", Arguments: map[string]any{"id": thread.Card.ID, "post_id": thread.Posts[0].ID, "done": true}})
