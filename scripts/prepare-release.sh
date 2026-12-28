@@ -43,6 +43,9 @@ if [[ "$mode" == release-patch ]]; then
   [[ "$(git ls-remote --tags --refs origin | cut -f2 | sed 's,^refs/tags/,,')" == "$tags" ]] || fail "Remote tags changed after verification"
   actual="$(git-tag-inc --remote origin --branch main --commit "$head" --tag "$tag" --push)"
   [[ "$actual" == "$tag" ]] || fail "Shared release tool returned an unexpected tag"
+  # The shared remote-only operation need not leave a local tag for GoReleaser.
+  # Fetch precisely that ref without force, then verify both local and remote.
+  git fetch origin "refs/tags/$tag:refs/tags/$tag" >&2
 else
   tag="${ref#refs/tags/}"
   [[ "$tag" == "$latest" ]] || fail "Recovery tag must be the latest stable remote tag"
