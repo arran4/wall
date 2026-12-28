@@ -1,0 +1,428 @@
+package wall
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// Condition matches exact workflow labels, not prefixes: all must be present, none may
+// be present, and if any is populated then at least one must be present.
+type Condition struct {
+	Status string   `json:"status,omitempty"`
+	All    []string `json:"all,omitempty"`
+	None   []string `json:"none,omitempty"`
+	Any    []string `json:"any,omitempty"`
+}
+
+type RelationAction struct {
+	Status string   `json:"status,omitempty"`
+	Add    []string `json:"add,omitempty"`
+	Remove []string `json:"remove,omitempty"`
+}
+
+type Relation struct {
+	ID              int64          `json:"id,omitempty"`
+	SourceID        string         `json:"source_id"`
+	TargetID        string         `json:"target_id"`
+	Condition       Condition      `json:"condition"`
+	TargetCondition Condition      `json:"target_condition"`
+	Action          RelationAction `json:"action"`
+	Enabled         bool           `json:"enabled"`
+}
+
+type ConditionChip struct {
+	Text    string `json:"text"`
+	Matched bool   `json:"matched"`
+}
+type RelationView struct {
+	Relation
+	SourceTitle   string          `json:"source_title"`
+	TargetTitle   string          `json:"target_title"`
+	SourceMatches bool            `json:"source_matches"`
+	TargetMatches bool            `json:"target_matches"`
+	SourceChips   []ConditionChip `json:"source_chips"`
+	TargetChips   []ConditionChip `json:"target_chips"`
+	LastOutcome   string          `json:"last_outcome,omitempty"`
+}
+type RelationList struct {
+	Relations []RelationView `json:"relations"`
+}
+
+func (c Condition) empty() bool {
+	return c.Status == "" && len(c.All) == 0 && len(c.None) == 0 && len(c.Any) == 0
+}
+func (c Condition) matches(card Card) bool {
+	if c.Status != "" && c.Status != card.Status {
+		return false
+	}
+	for _, t := range c.All {
+		if !contains(card.Labels, t) {
+			return false
+		}
+	}
+	for _, t := range c.None {
+		if contains(card.Labels, t) {
+			return false
+		}
+	}
+	if len(c.Any) > 0 {
+		for _, t := range c.Any {
+			if contains(card.Labels, t) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+func (c Condition) chips(card Card) []ConditionChip {
+	out := []ConditionChip{}
+	if c.Status != "" {
+		out = append(out, ConditionChip{"Status: " + c.Status, c.Status == card.Status})
+	}
+	for _, t := range c.All {
+		out = append(out, ConditionChip{"Has " + t, contains(card.Labels, t)})
+	}
+	for _, t := range c.None {
+		out = append(out, ConditionChip{"Not " + t, !contains(card.Labels, t)})
+	}
+	if len(c.Any) > 0 {
+		match := false
+		for _, t := range c.Any {
+			match = match || contains(card.Labels, t)
+		}
+		out = append(out, ConditionChip{"Any: " + strings.Join(c.Any, ", "), match})
+	}
+	return out
+}
+func (c *Condition) validate() error {
+	if c.Status != "" && !statusValid(c.Status) {
+		return ErrInvalid
+	}
+	var e error
+	for _, tags := range []*[]string{&c.All, &c.None, &c.Any} {
+		*tags, e = tagsValid(*tags)
+		if e != nil {
+			return e
+		}
+	}
+	for _, t := range c.All {
+		if contains(c.None, t) {
+			return ErrInvalid
+		}
+	}
+	if len(c.Any) > 0 {
+		possible := false
+		for _, t := range c.Any {
+			possible = possible || !contains(c.None, t)
+		}
+		if !possible {
+			return ErrInvalid
+		}
+	}
+	return nil
+}
+func (a *RelationAction) validate() error {
+	if a.Status != "" && !statusValid(a.Status) {
+		return ErrInvalid
+	}
+	var e error
+	if a.Add, e = tagsValid(a.Add); e != nil {
+		return e
+	}
+	if a.Remove, e = tagsValid(a.Remove); e != nil {
+		return e
+	}
+	if a.Status == "" && len(a.Add) == 0 && len(a.Remove) == 0 {
+		return ErrInvalid
+	}
+	for _, t := range a.Add {
+		if contains(a.Remove, t) {
+			return ErrInvalid
+		}
+	}
+	return nil
+}
+func relationCard(q cardQueryer, p Principal, id string) (Card, error) {
+	predicate, args := scope(p)
+	args = append([]any{id}, args...)
+	c, e := scanCard(q.QueryRow("SELECT "+cols+" FROM cards c WHERE c.id=? AND "+predicate, args...))
+	if errors.Is(e, sql.ErrNoRows) {
+		return c, ErrNotFound
+	}
+	if e != nil {
+		return c, e
+	}
+	e = enrichCard(q, p, &c)
+	return c, e
+}
+
+const relationCols = "id,source_id,target_id,condition_json,target_condition_json,action_json,enabled"
+
+func scanRelation(r scanner) (Relation, error) {
+	var v Relation
+	var c, t, a string
+	if e := r.Scan(&v.ID, &v.SourceID, &v.TargetID, &c, &t, &a, &v.Enabled); e != nil {
+		return v, e
+	}
+	for _, x := range []struct {
+		raw string
+		dst any
+	}{{c, &v.Condition}, {t, &v.TargetCondition}, {a, &v.Action}} {
+		if e := json.Unmarshal([]byte(x.raw), x.dst); e != nil {
+			return v, e
+		}
+	}
+	return v, nil
+}
+func readRelations(q cardQueryer, where string, args ...any) ([]Relation, error) {
+	rows, e := q.Query("SELECT "+relationCols+" FROM card_relations WHERE "+where+" ORDER BY id", args...)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := []Relation{}
+	for rows.Next() {
+		v, e := scanRelation(rows)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// CreateRelation is an explicit owner action. Existing eligibility does not
+// replay historical events: only a future false->true transition can fire.
+func (s *Store) CreateRelation(p Principal, v Relation) (Relation, error) {
+	if !p.Owner {
+		return Relation{}, ErrScope
+	}
+	if v.SourceID == "" || v.TargetID == "" || v.SourceID == v.TargetID || v.Condition.empty() {
+		return Relation{}, ErrInvalid
+	}
+	if e := v.Condition.validate(); e != nil {
+		return Relation{}, e
+	}
+	if e := v.TargetCondition.validate(); e != nil {
+		return Relation{}, e
+	}
+	if e := v.Action.validate(); e != nil {
+		return Relation{}, e
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, e := s.db.Begin()
+	if e != nil {
+		return Relation{}, e
+	}
+	defer tx.Rollback()
+	if _, e = relationCard(tx, p, v.SourceID); e != nil {
+		return Relation{}, e
+	}
+	_, e = relationCard(tx, p, v.TargetID)
+	if e != nil {
+		return Relation{}, e
+	}
+	var n int
+	if e = tx.QueryRow("SELECT count(*) FROM card_relations WHERE enabled=1").Scan(&n); e != nil {
+		return Relation{}, e
+	}
+	if n >= 128 {
+		return Relation{}, fmt.Errorf("%w: active relation limit reached", ErrInvalid)
+	}
+	var cycle bool
+	if e = tx.QueryRow("WITH RECURSIVE reachable(id) AS (SELECT target_id FROM card_relations WHERE enabled=1 AND source_id=? UNION SELECT r.target_id FROM card_relations r JOIN reachable x ON r.source_id=x.id WHERE r.enabled=1) SELECT EXISTS(SELECT 1 FROM reachable WHERE id=?)", v.TargetID, v.SourceID).Scan(&cycle); e != nil {
+		return Relation{}, e
+	}
+	if cycle {
+		return Relation{}, fmt.Errorf("%w: a relation cycle is not allowed", ErrConflict)
+	}
+	c, _ := json.Marshal(v.Condition)
+	t, _ := json.Marshal(v.TargetCondition)
+	a, _ := json.Marshal(v.Action)
+	res, e := tx.Exec("INSERT INTO card_relations(source_id,target_id,condition_json,target_condition_json,action_json) VALUES(?,?,?,?,?)", v.SourceID, v.TargetID, string(c), string(t), string(a))
+	if e != nil {
+		return Relation{}, e
+	}
+	v.ID, e = res.LastInsertId()
+	if e != nil {
+		return Relation{}, e
+	}
+	v.Enabled = true
+	return v, tx.Commit()
+}
+func (s *Store) DisableRelation(p Principal, id int64, cardID string) error {
+	if !p.Owner {
+		return ErrScope
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, e := s.db.Exec("UPDATE card_relations SET enabled=0 WHERE id=? AND (source_id=? OR target_id=?)", id, cardID, cardID)
+	if e != nil {
+		return e
+	}
+	n, e := res.RowsAffected()
+	if e != nil {
+		return e
+	}
+	if n != 1 {
+		return ErrNotFound
+	}
+	return nil
+}
+func (s *Store) ListRelations(p Principal, cardID string) (RelationList, error) {
+	out := RelationList{Relations: []RelationView{}}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, e := relationCard(s.db, p, cardID); e != nil {
+		return out, e
+	}
+	rules, e := readRelations(s.db, "(source_id=? OR target_id=?)", cardID, cardID)
+	if e != nil {
+		return out, e
+	}
+	for _, r := range rules {
+		source, e := relationCard(s.db, p, r.SourceID)
+		if errors.Is(e, ErrNotFound) {
+			continue
+		}
+		if e != nil {
+			return out, e
+		}
+		target, e := relationCard(s.db, p, r.TargetID)
+		if errors.Is(e, ErrNotFound) {
+			continue
+		}
+		if e != nil {
+			return out, e
+		}
+		if !p.Owner && !r.Enabled {
+			continue
+		}
+		v := RelationView{Relation: r, SourceTitle: source.Title, TargetTitle: target.Title, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target)}
+		if !p.Owner {
+			v.ID = 0
+		}
+		if p.Owner {
+			e = s.db.QueryRow("SELECT outcome FROM relation_runs WHERE rule_id=? ORDER BY source_revision DESC LIMIT 1", r.ID).Scan(&v.LastOutcome)
+			if e != nil && !errors.Is(e, sql.ErrNoRows) {
+				return out, e
+			}
+		}
+		out.Relations = append(out.Relations, v)
+	}
+	return out, nil
+}
+func actionLabels(c Card, a RelationAction) ([]string, error) {
+	labels := slices.Clone(c.Labels)
+	labels = slices.DeleteFunc(labels, func(t string) bool { return contains(a.Remove, t) })
+	labels = append(labels, a.Add...)
+	slices.Sort(labels)
+	labels = slices.Compact(labels)
+	return tagsValid(labels)
+}
+
+type cardTransition struct{ before, after Card }
+
+// applyRelations runs in the initiating card update transaction. Each actual
+// false-to-true transition is considered once per rule/source revision. A
+// status guard protects a target that was moved manually. No private posts,
+// network calls or new privileges enter the predicate.
+func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) error {
+	attempts := 0
+	var visit func(cardTransition) error
+	visit = func(event cardTransition) error {
+		rules, e := readRelations(tx, "source_id=? AND enabled=1", event.after.ID)
+		if e != nil {
+			return e
+		}
+		for _, r := range rules {
+			if r.Condition.matches(event.before) || !r.Condition.matches(event.after) {
+				continue
+			}
+			attempts++
+			if attempts > 256 {
+				return fmt.Errorf("%w: relation cascade limit reached", ErrConflict)
+			}
+			target, e := relationCard(tx, owner, r.TargetID)
+			if e != nil {
+				return e
+			}
+			outcome := "target_condition_not_met"
+			if !p.Owner {
+				if _, e = relationCard(tx, p, r.SourceID); errors.Is(e, ErrNotFound) {
+					outcome = "scope_denied"
+				} else if e != nil {
+					return e
+				}
+				if _, e = relationCard(tx, p, r.TargetID); errors.Is(e, ErrNotFound) {
+					outcome = "scope_denied"
+				} else if e != nil {
+					return e
+				}
+			}
+			if outcome != "scope_denied" && r.TargetCondition.matches(target) {
+				labels, e := actionLabels(target, r.Action)
+				if errors.Is(e, ErrInvalid) {
+					outcome = "invalid_target_labels"
+				} else if e != nil {
+					return e
+				} else {
+					next := target
+					if r.Action.Status != "" {
+						next.Status = r.Action.Status
+					}
+					labelsChanged := !slices.Equal(labels, target.Labels)
+					if next.Status == target.Status && !labelsChanged {
+						outcome = "unchanged"
+					} else {
+						next.Revision++
+						next.Updated = s.stamp()
+						res, e := tx.Exec("UPDATE cards SET status=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", next.Status, next.Updated, next.ID, target.Revision)
+						if e != nil {
+							return e
+						}
+						n, e := res.RowsAffected()
+						if e != nil {
+							return e
+						}
+						if n != 1 {
+							return ErrConflict
+						}
+						if labelsChanged {
+							if _, e = tx.Exec("DELETE FROM card_labels WHERE card_id=?", next.ID); e != nil {
+								return e
+							}
+							for _, l := range labels {
+								if _, e = tx.Exec("INSERT INTO card_labels VALUES(?,?)", next.ID, l); e != nil {
+									return e
+								}
+							}
+						}
+						if e = recordChange(tx, next.ID, "card_updated", 0, "", ""); e != nil {
+							return e
+						}
+						if e = enrichCard(tx, owner, &next); e != nil {
+							return e
+						}
+						if e = visit(cardTransition{target, next}); e != nil {
+							return e
+						}
+						target = next
+						outcome = "applied"
+					}
+				}
+			}
+			if _, e = tx.Exec("INSERT INTO relation_runs(rule_id,source_revision,target_revision,outcome,created) VALUES(?,?,?,?,?)", r.ID, event.after.Revision, target.Revision, outcome, s.stamp()); e != nil {
+				return e
+			}
+		}
+		return nil
+	}
+	return visit(cardTransition{before, after})
+}

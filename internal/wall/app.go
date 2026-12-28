@@ -47,6 +47,7 @@ type pageData struct {
 	Agents                                                    []Agent
 	HasOwner                                                  bool
 	NextOffset                                                *int
+	Relations                                                 []RelationView
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -138,6 +139,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
 	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
+	m.HandleFunc("POST /cards/{id}/relations", a.action(a.createRelation))
+	m.HandleFunc("POST /cards/{id}/relations/{rule}/disable", a.action(a.disableRelation))
 	m.HandleFunc("POST /cards/{id}/done", a.action(a.done))
 	m.HandleFunc("POST /agents", a.action(a.newAgent))
 	m.HandleFunc("POST /agents/{id}/revoke", a.action(a.revoke))
@@ -319,7 +322,12 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.fail(w, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children})
+	rules, e := a.store.ListRelations(owner, x.Card.ID)
+	if e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	x, e := a.store.Agents()
@@ -351,7 +359,7 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 		a.fail(w, ErrInvalid)
 		return
 	}
-	c, e := a.store.Put(owner, Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d})
+	c, e := a.store.Put(owner, Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d})
 	if e != nil {
 		a.fail(w, e)
 		return
@@ -367,6 +375,11 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 }
 func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	t, status, link, tags := r.FormValue("title"), r.FormValue("status"), r.FormValue("link"), splitTags(r.FormValue("tags"))
+	var labels *[]string
+	if r.Form.Has("labels") {
+		x := splitTags(r.FormValue("labels"))
+		labels = &x
+	}
 	d, e := parseDefer(r.FormValue("defer"))
 	if e != nil {
 		a.fail(w, e)
@@ -377,12 +390,12 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		a.fail(w, fmt.Errorf("%w: missing revision; reload the card", ErrConflict))
 		return
 	}
-	c, e := a.store.Update(owner, Update{ID: r.PathValue("id"), Title: &t, Status: &status, Link: &link, Tags: &tags, DeferUntil: &d, ExpectedRevision: &revision})
+	c, e := a.store.Update(owner, Update{ID: r.PathValue("id"), Title: &t, Status: &status, Link: &link, Tags: &tags, Labels: labels, DeferUntil: &d, ExpectedRevision: &revision})
 	if e != nil {
 		a.fail(w, e)
 		return
 	}
-	a.changed(c.ID)
+	a.changed("")
 	http.Redirect(w, r, c.URL, 303)
 }
 func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
@@ -444,7 +457,7 @@ func (a *App) done(w http.ResponseWriter, r *http.Request, s Session) {
 		a.fail(w, e)
 		return
 	}
-	a.changed(id)
+	a.changed("")
 	http.Redirect(w, r, c.URL, 303)
 }
 func (a *App) newAgent(w http.ResponseWriter, r *http.Request, s Session) {

@@ -15,6 +15,7 @@ render docs/install.md install.html Installation
 render docs/message-formatting.md message-formatting.html 'Message formatting'
 render docs/mcp.md mcp.html 'MCP integration'
 render docs/reconciliation.md reconciliation.html 'Source reconciliation'
+render docs/relations.md relations.html 'Linked card actions'
 render docs/releases.md releases.html 'Release workflow'
 touch "$out/.nojekyll"
 python3 scripts/check-docs.py "$out"

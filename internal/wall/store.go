@@ -35,6 +35,9 @@ var schemaV3 string
 
 //go:embed schema-v4.sql
 var schemaV4 string
+
+//go:embed schema-v5.sql
+var schemaV5 string
 var ErrNotFound = errors.New("card or attachment not found")
 var ErrInvalid = errors.New("invalid request")
 var ErrScope = errors.New("outside allowed scope")
@@ -63,7 +66,7 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if e := db.QueryRow("PRAGMA user_version").Scan(&v); e != nil {
 		return nil, e
 	}
-	if v > 4 {
+	if v > 5 {
 		return nil, fmt.Errorf("unsupported schema %d", v)
 	}
 	if _, e := db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"); e != nil {
@@ -101,6 +104,11 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 			return nil, e
 		}
 	}
+	if v < 5 {
+		if _, e = tx.Exec(schemaV5); e != nil {
+			return nil, e
+		}
+	}
 	if e = tx.Commit(); e != nil {
 		return nil, e
 	}
@@ -129,6 +137,7 @@ type Card struct {
 	Revision   int64    `json:"revision"`
 	DeferUntil int64    `json:"defer_until_ms"`
 	Tags       []string `json:"tags"`
+	Labels     []string `json:"labels"`
 	Unread     bool     `json:"unread"`
 	URL        string   `json:"url"`
 }
@@ -159,6 +168,7 @@ type Filter struct {
 	Status     string `json:"status,omitempty"`
 	Search     string `json:"search,omitempty"`
 	Tag        string `json:"tag,omitempty"`
+	Label      string `json:"label,omitempty"`
 	Namespace  string `json:"namespace,omitempty"`
 	ExternalID string `json:"external_id,omitempty"`
 	Deferred   bool   `json:"deferred,omitempty"`
@@ -178,6 +188,7 @@ type Put struct {
 	Namespace  string   `json:"namespace,omitempty"`
 	ExternalID string   `json:"external_id,omitempty"`
 	Tags       []string `json:"tags,omitempty"`
+	Labels     []string `json:"labels,omitempty"`
 	DeferUntil int64    `json:"defer_until_ms,omitempty"`
 }
 type Update struct {
@@ -188,6 +199,7 @@ type Update struct {
 	Status           *string   `json:"status,omitempty"`
 	Link             *string   `json:"link,omitempty"`
 	Tags             *[]string `json:"tags,omitempty"`
+	Labels           *[]string `json:"labels,omitempty"`
 	DeferUntil       *int64    `json:"defer_until_ms,omitempty"`
 }
 type ImageInput struct {
@@ -304,6 +316,24 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if e != nil {
 		return e
 	}
+	rows, e = q.Query("SELECT label FROM card_labels WHERE card_id=? ORDER BY label", c.ID)
+	if e != nil {
+		return e
+	}
+	c.Labels = []string{}
+	for rows.Next() {
+		var l string
+		if e = rows.Scan(&l); e != nil {
+			rows.Close()
+			return e
+		}
+		c.Labels = append(c.Labels, l)
+	}
+	e = rows.Err()
+	rows.Close()
+	if e != nil {
+		return e
+	}
 	c.URL = "/cards/" + c.ID
 	if c.DeferUntil > 0 {
 		c.Tags = append(c.Tags, "defer:"+time.UnixMilli(c.DeferUntil).UTC().Format("2006-01-02"))
@@ -336,6 +366,9 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 			return out, ErrInvalid
 		}
 		add("c.status=?", f.Status)
+	}
+	if f.Label != "" {
+		add("EXISTS(SELECT 1 FROM card_labels WHERE card_id=c.id AND label=?)", f.Label)
 	}
 	if f.Tag != "" {
 		add("EXISTS(SELECT 1 FROM tags WHERE card_id=c.id AND tag=?)", f.Tag)
@@ -471,6 +504,10 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 	if e != nil {
 		return c, e
 	}
+	labels, e := tagsValid(v.Labels)
+	if e != nil {
+		return c, e
+	}
 	if (v.ExternalID == "") != (v.Namespace == "") || v.Namespace != "" && !contains(ts, v.Namespace) {
 		return c, ErrInvalid
 	}
@@ -518,6 +555,11 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 	}
 	for _, t := range ts {
 		if _, e = tx.Exec("INSERT INTO tags VALUES(?,?)", id, t); e != nil {
+			return c, e
+		}
+	}
+	for _, l := range labels {
+		if _, e = tx.Exec("INSERT INTO card_labels VALUES(?,?)", id, l); e != nil {
 			return c, e
 		}
 	}
@@ -626,9 +668,17 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 			previousTags = append(previousTags, t)
 		}
 	}
+	labels := before.Labels
+	if v.Labels != nil {
+		labels, e = tagsValid(*v.Labels)
+		if e != nil {
+			return c, e
+		}
+	}
+	labelsChanged := !slices.Equal(labels, before.Labels)
 	tagsChanged := v.Tags != nil && !slices.Equal(ts, previousTags)
 	changed := c.Title != before.Title || c.Status != before.Status || c.Link != before.Link ||
-		c.DeferUntil != before.DeferUntil || tagsChanged
+		c.DeferUntil != before.DeferUntil || tagsChanged || labelsChanged
 
 	if !changed && v.EventID == "" {
 		return before, nil
@@ -682,6 +732,16 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 			return c, e
 		}
 	}
+	if labelsChanged {
+		if _, e = tx.Exec("DELETE FROM card_labels WHERE card_id=?", c.ID); e != nil {
+			return c, e
+		}
+		for _, l := range labels {
+			if _, e = tx.Exec("INSERT INTO card_labels VALUES(?,?)", c.ID, l); e != nil {
+				return c, e
+			}
+		}
+	}
 	if changed {
 		if e = recordChange(tx, c.ID, "card_updated", 0, "", ""); e != nil {
 			return c, e
@@ -689,6 +749,11 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 	}
 	if e = enrichCard(tx, p, &c); e != nil {
 		return c, e
+	}
+	if changed {
+		if e = s.applyRelations(tx, p, before, c); e != nil {
+			return c, e
+		}
 	}
 	if e = recordMutation(tx, p, c.ID, "update", v.EventID, digest, c); e != nil {
 		return c, e
