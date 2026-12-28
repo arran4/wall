@@ -72,7 +72,7 @@ func decodeChangeCursor(secret []byte, p Principal, token string) (changeCursor,
 	if len(token) > 128 {
 		return c, ErrInvalid
 	}
-	b, e := base64.RawURLEncoding.DecodeString(token)
+	b, e := base64.RawURLEncoding.Strict().DecodeString(token)
 	if e != nil || len(b) != a.NonceSize()+24+a.Overhead() {
 		return c, ErrInvalid
 	}
@@ -96,12 +96,12 @@ func changeID(secret []byte, p Principal, seq int64) string {
 	mac.Write(b[:])
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
-func (s *Store) changeEpoch(p Principal) (int64, error) {
+func changeEpoch(q cardQueryer, p Principal) (int64, error) {
 	if p.Owner {
 		return 0, nil
 	}
 	var epoch int64
-	e := s.db.QueryRow("SELECT COALESCE(x.epoch,0) FROM agents a LEFT JOIN change_scope_epochs x ON x.agent_id=a.id WHERE a.id=? AND a.revoked=0", p.ID).Scan(&epoch)
+	e := q.QueryRow("SELECT COALESCE(x.epoch,0) FROM agents a LEFT JOIN change_scope_epochs x ON x.agent_id=a.id WHERE a.id=? AND a.revoked=0", p.ID).Scan(&epoch)
 	if errors.Is(e, sql.ErrNoRows) {
 		return 0, ErrScope
 	}
@@ -121,12 +121,19 @@ func (s *Store) ListChanges(p Principal, f ChangeFilter) (ChangePage, error) {
 	if f.Limit < 1 || f.Limit > 100 {
 		return out, ErrInvalid
 	}
-	epoch, e := s.changeEpoch(p)
+	// Keep authorization, current scope epoch, key, and activity slice in
+	// a single database snapshot, including when other store handles exist.
+	tx, e := s.db.Begin()
+	if e != nil {
+		return out, e
+	}
+	defer tx.Rollback()
+	epoch, e := changeEpoch(tx, p)
 	if e != nil {
 		return out, e
 	}
 	var key []byte
-	if e = s.db.QueryRow("SELECT secret FROM change_cursor_key WHERE id=1").Scan(&key); e != nil {
+	if e = tx.QueryRow("SELECT secret FROM change_cursor_key WHERE id=1").Scan(&key); e != nil {
 		return out, e
 	}
 	c := changeCursor{epoch: epoch}
@@ -141,7 +148,7 @@ func (s *Store) ListChanges(p Principal, f ChangeFilter) (ChangePage, error) {
 		}
 	}
 	var latest int64
-	if e = s.db.QueryRow("SELECT COALESCE(MAX(seq),0) FROM card_changes").Scan(&latest); e != nil {
+	if e = tx.QueryRow("SELECT COALESCE(MAX(seq),0) FROM card_changes").Scan(&latest); e != nil {
 		return out, e
 	}
 	if latest < c.after || latest < c.through {
@@ -157,7 +164,7 @@ func (s *Store) ListChanges(p Principal, f ChangeFilter) (ChangePage, error) {
 	args = append(args, a...)
 	args = append(args, a...)
 	args = append(args, f.Limit+1)
-	rows, e := s.db.Query("SELECT x.seq,x.card_id,x.kind,COALESCE(x.post_id,0) FROM card_changes x JOIN cards c ON c.id=x.card_id WHERE x.seq>? AND x.seq<=? AND (? OR x.visible_actor='' OR x.visible_actor=?) AND "+q+" AND (x.related_card_id IS NULL OR EXISTS(SELECT 1 FROM cards c WHERE c.id=x.related_card_id AND "+q+")) ORDER BY x.seq LIMIT ?", args...)
+	rows, e := tx.Query("SELECT x.seq,x.card_id,x.kind,COALESCE(x.post_id,0) FROM card_changes x JOIN cards c ON c.id=x.card_id WHERE x.seq>? AND x.seq<=? AND (? OR x.visible_actor='' OR x.visible_actor=?) AND "+q+" AND (x.related_card_id IS NULL OR EXISTS(SELECT 1 FROM cards c WHERE c.id=x.related_card_id AND "+q+")) ORDER BY x.seq LIMIT ?", args...)
 	if e != nil {
 		return out, e
 	}
