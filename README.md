@@ -17,7 +17,7 @@ export WALL_BOOTSTRAP_TOKEN="$(openssl rand -hex 32)"
 ./wall serve
 ```
 
-Open [localhost:8080/login](http://127.0.0.1:8080/login), enter the generated bootstrap token and choose an owner password. Keep the token and password private. The bootstrap token is no longer accepted once an owner exists.
+Open [localhost:8080/login](http://127.0.0.1:8080/login), enter the generated bootstrap token and choose an owner username and password. Keep the token and password private. The bootstrap token is no longer accepted once an owner exists.
 
 For Docker, storage, HTTPS and backups, see [Installation](docs/install.md).
 

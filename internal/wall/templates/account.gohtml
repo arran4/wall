@@ -1,0 +1,14 @@
+<section class="panel auth">
+<h1>Account</h1>
+{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
+{{if .AccountName}}<p>Sign-in username: <strong>{{.AccountName}}</strong>. Change your credentials below.</p>{{else}}<p>Choose a username and a new password. Once saved, the existing password-only login stops working.</p>{{end}}
+<p>Saving signs out all other browser sessions. Agent grants are unchanged. Save your new credentials in your password manager first.</p>
+<form method="post" action="/account">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Current password<input type="password" name="current" autocomplete="current-password" required maxlength="256"></label>
+<label>Username<input name="username" value="{{.AccountName}}" autocomplete="username" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}"></label>
+<label>New password<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
+<label>Repeat new password<input type="password" name="confirm" autocomplete="new-password" required minlength="12" maxlength="256"></label>
+<button>Save credentials</button>
+</form>
+</section>

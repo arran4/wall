@@ -10,7 +10,9 @@ export WALL_BOOTSTRAP_TOKEN="$(openssl rand -hex 32)"
 ./wall serve
 ```
 
-Open http://127.0.0.1:8080/login, enter the token from your local environment and choose an owner password (at least 12 characters). Do not share the token or password. Once the owner exists the bootstrap token is no longer accepted. Restart with the same data directory; no bootstrap token is needed after enrollment.
+Open http://127.0.0.1:8080/login, enter the token from your local environment and choose an owner username and password (at least 12 characters). Do not share the token or password. Once the owner exists the bootstrap token is no longer accepted. Restart with the same data directory; no bootstrap token is needed after enrollment.
+
+For existing password-only installations, open **Account** from the menu after signing in. Enter your current password, choose a username and a different password, and repeat the new password. Save the new credentials in your password manager first. Saving replaces the password-only sign-in, signs out other browser sessions, and leaves existing agent grants intact. Subsequent sign-in requires both username and password; a retained bootstrap token cannot reset the account. There is no online recovery bypass. Keep a verified private database backup before upgrading or changing credentials; restoring an older backup may discard later changes and should be performed offline with the service stopped. This release still supports a single owner; tenant isolation and additional factors are separate work.
 
 ## Using Wall
 

@@ -1,0 +1,2 @@
+ALTER TABLE owner ADD COLUMN username TEXT NOT NULL DEFAULT '';
+PRAGMA user_version=11;
