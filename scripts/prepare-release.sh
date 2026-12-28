@@ -32,6 +32,16 @@ if [[ "$mode" == release-patch ]]; then
       fail "Latest stable tag $latest has no complete published release; inspect it and use publish-tag only if no release exists"
     docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY:$latest" >&2 || fail "Latest stable image $latest is unavailable; inspect publication before incrementing"
   fi
+  # The shared tool also understands noncanonical numeric spellings; Wall
+  # publishes only strict stable SemVer. Refuse an ambiguous version base.
+  while IFS= read -r candidate; do
+    if [[ "$candidate" =~ ^v[+-]?[0-9]+\.[+-]?[0-9]+\.[0-9]+$ && ! "$candidate" =~ $stable ]]; then
+      fail "Noncanonical release version $candidate needs inspection"
+    fi
+    if [[ "$candidate" =~ $stable && ! "$candidate" =~ ^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$ ]]; then
+      fail "Oversized release version $candidate needs inspection"
+    fi
+  done <<<"$tags"
   tag="$(git-tag-inc --remote origin --stable-base --print-version-only patch)"
   [[ "$tag" =~ $stable ]] || fail "Invalid computed tag"
   [[ "$(release_count "$tag")" == 0 ]] || fail "Release $tag already exists"

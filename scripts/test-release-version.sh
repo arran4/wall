@@ -55,6 +55,16 @@ export FIXTURE_IMAGE=ghcr.io/example/wall:v0.0.1
 if gate publish-tag refs/tags/v0.0.1 >/dev/null 2>&1; then
   echo "Old or published tag recovery accepted" >&2; exit 1
 fi
+printf '[[{"tag_name":"v0.0.2","draft":false,"prerelease":false,"assets":[{"name":"checksums.txt"},{"name":"amd64.tar.gz"},{"name":"arm64.tar.gz"}]}]]\n' > "$FIXTURE_RELEASES"
+export FIXTURE_IMAGE=ghcr.io/example/wall:v0.0.2
+git tag v09.0.0
+git push -q origin refs/tags/v09.0.0
+if gate release-patch refs/heads/main >/dev/null 2>&1; then
+  echo "Ambiguous noncanonical version accepted" >&2; exit 1
+fi
+[[ -z "$(git ls-remote origin refs/tags/v9.0.1)" ]]
+git push -q origin :refs/tags/v09.0.0
+git tag -d v09.0.0 >/dev/null
 for tag in v1.9.99 v1.10.2 v2.0.0-rc.1; do git tag "$tag"; done
 git push -q origin --tags
 check v1.10.3
