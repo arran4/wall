@@ -251,7 +251,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	for _, v := range list.Tools {
 		names = append(names, v.Name)
 	}
-	want := []string{"wall_append_post", "wall_fork_card", "wall_get_card", "wall_get_guidance", "wall_get_image", "wall_identity", "wall_list_cards", "wall_list_changes", "wall_list_relations", "wall_mark_read", "wall_set_post_done", "wall_update_card", "wall_upsert_card"}
+	want := []string{"wall_append_post", "wall_fork_card", "wall_get_card", "wall_get_guidance", "wall_get_image", "wall_identity", "wall_list_cards", "wall_list_changes", "wall_list_due_resource_checks", "wall_list_relations", "wall_list_resources", "wall_mark_read", "wall_observe_resource", "wall_set_post_done", "wall_update_card", "wall_upsert_card"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("tool list %v", names)
 	}

@@ -72,6 +72,22 @@ func (a *App) mcpServer(p Principal) *mcp.Server {
 		x, e := a.store.ListChanges(p, v)
 		return nil, x, safeError(e)
 	})
+	mcp.AddTool(srv, &mcp.Tool{Name: "wall_list_resources", Description: "List structured external resource links, current observations, verified state, and due-check hints for scoped cards."}, func(_ context.Context, _ *mcp.CallToolRequest, v ResourceFilter) (*mcp.CallToolResult, ResourcesPage, error) {
+		x, e := a.store.ListResources(p, v)
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Name: "wall_list_due_resource_checks", Description: "Find scoped external records due for an independent provider check. Check the actual provider; no URL is fetched by Wall. Report evidence or a blocker using wall_observe_resource."}, func(_ context.Context, _ *mcp.CallToolRequest, v ResourceFilter) (*mcp.CallToolResult, ResourcesPage, error) {
+		v.DueOnly = true
+		x, e := a.store.ListResources(p, v)
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Name: "wall_observe_resource", Description: "Record an independently checked provider state or blocker with exact resource revision, stable event_id and evidence URL. An agent report is unverified and never applies card actions; owner confirmation is required."}, func(_ context.Context, _ *mcp.CallToolRequest, v ObserveResourceInput) (*mcp.CallToolResult, ResourceObservation, error) {
+		x, e := a.store.ObserveResource(p, v)
+		if e == nil {
+			a.changed("")
+		}
+		return nil, x, safeError(e)
+	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "wall_list_relations", Description: "List active directional conditions/actions where both linked cards are in your exact current scope. Owner configures rules; source false-to-true transitions can update scoped target metadata."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, RelationList, error) {
 		x, e := a.store.ListRelations(p, v.ID)
 		return nil, x, safeError(e)
