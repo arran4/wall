@@ -66,5 +66,5 @@ go vet ./...
 go run ./cmd/wall serve
 ```
 
-The app uses Go HTML templates and native server-side rendering, embedded template/static files and SQLite migration SQL, a small browser script for ID-addressed WebSocket refreshes, with no client framework. Store tests use an in-memory SQLite database and injected clock; HTTP/MCP tests use real handlers and the Go MCP SDK. The initial release is Linux amd64/arm64.
+The app uses Go HTML templates and native server-side rendering, embedded template/static files and SQLite migration SQL, a small browser script for ID-addressed WebSocket refreshes, with no client framework. Store tests use an in-memory SQLite database and injected clock; HTTP/MCP tests use real handlers and the Go MCP SDK. The initial release is Linux amd64/arm64. See [releasing and recovery](docs/releases.md) for the explicit patch workflow and publishing an existing immutable tag.
 
