@@ -87,6 +87,7 @@ try {
   console.log('Native bootstrap passed');
   await submit('/logout',{});
   await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))", 'native logout rejected');
+  await delay(1100); // existing auth attempt rate limit
   await submit('/login',{password});
   await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))", 'native login rejected');
   console.log('Native logout and login passed');
