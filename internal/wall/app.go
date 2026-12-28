@@ -421,7 +421,7 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	if body := strings.TrimSpace(r.FormValue("body")); body != "" {
-		if _, e = a.store.Append(owner, c.ID, body, false, nil); e != nil {
+		if _, e = a.store.AppendEventWithDone(owner, c.ID, body, false, nil, "", r.FormValue("post_done") == "1"); e != nil {
 			a.browserFail(w, r, e)
 			return
 		}
@@ -481,7 +481,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 		}
 	}
 	id := r.PathValue("id")
-	if _, e := a.store.Append(owner, id, r.FormValue("body"), false, imgs); e != nil {
+	if _, e := a.store.AppendEventWithDone(owner, id, r.FormValue("body"), false, imgs, "", r.FormValue("post_done") == "1"); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
