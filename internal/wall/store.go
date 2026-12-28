@@ -32,6 +32,9 @@ var schemaV2 string
 
 //go:embed schema-v3.sql
 var schemaV3 string
+
+//go:embed schema-v4.sql
+var schemaV4 string
 var ErrNotFound = errors.New("card or attachment not found")
 var ErrInvalid = errors.New("invalid request")
 var ErrScope = errors.New("outside allowed scope")
@@ -60,7 +63,7 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if e := db.QueryRow("PRAGMA user_version").Scan(&v); e != nil {
 		return nil, e
 	}
-	if v > 3 {
+	if v > 4 {
 		return nil, fmt.Errorf("unsupported schema %d", v)
 	}
 	if _, e := db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"); e != nil {
@@ -83,6 +86,18 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	}
 	if v < 3 {
 		if _, e = tx.Exec(schemaV3); e != nil {
+			return nil, e
+		}
+	}
+	if v < 4 {
+		if _, e = tx.Exec(schemaV4); e != nil {
+			return nil, e
+		}
+		key := make([]byte, 32)
+		if _, e = rand.Read(key); e != nil {
+			return nil, e
+		}
+		if _, e = tx.Exec("INSERT INTO change_cursor_key(id,secret) VALUES(1,?)", key); e != nil {
 			return nil, e
 		}
 	}
@@ -506,6 +521,9 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 			return c, e
 		}
 	}
+	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
+		return c, e
+	}
 	if e = tx.Commit(); e != nil {
 		return c, e
 	}
@@ -644,6 +662,10 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 		}
 	}
 	if tagsChanged {
+		oldScope, err := scopedAgents(tx, c.ID)
+		if err != nil {
+			return c, err
+		}
 		if _, e = tx.Exec("DELETE FROM tags WHERE card_id=?", c.ID); e != nil {
 			return c, e
 		}
@@ -651,6 +673,18 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 			if _, e = tx.Exec("INSERT INTO tags VALUES(?,?)", c.ID, t); e != nil {
 				return c, e
 			}
+		}
+		newScope, err := scopedAgents(tx, c.ID)
+		if err != nil {
+			return c, err
+		}
+		if e = invalidateChangedScopes(tx, oldScope, newScope); e != nil {
+			return c, e
+		}
+	}
+	if changed {
+		if e = recordChange(tx, c.ID, "card_updated", 0, "", ""); e != nil {
+			return c, e
 		}
 	}
 	if e = enrichCard(tx, p, &c); e != nil {
@@ -748,6 +782,13 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 		if _, e = tx.Exec("UPDATE cards SET updated=? WHERE id=?", now, id); e != nil {
 			return out, e
 		}
+	}
+	actor := ""
+	if private {
+		actor = p.ID
+	}
+	if e = recordChange(tx, id, "post_appended", pid, actor, ""); e != nil {
+		return out, e
 	}
 	if e = recordMutation(tx, p, id, "append", eventID, digest, out); e != nil {
 		return out, e

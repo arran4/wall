@@ -234,7 +234,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	for _, v := range list.Tools {
 		names = append(names, v.Name)
 	}
-	want := []string{"wall_append_post", "wall_fork_card", "wall_get_card", "wall_get_image", "wall_identity", "wall_list_cards", "wall_mark_read", "wall_set_post_done", "wall_update_card", "wall_upsert_card"}
+	want := []string{"wall_append_post", "wall_fork_card", "wall_get_card", "wall_get_image", "wall_identity", "wall_list_cards", "wall_list_changes", "wall_mark_read", "wall_set_post_done", "wall_update_card", "wall_upsert_card"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("tool list %v", names)
 	}
@@ -320,6 +320,45 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	if e = json.Unmarshal(b, &childThread); e != nil || childThread.Parent == nil || childThread.Parent.URL != base+postURL(thread.Card.ID, thread.Posts[0].ID) {
 		t.Fatal("MCP source link", childThread, e)
 	}
+	var feed ChangePage
+	cursor := ""
+	var changes []Change
+	for range 10 {
+		params := map[string]any{"limit": 2}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_list_changes", Arguments: params})
+		if e != nil || result.IsError {
+			t.Fatal("MCP change feed", result, e)
+		}
+		b, e = json.Marshal(result.StructuredContent)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = json.Unmarshal(b, &feed); e != nil || feed.ResyncRequired || feed.NextCursor == "" {
+			t.Fatal("MCP change page", feed, e)
+		}
+		changes = append(changes, feed.Changes...)
+		cursor = feed.NextCursor
+		if !feed.HasMore {
+			break
+		}
+	}
+	var kinds []string
+	ids := map[string]bool{}
+	for _, v := range changes {
+		if v.ID == "" || ids[v.ID] {
+			t.Fatal("duplicate/missing event ID", v)
+		}
+		ids[v.ID] = true
+		kinds = append(kinds, v.Kind)
+	}
+	wantKinds := []string{"card_created", "post_appended", "card_updated", "post_appended", "card_updated", "post_resolved", "card_created", "fork_linked"}
+	if feed.HasMore || !reflect.DeepEqual(kinds, wantKinds) {
+		t.Fatal("MCP change ordering", kinds)
+	}
+
 	r, e = client.Get(base + thread.Card.URL)
 	if e != nil {
 		t.Fatal(e)
