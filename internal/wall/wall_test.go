@@ -219,21 +219,23 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	}
 	defer ws.Close()
 	ws.SetDeadline(time.Now().Add(5 * time.Second))
+	if e = websocket.JSON.Send(ws, fragmentSubscription{Type: "subscribe", Path: "/", Generation: 1}); e != nil {
+		t.Fatal(e)
+	}
+	var event fragmentEvent
+	if e = websocket.JSON.Receive(ws, &event); e != nil || event.Type != "fragment" || event.Generation != 1 || !strings.Contains(event.HTML, "wall-list") {
+		t.Fatal(event, e)
+	}
 	r = post("/cards", url.Values{"title": {"Review example"}, "csrf": {session.CSRF}, "tags": {"project:alpha"}, "body": {"Owner note"}}, base)
 	if r.StatusCode != 200 {
 		b, _ := io.ReadAll(r.Body)
 		t.Fatalf("create %d %s", r.StatusCode, b)
 	}
 	r.Body.Close()
-	var event struct {
-		IDs []string `json:"ids"`
+	if e = websocket.JSON.Receive(ws, &event); e != nil || event.Type != "fragment" || event.Path != "/" || event.Generation != 1 || !strings.Contains(event.HTML, "Review example") {
+		t.Fatal(event, e)
 	}
-	if e = websocket.JSON.Receive(ws, &event); e != nil {
-		t.Fatal(e)
-	}
-	if len(event.IDs) != 2 || event.IDs[0] != "wall-list" || !strings.HasPrefix(event.IDs[1], "wall-card:") {
-		t.Fatalf("unexpected event %+v", event)
-	}
+
 	_, token := agent(t, s, "alpha", "project:alpha")
 	mc := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

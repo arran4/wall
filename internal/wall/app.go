@@ -6,7 +6,6 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"golang.org/x/net/websocket"
 	"html/template"
 	"io"
 	"io/fs"
@@ -567,61 +566,6 @@ func (a *App) changed(id string) {
 		}
 	}
 }
-func (a *App) ws(w http.ResponseWriter, r *http.Request) {
-	if _, e := a.session(r); e != nil || !a.sameOrigin(r) {
-		http.Error(w, "not authorized", 403)
-		return
-	}
-	server := websocket.Server{Handshake: func(*websocket.Config, *http.Request) error { return nil }, Handler: func(ws *websocket.Conn) {
-		ws.MaxPayloadBytes = 1024
-		c := make(chan string, 32)
-		a.mu.Lock()
-		a.clients[c] = true
-		a.mu.Unlock()
-		defer func() { a.mu.Lock(); delete(a.clients, c); a.mu.Unlock(); ws.Close() }()
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			var v string
-			for {
-				ws.SetReadDeadline(time.Now().Add(65 * time.Second))
-				if e := websocket.Message.Receive(ws, &v); e != nil {
-					return
-				}
-			}
-		}()
-		tick := time.NewTicker(30 * time.Second)
-		defer tick.Stop()
-		for {
-			select {
-			case id := <-c:
-				if _, e := a.session(r); e != nil {
-					return
-				}
-				ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
-				ids := []string{"wall-list", "wall-card:" + id}
-				if id == "" {
-					ids = []string{"wall-content"}
-				}
-				if e := websocket.JSON.Send(ws, map[string][]string{"ids": ids}); e != nil {
-					return
-				}
-			case <-tick.C:
-				if _, e := a.session(r); e != nil {
-					return
-				}
-				ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
-				if e := websocket.Message.Send(ws, `{"ids":[]}`); e != nil {
-					return
-				}
-			case <-done:
-				return
-			}
-		}
-	}}
-	server.ServeHTTP(w, r)
-}
-
 func (a *App) postDone(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
 	postID, e := strconv.ParseInt(r.PathValue("post"), 10, 64)

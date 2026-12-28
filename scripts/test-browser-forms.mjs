@@ -101,6 +101,28 @@ try {
   await submit(path+'/posts',{body:'Synthetic browser reply'});
   await waitDOM("document.body.textContent.includes('Synthetic browser reply')", 'native thread reply rejected');
   console.log('Native card and thread forms passed');
+  // An independent mutation must arrive as server HTML over WSS, not a
+  // browser invalidation followed by another fragment GET.
+  await evaluate(`(() => {
+    window.fragmentGets=0;const original=window.fetch;
+    window.fetch=(url,options)=>{if(new Headers(options?.headers).has('X-Wall-Fragment'))window.fragmentGets++;return original(url,options)};
+    const form=document.querySelector('form[action="'+location.pathname+'/posts"]');
+    void original(form.action,{method:'POST',body:new URLSearchParams({csrf:form.elements.csrf.value,body:'Synthetic pushed post'})});
+    return true;
+  })()`);
+  await waitDOM("document.body.textContent.includes('Synthetic pushed post')", 'direct HTML push did not arrive');
+  assert.equal(await evaluate('window.fragmentGets'),0,'live update performed a fragment GET');
+  await evaluate(`(() => {
+    const form=document.querySelector('form[action="'+location.pathname+'/posts"]');
+    form.elements.body.value='Unsaved synthetic reply';
+    form.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
+    void fetch(form.action,{method:'POST',body:new URLSearchParams({csrf:form.elements.csrf.value,body:'Synthetic second pushed post'})});
+    return true;
+  })()`);
+  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')", 'dirty edit not protected');
+  assert.equal(await evaluate("document.querySelector('#reply textarea').value"),'Unsaved synthetic reply');
+  assert.equal(await evaluate('window.fragmentGets'),0);
+  console.log('Native WSS HTML push without GET and dirty draft preservation passed');
   // Start authorization from a different loopback origin; verify the browser
   // navigates the real consent form to the registered callback.
   let callbackURL;
