@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -28,9 +29,13 @@ var schema string
 
 //go:embed schema-v2.sql
 var schemaV2 string
+
+//go:embed schema-v3.sql
+var schemaV3 string
 var ErrNotFound = errors.New("card or attachment not found")
 var ErrInvalid = errors.New("invalid request")
 var ErrScope = errors.New("outside allowed scope")
+var ErrConflict = errors.New("conflict")
 
 type Principal struct {
 	ID, Name string
@@ -55,7 +60,7 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if e := db.QueryRow("PRAGMA user_version").Scan(&v); e != nil {
 		return nil, e
 	}
-	if v > 2 {
+	if v > 3 {
 		return nil, fmt.Errorf("unsupported schema %d", v)
 	}
 	if _, e := db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"); e != nil {
@@ -73,6 +78,11 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	}
 	if v < 2 {
 		if _, e = tx.Exec(schemaV2); e != nil {
+			return nil, e
+		}
+	}
+	if v < 3 {
+		if _, e = tx.Exec(schemaV3); e != nil {
 			return nil, e
 		}
 	}
@@ -101,6 +111,7 @@ type Card struct {
 	ExternalID string   `json:"external_id,omitempty"`
 	Created    int64    `json:"created_ms"`
 	Updated    int64    `json:"updated_ms"`
+	Revision   int64    `json:"revision"`
 	DeferUntil int64    `json:"defer_until_ms"`
 	Tags       []string `json:"tags"`
 	Unread     bool     `json:"unread"`
@@ -155,12 +166,14 @@ type Put struct {
 	DeferUntil int64    `json:"defer_until_ms,omitempty"`
 }
 type Update struct {
-	ID         string    `json:"id"`
-	Title      *string   `json:"title,omitempty"`
-	Status     *string   `json:"status,omitempty"`
-	Link       *string   `json:"link,omitempty"`
-	Tags       *[]string `json:"tags,omitempty"`
-	DeferUntil *int64    `json:"defer_until_ms,omitempty"`
+	ExpectedRevision *int64    `json:"expected_revision,omitempty"`
+	EventID          string    `json:"event_id,omitempty"`
+	ID               string    `json:"id"`
+	Title            *string   `json:"title,omitempty"`
+	Status           *string   `json:"status,omitempty"`
+	Link             *string   `json:"link,omitempty"`
+	Tags             *[]string `json:"tags,omitempty"`
+	DeferUntil       *int64    `json:"defer_until_ms,omitempty"`
 }
 type ImageInput struct {
 	Name string
@@ -229,13 +242,13 @@ func (s *Store) grants(p Principal) ([]string, error) {
 	return out, rows.Err()
 }
 
-const cols = "c.id,c.title,c.status,c.link,c.namespace,c.external_id,c.created,c.updated,c.defer_until"
+const cols = "c.id,c.title,c.status,c.link,c.namespace,c.external_id,c.created,c.updated,c.defer_until,c.revision"
 
 type scanner interface{ Scan(...any) error }
 
 func scanCard(r scanner) (Card, error) {
 	var c Card
-	e := r.Scan(&c.ID, &c.Title, &c.Status, &c.Link, &c.Namespace, &c.ExternalID, &c.Created, &c.Updated, &c.DeferUntil)
+	e := r.Scan(&c.ID, &c.Title, &c.Status, &c.Link, &c.Namespace, &c.ExternalID, &c.Created, &c.Updated, &c.DeferUntil, &c.Revision)
 	return c, e
 }
 func (s *Store) get(p Principal, id string) (Card, error) {
@@ -247,8 +260,18 @@ func (s *Store) get(p Principal, id string) (Card, error) {
 	}
 	return c, e
 }
+
+type cardQueryer interface {
+	Query(string, ...any) (*sql.Rows, error)
+	QueryRow(string, ...any) *sql.Row
+}
+
 func (s *Store) enrich(p Principal, c *Card) error {
-	rows, e := s.db.Query("SELECT tag FROM tags WHERE card_id=? ORDER BY tag", c.ID)
+	return enrichCard(s.db, p, c)
+}
+
+func enrichCard(q cardQueryer, p Principal, c *Card) error {
+	rows, e := q.Query("SELECT tag FROM tags WHERE card_id=? ORDER BY tag", c.ID)
 	if e != nil {
 		return e
 	}
@@ -270,7 +293,7 @@ func (s *Store) enrich(p Principal, c *Card) error {
 	if c.DeferUntil > 0 {
 		c.Tags = append(c.Tags, "defer:"+time.UnixMilli(c.DeferUntil).UTC().Format("2006-01-02"))
 	}
-	return s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM posts p WHERE p.card_id=? AND p.actor!=? AND (? OR p.private=0 OR p.actor=?) AND p.id>COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0))", c.ID, p.ID, p.Owner, p.ID, c.ID, p.ID).Scan(&c.Unread)
+	return q.QueryRow("SELECT EXISTS(SELECT 1 FROM posts p WHERE p.card_id=? AND p.actor!=? AND (? OR p.private=0 OR p.actor=?) AND p.id>COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0))", c.ID, p.ID, p.Owner, p.ID, c.ID, p.ID).Scan(&c.Unread)
 }
 func (s *Store) List(p Principal, f Filter) (Page, error) {
 	s.mu.Lock()
@@ -475,7 +498,7 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 		return c, e
 	}
 	defer tx.Rollback()
-	if _, e = tx.Exec("INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Link, v.Namespace, v.ExternalID, now, now, v.DeferUntil); e != nil {
+	if _, e = tx.Exec("INSERT INTO cards(id,title,status,link,namespace,external_id,created,updated,defer_until) VALUES(?,?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Link, v.Namespace, v.ExternalID, now, now, v.DeferUntil); e != nil {
 		return c, e
 	}
 	for _, t := range ts {
@@ -499,6 +522,24 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 	if e != nil {
 		return c, e
 	}
+	if v.ExpectedRevision != nil && *v.ExpectedRevision < 1 || v.EventID != "" && v.ExpectedRevision == nil {
+		return c, ErrInvalid
+	}
+	digest, e := mutationDigest(v.EventID, v)
+	if e != nil {
+		return c, e
+	}
+	var prior Card
+	if found, err := s.lookupMutation(p, c.ID, "update", v.EventID, digest, &prior); found || err != nil {
+		return prior, err
+	}
+	if v.ExpectedRevision != nil && *v.ExpectedRevision != c.Revision {
+		return c, fmt.Errorf("%w: card revision changed; refresh the card", ErrConflict)
+	}
+	if e = s.enrich(p, &c); e != nil {
+		return c, e
+	}
+	before := c
 	if v.Title != nil {
 		c.Title = strings.TrimSpace(*v.Title)
 		if len(c.Title) == 0 || len(c.Title) > 200 {
@@ -537,9 +578,6 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 			if e != nil {
 				return c, e
 			}
-			if e = s.enrich(p, &c); e != nil {
-				return c, e
-			}
 			for _, t := range ts {
 				if !contains(allow, t) && !contains(c.Tags, t) {
 					return c, ErrScope
@@ -564,15 +602,48 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 			}
 		}
 	}
+	previousTags := []string{}
+	for _, t := range before.Tags {
+		if !strings.HasPrefix(t, "defer:") {
+			previousTags = append(previousTags, t)
+		}
+	}
+	tagsChanged := v.Tags != nil && !slices.Equal(ts, previousTags)
+	changed := c.Title != before.Title || c.Status != before.Status || c.Link != before.Link ||
+		c.DeferUntil != before.DeferUntil || tagsChanged
+
+	if !changed && v.EventID == "" {
+		return before, nil
+	}
 	tx, e := s.db.Begin()
 	if e != nil {
 		return c, e
 	}
 	defer tx.Rollback()
-	if _, e = tx.Exec("UPDATE cards SET title=?,status=?,link=?,defer_until=?,updated=? WHERE id=?", c.Title, c.Status, c.Link, c.DeferUntil, s.stamp(), c.ID); e != nil {
-		return c, e
+	if changed {
+		c.Updated = s.stamp()
+		res, err := tx.Exec("UPDATE cards SET title=?,status=?,link=?,defer_until=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.Link, c.DeferUntil, c.Updated, c.ID, before.Revision)
+		if err != nil {
+			return c, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return c, err
+		}
+		if n != 1 {
+			return c, fmt.Errorf("%w: card revision changed; refresh the card", ErrConflict)
+		}
+		c.Revision++
+	} else {
+		var revision int64
+		if e = tx.QueryRow("SELECT revision FROM cards WHERE id=?", c.ID).Scan(&revision); e != nil {
+			return c, e
+		}
+		if revision != before.Revision {
+			return c, fmt.Errorf("%w: card revision changed; refresh the card", ErrConflict)
+		}
 	}
-	if v.Tags != nil {
+	if tagsChanged {
 		if _, e = tx.Exec("DELETE FROM tags WHERE card_id=?", c.ID); e != nil {
 			return c, e
 		}
@@ -582,14 +653,16 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 			}
 		}
 	}
+	if e = enrichCard(tx, p, &c); e != nil {
+		return c, e
+	}
+	if e = recordMutation(tx, p, c.ID, "update", v.EventID, digest, c); e != nil {
+		return c, e
+	}
 	if e = tx.Commit(); e != nil {
 		return c, e
 	}
-	c, e = s.get(p, c.ID)
-	if e == nil {
-		e = s.enrich(p, &c)
-	}
-	return c, e
+	return c, nil
 }
 
 const MaxImageBytes = 4 << 20
@@ -610,6 +683,11 @@ func validImage(v ImageInput) (string, string, error) {
 	return mime, name, nil
 }
 func (s *Store) Append(p Principal, id, body string, private bool, images []ImageInput) (Post, error) {
+	return s.AppendEvent(p, id, body, private, images, "")
+}
+
+// AppendEvent appends once for an optional source event ID, including images.
+func (s *Store) AppendEvent(p Principal, id, body string, private bool, images []ImageInput, eventID string) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Post
@@ -619,6 +697,22 @@ func (s *Store) Append(p Principal, id, body string, private bool, images []Imag
 	body = strings.TrimSpace(body)
 	if len(body) > 24000 || (body == "" && len(images) == 0) || len(images) > 3 || p.Owner && private {
 		return out, ErrInvalid
+	}
+	for _, im := range images {
+		if _, _, e := validImage(im); e != nil {
+			return out, e
+		}
+	}
+	digest, e := mutationDigest(eventID, struct {
+		Body    string
+		Private bool
+		Images  []ImageInput
+	}{body, private, images})
+	if e != nil {
+		return out, e
+	}
+	if found, err := s.lookupMutation(p, id, "append", eventID, digest, &out); found || err != nil {
+		return out, err
 	}
 	tx, e := s.db.Begin()
 	if e != nil {
@@ -649,7 +743,13 @@ func (s *Store) Append(p Principal, id, body string, private bool, images []Imag
 		}
 		out.Images = append(out.Images, ImageRef{ID: iid, Name: name, MIME: mime, URL: "/images/" + iid})
 	}
-	if _, e = tx.Exec("UPDATE cards SET updated=? WHERE id=?", now, id); e != nil {
+	// A private note must not advance the shared card timestamp or revision.
+	if !private {
+		if _, e = tx.Exec("UPDATE cards SET updated=? WHERE id=?", now, id); e != nil {
+			return out, e
+		}
+	}
+	if e = recordMutation(tx, p, id, "append", eventID, digest, out); e != nil {
 		return out, e
 	}
 	if e = tx.Commit(); e != nil {

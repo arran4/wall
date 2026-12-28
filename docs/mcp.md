@@ -44,3 +44,20 @@ Images are limited to PNG, JPEG and GIF, 4 MiB each, up to three per post; image
 
 No external notifications, OAuth client enrollment, per-agent user interface, or multi-owner accounts are included in the initial version. The owner uses the web queue; agents consume unread/deferred/scoped lists by MCP.
 
+
+
+## Guarded updates and retryable events
+
+Each card has a positive integer `revision`. It advances only when its metadata actually changes, not when replies arrive, comments resolve, or read cursors advance. Supply the current revision returned by get/list as `expected_revision` on an update. A stale value yields a conflict: re-read the card and reconcile; do not blindly overwrite. The owner's browser card edit and done/reopen forms also guard their read revision.
+
+For sync-style writes, supply a stable, caller-generated `event_id` of at most 160 characters. For updates it requires `expected_revision`; append also accepts an event ID without a card revision because posts are append-only. Identical retries return the previously committed response (including image references) even if a card subsequently changes. Reusing a key with different input is a conflict. Current card access is checked before replay; keys are scoped to actor, card and operation. A receipt commits in the same transaction as the original mutation. An omitted key preserves the existing interactive operation semantics; do not use unkeyed append when retry is possible. A no-op update does not advance revision. Receipt state and card revisions persist across restarts.
+
+```json
+{"id":"card-id-from-get","expected_revision":3,"event_id":"external-task-17:title:4","title":"Updated title"}
+```
+
+```json
+{"id":"card-id-from-get","event_id":"external-message-32:v1","body":"A shared update"}
+```
+
+Private notes do not advance shared card metadata revision or timestamp. They remain visible only to the owner and author and are not exported by default. Card metadata revision is not an incremental change cursor; reliable durable change feeds and two-way reconciliation are separate follow-ups.
