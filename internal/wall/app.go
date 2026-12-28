@@ -372,7 +372,12 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		a.fail(w, e)
 		return
 	}
-	c, e := a.store.Update(owner, Update{ID: r.PathValue("id"), Title: &t, Status: &status, Link: &link, Tags: &tags, DeferUntil: &d})
+	revision, e := strconv.ParseInt(r.FormValue("expected_revision"), 10, 64)
+	if e != nil || revision < 1 {
+		a.fail(w, fmt.Errorf("%w: missing revision; reload the card", ErrConflict))
+		return
+	}
+	c, e := a.store.Update(owner, Update{ID: r.PathValue("id"), Title: &t, Status: &status, Link: &link, Tags: &tags, DeferUntil: &d, ExpectedRevision: &revision})
 	if e != nil {
 		a.fail(w, e)
 		return
@@ -429,7 +434,12 @@ func (a *App) done(w http.ResponseWriter, r *http.Request, s Session) {
 	if r.FormValue("reopen") == "1" {
 		v = "inbox"
 	}
-	c, e := a.store.Update(owner, Update{ID: id, Status: &v})
+	revision, e := strconv.ParseInt(r.FormValue("expected_revision"), 10, 64)
+	if e != nil || revision < 1 {
+		a.fail(w, fmt.Errorf("%w: missing revision; reload the card", ErrConflict))
+		return
+	}
+	c, e := a.store.Update(owner, Update{ID: id, Status: &v, ExpectedRevision: &revision})
 	if e != nil {
 		a.fail(w, e)
 		return
