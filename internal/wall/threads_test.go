@@ -158,7 +158,7 @@ func TestSchemaV1Migration(t *testing.T) {
 		t.Fatal("restart preservation", x, e)
 	}
 	var v int
-	if e = db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != 5 {
+	if e = db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != 6 {
 		t.Fatal(v, e)
 	}
 }

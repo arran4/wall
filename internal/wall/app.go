@@ -48,6 +48,7 @@ type pageData struct {
 	HasOwner                                                  bool
 	NextOffset                                                *int
 	Relations                                                 []RelationView
+	Guidance                                                  Guidance
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -133,6 +134,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /{$}", a.view(a.list))
 	m.HandleFunc("GET /cards/{id}", a.view(a.card))
 	m.HandleFunc("GET /agents", a.view(a.agents))
+	m.HandleFunc("GET /guidance", a.view(a.guidance))
+	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.action(a.newCard))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
 	m.HandleFunc("POST /cards/{id}/posts", a.action(a.post))
