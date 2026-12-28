@@ -1,6 +1,6 @@
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
- if(!status())return;let dirty=false,pending=false,generation=0;const note=t=>status().textContent=t;
+ if(!status()||location.pathname==="/oauth/consent")return;let dirty=false,pending=false,generation=0;const note=t=>status().textContent=t;
  async function responseError(r){const doc=new DOMParser().parseFromString(await r.text(),"text/html");return doc.querySelector("[data-wall-error]")?.textContent.trim()||"Request failed ("+r.status+")"}
  async function navigate(url,push=true,force=false){
   if(!force&&dirty){note("New activity. Finish your edit, then reload.");return}const n=++generation;

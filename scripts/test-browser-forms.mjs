@@ -1,5 +1,7 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -17,6 +19,7 @@ const browser = spawn(process.env.CHROME_PATH || 'google-chrome', [
 let launchError;
 browser.on('error', error => { launchError = error; });
 let socket;
+let callback;
 const pending = new Map();
 let seq = 0;
 async function waitFor(read, message) {
@@ -92,12 +95,44 @@ try {
   await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))", 'native login rejected');
   console.log('Native logout and login passed');
   await evaluate("document.querySelector('form[action=\"/cards\"]').closest('details').open=true");
-  await submit('/cards',{title:'Synthetic browser discussion',body:'```copy\necho synthetic\n```'});
+  await submit('/cards',{title:'Synthetic browser discussion',tags:'pilot:browser',body:'```copy\necho synthetic\n```'});
   await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
   const path=await evaluate('location.pathname');
   await submit(path+'/posts',{body:'Synthetic browser reply'});
   await waitDOM("document.body.textContent.includes('Synthetic browser reply')", 'native thread reply rejected');
   console.log('Native card and thread forms passed');
+  // Start authorization from a different loopback origin; verify the browser
+  // navigates the real consent form to the registered callback.
+  let callbackURL;
+  callback=createServer((req,res)=>{
+    const observed=new URL(req.url,'http://localhost');
+    if(observed.pathname==='/callback')callbackURL=observed;
+    res.writeHead(200,{'Content-Type':'text/plain'});res.end('Synthetic callback');
+  });
+  await new Promise(resolve=>callback.listen(0,'127.0.0.1',resolve));
+  const redirect='http://127.0.0.1:'+callback.address().port+'/callback';
+  const registration=await fetch(base+'/oauth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:'Synthetic browser OAuth',redirect_uris:[redirect],token_endpoint_auth_method:'none'})});
+  assert.equal(registration.status,201);
+  const {client_id}=await registration.json();
+  const verifier='v'.repeat(43);
+  const authParams=new URLSearchParams({client_id,redirect_uri:redirect,response_type:'code',code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',resource:base+'/mcp',scope:'wall:read wall:write',state:'browser-state'});
+  await submit('/logout',{});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))",'OAuth preflight logout failed');
+  await send('Page.navigate',{url:base+'/oauth/authorize?'+authParams});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/login\"] input[name=\"oauth\"]'))",'OAuth login continuation missing');
+  await delay(1100);
+  await submit('/login',{password});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/oauth/consent\"]'))", 'OAuth consent missing');
+  await evaluate(`(() => {const form=document.querySelector('form[action="/oauth/consent"]');form.querySelector('input[name="tag"][value="pilot:browser"]').checked=true;form.querySelector('input[name="write"]').checked=true;form.requestSubmit(form.querySelector('button[value="allow"]'));return true;})()`).catch(error=>{if(!String(error).includes('context')&&!String(error).includes('target'))throw error;});
+  await waitFor(()=>callbackURL?.searchParams.get('code'),'native OAuth callback missing');
+  assert.equal(callbackURL.searchParams.get('state'),'browser-state');
+  assert.equal(callbackURL.searchParams.get('iss'),base);
+  const exchange=await fetch(base+'/oauth/token',{method:'POST',body:new URLSearchParams({grant_type:'authorization_code',client_id,redirect_uri:redirect,resource:base+'/mcp',code_verifier:verifier,code:callbackURL.searchParams.get('code')})});
+  assert.equal(exchange.status,200);
+  assert.equal((await exchange.json()).scope,'wall:read wall:write');
+  console.log('Native OAuth owner consent and callback passed');
+  await send('Page.navigate',{url:base+'/'});
+  await waitDOM("Boolean(document.querySelector('footer')) && location.pathname==='/'",'Wall navigation after consent failed');
   const footer=await evaluate("document.querySelector('footer').textContent");
   await send('Page.navigate',{url:base+'/synthetic-missing-page'});
   await waitDOM("Boolean(document.querySelector('[data-wall-error]')) && document.body.textContent.includes('404')", 'native error page missing');
@@ -108,6 +143,7 @@ try {
     await Promise.race([send('Browser.close').catch(() => {}), delay(1500)]);
   }
   socket?.close();
+  callback?.close();
   for (const item of pending.values()) clearTimeout(item.timer);
   if(browser.exitCode===null && !launchError) {
     browser.kill();
