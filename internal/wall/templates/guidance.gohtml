@@ -1,5 +1,31 @@
 <h1>Agent guidance</h1>
-<p>Optional installation-wide conventions are appended to the built-in basics. Guidance does not grant access or override an agent's security and confirmation requirements.</p>
+<p>Optional installation-wide conventions are appended to the built-in basics and shared with all registered agents after owner approval. Guidance does not grant access or override an agent's security and confirmation requirements.</p>
+<section class="panel">
+<h2>Guidance inbox</h2>
+<p>Agents may suggest additions or amendments. Review the proposed changes before making them effective.</p>
+{{range .GuidanceProposals}}{{if eq .Status "pending"}}
+<article>
+<h3>{{.Operation}} proposal from {{.Author}}</h3>
+<p class="meta">{{time .Created}} · Based on <code>{{.BaseRevision}}</code></p>
+<p>{{.Reason}}</p>
+<pre aria-label="Proposed guidance diff">{{range .Diff}}{{.Kind}} {{.Text}}
+{{end}}</pre>
+{{if .Stale}}<p>This proposal cannot be approved against the current guidance. Dismiss it and request an updated proposal. Owner-only legacy additions must be reviewed and explicitly published or removed first.</p>{{end}}
+<form method="post" action="/guidance"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="proposal_id" value="{{.ID}}">
+<button name="decision" value="approved" {{if .Stale}}disabled{{end}}>Approve and share</button>
+<button name="decision" value="dismissed">Dismiss</button>
+</form>
+</article>
+{{end}}{{else}}<p>No proposals yet.</p>{{end}}
+<details><summary>Decision history</summary>
+{{range .GuidanceProposals}}{{if ne .Status "pending"}}
+<article><h3>{{.Operation}} proposal from {{.Author}} · {{.Status}}</h3>
+<p class="meta">Submitted {{time .Created}} · Decided {{time .Decided}} by {{.DecisionAuthor}}{{if .ApprovedRevision}} · Revision <code>{{.ApprovedRevision}}</code>{{end}}</p>
+<p>{{.Reason}}</p><pre>{{range .Diff}}{{.Kind}} {{.Text}}
+{{end}}</pre></article>
+{{end}}{{end}}
+</details>
+</section>
 <section class="panel">
 <h2>Effective guidance</h2>
 <p class="meta">Agent revision: <code>{{.Guidance.EffectiveRevision}}</code></p>
@@ -15,7 +41,10 @@
 <h2>Edit owner additions</h2>
 <form method="post" action="/guidance"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="expected_revision" value="{{if .Guidance.Owner}}{{.Guidance.Owner.ID}}{{end}}">
 <label>Guidance<textarea name="body" rows="12" maxlength="24000">{{if .Guidance.Owner}}{{.Guidance.Owner.Body}}{{end}}</textarea></label>
-<label><input name="shared" type="checkbox" value="1" {{if .Guidance.Owner}}{{if .Guidance.Owner.Shared}}checked{{end}}{{end}}> Share these additions with all registered agents</label>
-<p class="meta">Only the owner can edit. Do not enter passwords, tokens or other secrets. Saving creates an immutable revision when content or sharing changes.</p>
+{{if .Guidance.Owner}}{{if not .Guidance.Owner.Shared}}
+<p>These legacy additions were private. Review the text, removing anything that should remain private, before publishing.</p>
+<label><input name="publish_legacy" type="checkbox" value="1" required> I have reviewed the content and approve sharing the text above with all agents.</label>
+{{end}}{{end}}
+<p class="meta">Only the owner can edit. Saved additions are shared with all registered agents. Do not enter passwords, tokens or other secrets. Saving creates an immutable revision when content or sharing changes.</p>
 <button>Save guidance</button>
 </form></section>

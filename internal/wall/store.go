@@ -50,6 +50,9 @@ var schemaV8 string
 
 //go:embed schema-v9.sql
 var schemaV9 string
+
+//go:embed schema-v10.sql
+var schemaV10 string
 var ErrNotFound = errors.New("card or attachment not found")
 var ErrInvalid = errors.New("invalid request")
 var ErrScope = errors.New("outside allowed scope")
@@ -78,7 +81,7 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if e := db.QueryRow("PRAGMA user_version").Scan(&v); e != nil {
 		return nil, e
 	}
-	if v > 9 {
+	if v > 10 {
 		return nil, fmt.Errorf("unsupported schema %d", v)
 	}
 	if _, e := db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"); e != nil {
@@ -138,6 +141,11 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	}
 	if v < 9 {
 		if _, e = tx.Exec(schemaV9); e != nil {
+			return nil, e
+		}
+	}
+	if v < 10 {
+		if _, e = tx.Exec(schemaV10); e != nil {
 			return nil, e
 		}
 	}
