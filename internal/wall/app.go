@@ -51,6 +51,7 @@ type pageData struct {
 	Guidance                                                  Guidance
 	ErrorStatus                                               int
 	Resources                                                 []ResourceView
+	TagQuery, LabelQuery, FilterError                         string
 	OAuth                                                     oauthRequest
 	OAuthTags                                                 []string
 	OAuthLogin                                                string
@@ -339,7 +340,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		v = "inbox"
 	}
 	off, _ := strconv.Atoi(q.Get("offset"))
-	f := Filter{Status: v, Search: q.Get("q"), Limit: 50, Offset: off}
+	f := Filter{Status: v, Search: q.Get("q"), TagQuery: q.Get("tags"), LabelQuery: q.Get("labels"), Limit: 50, Offset: off}
 	if v == "deferred" {
 		f.Status = "all"
 		f.Deferred = true
@@ -348,12 +349,21 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		f.Status = "all"
 		f.Unread = true
 	}
+	for _, filter := range []struct {
+		name, expression string
+		labels           bool
+	}{{"Access tag", f.TagQuery, false}, {"Workflow label", f.LabelQuery, true}} {
+		if _, _, e := compileTagQuery(filter.expression, filter.labels); e != nil {
+			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, FilterError: filter.name + " expression is invalid. Use exact names, AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
+			return
+		}
+	}
 	x, e := a.store.List(owner, f)
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, NextOffset: x.NextOffset, Search: f.Search})
+	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, NextOffset: x.NextOffset, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)

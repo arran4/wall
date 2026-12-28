@@ -2,3 +2,5 @@
 
 
 .resolved-post{border:1px solid var(--border);background:#eef3f8;margin-bottom:9px;padding:8px 12px}.resolved-post[open]>summary{margin-bottom:8px}.resolved-post .post{margin:0}.post-actions{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-top:12px}.post-actions>details{flex:1;min-width:180px}.fork-links ul{margin:8px 0 15px}
+
+.queue-filters{display:flex;align-items:end;gap:8px;flex-wrap:wrap;flex:1}.queue-filters label{flex:1 1 160px;margin:0}.queue-filters .search{display:block}.queue-filters .search input{max-width:none}.queue-filters button{flex:0 0 auto}
