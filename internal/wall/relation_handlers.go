@@ -32,11 +32,11 @@ func (a *App) createRelation(w http.ResponseWriter, r *http.Request, s Session) 
 	case "incoming":
 		v.SourceID, v.TargetID = v.TargetID, v.SourceID
 	default:
-		a.fail(w, ErrInvalid)
+		a.browserFail(w, r, ErrInvalid)
 		return
 	}
 	if _, e := a.store.CreateRelation(owner, v); e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	a.changed("")
@@ -46,11 +46,11 @@ func (a *App) disableRelation(w http.ResponseWriter, r *http.Request, s Session)
 	id := r.PathValue("id")
 	rule, e := strconv.ParseInt(r.PathValue("rule"), 10, 64)
 	if e != nil || rule < 1 {
-		a.fail(w, ErrInvalid)
+		a.browserFail(w, r, ErrInvalid)
 		return
 	}
 	if e = a.store.DisableRelation(owner, rule, id); e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	a.changed("")

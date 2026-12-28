@@ -98,6 +98,11 @@ try {
   await submit(path+'/posts',{body:'Synthetic browser reply'});
   await waitDOM("document.body.textContent.includes('Synthetic browser reply')", 'native thread reply rejected');
   console.log('Native card and thread forms passed');
+  const footer=await evaluate("document.querySelector('footer').textContent");
+  await send('Page.navigate',{url:base+'/synthetic-missing-page'});
+  await waitDOM("Boolean(document.querySelector('[data-wall-error]')) && document.body.textContent.includes('404')", 'native error page missing');
+  assert.equal(await evaluate("document.querySelector('footer').textContent"),footer);
+  console.log('Native error page and runtime footer passed');
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     await Promise.race([send('Browser.close').catch(() => {}), delay(1500)]);

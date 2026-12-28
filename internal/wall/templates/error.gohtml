@@ -1,0 +1,5 @@
+<section class="panel auth" role="alert">
+<h1>{{.Title}}</h1>
+<p data-wall-error>{{.Error}}</p>
+<p>{{if .CSRF}}<a data-nav href="/">Return to inbox</a>{{else}}<a href="/login">Go to sign in</a>{{end}}</p>
+</section>
