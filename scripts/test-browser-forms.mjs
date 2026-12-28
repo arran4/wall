@@ -125,6 +125,14 @@ try {
   console.log('Native WSS HTML push without GET and dirty draft preservation passed');
   await send('Page.navigate',{url:base+'/?view=all&tags='+encodeURIComponent('pilot:browser AND NOT archived')});
   await waitDOM("document.querySelector('input[name=\\\"tags\\\"]').value==='pilot:browser AND NOT archived' && document.body.textContent.includes('Synthetic browser discussion')",'exact access-tag query missing');
+  await waitDOM("document.querySelector('.queue-nav [aria-current=page]').textContent==='All'",'active queue filter missing');
+  await evaluate("document.querySelector('.queue-nav a[href*=\\\"view=blocked\\\"]').click()");
+  await waitDOM("new URL(location.href).searchParams.get('view')==='blocked' && new URL(location.href).searchParams.get('tags')==='pilot:browser AND NOT archived' && document.querySelector('.queue-nav [aria-current=page]').textContent==='Blocked'",'status filter lost context or selection');
+  await evaluate("document.querySelector('.account-menu').open=true");
+  await waitDOM("document.querySelector('.account-menu').open && document.querySelector('.account-options a[href=\\\"/agents\\\"]') && document.querySelector('.account-options form[action=\\\"/logout\\\"]')",'account menu missing controls');
+  await evaluate("document.querySelector('.account-options a[href=\\\"/agents\\\"]').click()");
+  await waitDOM("location.pathname==='/agents' && !document.querySelector('.account-menu').open && document.body.textContent.includes('Agent access')",'account navigation failed');
+  console.log('Native queue status filter context and account menu passed');
   await send('Page.navigate',{url:base+'/?view=all&labels='+encodeURIComponent('pilot:browser')});
   await waitDOM("document.querySelector('input[name=\\\"labels\\\"]').value==='pilot:browser' && document.body.textContent.includes('No cards in this view.')",'label incorrectly matched access tag');
   await send('Page.navigate',{url:base+'/?view=all&tags='+encodeURIComponent('pilot:browser AND')});
