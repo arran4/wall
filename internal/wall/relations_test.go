@@ -321,3 +321,53 @@ func TestRelationPrerequisitesAcrossCardsAndDeferral(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestRelationV4MigrationPreservesExistingMetadataAndCursor(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "v4.db")
+	db, e := sql.Open("sqlite", file)
+	if e != nil {
+		t.Fatal(e)
+	}
+	// Build the exact prior schema, including an existing cursor key and card.
+	for _, ddl := range []string{schema, schemaV2, schemaV3, schemaV4} {
+		if _, e = db.Exec(ddl); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if _, e = db.Exec("INSERT INTO change_cursor_key(id,secret) VALUES(1,randomblob(32)); INSERT INTO cards(id,title,status,link,namespace,external_id,created,updated) VALUES('existing','Existing card','blocked','','','',1,1); INSERT INTO tags VALUES('existing','project:alpha'); INSERT INTO card_changes(card_id,kind) VALUES('existing','card_created')"); e != nil {
+		t.Fatal(e)
+	}
+	var key []byte
+	if e = db.QueryRow("SELECT secret FROM change_cursor_key WHERE id=1").Scan(&key); e != nil {
+		t.Fatal(e)
+	}
+	cursor, e := encodeChangeCursor(key, owner, changeCursor{after: 1})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = db.Close(); e != nil {
+		t.Fatal(e)
+	}
+	db, e = sql.Open("sqlite", file)
+	if e != nil {
+		t.Fatal(e)
+	}
+	s, e := OpenStore(db)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	old := relationGet(t, s, "existing")
+	if old.Title != "Existing card" || old.Status != "blocked" || !contains(old.Tags, "project:alpha") || len(old.Labels) != 0 || old.Revision != 1 {
+		t.Fatal(old)
+	}
+	labels := []string{"project:beta", "checks:passed"}
+	c := relationUpdate(t, s, owner, Update{ID: old.ID, Labels: &labels})
+	if c.Revision != 2 || !reflect.DeepEqual(c.Tags, old.Tags) {
+		t.Fatal(c)
+	}
+	page, e := s.ListChanges(owner, ChangeFilter{Cursor: cursor})
+	if e != nil || len(page.Changes) != 1 || page.Changes[0].Kind != "card_updated" {
+		t.Fatal(page, e)
+	}
+}
