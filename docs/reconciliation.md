@@ -46,7 +46,9 @@ revision string and call `wall_update_card` with its exact
 `expected_revision` and `event_id`. It can consume `wall_list_changes`
 via the separately documented feed. The other backend must prove equivalent
 guarded write and retry semantics; if its API lacks this, it cannot be
-unattended until an explicit reconciliation mechanism is built. Do not treat
+unattended until an explicit reconciliation mechanism is built. Each backend must recheck its own current access on reads and writes;
+there is no distributed atomic authorization transaction across two providers.
+Do not treat
 a transport timeout as a definitive conflict or fabricate an event receipt.
 The package intentionally does not implement HTTP authentication or
 source-specific API calls.

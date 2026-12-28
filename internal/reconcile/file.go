@@ -13,6 +13,7 @@ import (
 type FileStore struct {
 	Path string
 }
+
 func (f FileStore) checkParent() error {
 	if f.Path == "" {
 		return ErrInvalid

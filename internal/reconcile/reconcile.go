@@ -65,16 +65,16 @@ type Conflict struct {
 	Right string `json:"right"`
 }
 type Binding struct {
-	LeftID         string     `json:"left_id"`
-	RightID        string     `json:"right_id"`
-	Fields         []string   `json:"fields"`
-	Baseline       Fields     `json:"baseline"`
-	LeftRevision   string     `json:"left_revision"`
-	RightRevision  string     `json:"right_revision"`
-	Pending        *Operation `json:"pending,omitempty"`
-	Conflicts      []Conflict `json:"conflicts,omitempty"`
-	Blocked        string     `json:"blocked,omitempty"`
-	LastSuccessMS  int64      `json:"last_success_ms,omitempty"`
+	LeftID        string     `json:"left_id"`
+	RightID       string     `json:"right_id"`
+	Fields        []string   `json:"fields"`
+	Baseline      Fields     `json:"baseline"`
+	LeftRevision  string     `json:"left_revision"`
+	RightRevision string     `json:"right_revision"`
+	Pending       *Operation `json:"pending,omitempty"`
+	Conflicts     []Conflict `json:"conflicts,omitempty"`
+	Blocked       string     `json:"blocked,omitempty"`
+	LastSuccessMS int64      `json:"last_success_ms,omitempty"`
 }
 type State struct {
 	Version  int                `json:"version"`
@@ -150,6 +150,9 @@ func (e *Engine) get(ctx context.Context, side Side, id string, names []string) 
 func (e *Engine) Bind(ctx context.Context, key, leftID, rightID string, fields []string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if key == "" || leftID == "" || rightID == "" {
 		return ErrInvalid
 	}
@@ -196,6 +199,7 @@ type Result struct {
 	Blocked   string
 	Pending   bool
 }
+
 func result(b Binding) Result {
 	return Result{Conflicts: b.Conflicts, Blocked: b.Blocked, Pending: b.Pending != nil}
 }
@@ -360,6 +364,9 @@ func (e *Engine) Batch(ctx context.Context, side Side, from, next string, keys [
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	out := BatchResult{Results: map[string]Result{}}
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
 	if !validSide(side) || next == "" {
 		return out, ErrInvalid
 	}
@@ -391,6 +398,9 @@ func (e *Engine) Batch(ctx context.Context, side Side, from, next string, keys [
 	}
 	if !converged {
 		return out, nil
+	}
+	if err = ctx.Err(); err != nil {
+		return out, err
 	}
 	s.Cursors[side] = next
 	if err = e.store.Save(s); err != nil {
