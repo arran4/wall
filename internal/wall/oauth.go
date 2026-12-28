@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 )
 
 var pkceVerifier = regexp.MustCompile("^[A-Za-z0-9._~-]{43,128}$")
+var googleCallbackPath = regexp.MustCompile("^/[ra]/[A-Za-z0-9._~-]{1,512}$")
 var legacyCallback = regexp.MustCompile("^/connector/oauth/[A-Za-z0-9_-]{1,200}$")
 
 func (a *App) resourceURL() string { return a.cfg.BaseURL + "/mcp" }
@@ -41,6 +43,7 @@ func oauthJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 func oauthError(w http.ResponseWriter, status int, code string) {
+	slog.Warn("OAuth request rejected", "request_id", w.Header().Get("X-Request-ID"), "reason", code, "status", status)
 	oauthJSON(w, status, map[string]string{"error": code})
 }
 func (a *App) resourceMetadata(w http.ResponseWriter, r *http.Request) {
@@ -50,9 +53,24 @@ func (a *App) resourceMetadata(w http.ResponseWriter, r *http.Request) {
 func (a *App) authorizationMetadata(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	b := a.cfg.BaseURL
-	oauthJSON(w, 200, map[string]any{"issuer": b, "authorization_endpoint": b + "/oauth/authorize", "token_endpoint": b + "/oauth/token", "registration_endpoint": b + "/oauth/register", "revocation_endpoint": b + "/oauth/revoke", "scopes_supported": []string{oauthRead, oauthWrite}, "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"}, "code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"}, "revocation_endpoint_auth_methods_supported": []string{"none"}, "authorization_response_iss_parameter_supported": true})
+	oauthJSON(w, 200, map[string]any{"issuer": b, "authorization_endpoint": b + "/oauth/authorize", "token_endpoint": b + "/oauth/token", "registration_endpoint": b + "/oauth/register", "revocation_endpoint": b + "/oauth/revoke", "scopes_supported": []string{oauthRead, oauthWrite}, "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"}, "code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none", "client_secret_post"}, "revocation_endpoint_auth_methods_supported": []string{"none", "client_secret_post"}, "authorization_response_iss_parameter_supported": true})
 }
+func googleOAuthRedirect(raw string) bool {
+	u, e := url.Parse(raw)
+	if e != nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.RawPath != "" || u.Opaque != "" {
+		return false
+	}
+	switch u.Host {
+	case "oauth-redirect.googleusercontent.com", "oauth-redirect-sandbox.googleusercontent.com", "oauth-redirect-test.googleusercontent.com":
+		return googleCallbackPath.MatchString(u.Path)
+	}
+	return false
+}
+
 func (a *App) validOAuthRedirect(raw string) bool {
+	if googleOAuthRedirect(raw) {
+		return true
+	}
 	u, e := url.Parse(raw)
 	if e != nil || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.RawPath != "" || u.Opaque != "" {
 		return false
@@ -79,15 +97,28 @@ func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.Name = strings.TrimSpace(c.Name)
-	if c.Name == "" {
-		c.Name = "ChatGPT"
-	}
-	if len(c.Name) > 65 || len(c.Redirects) == 0 || len(c.Redirects) > 5 || c.AuthMethod != "none" {
+	if len(c.Name) > 65 || len(c.Redirects) == 0 || len(c.Redirects) > 8 || (c.AuthMethod != "" && c.AuthMethod != "none" && c.AuthMethod != "client_secret_post") {
 		oauthError(w, 400, "invalid_client_metadata")
 		return
 	}
+	provider := "legacy"
+	if googleOAuthRedirect(c.Redirects[0]) {
+		provider = "gemini"
+	}
+	if c.Name == "" {
+		c.Name = "OAuth client"
+		if provider == "gemini" {
+			c.Name = "Gemini"
+		}
+	}
+	if c.AuthMethod == "" {
+		c.AuthMethod = "none"
+		if provider == "gemini" {
+			c.AuthMethod = "client_secret_post"
+		}
+	}
 	for _, u := range c.Redirects {
-		if !a.validOAuthRedirect(u) {
+		if !a.validOAuthRedirect(u) || (googleOAuthRedirect(u) != (provider == "gemini")) {
 			oauthError(w, 400, "invalid_redirect_uri")
 			return
 		}
@@ -110,7 +141,17 @@ func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	id, e := a.store.oauthRegister(c.Name, c.Redirects)
+	var secret, secretHash string
+	if c.AuthMethod == "client_secret_post" {
+		var e error
+		secret, e = randomID(32)
+		if e != nil {
+			oauthError(w, 500, "server_error")
+			return
+		}
+		secretHash = hash(secret)
+	}
+	id, e := a.store.oauthRegister(c.Name, c.Redirects, provider, c.AuthMethod, secretHash)
 	if e != nil {
 		if errors.Is(e, ErrConflict) {
 			oauthError(w, 429, "temporarily_unavailable")
@@ -119,7 +160,13 @@ func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	oauthJSON(w, 201, map[string]any{"client_id": id, "client_name": c.Name, "redirect_uris": c.Redirects, "token_endpoint_auth_method": "none", "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}, "scope": oauthScope})
+	response := map[string]any{"client_id": id, "client_name": c.Name, "redirect_uris": c.Redirects, "token_endpoint_auth_method": c.AuthMethod, "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}, "scope": oauthScope}
+	if secret != "" {
+		response["client_secret"] = secret
+		response["client_secret_expires_at"] = 0
+	}
+	slog.Info("OAuth client registered", "request_id", w.Header().Get("X-Request-ID"), "client_id", id, "provider", provider, "redirect_count", len(c.Redirects), "auth_method", c.AuthMethod)
+	oauthJSON(w, 201, response)
 }
 func (a *App) oauthCallback(w http.ResponseWriter, r *http.Request, v oauthRequest, code, err string) {
 	u, _ := url.Parse(v.Redirect)
@@ -129,6 +176,7 @@ func (a *App) oauthCallback(w http.ResponseWriter, r *http.Request, v oauthReque
 		q.Set("state", v.State)
 	}
 	if err != "" {
+		oauthAuthorizationLog(w, v, err)
 		q.Set("error", err)
 	} else {
 		q.Set("code", code)
@@ -146,18 +194,25 @@ func (a *App) authorizeOAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	v := oauthRequest{Client: q.Get("client_id"), Redirect: q.Get("redirect_uri"), Challenge: q.Get("code_challenge"), State: q.Get("state"), Resource: q.Get("resource")}
 	if !a.validOAuthRedirect(v.Redirect) {
+		oauthAuthorizationLog(w, v, "redirect_not_allowed")
 		a.browserError(w, r, 400, "Invalid authorization redirect.")
 		return
 	}
 	var e error
 	v.Name, e = a.store.oauthClient(v.Client, v.Redirect)
 	if e != nil {
+		oauthAuthorizationLog(w, v, "redirect_not_registered")
 		a.browserError(w, r, 400, "Unknown OAuth client or redirect.")
 		return
 	}
 	if len(v.State) > 1024 {
 		a.browserError(w, r, 400, "Invalid authorization state.")
 		return
+	}
+	// Google linking omits resource in its documented authorization request.
+	// The only audience is still the configured MCP endpoint; explicit mismatches fail.
+	if googleOAuthRedirect(v.Redirect) && v.Resource == "" && !q.Has("resource") {
+		v.Resource = a.resourceURL()
 	}
 	v.Scope, e = validScope(q.Get("scope"))
 	if e != nil {
@@ -246,7 +301,8 @@ func (a *App) tokenOAuth(w http.ResponseWriter, r *http.Request) {
 	form := r.PostForm
 	client := form.Get("client_id")
 	resource := form.Get("resource")
-	if client == "" || form.Get("client_secret") != "" {
+	provider, method, authErr := a.store.oauthClientAuth(client, form.Get("client_secret"))
+	if authErr != nil {
 		oauthError(w, 400, "invalid_client")
 		return
 	}
@@ -254,6 +310,9 @@ func (a *App) tokenOAuth(w http.ResponseWriter, r *http.Request) {
 	var e error
 	switch form.Get("grant_type") {
 	case "authorization_code":
+		if provider == "gemini" && resource == "" && !form.Has("resource") {
+			resource = a.resourceURL()
+		}
 		if resource != a.resourceURL() || !pkceVerifier.MatchString(form.Get("code_verifier")) {
 			oauthError(w, 400, "invalid_grant")
 			return
@@ -273,7 +332,7 @@ func (a *App) tokenOAuth(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		t, e = a.store.refreshOAuth(form.Get("refresh_token"), client, a.resourceURL(), requested)
+		t, e = a.store.refreshOAuth(form.Get("refresh_token"), client, a.resourceURL(), requested, provider == "gemini" && method == "client_secret_post")
 	default:
 		oauthError(w, 400, "unsupported_grant_type")
 		return
@@ -294,7 +353,7 @@ func (a *App) revokeOAuth(w http.ResponseWriter, r *http.Request) {
 	if !oauthForm(w, r) {
 		return
 	}
-	if r.PostForm.Get("client_id") == "" || r.PostForm.Get("client_secret") != "" {
+	if _, _, e := a.store.oauthClientAuth(r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")); e != nil {
 		oauthError(w, 400, "invalid_client")
 		return
 	}
@@ -319,4 +378,14 @@ func (a *App) oauthLoginRequest(id string) string {
 		return id
 	}
 	return ""
+}
+
+// Do not log a raw redirect URI, state, verifier, or query. The full redirect
+// fingerprint is sufficient to correlate registration and authorization.
+func oauthAuthorizationLog(w http.ResponseWriter, v oauthRequest, reason string) {
+	client := ""
+	if len(v.Client) == 64 && regexp.MustCompile("^[a-f0-9]{64}$").MatchString(v.Client) {
+		client = v.Client
+	}
+	slog.Warn("OAuth authorization rejected", "request_id", w.Header().Get("X-Request-ID"), "client_id", client, "redirect_fingerprint", hash(v.Redirect), "reason", reason)
 }
