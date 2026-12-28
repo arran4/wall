@@ -1,2 +1,26 @@
-<section class="panel auth"><h1>Authorize {{.OAuth.Name}}</h1><p>Client callback: <code>{{.OAuth.Redirect}}</code></p><p>Allow access to cards that have at least one selected access tag. This does not grant owner permissions or access to other agents' private notes.</p>{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
-<form method="post" action="/oauth/consent"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request" value="{{.OAuth.ID}}"><fieldset><legend>Choose exact access tags (none selected by default)</legend>{{range .OAuthTags}}<label><input type="checkbox" name="tag" value="{{.}}"> {{.}}</label>{{else}}<p>No access tags exist. Create a tagged card before authorizing a client.</p>{{end}}</fieldset><p>Read scoped cards and their visible discussions.</p>{{if eq .OAuth.Scope "wall:read wall:write"}}<label><input type="checkbox" name="write" value="1"> Also allow creating/updating scoped cards, writing posts and recording observations.</label>{{end}}<button name="decision" value="allow">Authorize selected access</button><button name="decision" value="deny">Deny</button></form><p>Revoke this connection at any time under Agents.</p></section>
+<section class="panel auth">
+<h1>Authorize {{.OAuth.DisplayName}}</h1>
+{{if ne .OAuth.Name .OAuth.DisplayName}}<p>Registered client name: {{.OAuth.Name}}</p>{{end}}
+<p>Client callback: <code>{{.OAuth.Redirect}}</code></p>
+<p>Allow access to cards that have at least one selected access tag. This does not grant owner permissions or access to other agents' private notes.</p>
+{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
+<form method="post" action="/oauth/consent">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request" value="{{.OAuth.ID}}">
+<fieldset><legend>Choose exact access tags{{if eq (len .OAuthTags) 1}} (one available, selected){{else if .OAuthTags}} (none selected by default){{end}}</legend>
+{{range .OAuthTags}}<label><input type="checkbox" name="tag" value="{{.}}"{{if eq (len $.OAuthTags) 1}} checked{{end}}> {{.}}</label>
+{{else}}<p>No access tags exist. Create a new one below to authorize only that empty scope.</p>{{end}}
+</fieldset>
+<p>Read scoped cards and their visible discussions.</p>
+{{if eq .OAuth.Scope "wall:read wall:write"}}<label><input type="checkbox" name="write" value="1"> Also allow creating/updating scoped cards, writing posts and recording observations.</label>{{end}}
+<button name="decision" value="allow"{{if not .OAuthTags}} disabled{{end}}>Authorize selected access</button><button name="decision" value="deny">Deny</button>
+</form>
+<form method="post" action="/oauth/consent">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request" value="{{.OAuth.ID}}">
+<fieldset><legend>Create a new access tag</legend>
+<p>Authorize only a new, unused tag. The client cannot see any existing cards until the owner adds this tag to a card. Existing selections above are not included.</p>
+<label>New access tag<input name="new_tag" maxlength="96" required placeholder="agent:gemini"></label>
+</fieldset>
+<p>Read scoped cards and their visible discussions.</p>
+{{if eq .OAuth.Scope "wall:read wall:write"}}<label><input type="checkbox" name="write" value="1"> Also allow scoped writes.</label>{{end}}
+<button name="decision" value="allow_new">Create tag and authorize</button>
+</form><p>Revoke this connection at any time under Agents.</p></section>

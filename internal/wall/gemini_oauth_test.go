@@ -2,6 +2,7 @@ package wall
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -29,15 +30,18 @@ func (b *lockedLogBuffer) String() string {
 }
 
 func TestGeminiOAuthLinkingAndRedaction(t *testing.T) {
+	for _, method := range []string{"client_secret_post", "client_secret_basic", "default"} {
+		t.Run(method, func(t *testing.T) { testGeminiOAuthLinking(t, method) })
+	}
+}
+
+func testGeminiOAuthLinking(t *testing.T, method string) {
 	s, _ := newStore(t)
 	if e := s.Bootstrap("synthetic-password"); e != nil {
 		t.Fatal(e)
 	}
 	token, session, e := s.Login("synthetic-password")
 	if e != nil {
-		t.Fatal(e)
-	}
-	if _, e = s.Put(owner, Put{Title: "Synthetic", Tags: []string{"pilot:yes"}}); e != nil {
 		t.Fatal(e)
 	}
 	a, e := NewApp(s, Config{BaseURL: "https://example.test", CookieSecure: true})
@@ -49,6 +53,7 @@ func TestGeminiOAuthLinkingAndRedaction(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
 	defer slog.SetDefault(previous)
 	h := a.Handler()
+	var authorization string
 	request := func(method, path, body, content string, ownerSession bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "https://example.test"+path, strings.NewReader(body))
 		if content != "" {
@@ -57,6 +62,9 @@ func TestGeminiOAuthLinkingAndRedaction(t *testing.T) {
 		if ownerSession {
 			r.AddCookie(&http.Cookie{Name: "wall_session", Value: token})
 			r.Header.Set("Origin", "https://example.test")
+		}
+		if authorization != "" {
+			r.Header.Set("Authorization", authorization)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
@@ -69,7 +77,11 @@ func TestGeminiOAuthLinkingAndRedaction(t *testing.T) {
 		}
 	}
 	register := func(uris []string) *httptest.ResponseRecorder {
-		raw, _ := json.Marshal(map[string]any{"client_name": "Synthetic Gemini", "redirect_uris": uris, "token_endpoint_auth_method": "client_secret_post", "scope": "mcp offline_access"})
+		metadata := map[string]any{"client_name": "Google", "redirect_uris": uris, "scope": "mcp offline_access"}
+		if method != "default" {
+			metadata["token_endpoint_auth_method"] = method
+		}
+		raw, _ := json.Marshal(metadata)
 		return request("POST", "/oauth/register", string(raw), "application/json", false)
 	}
 	w := register(redirects)
@@ -80,9 +92,14 @@ func TestGeminiOAuthLinkingAndRedaction(t *testing.T) {
 		Client    string   `json:"client_id"`
 		Secret    string   `json:"client_secret"`
 		Name      string   `json:"client_name"`
+		Method    string   `json:"token_endpoint_auth_method"`
 		Redirects []string `json:"redirect_uris"`
 	}
-	if e = json.Unmarshal(w.Body.Bytes(), &registration); e != nil || len(registration.Redirects) != 6 || registration.Name != "Synthetic Gemini" || len(registration.Secret) != 64 {
+	expectedMethod := method
+	if method == "default" {
+		expectedMethod = "client_secret_basic"
+	}
+	if e = json.Unmarshal(w.Body.Bytes(), &registration); e != nil || len(registration.Redirects) != 6 || registration.Name != "Google" || registration.Method != expectedMethod || len(registration.Secret) != 64 {
 		t.Fatal("invalid registration", e)
 	}
 	for _, invalid := range []string{"https://oauth-redirect.googleusercontent.com.evil.test/r/synthetic", "https://oauth-redirect.googleusercontent.com:443/r/synthetic", "https://oauth-redirect.googleusercontent.com/r/synthetic?secret=LEAK-ME", "https://oauth-redirect.googleusercontent.com/x/synthetic"} {
@@ -109,6 +126,28 @@ func TestGeminiOAuthLinkingAndRedaction(t *testing.T) {
 	form := func(path string, values url.Values, ownerSession bool) *httptest.ResponseRecorder {
 		return request("POST", path, values.Encode(), "application/x-www-form-urlencoded", ownerSession)
 	}
+	w = request("GET", next.String(), "", "", true)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Authorize Gemini") || !strings.Contains(w.Body.String(), "Registered client name: Google") || !strings.Contains(w.Body.String(), `value="allow" disabled`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	w = form("/oauth/consent", url.Values{"csrf": {session.CSRF}, "request": {id}, "decision": {"allow"}}, true)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "No access tags exist") {
+		t.Fatal("empty grant must not consume request or redirect", w.Code, w.Body)
+	}
+	if _, e = s.Put(owner, Put{Title: "Synthetic", Tags: []string{"pilot:yes"}}); e != nil {
+		t.Fatal(e)
+	}
+	w = request("GET", next.String(), "", "", true)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `name="tag" value="pilot:yes" checked`) || strings.Contains(w.Body.String(), `name="write" value="1" checked`) {
+		t.Fatal("sole tag default, write opt-in", w.Code, w.Body)
+	}
+	if _, e = s.Put(owner, Put{Title: "Other", Tags: []string{"pilot:no"}}); e != nil {
+		t.Fatal(e)
+	}
+	w = request("GET", next.String(), "", "", true)
+	if w.Code != 200 || strings.Contains(w.Body.String(), `name="tag" value="pilot:yes" checked`) {
+		t.Fatal("multiple tags must require choice", w.Code, w.Body)
+	}
 	w = form("/oauth/consent", url.Values{"csrf": {session.CSRF}, "request": {id}, "decision": {"allow"}, "tag": {"pilot:yes"}, "write": {"1"}}, true)
 	if w.Code != 303 {
 		t.Fatal(w.Code, w.Body)
@@ -123,6 +162,17 @@ func TestGeminiOAuthLinkingAndRedaction(t *testing.T) {
 		t.Fatal("bad client secret accepted", w.Code)
 	}
 	values.Set("client_secret", registration.Secret)
+	if expectedMethod == "client_secret_basic" {
+		if w = form("/oauth/token", values, false); w.Code != 400 {
+			t.Fatal("wrong transport accepted", w.Code)
+		}
+		authorization = "Basic " + base64.StdEncoding.EncodeToString([]byte(registration.Client+":"+registration.Secret))
+		if w = form("/oauth/token", values, false); w.Code != 400 {
+			t.Fatal("mixed header and body accepted", w.Code)
+		}
+		values.Del("client_id")
+		values.Del("client_secret")
+	}
 	w = form("/oauth/token", values, false)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
@@ -132,6 +182,10 @@ func TestGeminiOAuthLinkingAndRedaction(t *testing.T) {
 		t.Fatal(e)
 	}
 	refresh := url.Values{"grant_type": {"refresh_token"}, "client_id": {registration.Client}, "client_secret": {registration.Secret}, "refresh_token": {issued.Refresh}}
+	if expectedMethod == "client_secret_basic" {
+		refresh.Del("client_id")
+		refresh.Del("client_secret")
+	}
 	for i := 0; i < 2; i++ {
 		w = form("/oauth/token", refresh, false)
 		if w.Code != 200 {
@@ -146,7 +200,12 @@ func TestGeminiOAuthLinkingAndRedaction(t *testing.T) {
 		}
 		issued = rotated
 	}
-	if w = form("/oauth/revoke", url.Values{"client_id": {registration.Client}, "client_secret": {registration.Secret}, "token": {issued.Refresh}}, false); w.Code != 200 {
+	revocation := url.Values{"client_id": {registration.Client}, "client_secret": {registration.Secret}, "token": {issued.Refresh}}
+	if expectedMethod == "client_secret_basic" {
+		revocation.Del("client_id")
+		revocation.Del("client_secret")
+	}
+	if w = form("/oauth/revoke", revocation, false); w.Code != 200 {
 		t.Fatal(w.Code)
 	}
 	if _, _, e = a.authenticateMCP(issued.Access); e == nil {
@@ -159,5 +218,141 @@ func TestGeminiOAuthLinkingAndRedaction(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "redirect_not_registered") || !strings.Contains(logs.String(), "HTTP request") || !strings.Contains(logs.String(), "request_id") {
 		t.Fatal("missing diagnostics")
+	}
+}
+
+// A newly created access tag is an empty, durable grant scope, not a
+// placeholder card or implicit access to existing untagged discussions.
+func TestOAuthConsentCreatesEmptyAccessTag(t *testing.T) {
+	s, _ := newStore(t)
+	if e := s.Bootstrap("synthetic-password"); e != nil {
+		t.Fatal(e)
+	}
+	token, session, e := s.Login("synthetic-password")
+	if e != nil {
+		t.Fatal(e)
+	}
+	a, e := NewApp(s, Config{BaseURL: "https://example.test", CookieSecure: true})
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := a.Handler()
+	req := func(method, path string, data url.Values) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, a.cfg.BaseURL+path, strings.NewReader(data.Encode()))
+		r.AddCookie(&http.Cookie{Name: "wall_session", Value: token})
+		r.Header.Set("Origin", a.cfg.BaseURL)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	redirect := "https://oauth-redirect.googleusercontent.com/r/synthetic-empty"
+	cid, e := s.oauthRegister("Google", []string{redirect}, "gemini", "none", "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	verifier := strings.Repeat("v", 43)
+	authorize := func() (string, string) {
+		t.Helper()
+		q := url.Values{"client_id": {cid}, "redirect_uri": {redirect}, "response_type": {"code"}, "code_challenge": {pkce(verifier)}, "code_challenge_method": {"S256"}, "scope": {oauthRead}, "state": {"new-tag-state"}}
+		w := req("GET", "/oauth/authorize?"+q.Encode(), nil)
+		if w.Code != 303 {
+			t.Fatal(w.Code, w.Body)
+		}
+		u, e := url.Parse(w.Header().Get("Location"))
+		if e != nil || u.Query().Get("request") == "" {
+			t.Fatal(u, e)
+		}
+		return u.String(), u.Query().Get("request")
+	}
+	post := func(v url.Values) *httptest.ResponseRecorder {
+		v.Set("csrf", session.CSRF)
+		return req("POST", "/oauth/consent", v)
+	}
+	path, id := authorize()
+	w := req("GET", path, nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `name="new_tag"`) || !strings.Contains(w.Body.String(), `value="allow_new"`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	base := url.Values{"request": {id}, "decision": {"allow_new"}, "new_tag": {"agent:gemini"}}
+	// Cannot substitute a write grant or mix new and existing selections.
+	base.Set("write", "1")
+	if w = post(base); w.Code != 200 {
+		t.Fatal("scope escalation", w.Code, w.Body)
+	}
+	base.Del("write")
+	base.Set("tag", "other")
+	if w = post(base); w.Code != 200 {
+		t.Fatal("mixed grant", w.Code, w.Body)
+	}
+	base.Del("tag")
+	base.Set("new_tag", "defer:invalid")
+	if w = post(base); w.Code != 200 {
+		t.Fatal("invalid tag", w.Code, w.Body)
+	}
+	base.Set("new_tag", "agent:gemini")
+	w = post(base)
+	if w.Code != 303 {
+		t.Fatal(w.Code, w.Body)
+	}
+	cb, e := url.Parse(w.Header().Get("Location"))
+	if e != nil || cb.Query().Get("state") != "new-tag-state" || cb.Query().Get("code") == "" {
+		t.Fatal(cb, e)
+	}
+	tokens, e := s.exchangeOAuth(cb.Query().Get("code"), cid, redirect, verifier, a.resourceURL())
+	if e != nil || tokens.Scope != oauthRead {
+		t.Fatal(e, tokens.Scope)
+	}
+	p, write, e := a.authenticateMCP(tokens.Access)
+	if e != nil || write {
+		t.Fatal(e, "unexpected write")
+	}
+	tags, e := s.oauthTags()
+	if e != nil || len(tags) != 1 || tags[0] != "agent:gemini" {
+		t.Fatal(tags, e)
+	}
+	if _, e = s.Put(owner, Put{Title: "Untagged"}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Put(owner, Put{Title: "Unrelated", Tags: []string{"other"}}); e != nil {
+		t.Fatal(e)
+	}
+	page, e := s.List(p, Filter{Status: "all"})
+	if e != nil || len(page.Cards) != 0 {
+		t.Fatal(page, e)
+	}
+	_, id = authorize()
+	// Both standalone grant tags and real card tags collide with creation.
+	for _, tag := range []string{"agent:gemini", "other"} {
+		w = post(url.Values{"request": {id}, "decision": {"allow_new"}, "new_tag": {tag}})
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "unused access tag") {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	w = post(url.Values{"request": {id}, "decision": {"deny"}})
+	if w.Code != 303 || !strings.Contains(w.Header().Get("Location"), "access_denied") {
+		t.Fatal(w.Code, w.Body)
+	}
+	card, e := s.Put(owner, Put{Title: "Scoped later", Tags: []string{"agent:gemini"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	page, e = s.List(p, Filter{Status: "all"})
+	if e != nil || len(page.Cards) != 1 || page.Cards[0].ID != card.ID {
+		t.Fatal(page, e)
+	}
+	if e = s.revokeOAuth(tokens.Refresh, cid, a.resourceURL()); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e = a.authenticateMCP(tokens.Access); e == nil {
+		t.Fatal("revoked access remains")
+	}
+	var stored int
+	if e = s.db.QueryRow("SELECT count(*) FROM agent_tags WHERE agent_id=? AND tag=?", p.ID, "agent:gemini").Scan(&stored); e != nil || stored != 1 {
+		t.Fatal("durable tag scope missing after revocation", stored, e)
+	}
+	tags, e = s.oauthTags()
+	if e != nil || !contains(tags, "agent:gemini") {
+		t.Fatal("tag definition lost after revocation", tags, e)
 	}
 }

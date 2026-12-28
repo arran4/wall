@@ -53,7 +53,7 @@ func (a *App) resourceMetadata(w http.ResponseWriter, r *http.Request) {
 func (a *App) authorizationMetadata(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	b := a.cfg.BaseURL
-	oauthJSON(w, 200, map[string]any{"issuer": b, "authorization_endpoint": b + "/oauth/authorize", "token_endpoint": b + "/oauth/token", "registration_endpoint": b + "/oauth/register", "revocation_endpoint": b + "/oauth/revoke", "scopes_supported": []string{oauthRead, oauthWrite}, "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"}, "code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none", "client_secret_post"}, "revocation_endpoint_auth_methods_supported": []string{"none", "client_secret_post"}, "authorization_response_iss_parameter_supported": true})
+	oauthJSON(w, 200, map[string]any{"issuer": b, "authorization_endpoint": b + "/oauth/authorize", "token_endpoint": b + "/oauth/token", "registration_endpoint": b + "/oauth/register", "revocation_endpoint": b + "/oauth/revoke", "scopes_supported": []string{oauthRead, oauthWrite}, "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"}, "code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none", "client_secret_post", "client_secret_basic"}, "revocation_endpoint_auth_methods_supported": []string{"none", "client_secret_post", "client_secret_basic"}, "authorization_response_iss_parameter_supported": true})
 }
 func googleOAuthRedirect(raw string) bool {
 	u, e := url.Parse(raw)
@@ -97,7 +97,7 @@ func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.Name = strings.TrimSpace(c.Name)
-	if len(c.Name) > 65 || len(c.Redirects) == 0 || len(c.Redirects) > 8 || (c.AuthMethod != "" && c.AuthMethod != "none" && c.AuthMethod != "client_secret_post") {
+	if len(c.Name) > 65 || len(c.Redirects) == 0 || len(c.Redirects) > 8 || (c.AuthMethod != "" && c.AuthMethod != "none" && c.AuthMethod != "client_secret_post" && c.AuthMethod != "client_secret_basic") {
 		oauthError(w, 400, "invalid_client_metadata")
 		return
 	}
@@ -114,7 +114,8 @@ func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
 	if c.AuthMethod == "" {
 		c.AuthMethod = "none"
 		if provider == "gemini" {
-			c.AuthMethod = "client_secret_post"
+			// RFC 7591 defaults omitted client authentication to Basic.
+			c.AuthMethod = "client_secret_basic"
 		}
 	}
 	for _, u := range c.Redirects {
@@ -142,7 +143,7 @@ func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var secret, secretHash string
-	if c.AuthMethod == "client_secret_post" {
+	if c.AuthMethod == "client_secret_post" || c.AuthMethod == "client_secret_basic" {
 		var e error
 		secret, e = randomID(32)
 		if e != nil {
@@ -257,14 +258,19 @@ func (a *App) drawOAuthConsent(w http.ResponseWriter, r *http.Request, s Session
 	a.draw(w, r, pageData{Title: "Authorize client", View: "oauth", CSRF: s.CSRF, OAuth: v, OAuthTags: tags, Error: message})
 }
 func (a *App) consentOAuth(w http.ResponseWriter, r *http.Request, s Session) {
-	if r.FormValue("decision") != "allow" && r.FormValue("decision") != "deny" {
+	decision := r.FormValue("decision")
+	if decision != "allow" && decision != "allow_new" && decision != "deny" {
 		a.browserError(w, r, 400, "Choose authorize or deny.")
 		return
 	}
-	v, code, e := a.store.oauthConsent(r.FormValue("request"), r.PostForm["tag"], r.FormValue("write") == "1", r.FormValue("decision") == "deny")
+	v, code, e := a.store.oauthConsent(r.FormValue("request"), r.PostForm["tag"], r.FormValue("new_tag"), decision == "allow_new", r.FormValue("write") == "1", decision == "deny")
 	if e != nil {
 		if e == ErrInvalid && v.ID != "" {
-			a.drawOAuthConsent(w, r, s, v, "Choose at least one existing access tag and a valid permission.")
+			message := "Choose at least one existing access tag and a valid permission."
+			if decision == "allow_new" {
+				message = "Enter a valid, unused access tag and permission. To grant an existing tag, select it above instead."
+			}
+			a.drawOAuthConsent(w, r, s, v, message)
 			return
 		}
 		a.browserError(w, r, 400, "Authorization request expired or invalid.")
@@ -278,7 +284,7 @@ func (a *App) consentOAuth(w http.ResponseWriter, r *http.Request, s Session) {
 }
 func oauthForm(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	if e := r.ParseForm(); e != nil || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "" {
+	if e := r.ParseForm(); e != nil || r.URL.RawQuery != "" {
 		oauthError(w, 400, "invalid_request")
 		return false
 	}
@@ -294,14 +300,45 @@ func oauthForm(w http.ResponseWriter, r *http.Request) bool {
 	}
 	return true
 }
+
+// Accept only the client's registered transport. Mixed body and header
+// credentials are ambiguous and must never be accepted.
+func (a *App) oauthFormClient(r *http.Request) (client, provider, method string, e error) {
+	form := r.PostForm
+	client, secret := form.Get("client_id"), form.Get("client_secret")
+	method = "none"
+	if r.Header.Get("Authorization") != "" {
+		if len(r.Header.Values("Authorization")) != 1 || form.Has("client_id") || form.Has("client_secret") {
+			return "", "", "", ErrInvalid
+		}
+		var ok bool
+		client, secret, ok = r.BasicAuth()
+		if !ok {
+			return "", "", "", ErrInvalid
+		}
+		client, e = url.QueryUnescape(client)
+		if e != nil {
+			return "", "", "", ErrInvalid
+		}
+		secret, e = url.QueryUnescape(secret)
+		if e != nil {
+			return "", "", "", ErrInvalid
+		}
+		method = "client_secret_basic"
+	} else if form.Has("client_secret") {
+		method = "client_secret_post"
+	}
+	provider, e = a.store.oauthClientAuth(client, secret, method)
+	return
+}
+
 func (a *App) tokenOAuth(w http.ResponseWriter, r *http.Request) {
 	if !oauthForm(w, r) {
 		return
 	}
 	form := r.PostForm
-	client := form.Get("client_id")
 	resource := form.Get("resource")
-	provider, method, authErr := a.store.oauthClientAuth(client, form.Get("client_secret"))
+	client, provider, method, authErr := a.oauthFormClient(r)
 	if authErr != nil {
 		oauthError(w, 400, "invalid_client")
 		return
@@ -332,7 +369,7 @@ func (a *App) tokenOAuth(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		t, e = a.store.refreshOAuth(form.Get("refresh_token"), client, a.resourceURL(), requested, provider == "gemini" && method == "client_secret_post")
+		t, e = a.store.refreshOAuth(form.Get("refresh_token"), client, a.resourceURL(), requested, provider == "gemini" && method != "none")
 	default:
 		oauthError(w, 400, "unsupported_grant_type")
 		return
@@ -353,11 +390,12 @@ func (a *App) revokeOAuth(w http.ResponseWriter, r *http.Request) {
 	if !oauthForm(w, r) {
 		return
 	}
-	if _, _, e := a.store.oauthClientAuth(r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")); e != nil {
+	client, _, _, e := a.oauthFormClient(r)
+	if e != nil {
 		oauthError(w, 400, "invalid_client")
 		return
 	}
-	if e := a.store.revokeOAuth(r.PostForm.Get("token"), r.PostForm.Get("client_id"), a.resourceURL()); e != nil {
+	if e := a.store.revokeOAuth(r.PostForm.Get("token"), client, a.resourceURL()); e != nil {
 		oauthError(w, 500, "server_error")
 		return
 	}
