@@ -1,48 +1,550 @@
 package wall
-import("bytes";"crypto/subtle";"embed";"fmt";"html/template";"io";"io/fs";"log/slog";"net/http";"net/url";"strconv";"strings";"sync";"time";"golang.org/x/net/websocket")
+
+import (
+	"bytes"
+	"crypto/subtle"
+	"embed"
+	"fmt"
+	"golang.org/x/net/websocket"
+	"html/template"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
 //go:embed templates/*
 var assets embed.FS
-type Config struct{BaseURL string;CookieSecure bool;BootstrapToken string;Version string}
-type App struct{store *Store;cfg Config;tmpl *template.Template;mu sync.Mutex;clients map[chan string]bool;loginMu sync.Mutex;nextLogin time.Time}
-type pageData struct{Title,View,CSRF,Error,Token,BaseURL,Version,Search string;Cards []Card;Card Card;Posts []Post;NextAfter int64;Agents []Agent;HasOwner bool;NextOffset *int}
-func NewApp(s *Store,cfg Config,templateFS ...fs.FS)(*App,error){
- u,e:=url.Parse(cfg.BaseURL);if e!=nil||u.Host==""||(u.Scheme!="http"&&u.Scheme!="https")||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||(u.Path!=""&&u.Path!="/"){return nil,fmt.Errorf("WALL_BASE_URL must be an absolute HTTP(S) origin")};cfg.BaseURL=u.Scheme+"://"+u.Host;if cfg.Version==""{cfg.Version="dev"};if !s.HasOwner()&&len(cfg.BootstrapToken)<24{return nil,fmt.Errorf("owner not enrolled; set a bootstrap token of at least 24 characters")}
- views,e:=fs.Sub(assets,"templates");if e!=nil{return nil,e};if len(templateFS)>0{views=templateFS[0]};t,e:=template.New("wall").Funcs(template.FuncMap{"time":func(t int64)string{if t==0{return ""};return time.UnixMilli(t).UTC().Format("2006-01-02 15:04 UTC")},"date":func(t int64)string{if t==0{return ""};return time.UnixMilli(t).UTC().Format("2006-01-02")},"tags":func(ts []string)string{var out []string;for _,t:=range ts{if !strings.HasPrefix(t,"defer:"){out=append(out,t)}};return strings.Join(out,", ")}}).ParseFS(views,"*.gohtml");if e!=nil{return nil,e};return &App{store:s,cfg:cfg,tmpl:t,clients:map[chan string]bool{}},nil
+
+type Config struct {
+	BaseURL        string
+	CookieSecure   bool
+	BootstrapToken string
+	Version        string
 }
-func(a *App)Handler()http.Handler{
- m:=http.NewServeMux()
- m.HandleFunc("GET /healthz",func(w http.ResponseWriter,r *http.Request){if e:=a.store.db.PingContext(r.Context());e!=nil{http.Error(w,"unavailable",503);return};w.Header().Set("Content-Type","text/plain");fmt.Fprintln(w,"ok")})
- for _,name:=range []string{"wall.css","wall.js"}{name:=name;m.HandleFunc("GET /assets/"+name,func(w http.ResponseWriter,r *http.Request){b,_:=assets.ReadFile("templates/"+name);if strings.HasSuffix(name,"css"){w.Header().Set("Content-Type","text/css; charset=utf-8")}else{w.Header().Set("Content-Type","application/javascript; charset=utf-8")};w.Write(b)})}
- m.Handle("/mcp",a.mcpHandler());m.HandleFunc("GET /login",a.loginPage);m.HandleFunc("POST /login",a.login);m.HandleFunc("POST /bootstrap",a.bootstrap)
- m.HandleFunc("POST /logout",a.action(func(w http.ResponseWriter,r *http.Request,s Session){c,_:=r.Cookie("wall_session");if c!=nil{a.store.Logout(c.Value)};http.SetCookie(w,&http.Cookie{Name:"wall_session",Path:"/",MaxAge:-1,HttpOnly:true,Secure:a.cfg.CookieSecure,SameSite:http.SameSiteStrictMode});http.Redirect(w,r,"/login",303)}))
- m.HandleFunc("GET /{$}",a.view(a.list));m.HandleFunc("GET /cards/{id}",a.view(a.card));m.HandleFunc("GET /agents",a.view(a.agents))
- m.HandleFunc("POST /cards",a.action(a.newCard));m.HandleFunc("POST /cards/{id}/update",a.action(a.updateCard));m.HandleFunc("POST /cards/{id}/posts",a.action(a.post));m.HandleFunc("POST /cards/{id}/read",a.action(a.read));m.HandleFunc("POST /agents",a.action(a.newAgent));m.HandleFunc("POST /agents/{id}/revoke",a.action(a.revoke));m.HandleFunc("GET /images/{id}",a.image);m.HandleFunc("GET /ws",a.ws)
- return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("X-Frame-Options","DENY");w.Header().Set("Referrer-Policy","no-referrer");w.Header().Set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' "+strings.Replace(a.cfg.BaseURL,"http","ws",1)+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");w.Header().Set("Cache-Control","no-store");m.ServeHTTP(w,r)})
+type App struct {
+	store     *Store
+	cfg       Config
+	tmpl      *template.Template
+	mu        sync.Mutex
+	clients   map[chan string]bool
+	loginMu   sync.Mutex
+	nextLogin time.Time
 }
-func(a *App)session(r *http.Request)(Session,error){c,e:=r.Cookie("wall_session");if e!=nil{return Session{},e};return a.store.Session(c.Value)}
-func(a *App)sameOrigin(r *http.Request)bool{return r.Header.Get("Origin")==a.cfg.BaseURL}
-func(a *App)draw(w http.ResponseWriter,r *http.Request,d pageData){d.BaseURL=a.cfg.BaseURL;d.Version=a.cfg.Version;name:="page.gohtml";if r.Header.Get("X-Wall-Fragment")=="1"&&d.View!="login"&&d.Token==""{name="content.gohtml"};var buf bytes.Buffer;if e:=a.tmpl.ExecuteTemplate(&buf,name,d);e!=nil{slog.Error("render failed","error",e);http.Error(w,"unable to render",500);return};w.Header().Set("Content-Type","text/html; charset=utf-8");w.Write(buf.Bytes())}
-func(a *App)fail(w http.ResponseWriter,e error){code:=errorStatus(e);if code==500{slog.Error("request failed","error",e);http.Error(w,"internal error",500)}else{http.Error(w,e.Error(),code)}}
-func(a *App)view(next func(http.ResponseWriter,*http.Request,Session))http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){s,e:=a.session(r);if e!=nil{http.Redirect(w,r,"/login",303);return};next(w,r,s)}}
-func(a *App)action(next func(http.ResponseWriter,*http.Request,Session))http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){s,e:=a.session(r);if e!=nil{http.Error(w,"login required",401);return};if !a.sameOrigin(r){http.Error(w,"origin not allowed",403);return};r.Body=http.MaxBytesReader(w,r.Body,13<<20);if strings.HasPrefix(r.Header.Get("Content-Type"),"multipart/form-data"){e=r.ParseMultipartForm(13<<20);if r.MultipartForm!=nil{defer r.MultipartForm.RemoveAll()}}else{e=r.ParseForm()};if e!=nil{http.Error(w,"invalid form",400);return};if subtle.ConstantTimeCompare([]byte(r.FormValue("csrf")),[]byte(s.CSRF))!=1{http.Error(w,"invalid csrf",403);return};next(w,r,s)}}
-func(a *App)loginPage(w http.ResponseWriter,r *http.Request){if _,e:=a.session(r);e==nil{http.Redirect(w,r,"/",303);return};a.draw(w,r,pageData{Title:"Sign in",View:"login",HasOwner:a.store.HasOwner()})}
-func(a *App)cookie(w http.ResponseWriter,tok string){http.SetCookie(w,&http.Cookie{Name:"wall_session",Value:tok,Path:"/",HttpOnly:true,Secure:a.cfg.CookieSecure,SameSite:http.SameSiteStrictMode,MaxAge:int(sessionLifetime/time.Second)})}
-func(a *App)authForm(w http.ResponseWriter,r *http.Request)bool{if !a.sameOrigin(r){http.Error(w,"origin not allowed",403);return false};r.Body=http.MaxBytesReader(w,r.Body,2048);if e:=r.ParseForm();e!=nil{http.Error(w,"invalid form",400);return false};a.loginMu.Lock();defer a.loginMu.Unlock();now:=time.Now();if now.Before(a.nextLogin){http.Error(w,"try again shortly",429);return false};a.nextLogin=now.Add(time.Second);return true}
-func(a *App)bootstrap(w http.ResponseWriter,r *http.Request){if !a.authForm(w,r){return};if a.store.HasOwner()||subtle.ConstantTimeCompare([]byte(r.FormValue("token")),[]byte(a.cfg.BootstrapToken))!=1{http.Error(w,"invalid setup token or already enrolled",403);return};if e:=a.store.Bootstrap(r.FormValue("password"));e!=nil{a.fail(w,e);return};tok,_,e:=a.store.Login(r.FormValue("password"));if e!=nil{a.fail(w,e);return};a.cookie(w,tok);http.Redirect(w,r,"/",303)}
-func(a *App)login(w http.ResponseWriter,r *http.Request){if !a.authForm(w,r){return};tok,_,e:=a.store.Login(r.FormValue("password"));if e!=nil{w.WriteHeader(401);a.draw(w,r,pageData{Title:"Sign in",View:"login",Error:"Incorrect password",HasOwner:true});return};a.cookie(w,tok);http.Redirect(w,r,"/",303)}
-func(a *App)list(w http.ResponseWriter,r *http.Request,s Session){q:=r.URL.Query();v:=q.Get("view");if v==""{v="inbox"};off,_:=strconv.Atoi(q.Get("offset"));f:=Filter{Status:v,Search:q.Get("q"),Limit:50,Offset:off};if v=="deferred"{f.Status="all";f.Deferred=true};if v=="unread"{f.Status="all";f.Unread=true};x,e:=a.store.List(owner,f);if e!=nil{a.fail(w,e);return};a.draw(w,r,pageData{Title:"Wall",View:v,CSRF:s.CSRF,Cards:x.Cards,NextOffset:x.NextOffset,Search:f.Search})}
-func(a *App)card(w http.ResponseWriter,r *http.Request,s Session){after,_:=strconv.ParseInt(r.URL.Query().Get("after"),10,64);x,e:=a.store.Get(owner,r.PathValue("id"),after,100);if e!=nil{a.fail(w,e);return};a.draw(w,r,pageData{Title:x.Card.Title,View:"card",CSRF:s.CSRF,Card:x.Card,Posts:x.Posts,NextAfter:x.NextAfter})}
-func(a *App)agents(w http.ResponseWriter,r *http.Request,s Session){x,e:=a.store.Agents();if e!=nil{a.fail(w,e);return};a.draw(w,r,pageData{Title:"Agent access",View:"agents",CSRF:s.CSRF,Agents:x})}
-func splitTags(s string)[]string{if strings.TrimSpace(s)==""{return []string{}};return strings.Split(s,",")}
-func parseDefer(s string)(int64,error){if s==""{return 0,nil};v,e:=time.Parse("2006-01-02",s);if e!=nil{return 0,ErrInvalid};return v.UnixMilli(),nil}
-func(a *App)newCard(w http.ResponseWriter,r *http.Request,s Session){d,e:=parseDefer(r.FormValue("defer"));if e!=nil||len(r.FormValue("body"))>24000{a.fail(w,ErrInvalid);return};c,e:=a.store.Put(owner,Put{Title:r.FormValue("title"),Status:r.FormValue("status"),Link:r.FormValue("link"),Tags:splitTags(r.FormValue("tags")),Namespace:r.FormValue("namespace"),ExternalID:r.FormValue("external"),DeferUntil:d});if e!=nil{a.fail(w,e);return};if body:=strings.TrimSpace(r.FormValue("body"));body!=""{if _,e=a.store.Append(owner,c.ID,body,false,nil);e!=nil{a.fail(w,e);return}};a.changed(c.ID);http.Redirect(w,r,c.URL,303)}
-func(a *App)updateCard(w http.ResponseWriter,r *http.Request,s Session){t,status,link,tags:=r.FormValue("title"),r.FormValue("status"),r.FormValue("link"),splitTags(r.FormValue("tags"));d,e:=parseDefer(r.FormValue("defer"));if e!=nil{a.fail(w,e);return};c,e:=a.store.Update(owner,Update{ID:r.PathValue("id"),Title:&t,Status:&status,Link:&link,Tags:&tags,DeferUntil:&d});if e!=nil{a.fail(w,e);return};a.changed();http.Redirect(w,r,c.URL,303)}
-func(a *App)post(w http.ResponseWriter,r *http.Request,s Session){var imgs []ImageInput;if r.MultipartForm!=nil{files:=r.MultipartForm.File["image"];if len(files)>3{a.fail(w,ErrInvalid);return};for _,fh:=range files{if fh.Filename==""{continue};f,e:=fh.Open();if e!=nil{a.fail(w,e);return};b,e:=io.ReadAll(io.LimitReader(f,MaxImageBytes+1));f.Close();if e!=nil{a.fail(w,e);return};imgs=append(imgs,ImageInput{fh.Filename,b})}};id:=r.PathValue("id");if _,e:=a.store.Append(owner,id,r.FormValue("body"),false,imgs);e!=nil{a.fail(w,e);return};a.changed(id);http.Redirect(w,r,"/cards/"+id+"#reply",303)}
-func(a *App)read(w http.ResponseWriter,r *http.Request,s Session){id:=r.PathValue("id");if e:=a.store.MarkRead(owner,id,0);e!=nil{a.fail(w,e);return};a.changed(id);http.Redirect(w,r,"/cards/"+id,303)}
-func(a *App)newAgent(w http.ResponseWriter,r *http.Request,s Session){_,tok,e:=a.store.AddAgent(r.FormValue("name"),splitTags(r.FormValue("tags")));if e!=nil{a.fail(w,e);return};x,e:=a.store.Agents();if e!=nil{a.fail(w,e);return};a.draw(w,r,pageData{Title:"Agent access",View:"agents",CSRF:s.CSRF,Agents:x,Token:tok})}
-func(a *App)revoke(w http.ResponseWriter,r *http.Request,s Session){if e:=a.store.Revoke(r.PathValue("id"));e!=nil{a.fail(w,e);return};http.Redirect(w,r,"/agents",303)}
-func(a *App)image(w http.ResponseWriter,r *http.Request){p:=owner;if _,e:=a.session(r);e!=nil{tok,ok:=strings.CutPrefix(r.Header.Get("Authorization"),"Bearer ");if !ok{http.Error(w,"not found",404);return};p,e=a.store.Authenticate(tok);if e!=nil{http.Error(w,"not found",404);return}};im,b,e:=a.store.Image(p,r.PathValue("id"));if e!=nil{a.fail(w,e);return};w.Header().Set("Content-Type",im.MIME);w.Header().Set("Content-Disposition","inline");w.Write(b)}
-func(a *App)changed(id string){a.mu.Lock();defer a.mu.Unlock();for c:=range a.clients{select{case c<-id:default:select{case <-c:default:};select{case c<-"":default:}}}}
-func(a *App)ws(w http.ResponseWriter,r *http.Request){if _,e:=a.session(r);e!=nil||!a.sameOrigin(r){http.Error(w,"not authorized",403);return};server:=websocket.Server{Handshake:func(*websocket.Config,*http.Request)error{return nil},Handler:func(ws *websocket.Conn){ws.MaxPayloadBytes=1024;c:=make(chan string,32);a.mu.Lock();a.clients[c]=true;a.mu.Unlock();defer func(){a.mu.Lock();delete(a.clients,c);a.mu.Unlock();ws.Close()}();done:=make(chan struct{});go func(){defer close(done);var v string;for{ws.SetReadDeadline(time.Now().Add(65*time.Second));if e:=websocket.Message.Receive(ws,&v);e!=nil{return}}}();tick:=time.NewTicker(30*time.Second);defer tick.Stop();for{select{case id:=<-c:if _,e:=a.session(r);e!=nil{return};ws.SetWriteDeadline(time.Now().Add(5*time.Second));ids:=[]string{"wall-list","wall-card:"+id};if id==""{ids=[]string{"wall-content"}};if e:=websocket.JSON.Send(ws,map[string][]string{"ids":ids});e!=nil{return}
- case<-tick.C:if _,e:=a.session(r);e!=nil{return};ws.SetWriteDeadline(time.Now().Add(5*time.Second));if e:=websocket.Message.Send(ws,`{"ids":[]}`);e!=nil{return}
- case<-done:return}}}};server.ServeHTTP(w,r)}
+type pageData struct {
+	Title, View, CSRF, Error, Token, BaseURL, Version, Search string
+	Cards                                                     []Card
+	Card                                                      Card
+	Posts                                                     []Post
+	NextAfter                                                 int64
+	Agents                                                    []Agent
+	HasOwner                                                  bool
+	NextOffset                                                *int
+}
+
+func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
+	u, e := url.Parse(cfg.BaseURL)
+	if e != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return nil, fmt.Errorf("WALL_BASE_URL must be an absolute HTTP(S) origin")
+	}
+	cfg.BaseURL = u.Scheme + "://" + u.Host
+	if u.Scheme == "https" && !cfg.CookieSecure {
+		return nil, fmt.Errorf("HTTPS base URL requires secure session cookies")
+	}
+	if cfg.Version == "" {
+		cfg.Version = "dev"
+	}
+	if !s.HasOwner() && len(cfg.BootstrapToken) < 24 {
+		return nil, fmt.Errorf("owner not enrolled; set a bootstrap token of at least 24 characters")
+	}
+	views, e := fs.Sub(assets, "templates")
+	if e != nil {
+		return nil, e
+	}
+	if len(templateFS) > 0 {
+		views = templateFS[0]
+	}
+	t, e := template.New("wall").Funcs(template.FuncMap{"time": func(t int64) string {
+		if t == 0 {
+			return ""
+		}
+		return time.UnixMilli(t).UTC().Format("2006-01-02 15:04 UTC")
+	}, "date": func(t int64) string {
+		if t == 0 {
+			return ""
+		}
+		return time.UnixMilli(t).UTC().Format("2006-01-02")
+	}, "tags": func(ts []string) string {
+		var out []string
+		for _, t := range ts {
+			if !strings.HasPrefix(t, "defer:") {
+				out = append(out, t)
+			}
+		}
+		return strings.Join(out, ", ")
+	}}).ParseFS(views, "*.gohtml")
+	if e != nil {
+		return nil, e
+	}
+	return &App{store: s, cfg: cfg, tmpl: t, clients: map[chan string]bool{}}, nil
+}
+func (a *App) Handler() http.Handler {
+	m := http.NewServeMux()
+	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if e := a.store.db.PingContext(r.Context()); e != nil {
+			http.Error(w, "unavailable", 503)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprintln(w, "ok")
+	})
+	for _, name := range []string{"wall.css", "wall.js"} {
+		name := name
+		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
+			b, _ := assets.ReadFile("templates/" + name)
+			if strings.HasSuffix(name, "css") {
+				w.Header().Set("Content-Type", "text/css; charset=utf-8")
+			} else {
+				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+			}
+			w.Write(b)
+		})
+	}
+	m.Handle("/mcp", a.mcpHandler())
+	m.HandleFunc("GET /login", a.loginPage)
+	m.HandleFunc("POST /login", a.login)
+	m.HandleFunc("POST /bootstrap", a.bootstrap)
+	m.HandleFunc("POST /logout", a.action(func(w http.ResponseWriter, r *http.Request, s Session) {
+		c, _ := r.Cookie("wall_session")
+		if c != nil {
+			a.store.Logout(c.Value)
+		}
+		http.SetCookie(w, &http.Cookie{Name: "wall_session", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteStrictMode})
+		http.Redirect(w, r, "/login", 303)
+	}))
+	m.HandleFunc("GET /{$}", a.view(a.list))
+	m.HandleFunc("GET /cards/{id}", a.view(a.card))
+	m.HandleFunc("GET /agents", a.view(a.agents))
+	m.HandleFunc("POST /cards", a.action(a.newCard))
+	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
+	m.HandleFunc("POST /cards/{id}/posts", a.action(a.post))
+	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
+	m.HandleFunc("POST /cards/{id}/done", a.action(a.done))
+	m.HandleFunc("POST /agents", a.action(a.newAgent))
+	m.HandleFunc("POST /agents/{id}/revoke", a.action(a.revoke))
+	m.HandleFunc("GET /images/{id}", a.image)
+	m.HandleFunc("GET /ws", a.ws)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' "+strings.Replace(a.cfg.BaseURL, "http", "ws", 1)+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		w.Header().Set("Cache-Control", "no-store")
+		m.ServeHTTP(w, r)
+	})
+}
+func (a *App) session(r *http.Request) (Session, error) {
+	c, e := r.Cookie("wall_session")
+	if e != nil {
+		return Session{}, e
+	}
+	return a.store.Session(c.Value)
+}
+func (a *App) sameOrigin(r *http.Request) bool { return r.Header.Get("Origin") == a.cfg.BaseURL }
+func (a *App) draw(w http.ResponseWriter, r *http.Request, d pageData) {
+	d.BaseURL = a.cfg.BaseURL
+	d.Version = a.cfg.Version
+	name := "page.gohtml"
+	if r.Header.Get("X-Wall-Fragment") == "1" && d.View != "login" && d.Token == "" {
+		name = "content.gohtml"
+	}
+	var buf bytes.Buffer
+	if e := a.tmpl.ExecuteTemplate(&buf, name, d); e != nil {
+		slog.Error("render failed", "error", e)
+		http.Error(w, "unable to render", 500)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(buf.Bytes())
+}
+func (a *App) fail(w http.ResponseWriter, e error) {
+	code := errorStatus(e)
+	if code == 500 {
+		slog.Error("request failed", "error", e)
+		http.Error(w, "internal error", 500)
+	} else {
+		http.Error(w, e.Error(), code)
+	}
+}
+func (a *App) view(next func(http.ResponseWriter, *http.Request, Session)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s, e := a.session(r)
+		if e != nil {
+			http.Redirect(w, r, "/login", 303)
+			return
+		}
+		next(w, r, s)
+	}
+}
+func (a *App) action(next func(http.ResponseWriter, *http.Request, Session)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s, e := a.session(r)
+		if e != nil {
+			http.Error(w, "login required", 401)
+			return
+		}
+		if !a.sameOrigin(r) {
+			http.Error(w, "origin not allowed", 403)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 13<<20)
+		if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+			e = r.ParseMultipartForm(13 << 20)
+			if r.MultipartForm != nil {
+				defer r.MultipartForm.RemoveAll()
+			}
+		} else {
+			e = r.ParseForm()
+		}
+		if e != nil {
+			http.Error(w, "invalid form", 400)
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(r.FormValue("csrf")), []byte(s.CSRF)) != 1 {
+			http.Error(w, "invalid csrf", 403)
+			return
+		}
+		next(w, r, s)
+	}
+}
+func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
+	if _, e := a.session(r); e == nil {
+		http.Redirect(w, r, "/", 303)
+		return
+	}
+	a.draw(w, r, pageData{Title: "Sign in", View: "login", HasOwner: a.store.HasOwner()})
+}
+func (a *App) cookie(w http.ResponseWriter, tok string) {
+	http.SetCookie(w, &http.Cookie{Name: "wall_session", Value: tok, Path: "/", HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime / time.Second)})
+}
+func (a *App) authForm(w http.ResponseWriter, r *http.Request) bool {
+	if !a.sameOrigin(r) {
+		http.Error(w, "origin not allowed", 403)
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2048)
+	if e := r.ParseForm(); e != nil {
+		http.Error(w, "invalid form", 400)
+		return false
+	}
+	a.loginMu.Lock()
+	defer a.loginMu.Unlock()
+	now := time.Now()
+	if now.Before(a.nextLogin) {
+		http.Error(w, "try again shortly", 429)
+		return false
+	}
+	a.nextLogin = now.Add(time.Second)
+	return true
+}
+func (a *App) bootstrap(w http.ResponseWriter, r *http.Request) {
+	if !a.authForm(w, r) {
+		return
+	}
+	if a.store.HasOwner() || subtle.ConstantTimeCompare([]byte(r.FormValue("token")), []byte(a.cfg.BootstrapToken)) != 1 {
+		http.Error(w, "invalid setup token or already enrolled", 403)
+		return
+	}
+	if e := a.store.Bootstrap(r.FormValue("password")); e != nil {
+		a.fail(w, e)
+		return
+	}
+	tok, _, e := a.store.Login(r.FormValue("password"))
+	if e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.cookie(w, tok)
+	http.Redirect(w, r, "/", 303)
+}
+func (a *App) login(w http.ResponseWriter, r *http.Request) {
+	if !a.authForm(w, r) {
+		return
+	}
+	tok, _, e := a.store.Login(r.FormValue("password"))
+	if e != nil {
+		w.WriteHeader(401)
+		a.draw(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect password", HasOwner: true})
+		return
+	}
+	a.cookie(w, tok)
+	http.Redirect(w, r, "/", 303)
+}
+func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
+	q := r.URL.Query()
+	v := q.Get("view")
+	if v == "" {
+		v = "inbox"
+	}
+	off, _ := strconv.Atoi(q.Get("offset"))
+	f := Filter{Status: v, Search: q.Get("q"), Limit: 50, Offset: off}
+	if v == "deferred" {
+		f.Status = "all"
+		f.Deferred = true
+	}
+	if v == "unread" {
+		f.Status = "all"
+		f.Unread = true
+	}
+	x, e := a.store.List(owner, f)
+	if e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, NextOffset: x.NextOffset, Search: f.Search})
+}
+func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
+	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	x, e := a.store.Get(owner, r.PathValue("id"), after, 100)
+	if e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter})
+}
+func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
+	x, e := a.store.Agents()
+	if e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x})
+}
+func splitTags(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return []string{}
+	}
+	return strings.Split(s, ",")
+}
+func parseDefer(s string) (int64, error) {
+	if s == "" {
+		return 0, nil
+	}
+	v, e := time.Parse("2006-01-02", s)
+	if e != nil {
+		return 0, ErrInvalid
+	}
+	return v.UnixMilli(), nil
+}
+func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
+	d, e := parseDefer(r.FormValue("defer"))
+	if e != nil || len(r.FormValue("body")) > 24000 {
+		a.fail(w, ErrInvalid)
+		return
+	}
+	c, e := a.store.Put(owner, Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d})
+	if e != nil {
+		a.fail(w, e)
+		return
+	}
+	if body := strings.TrimSpace(r.FormValue("body")); body != "" {
+		if _, e = a.store.Append(owner, c.ID, body, false, nil); e != nil {
+			a.fail(w, e)
+			return
+		}
+	}
+	a.changed(c.ID)
+	http.Redirect(w, r, c.URL, 303)
+}
+func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
+	t, status, link, tags := r.FormValue("title"), r.FormValue("status"), r.FormValue("link"), splitTags(r.FormValue("tags"))
+	d, e := parseDefer(r.FormValue("defer"))
+	if e != nil {
+		a.fail(w, e)
+		return
+	}
+	c, e := a.store.Update(owner, Update{ID: r.PathValue("id"), Title: &t, Status: &status, Link: &link, Tags: &tags, DeferUntil: &d})
+	if e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.changed(c.ID)
+	http.Redirect(w, r, c.URL, 303)
+}
+func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
+	var imgs []ImageInput
+	if r.MultipartForm != nil {
+		files := r.MultipartForm.File["image"]
+		if len(files) > 3 {
+			a.fail(w, ErrInvalid)
+			return
+		}
+		for _, fh := range files {
+			if fh.Filename == "" {
+				continue
+			}
+			f, e := fh.Open()
+			if e != nil {
+				a.fail(w, e)
+				return
+			}
+			b, e := io.ReadAll(io.LimitReader(f, MaxImageBytes+1))
+			f.Close()
+			if e != nil {
+				a.fail(w, e)
+				return
+			}
+			imgs = append(imgs, ImageInput{fh.Filename, b})
+		}
+	}
+	id := r.PathValue("id")
+	if _, e := a.store.Append(owner, id, r.FormValue("body"), false, imgs); e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.changed(id)
+	http.Redirect(w, r, "/cards/"+id+"#reply", 303)
+}
+func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
+	id := r.PathValue("id")
+	if e := a.store.MarkRead(owner, id, 0); e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.changed(id)
+	http.Redirect(w, r, "/cards/"+id, 303)
+}
+func (a *App) done(w http.ResponseWriter, r *http.Request, s Session) {
+	id := r.PathValue("id")
+	v := "done"
+	if r.FormValue("reopen") == "1" {
+		v = "inbox"
+	}
+	c, e := a.store.Update(owner, Update{ID: id, Status: &v})
+	if e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.changed(id)
+	http.Redirect(w, r, c.URL, 303)
+}
+func (a *App) newAgent(w http.ResponseWriter, r *http.Request, s Session) {
+	_, tok, e := a.store.AddAgent(r.FormValue("name"), splitTags(r.FormValue("tags")))
+	if e != nil {
+		a.fail(w, e)
+		return
+	}
+	x, e := a.store.Agents()
+	if e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x, Token: tok})
+}
+func (a *App) revoke(w http.ResponseWriter, r *http.Request, s Session) {
+	if e := a.store.Revoke(r.PathValue("id")); e != nil {
+		a.fail(w, e)
+		return
+	}
+	http.Redirect(w, r, "/agents", 303)
+}
+func (a *App) image(w http.ResponseWriter, r *http.Request) {
+	p := owner
+	if _, e := a.session(r); e != nil {
+		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok {
+			http.Error(w, "not found", 404)
+			return
+		}
+		p, e = a.store.Authenticate(tok)
+		if e != nil {
+			http.Error(w, "not found", 404)
+			return
+		}
+	}
+	im, b, e := a.store.Image(p, r.PathValue("id"))
+	if e != nil {
+		a.fail(w, e)
+		return
+	}
+	w.Header().Set("Content-Type", im.MIME)
+	w.Header().Set("Content-Disposition", "inline")
+	w.Write(b)
+}
+func (a *App) changed(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for c := range a.clients {
+		select {
+		case c <- id:
+		default:
+			select {
+			case <-c:
+			default:
+			}
+			select {
+			case c <- "":
+			default:
+			}
+		}
+	}
+}
+func (a *App) ws(w http.ResponseWriter, r *http.Request) {
+	if _, e := a.session(r); e != nil || !a.sameOrigin(r) {
+		http.Error(w, "not authorized", 403)
+		return
+	}
+	server := websocket.Server{Handshake: func(*websocket.Config, *http.Request) error { return nil }, Handler: func(ws *websocket.Conn) {
+		ws.MaxPayloadBytes = 1024
+		c := make(chan string, 32)
+		a.mu.Lock()
+		a.clients[c] = true
+		a.mu.Unlock()
+		defer func() { a.mu.Lock(); delete(a.clients, c); a.mu.Unlock(); ws.Close() }()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			var v string
+			for {
+				ws.SetReadDeadline(time.Now().Add(65 * time.Second))
+				if e := websocket.Message.Receive(ws, &v); e != nil {
+					return
+				}
+			}
+		}()
+		tick := time.NewTicker(30 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case id := <-c:
+				if _, e := a.session(r); e != nil {
+					return
+				}
+				ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
+				ids := []string{"wall-list", "wall-card:" + id}
+				if id == "" {
+					ids = []string{"wall-content"}
+				}
+				if e := websocket.JSON.Send(ws, map[string][]string{"ids": ids}); e != nil {
+					return
+				}
+			case <-tick.C:
+				if _, e := a.session(r); e != nil {
+					return
+				}
+				ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
+				if e := websocket.Message.Send(ws, `{"ids":[]}`); e != nil {
+					return
+				}
+			case <-done:
+				return
+			}
+		}
+	}}
+	server.ServeHTTP(w, r)
+}

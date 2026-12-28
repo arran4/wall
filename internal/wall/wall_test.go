@@ -1,0 +1,268 @@
+package wall
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/net/websocket"
+	"image"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func newStore(t *testing.T) (*Store, *time.Time) {
+	t.Helper()
+	db, e := sql.Open("sqlite", ":memory:")
+	if e != nil {
+		t.Fatal(e)
+	}
+	now := time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC)
+	s, e := OpenStore(db, func() time.Time { return now })
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s, &now
+}
+func agent(t *testing.T, s *Store, name, tag string) (Principal, string) {
+	t.Helper()
+	_, tok, e := s.AddAgent(name, []string{tag})
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, e := s.Authenticate(tok)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return p, tok
+}
+func TestScopeAndWorkflow(t *testing.T) {
+	s, now := newStore(t)
+	alpha, token := agent(t, s, "alpha", "project:alpha")
+	beta, _ := agent(t, s, "beta", "project:beta")
+	c, e := s.Put(alpha, Put{Title: "Example", Namespace: "project:alpha", ExternalID: "issue:1", Tags: []string{"project:alpha"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	same, e := s.Put(alpha, Put{Title: "Changed", Namespace: "project:alpha", ExternalID: "issue:1", Tags: []string{"project:alpha"}})
+	if e != nil || same.ID != c.ID || same.Title != "Example" {
+		t.Fatalf("idempotence: %+v %v", same, e)
+	}
+	if _, e = s.Get(beta, c.ID, 0, 20); !errors.Is(e, ErrNotFound) {
+		t.Fatal("unscoped get", e)
+	}
+	tags := []string{"project:alpha", "project:beta"}
+	if _, e = s.Update(alpha, Update{ID: c.ID, Tags: &tags}); !errors.Is(e, ErrScope) {
+		t.Fatal("scope expansion", e)
+	}
+	if _, e = s.Update(owner, Update{ID: c.ID, Tags: &tags}); e != nil {
+		t.Fatal(e)
+	}
+	var img bytes.Buffer
+	if e = png.Encode(&img, image.NewRGBA(image.Rect(0, 0, 2, 2))); e != nil {
+		t.Fatal(e)
+	}
+	private, e := s.Append(alpha, c.ID, "Private draft", true, []ImageInput{{"test.png", img.Bytes()}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Append(owner, c.ID, "Owner reply", false, nil); e != nil {
+		t.Fatal(e)
+	}
+	x, e := s.Get(beta, c.ID, 0, 20)
+	if e != nil || len(x.Posts) != 1 || x.Posts[0].Body != "Owner reply" {
+		t.Fatalf("private post leaked: %+v %v", x, e)
+	}
+	p, e := s.List(beta, Filter{Status: "all", Search: "Private draft"})
+	if e != nil || len(p.Cards) != 0 {
+		t.Fatal("private search leaked", e)
+	}
+	if _, _, e = s.Image(beta, private.Images[0].ID); !errors.Is(e, ErrNotFound) {
+		t.Fatal("private image leaked", e)
+	}
+	_, b, e := s.Image(owner, private.Images[0].ID)
+	if e != nil || !bytes.Equal(b, img.Bytes()) {
+		t.Fatal("image roundtrip", e)
+	}
+	if e = s.MarkRead(alpha, c.ID, 0); e != nil {
+		t.Fatal(e)
+	}
+	x, e = s.Get(alpha, c.ID, 0, 20)
+	if e != nil || x.Card.Unread {
+		t.Fatal("mark read", e)
+	}
+	due := now.Add(time.Hour).UnixMilli()
+	if _, e = s.Update(alpha, Update{ID: c.ID, DeferUntil: &due}); e != nil {
+		t.Fatal(e)
+	}
+	p, e = s.List(alpha, Filter{})
+	if e != nil || len(p.Cards) != 0 {
+		t.Fatal("deferred inbox", e)
+	}
+	p, e = s.List(alpha, Filter{Deferred: true, Status: "all"})
+	if e != nil || len(p.Cards) != 1 {
+		t.Fatal("deferred view", e)
+	}
+	*now = now.Add(2 * time.Hour)
+	p, e = s.List(alpha, Filter{})
+	if e != nil || len(p.Cards) != 1 {
+		t.Fatal("due", e)
+	}
+	if e = s.Revoke(alpha.ID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Authenticate(token); !errors.Is(e, ErrScope) {
+		t.Fatal("revoked token", e)
+	}
+	if _, e = s.Get(alpha, c.ID, 0, 20); !errors.Is(e, ErrNotFound) {
+		t.Fatal("revoked scope", e)
+	}
+}
+
+type bearerTransport struct{ token string }
+
+func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.token)
+	return http.DefaultTransport.RoundTrip(r)
+}
+func TestHTTPMCPWebsocket(t *testing.T) {
+	s, _ := newStore(t)
+	server := httptest.NewUnstartedServer(nil)
+	base := "http://" + server.Listener.Addr().String()
+	app, e := NewApp(s, Config{BaseURL: base, BootstrapToken: "synthetic-bootstrap-value-12345", Version: "test"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	server.Config.Handler = app.Handler()
+	server.Start()
+	defer server.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	post := func(route string, v url.Values, origin string) *http.Response {
+		t.Helper()
+		req, e := http.NewRequest("POST", base+route, strings.NewReader(v.Encode()))
+		if e != nil {
+			t.Fatal(e)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", origin)
+		r, e := client.Do(req)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return r
+	}
+	r := post("/bootstrap", url.Values{"token": {"synthetic-bootstrap-value-12345"}, "password": {"synthetic-test-password"}}, base)
+	if r.StatusCode != 200 {
+		b, _ := io.ReadAll(r.Body)
+		t.Fatalf("bootstrap %d %s", r.StatusCode, b)
+	}
+	r.Body.Close()
+	u, _ := url.Parse(base)
+	cookies := jar.Cookies(u)
+	if len(cookies) != 1 {
+		t.Fatal("missing cookie")
+	}
+	session, e := s.Session(cookies[0].Value)
+	if e != nil {
+		t.Fatal(e)
+	}
+	r = post("/cards", url.Values{"title": {"Wrong"}, "csrf": {session.CSRF}}, "https://example.com")
+	r.Body.Close()
+	if r.StatusCode != 403 {
+		t.Fatal("origin accepted")
+	}
+	r = post("/cards", url.Values{"title": {"Wrong"}, "csrf": {"bad"}}, base)
+	r.Body.Close()
+	if r.StatusCode != 403 {
+		t.Fatal("csrf accepted")
+	}
+	cfg, e := websocket.NewConfig("ws"+strings.TrimPrefix(base, "http")+"/ws", base)
+	if e != nil {
+		t.Fatal(e)
+	}
+	cfg.Header.Set("Cookie", cookies[0].String())
+	ws, e := websocket.DialConfig(cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer ws.Close()
+	ws.SetDeadline(time.Now().Add(5 * time.Second))
+	r = post("/cards", url.Values{"title": {"Review example"}, "csrf": {session.CSRF}, "tags": {"project:alpha"}, "body": {"Owner note"}}, base)
+	if r.StatusCode != 200 {
+		b, _ := io.ReadAll(r.Body)
+		t.Fatalf("create %d %s", r.StatusCode, b)
+	}
+	r.Body.Close()
+	var event struct {
+		IDs []string `json:"ids"`
+	}
+	if e = websocket.JSON.Receive(ws, &event); e != nil {
+		t.Fatal(e)
+	}
+	if len(event.IDs) != 2 || event.IDs[0] != "wall-list" || !strings.HasPrefix(event.IDs[1], "wall-card:") {
+		t.Fatalf("unexpected event %+v", event)
+	}
+	_, token := agent(t, s, "alpha", "project:alpha")
+	mc := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	sess, e := mc.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: base + "/mcp", HTTPClient: &http.Client{Transport: bearerTransport{token}}, DisableStandaloneSSE: true}, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer sess.Close()
+	list, e := sess.ListTools(ctx, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var names []string
+	for _, v := range list.Tools {
+		names = append(names, v.Name)
+	}
+	want := []string{"wall_append_post", "wall_get_card", "wall_get_image", "wall_identity", "wall_list_cards", "wall_mark_read", "wall_update_card", "wall_upsert_card"}
+	if !reflect.DeepEqual(names, want) {
+		t.Fatalf("tool list %v", names)
+	}
+	result, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_list_cards", Arguments: map[string]any{}})
+	if e != nil || result.IsError {
+		t.Fatalf("MCP list: %+v %v", result, e)
+	}
+	b, e := json.Marshal(result.StructuredContent)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var page Page
+	if e = json.Unmarshal(b, &page); e != nil || len(page.Cards) != 1 || page.Cards[0].Title != "Review example" {
+		t.Fatalf("MCP result: %s %v", b, e)
+	}
+	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_append_post", Arguments: map[string]any{"id": page.Cards[0].ID, "body": "Agent reply"}})
+	if e != nil || result.IsError {
+		t.Fatalf("MCP post: %+v %v", result, e)
+	}
+	thread, e := s.Get(owner, page.Cards[0].ID, 0, 20)
+	if e != nil || len(thread.Posts) != 2 || thread.Posts[1].Body != "Agent reply" {
+		t.Fatal("MCP append verification", e)
+	}
+	req, _ := http.NewRequest("POST", base+"/mcp", strings.NewReader("{}"))
+	r, e = http.DefaultClient.Do(req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	r.Body.Close()
+	if r.StatusCode != 401 {
+		t.Fatal("unauthenticated MCP")
+	}
+}

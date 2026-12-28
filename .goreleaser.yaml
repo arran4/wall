@@ -1,0 +1,55 @@
+version: 2
+project_name: wall
+builds:
+  - id: wall
+    main: ./cmd/wall
+    binary: wall
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{.Tag}}
+archives:
+  - id: wall
+    ids:
+      - wall
+    formats:
+      - tar.gz
+    files:
+      - README.md
+      - docs/mcp.md
+checksum:
+  name_template: checksums.txt
+snapshot:
+  version_template: "{{ .Tag }}-next"
+dockers_v2:
+  - id: wall
+    ids:
+      - wall
+    dockerfile: Dockerfile
+    flags:
+      - --target=goreleaser
+      - --pull=true
+    images:
+      - ghcr.io/arran4/wall
+    tags:
+      - "{{ .Tag }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    labels:
+      org.opencontainers.image.title: "{{ .ProjectName }}"
+      org.opencontainers.image.description: "Self-hosted discussion and work queue"
+      org.opencontainers.image.source: "https://github.com/arran4/wall"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.version: "{{ .Version }}"
+release:
+  github:
+    owner: arran4
+    name: wall

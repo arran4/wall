@@ -1,0 +1,11 @@
+.git
+.github
+data
+dist
+wall
+*.sqlite
+*.sqlite-*
+.env
+.env.*
+secrets
+uploads

@@ -13,3 +13,4 @@ CREATE INDEX IF NOT EXISTS post_card ON posts(card_id,id);
 CREATE TABLE IF NOT EXISTS images (id TEXT PRIMARY KEY,post_id INTEGER NOT NULL REFERENCES posts(id),mime TEXT NOT NULL,name TEXT NOT NULL,data BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS reads (card_id TEXT NOT NULL REFERENCES cards(id),actor TEXT NOT NULL,last_post INTEGER NOT NULL,PRIMARY KEY(card_id,actor));
 PRAGMA user_version=1;
+

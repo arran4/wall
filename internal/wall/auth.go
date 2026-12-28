@@ -1,16 +1,190 @@
 package wall
-import("crypto/rand";"crypto/subtle";"database/sql";"errors";"strings";"time";"golang.org/x/crypto/argon2")
-const sessionLifetime=12*time.Hour
-type Session struct{CSRF string}
-type Agent struct{ID,Name string;Tags []string;Revoked bool}
-func passwordHash(pass string)([]byte,error){salt:=make([]byte,16);if _,e:=rand.Read(salt);e!=nil{return nil,e};return append(salt,argon2.IDKey([]byte(pass),salt,2,64*1024,2,32)...),nil}
-func verifyPassword(h []byte,pass string)bool{if len(h)!=48||len(pass)>256{return false};return subtle.ConstantTimeCompare(argon2.IDKey([]byte(pass),h[:16],2,64*1024,2,32),h[16:])==1}
-func(s *Store)HasOwner()bool{var n int;return s.db.QueryRow("SELECT COUNT(*) FROM owner").Scan(&n)==nil&&n==1}
-func(s *Store)Bootstrap(pass string)error{s.mu.Lock();defer s.mu.Unlock();if s.HasOwner()||len(pass)<12||len(pass)>256{return ErrInvalid};h,e:=passwordHash(pass);if e!=nil{return e};_,e=s.db.Exec("INSERT INTO owner VALUES(1,?)",h);return e}
-func(s *Store)Login(pass string)(string,Session,error){s.mu.Lock();defer s.mu.Unlock();var h []byte;if s.db.QueryRow("SELECT password FROM owner WHERE id=1").Scan(&h)!=nil||!verifyPassword(h,pass){return "",Session{},ErrInvalid};tok,e:=randomID(32);if e!=nil{return "",Session{},e};csrf,e:=randomID(32);if e!=nil{return "",Session{},e};_,e=s.db.Exec("DELETE FROM sessions WHERE expires<=?",s.stamp());if e!=nil{return "",Session{},e};_,e=s.db.Exec("INSERT INTO sessions VALUES(?,?,?)",hash(tok),csrf,s.now().Add(sessionLifetime).UnixMilli());return tok,Session{csrf},e}
-func(s *Store)Session(tok string)(Session,error){var v Session;if len(tok)!=64{return v,ErrInvalid};e:=s.db.QueryRow("SELECT csrf FROM sessions WHERE hash=? AND expires>?",hash(tok),s.stamp()).Scan(&v.CSRF);return v,e}
-func(s *Store)Logout(tok string){_,_=s.db.Exec("DELETE FROM sessions WHERE hash=?",hash(tok))}
-func(s *Store)AddAgent(name string,tags []string)(Agent,string,error){s.mu.Lock();defer s.mu.Unlock();var a Agent;name=strings.TrimSpace(name);if len(name)==0||len(name)>80{return a,"",ErrInvalid};ts,e:=tagsValid(tags);if e!=nil||len(ts)==0{return a,"",ErrInvalid};id,e:=randomID(16);if e!=nil{return a,"",e};tok,e:=randomID(32);if e!=nil{return a,"",e};tok="wall_"+tok;tx,e:=s.db.Begin();if e!=nil{return a,"",e};defer tx.Rollback();if _,e=tx.Exec("INSERT INTO agents(id,name,token_hash) VALUES(?,?,?)",id,name,hash(tok));e!=nil{return a,"",e};for _,t:=range ts{if _,e=tx.Exec("INSERT INTO agent_tags VALUES(?,?)",id,t);e!=nil{return a,"",e}};if e=tx.Commit();e!=nil{return a,"",e};return Agent{ID:id,Name:name,Tags:ts},tok,nil}
-func(s *Store)Agents()([]Agent,error){s.mu.Lock();defer s.mu.Unlock();rows,e:=s.db.Query("SELECT id,name,revoked FROM agents ORDER BY name,id");if e!=nil{return nil,e};out:=[]Agent{};for rows.Next(){var a Agent;if e=rows.Scan(&a.ID,&a.Name,&a.Revoked);e!=nil{rows.Close();return nil,e};out=append(out,a)};e=rows.Err();rows.Close();if e!=nil{return nil,e};for i:=range out{rows,e=s.db.Query("SELECT tag FROM agent_tags WHERE agent_id=? ORDER BY tag",out[i].ID);if e!=nil{return nil,e};for rows.Next(){var t string;if e=rows.Scan(&t);e!=nil{rows.Close();return nil,e};out[i].Tags=append(out[i].Tags,t)};e=rows.Err();rows.Close();if e!=nil{return nil,e}};return out,nil}
-func(s *Store)Revoke(id string)error{s.mu.Lock();defer s.mu.Unlock();r,e:=s.db.Exec("UPDATE agents SET revoked=1 WHERE id=?",id);if e!=nil{return e};n,e:=r.RowsAffected();if e!=nil{return e};if n!=1{return ErrNotFound};return nil}
-func(s *Store)Authenticate(tok string)(Principal,error){var p Principal;if len(tok)!=69||!strings.HasPrefix(tok,"wall_"){return p,ErrScope};e:=s.db.QueryRow("SELECT id,name FROM agents WHERE token_hash=? AND revoked=0",hash(tok)).Scan(&p.ID,&p.Name);if errors.Is(e,sql.ErrNoRows){e=ErrScope};return p,e}
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"database/sql"
+	"errors"
+	"golang.org/x/crypto/argon2"
+	"strings"
+	"time"
+)
+
+const sessionLifetime = 12 * time.Hour
+
+type Session struct{ CSRF string }
+type Agent struct {
+	ID, Name string
+	Tags     []string
+	Revoked  bool
+}
+
+func passwordHash(pass string) ([]byte, error) {
+	salt := make([]byte, 16)
+	if _, e := rand.Read(salt); e != nil {
+		return nil, e
+	}
+	return append(salt, argon2.IDKey([]byte(pass), salt, 2, 64*1024, 2, 32)...), nil
+}
+func verifyPassword(h []byte, pass string) bool {
+	if len(h) != 48 || len(pass) > 256 {
+		return false
+	}
+	return subtle.ConstantTimeCompare(argon2.IDKey([]byte(pass), h[:16], 2, 64*1024, 2, 32), h[16:]) == 1
+}
+func (s *Store) HasOwner() bool {
+	var n int
+	return s.db.QueryRow("SELECT COUNT(*) FROM owner").Scan(&n) == nil && n == 1
+}
+func (s *Store) Bootstrap(pass string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.HasOwner() || len(pass) < 12 || len(pass) > 256 {
+		return ErrInvalid
+	}
+	h, e := passwordHash(pass)
+	if e != nil {
+		return e
+	}
+	_, e = s.db.Exec("INSERT INTO owner VALUES(1,?)", h)
+	return e
+}
+func (s *Store) Login(pass string) (string, Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var h []byte
+	if s.db.QueryRow("SELECT password FROM owner WHERE id=1").Scan(&h) != nil || !verifyPassword(h, pass) {
+		return "", Session{}, ErrInvalid
+	}
+	tok, e := randomID(32)
+	if e != nil {
+		return "", Session{}, e
+	}
+	csrf, e := randomID(32)
+	if e != nil {
+		return "", Session{}, e
+	}
+	_, e = s.db.Exec("DELETE FROM sessions WHERE expires<=?", s.stamp())
+	if e != nil {
+		return "", Session{}, e
+	}
+	_, e = s.db.Exec("INSERT INTO sessions VALUES(?,?,?)", hash(tok), csrf, s.now().Add(sessionLifetime).UnixMilli())
+	return tok, Session{csrf}, e
+}
+func (s *Store) Session(tok string) (Session, error) {
+	var v Session
+	if len(tok) != 64 {
+		return v, ErrInvalid
+	}
+	e := s.db.QueryRow("SELECT csrf FROM sessions WHERE hash=? AND expires>?", hash(tok), s.stamp()).Scan(&v.CSRF)
+	return v, e
+}
+func (s *Store) Logout(tok string) { _, _ = s.db.Exec("DELETE FROM sessions WHERE hash=?", hash(tok)) }
+func (s *Store) AddAgent(name string, tags []string) (Agent, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var a Agent
+	name = strings.TrimSpace(name)
+	if len(name) == 0 || len(name) > 80 {
+		return a, "", ErrInvalid
+	}
+	ts, e := tagsValid(tags)
+	if e != nil || len(ts) == 0 {
+		return a, "", ErrInvalid
+	}
+	id, e := randomID(16)
+	if e != nil {
+		return a, "", e
+	}
+	tok, e := randomID(32)
+	if e != nil {
+		return a, "", e
+	}
+	tok = "wall_" + tok
+	tx, e := s.db.Begin()
+	if e != nil {
+		return a, "", e
+	}
+	defer tx.Rollback()
+	if _, e = tx.Exec("INSERT INTO agents(id,name,token_hash) VALUES(?,?,?)", id, name, hash(tok)); e != nil {
+		return a, "", e
+	}
+	for _, t := range ts {
+		if _, e = tx.Exec("INSERT INTO agent_tags VALUES(?,?)", id, t); e != nil {
+			return a, "", e
+		}
+	}
+	if e = tx.Commit(); e != nil {
+		return a, "", e
+	}
+	return Agent{ID: id, Name: name, Tags: ts}, tok, nil
+}
+func (s *Store) Agents() ([]Agent, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, e := s.db.Query("SELECT id,name,revoked FROM agents ORDER BY name,id")
+	if e != nil {
+		return nil, e
+	}
+	out := []Agent{}
+	for rows.Next() {
+		var a Agent
+		if e = rows.Scan(&a.ID, &a.Name, &a.Revoked); e != nil {
+			rows.Close()
+			return nil, e
+		}
+		out = append(out, a)
+	}
+	e = rows.Err()
+	rows.Close()
+	if e != nil {
+		return nil, e
+	}
+	for i := range out {
+		rows, e = s.db.Query("SELECT tag FROM agent_tags WHERE agent_id=? ORDER BY tag", out[i].ID)
+		if e != nil {
+			return nil, e
+		}
+		for rows.Next() {
+			var t string
+			if e = rows.Scan(&t); e != nil {
+				rows.Close()
+				return nil, e
+			}
+			out[i].Tags = append(out[i].Tags, t)
+		}
+		e = rows.Err()
+		rows.Close()
+		if e != nil {
+			return nil, e
+		}
+	}
+	return out, nil
+}
+func (s *Store) Revoke(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, e := s.db.Exec("UPDATE agents SET revoked=1 WHERE id=?", id)
+	if e != nil {
+		return e
+	}
+	n, e := r.RowsAffected()
+	if e != nil {
+		return e
+	}
+	if n != 1 {
+		return ErrNotFound
+	}
+	return nil
+}
+func (s *Store) Authenticate(tok string) (Principal, error) {
+	var p Principal
+	if len(tok) != 69 || !strings.HasPrefix(tok, "wall_") {
+		return p, ErrScope
+	}
+	e := s.db.QueryRow("SELECT id,name FROM agents WHERE token_hash=? AND revoked=0", hash(tok)).Scan(&p.ID, &p.Name)
+	if errors.Is(e, sql.ErrNoRows) {
+		e = ErrScope
+	}
+	return p, e
+}

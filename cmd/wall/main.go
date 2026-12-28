@@ -1,6 +1,97 @@
 package main
-import("context";"database/sql";"errors";"flag";"fmt";"log/slog";"net/http";"os";"os/signal";"path/filepath";"strconv";"strings";"syscall";"time";"github.com/arran4/wall/internal/wall")
-var version="dev"
-func env(n,d string)string{if v,ok:=os.LookupEnv(n);ok{return v};return d}
-func run(args []string)error{if len(args)>0&&args[0]=="version"{fmt.Println(version);return nil};if len(args)>0&&args[0]=="serve"{args=args[1:]};fs:=flag.NewFlagSet("wall serve",flag.ContinueOnError);data:=fs.String("data-dir",env("WALL_DATA_DIR","./data"),"private SQLite data directory");listen:=fs.String("listen",env("WALL_LISTEN","127.0.0.1:8080"),"listen address");public:=fs.String("base-url",env("WALL_BASE_URL","http://127.0.0.1:8080"),"external origin");sd,e:=strconv.ParseBool(env("WALL_COOKIE_SECURE","false"));if e!=nil{return e};secure:=fs.Bool("cookie-secure",sd,"secure cookies");if e=fs.Parse(args);e!=nil{return e};if fs.NArg()!=0{return fmt.Errorf("unknown args")};if e=os.MkdirAll(*data,0700);e!=nil{return e};db,e:=sql.Open("sqlite",filepath.Join(*data,"wall.sqlite"));if e!=nil{return e};defer db.Close();store,e:=wall.OpenStore(db);if e!=nil{return e};if e=os.Chmod(filepath.Join(*data,"wall.sqlite"),0600);e!=nil{return e};tok:=strings.TrimSpace(os.Getenv("WALL_BOOTSTRAP_TOKEN"));if tok==""{if b,e:=os.ReadFile("/run/secrets/wall_bootstrap");e==nil{tok=strings.TrimSpace(string(b))}};app,e:=wall.NewApp(store,wall.Config{BaseURL:*public,CookieSecure:*secure,BootstrapToken:tok,Version:version});if e!=nil{return e};srv:=&http.Server{Addr:*listen,Handler:app.Handler(),ReadHeaderTimeout:5*time.Second,ReadTimeout:30*time.Second,WriteTimeout:45*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:32<<10};ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop();go func(){<-ctx.Done();c,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel();_=srv.Shutdown(c)}();slog.Info("Wall listening","address",*listen,"version",version);if e=srv.ListenAndServe();e!=nil&&!errors.Is(e,http.ErrServerClosed){return e};return nil}
-func main(){if e:=run(os.Args[1:]);e!=nil{slog.Error("Wall stopped","error",e);os.Exit(1)}}
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"flag"
+	"fmt"
+	"github.com/arran4/wall/internal/wall"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+var version = "dev"
+
+func env(n, d string) string {
+	if v, ok := os.LookupEnv(n); ok {
+		return v
+	}
+	return d
+}
+func run(args []string) error {
+	if len(args) > 0 && args[0] == "version" {
+		fmt.Println(version)
+		return nil
+	}
+	if len(args) > 0 && args[0] == "serve" {
+		args = args[1:]
+	}
+	fs := flag.NewFlagSet("wall serve", flag.ContinueOnError)
+	data := fs.String("data-dir", env("WALL_DATA_DIR", "./data"), "private SQLite data directory")
+	listen := fs.String("listen", env("WALL_LISTEN", "127.0.0.1:8080"), "listen address")
+	public := fs.String("base-url", env("WALL_BASE_URL", "http://127.0.0.1:8080"), "external origin")
+	sd, e := strconv.ParseBool(env("WALL_COOKIE_SECURE", "false"))
+	if e != nil {
+		return e
+	}
+	secure := fs.Bool("cookie-secure", sd, "secure cookies")
+	if e = fs.Parse(args); e != nil {
+		return e
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unknown args")
+	}
+	if e = os.MkdirAll(*data, 0700); e != nil {
+		return e
+	}
+	db, e := sql.Open("sqlite", filepath.Join(*data, "wall.sqlite"))
+	if e != nil {
+		return e
+	}
+	defer db.Close()
+	store, e := wall.OpenStore(db)
+	if e != nil {
+		return e
+	}
+	if e = os.Chmod(filepath.Join(*data, "wall.sqlite"), 0600); e != nil {
+		return e
+	}
+	tok := strings.TrimSpace(os.Getenv("WALL_BOOTSTRAP_TOKEN"))
+	if tok == "" {
+		if b, e := os.ReadFile("/run/secrets/wall_bootstrap"); e == nil {
+			tok = strings.TrimSpace(string(b))
+		}
+	}
+	app, e := wall.NewApp(store, wall.Config{BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version})
+	if e != nil {
+		return e
+	}
+	srv := &http.Server{Addr: *listen, Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(c)
+	}()
+	slog.Info("Wall listening", "address", *listen, "version", version)
+	if e = srv.ListenAndServe(); e != nil && !errors.Is(e, http.ErrServerClosed) {
+		return e
+	}
+	return nil
+}
+func main() {
+	if e := run(os.Args[1:]); e != nil {
+		slog.Error("Wall stopped", "error", e)
+		os.Exit(1)
+	}
+}
