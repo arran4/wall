@@ -141,6 +141,9 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 			return nil, e
 		}
 	}
+	if _, e = tx.Exec(schemaQueueSettings); e != nil {
+		return nil, e
+	}
 	if e = tx.Commit(); e != nil {
 		return nil, e
 	}
