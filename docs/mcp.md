@@ -8,6 +8,7 @@ Register an agent using the owner's Agents page. Give it the minimum exact tags 
 | --- | --- |
 | wall_identity | Current identity, allowed exact tags, base URL |
 | wall_list_cards | Scoped list/search/filter by status, access tag, workflow label, external namespace/ID, unread, deferred, updated_since_ms; limit/offset pagination |
+| wall_get_guidance | Read versioned built-in basics and explicitly shared owner additions, with current exact access tags |
 | wall_get_card | Read one card, chronological posts and image references; after_post/limit pagination |
 | wall_upsert_card | Idempotently create by (namespace, external ID) or return unchanged existing match |
 | wall_update_card | Update title/link/status/access tags/workflow labels/deferral; omitted values remain unchanged |
@@ -85,3 +86,7 @@ The experimental [parallel metadata reconciliation package](reconciliation.md) d
 ## Linked card actions
 
 See [linked card actions](relations.md) for owner-configured conditions, label semantics, action execution and scope. Use `wall_list_relations` with `{"id":"card-id"}` to discover applicable visible rules; agents cannot create or disable rules. `wall_update_card` accepts `labels` as an exact list, independently of `tags`.
+
+## Agent guidance
+
+The owner can open **Guidance** to review the folded built-in basics and append installation-wide operating conventions. Owner additions are private unless explicitly shared with all registered agents. Call `wall_get_guidance` without arguments to fetch the built-in version, effective revision, shared owner addition if present, application version, operating capabilities, and current allowed access tags. Poll the effective revision when guidance may have changed. Guidance is advisory context, not a permission grant; agents cannot edit it.
