@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/subtle"
 	"embed"
+	"errors"
 	"fmt"
 	"golang.org/x/net/websocket"
 	"html/template"
@@ -49,6 +50,7 @@ type pageData struct {
 	NextOffset                                                *int
 	Relations                                                 []RelationView
 	Guidance                                                  Guidance
+	ErrorStatus                                               int
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -157,6 +159,10 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' "+strings.Replace(a.cfg.BaseURL, "http", "ws", 1)+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		w.Header().Set("Cache-Control", "no-store")
+		if _, pattern := m.Handler(r); pattern == "" && !protocolPath(r.URL.Path) {
+			m.ServeHTTP(&browserRouteWriter{ResponseWriter: w, app: a, request: r}, r)
+			return
+		}
 		m.ServeHTTP(w, r)
 	})
 }
@@ -169,19 +175,25 @@ func (a *App) session(r *http.Request) (Session, error) {
 }
 func (a *App) sameOrigin(r *http.Request) bool { return r.Header.Get("Origin") == a.cfg.BaseURL }
 func (a *App) draw(w http.ResponseWriter, r *http.Request, d pageData) {
+	a.drawStatus(w, r, d, http.StatusOK)
+}
+func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, status int) {
 	d.BaseURL = a.cfg.BaseURL
 	d.Version = a.cfg.Version
 	name := "page.gohtml"
-	if r.Header.Get("X-Wall-Fragment") == "1" && d.View != "login" && d.Token == "" {
+	if r.Header.Get("X-Wall-Fragment") == "1" && status == http.StatusOK && d.View != "login" && d.Token == "" {
 		name = "content.gohtml"
 	}
 	var buf bytes.Buffer
 	if e := a.tmpl.ExecuteTemplate(&buf, name, d); e != nil {
 		slog.Error("render failed", "error", e)
-		http.Error(w, "unable to render", 500)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><title>Wall error</title><h1>500 · Internal Server Error</h1><p>Wall could not display this page.</p><p><a href=\"/\">Return to Wall</a></p><footer>Wall %s</footer></html>", template.HTMLEscapeString(a.cfg.Version))
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	w.Write(buf.Bytes())
 }
 func (a *App) fail(w http.ResponseWriter, e error) {
@@ -207,11 +219,11 @@ func (a *App) action(next func(http.ResponseWriter, *http.Request, Session)) htt
 	return func(w http.ResponseWriter, r *http.Request) {
 		s, e := a.session(r)
 		if e != nil {
-			http.Error(w, "login required", 401)
+			a.browserError(w, r, http.StatusUnauthorized, "Sign in again to continue.")
 			return
 		}
 		if !a.sameOrigin(r) {
-			http.Error(w, "origin not allowed", 403)
+			a.browserError(w, r, http.StatusForbidden, "Request origin is not allowed. Reload Wall from its configured address.")
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 13<<20)
@@ -224,11 +236,11 @@ func (a *App) action(next func(http.ResponseWriter, *http.Request, Session)) htt
 			e = r.ParseForm()
 		}
 		if e != nil {
-			http.Error(w, "invalid form", 400)
+			a.browserFormError(w, r, e)
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(r.FormValue("csrf")), []byte(s.CSRF)) != 1 {
-			http.Error(w, "invalid csrf", 403)
+			a.browserError(w, r, http.StatusForbidden, "Form security token is invalid. Reload before trying again.")
 			return
 		}
 		next(w, r, s)
@@ -246,19 +258,20 @@ func (a *App) cookie(w http.ResponseWriter, tok string) {
 }
 func (a *App) authForm(w http.ResponseWriter, r *http.Request) bool {
 	if !a.sameOrigin(r) {
-		http.Error(w, "origin not allowed", 403)
+		a.browserError(w, r, http.StatusForbidden, "Request origin is not allowed. Reload Wall from its configured address.")
 		return false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
 	if e := r.ParseForm(); e != nil {
-		http.Error(w, "invalid form", 400)
+		a.browserFormError(w, r, e)
 		return false
 	}
 	a.loginMu.Lock()
 	defer a.loginMu.Unlock()
 	now := time.Now()
 	if now.Before(a.nextLogin) {
-		http.Error(w, "try again shortly", 429)
+		w.Header().Set("Retry-After", "1")
+		a.browserError(w, r, http.StatusTooManyRequests, "")
 		return false
 	}
 	a.nextLogin = now.Add(time.Second)
@@ -269,16 +282,16 @@ func (a *App) bootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.store.HasOwner() || subtle.ConstantTimeCompare([]byte(r.FormValue("token")), []byte(a.cfg.BootstrapToken)) != 1 {
-		http.Error(w, "invalid setup token or already enrolled", 403)
+		a.browserError(w, r, http.StatusForbidden, "Setup token is invalid or setup is complete. Open the sign-in page.")
 		return
 	}
 	if e := a.store.Bootstrap(r.FormValue("password")); e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	tok, _, e := a.store.Login(r.FormValue("password"))
 	if e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	a.cookie(w, tok)
@@ -290,8 +303,11 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	}
 	tok, _, e := a.store.Login(r.FormValue("password"))
 	if e != nil {
-		w.WriteHeader(401)
-		a.draw(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect password", HasOwner: true})
+		if !errors.Is(e, ErrInvalid) {
+			a.browserFail(w, r, e)
+			return
+		}
+		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect password", HasOwner: true}, http.StatusUnauthorized)
 		return
 	}
 	a.cookie(w, tok)
@@ -315,7 +331,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	x, e := a.store.List(owner, f)
 	if e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, NextOffset: x.NextOffset, Search: f.Search})
@@ -324,12 +340,12 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	x, e := a.store.Get(owner, r.PathValue("id"), after, 100)
 	if e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	rules, e := a.store.ListRelations(owner, x.Card.ID)
 	if e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations})
@@ -337,7 +353,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	x, e := a.store.Agents()
 	if e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x})
@@ -361,17 +377,17 @@ func parseDefer(s string) (int64, error) {
 func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	d, e := parseDefer(r.FormValue("defer"))
 	if e != nil || len(r.FormValue("body")) > 24000 {
-		a.fail(w, ErrInvalid)
+		a.browserFail(w, r, ErrInvalid)
 		return
 	}
 	c, e := a.store.Put(owner, Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d})
 	if e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	if body := strings.TrimSpace(r.FormValue("body")); body != "" {
 		if _, e = a.store.Append(owner, c.ID, body, false, nil); e != nil {
-			a.fail(w, e)
+			a.browserFail(w, r, e)
 			return
 		}
 	}
@@ -387,17 +403,17 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	d, e := parseDefer(r.FormValue("defer"))
 	if e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	revision, e := strconv.ParseInt(r.FormValue("expected_revision"), 10, 64)
 	if e != nil || revision < 1 {
-		a.fail(w, fmt.Errorf("%w: missing revision; reload the card", ErrConflict))
+		a.browserFail(w, r, fmt.Errorf("%w: missing revision; reload the card", ErrConflict))
 		return
 	}
 	c, e := a.store.Update(owner, Update{ID: r.PathValue("id"), Title: &t, Status: &status, Link: &link, Tags: &tags, Labels: labels, DeferUntil: &d, ExpectedRevision: &revision})
 	if e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	a.changed("")
@@ -408,7 +424,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 	if r.MultipartForm != nil {
 		files := r.MultipartForm.File["image"]
 		if len(files) > 3 {
-			a.fail(w, ErrInvalid)
+			a.browserFail(w, r, ErrInvalid)
 			return
 		}
 		for _, fh := range files {
@@ -417,13 +433,13 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			}
 			f, e := fh.Open()
 			if e != nil {
-				a.fail(w, e)
+				a.browserFail(w, r, e)
 				return
 			}
 			b, e := io.ReadAll(io.LimitReader(f, MaxImageBytes+1))
 			f.Close()
 			if e != nil {
-				a.fail(w, e)
+				a.browserFail(w, r, e)
 				return
 			}
 			imgs = append(imgs, ImageInput{fh.Filename, b})
@@ -431,7 +447,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	id := r.PathValue("id")
 	if _, e := a.store.Append(owner, id, r.FormValue("body"), false, imgs); e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	a.changed(id)
@@ -440,7 +456,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
 	if e := a.store.MarkRead(owner, id, 0); e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	a.changed(id)
@@ -454,12 +470,12 @@ func (a *App) done(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	revision, e := strconv.ParseInt(r.FormValue("expected_revision"), 10, 64)
 	if e != nil || revision < 1 {
-		a.fail(w, fmt.Errorf("%w: missing revision; reload the card", ErrConflict))
+		a.browserFail(w, r, fmt.Errorf("%w: missing revision; reload the card", ErrConflict))
 		return
 	}
 	c, e := a.store.Update(owner, Update{ID: id, Status: &v, ExpectedRevision: &revision})
 	if e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	a.changed("")
@@ -468,19 +484,19 @@ func (a *App) done(w http.ResponseWriter, r *http.Request, s Session) {
 func (a *App) newAgent(w http.ResponseWriter, r *http.Request, s Session) {
 	_, tok, e := a.store.AddAgent(r.FormValue("name"), splitTags(r.FormValue("tags")))
 	if e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	x, e := a.store.Agents()
 	if e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x, Token: tok})
 }
 func (a *App) revoke(w http.ResponseWriter, r *http.Request, s Session) {
 	if e := a.store.Revoke(r.PathValue("id")); e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	http.Redirect(w, r, "/agents", 303)
@@ -586,11 +602,11 @@ func (a *App) postDone(w http.ResponseWriter, r *http.Request, s Session) {
 	postID, e := strconv.ParseInt(r.PathValue("post"), 10, 64)
 	v := r.FormValue("done")
 	if e != nil || postID <= 0 || (v != "1" && v != "0") {
-		a.fail(w, ErrInvalid)
+		a.browserFail(w, r, ErrInvalid)
 		return
 	}
 	if e = a.store.SetPostDone(owner, id, postID, v == "1"); e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	a.changed(id)
@@ -603,14 +619,14 @@ func (a *App) fork(w http.ResponseWriter, r *http.Request, s Session) {
 	if v := r.FormValue("post_id"); v != "" {
 		postID, e = strconv.ParseInt(v, 10, 64)
 		if e != nil || postID < 0 {
-			a.fail(w, ErrInvalid)
+			a.browserFail(w, r, ErrInvalid)
 			return
 		}
 	}
 	title := strings.TrimSpace(r.FormValue("title"))
 	c, e := a.store.Fork(owner, Fork{ID: id, PostID: postID, Title: title, RequestID: "web:" + hash(title)})
 	if e != nil {
-		a.fail(w, e)
+		a.browserFail(w, r, e)
 		return
 	}
 	a.changed(id)
