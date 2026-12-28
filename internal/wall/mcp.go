@@ -34,6 +34,11 @@ type readArgs struct {
 	ID      string `json:"id"`
 	Through int64  `json:"through_post,omitempty"`
 }
+type postDoneArgs struct {
+	ID     string `json:"id"`
+	PostID int64  `json:"post_id"`
+	Done   bool   `json:"done"`
+}
 type imageArgs struct {
 	ID string `json:"id"`
 }
@@ -60,6 +65,12 @@ func (a *App) mcpServer(p Principal) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "wall_get_card", Description: "Get scoped discussion and visible append-only posts; paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
 		x, e := a.store.Get(p, v.ID, v.After, v.Limit)
 		x.Card.URL = a.cfg.BaseURL + x.Card.URL
+		if x.Parent != nil {
+			x.Parent.URL = a.cfg.BaseURL + x.Parent.URL
+		}
+		for i := range x.Children {
+			x.Children[i].URL = a.cfg.BaseURL + x.Children[i].URL
+		}
 		for i := range x.Posts {
 			for j := range x.Posts[i].Images {
 				x.Posts[i].Images[j].URL = a.cfg.BaseURL + x.Posts[i].Images[j].URL
@@ -118,6 +129,25 @@ func (a *App) mcpServer(p Principal) *mcp.Server {
 		im, b, e := a.store.Image(p, v.ID)
 		im.URL = a.cfg.BaseURL + im.URL
 		return nil, imageResult{im, base64.StdEncoding.EncodeToString(b)}, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Name: "wall_set_post_done", Description: "Mark or reopen a visible comment by card ID and post ID. Changes shared resolution state, never comment content."}, func(_ context.Context, _ *mcp.CallToolRequest, v postDoneArgs) (*mcp.CallToolResult, map[string]bool, error) {
+		if v.PostID <= 0 {
+			return nil, nil, ErrInvalid
+		}
+		e := a.store.SetPostDone(p, v.ID, v.PostID, v.Done)
+		if e == nil {
+			a.changed(v.ID)
+		}
+		return nil, map[string]bool{"done": v.Done}, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Name: "wall_fork_card", Description: "Fork a visible card or public comment into an independent empty inbox discussion. Inherits source tags, never copies content or external link. Supply a stable request_id for retries."}, func(_ context.Context, _ *mcp.CallToolRequest, v Fork) (*mcp.CallToolResult, Card, error) {
+		x, e := a.store.Fork(p, v)
+		if e == nil {
+			x.URL = a.cfg.BaseURL + x.URL
+			a.changed(v.ID)
+			a.changed(x.ID)
+		}
+		return nil, x, safeError(e)
 	})
 	return srv
 }
