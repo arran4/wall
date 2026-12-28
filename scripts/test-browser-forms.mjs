@@ -99,11 +99,14 @@ try {
   await waitDOM("document.body.textContent.includes('Synthetic browser reply')", 'native thread reply rejected');
   console.log('Native card and thread forms passed');
 } finally {
+  if (socket?.readyState === WebSocket.OPEN) {
+    await Promise.race([send('Browser.close').catch(() => {}), delay(1500)]);
+  }
   socket?.close();
   for (const item of pending.values()) clearTimeout(item.timer);
   if(browser.exitCode===null && !launchError) {
     browser.kill();
     await Promise.race([new Promise(resolve=>browser.once('exit',resolve)),delay(3000)]);
   }
-  await rm(profile,{recursive:true,force:true});
+  await rm(profile,{recursive:true,force:true,maxRetries:10,retryDelay:100});
 }
