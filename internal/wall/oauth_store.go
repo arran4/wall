@@ -86,18 +86,27 @@ func (s *Store) oauthRegister(name string, redirects []string, provider, method,
 	}
 	return id, tx.Commit()
 }
-func (s *Store) oauthClientAuth(id, secret string) (string, string, error) {
+func (s *Store) oauthClientAuth(id, secret, suppliedMethod string) (string, error) {
 	var provider, method, digest string
-	if len(id) != 64 || s.db.QueryRow("SELECT provider,auth_method,secret_hash FROM oauth_clients WHERE id=?", id).Scan(&provider, &method, &digest) != nil {
-		return "", "", ErrInvalid
+	if len(id) != 64 || s.db.QueryRow("SELECT provider,auth_method,secret_hash FROM oauth_clients WHERE id=?", id).Scan(&provider, &method, &digest) != nil || suppliedMethod != method {
+		return "", ErrInvalid
 	}
 	if method == "none" && secret == "" {
-		return provider, method, nil
+		return provider, nil
 	}
-	if method == "client_secret_post" && len(secret) == 64 && subtle.ConstantTimeCompare([]byte(digest), []byte(hash(secret))) == 1 {
-		return provider, method, nil
+	if (method == "client_secret_post" || method == "client_secret_basic") && len(secret) == 64 && subtle.ConstantTimeCompare([]byte(digest), []byte(hash(secret))) == 1 {
+		return provider, nil
 	}
-	return "", "", ErrInvalid
+	return "", ErrInvalid
+}
+
+// The provider label comes from the already-validated callback, not an
+// arbitrary display name asserted during dynamic registration.
+func (v oauthRequest) DisplayName() string {
+	if googleOAuthRedirect(v.Redirect) && (strings.EqualFold(v.Name, "Google") || v.Name == "") {
+		return "Gemini"
+	}
+	return v.Name
 }
 func (s *Store) oauthClient(id, redirect string) (string, error) {
 	var name, raw string
@@ -210,7 +219,7 @@ func (s *Store) oauthConsent(id string, tags []string, write, deny bool) (oauthR
 	if e != nil {
 		return v, "", e
 	}
-	if _, e = tx.Exec("INSERT INTO agents(id,name,token_hash) VALUES(?,?,?)", agent, "OAuth: "+v.Name, hash(sentinel)); e != nil {
+	if _, e = tx.Exec("INSERT INTO agents(id,name,token_hash) VALUES(?,?,?)", agent, "OAuth: "+v.DisplayName(), hash(sentinel)); e != nil {
 		return v, "", e
 	}
 	for _, tag := range tags {
