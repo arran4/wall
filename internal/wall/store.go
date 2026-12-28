@@ -25,6 +25,9 @@ import (
 
 //go:embed schema.sql
 var schema string
+
+//go:embed schema-v2.sql
+var schemaV2 string
 var ErrNotFound = errors.New("card or attachment not found")
 var ErrInvalid = errors.New("invalid request")
 var ErrScope = errors.New("outside allowed scope")
@@ -52,7 +55,7 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if e := db.QueryRow("PRAGMA user_version").Scan(&v); e != nil {
 		return nil, e
 	}
-	if v > 1 {
+	if v > 2 {
 		return nil, fmt.Errorf("unsupported schema %d", v)
 	}
 	if _, e := db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"); e != nil {
@@ -63,8 +66,15 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 		return nil, e
 	}
 	defer tx.Rollback()
-	if _, e = tx.Exec(schema); e != nil {
-		return nil, e
+	if v == 0 {
+		if _, e = tx.Exec(schema); e != nil {
+			return nil, e
+		}
+	}
+	if v < 2 {
+		if _, e = tx.Exec(schemaV2); e != nil {
+			return nil, e
+		}
 	}
 	if e = tx.Commit(); e != nil {
 		return nil, e
@@ -103,6 +113,7 @@ type Post struct {
 	Body    string     `json:"body"`
 	Private bool       `json:"agent_note"`
 	Created int64      `json:"created_ms"`
+	Done    bool       `json:"done"`
 	Images  []ImageRef `json:"images"`
 }
 type ImageRef struct {
@@ -112,9 +123,11 @@ type ImageRef struct {
 	URL  string `json:"url"`
 }
 type Thread struct {
-	Card      Card   `json:"card"`
-	Posts     []Post `json:"posts"`
-	NextAfter int64  `json:"next_after,omitempty"`
+	Card      Card       `json:"card"`
+	Posts     []Post     `json:"posts"`
+	NextAfter int64      `json:"next_after,omitempty"`
+	Parent    *ForkLink  `json:"parent,omitempty"`
+	Children  []ForkLink `json:"children"`
 }
 type Filter struct {
 	Status     string `json:"status,omitempty"`
@@ -347,6 +360,10 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		return out, e
 	}
 	out.Card = c
+	out.Parent, out.Children, e = s.forkLinks(p, id)
+	if e != nil {
+		return out, e
+	}
 	out.Posts = []Post{}
 	if limit <= 0 {
 		limit = 100
@@ -354,13 +371,13 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	if limit > 200 || after < 0 {
 		return out, ErrInvalid
 	}
-	rows, e := s.db.Query("SELECT id,actor,author,body,private,created FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
+	rows, e := s.db.Query("SELECT id,actor,author,body,private,created,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id) FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
 	if e != nil {
 		return out, e
 	}
 	for rows.Next() {
 		var v Post
-		if e = rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created); e != nil {
+		if e = rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created, &v.Done); e != nil {
 			rows.Close()
 			return out, e
 		}
