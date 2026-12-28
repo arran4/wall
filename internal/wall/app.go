@@ -42,6 +42,8 @@ type pageData struct {
 	Card                                                      Card
 	Posts                                                     []Post
 	NextAfter                                                 int64
+	Parent                                                    *ForkLink
+	Children                                                  []ForkLink
 	Agents                                                    []Agent
 	HasOwner                                                  bool
 	NextOffset                                                *int
@@ -133,6 +135,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards", a.action(a.newCard))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
 	m.HandleFunc("POST /cards/{id}/posts", a.action(a.post))
+	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
+	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
 	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
 	m.HandleFunc("POST /cards/{id}/done", a.action(a.done))
 	m.HandleFunc("POST /agents", a.action(a.newAgent))
@@ -315,7 +319,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.fail(w, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter})
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	x, e := a.store.Agents()
@@ -547,4 +551,41 @@ func (a *App) ws(w http.ResponseWriter, r *http.Request) {
 		}
 	}}
 	server.ServeHTTP(w, r)
+}
+
+func (a *App) postDone(w http.ResponseWriter, r *http.Request, s Session) {
+	id := r.PathValue("id")
+	postID, e := strconv.ParseInt(r.PathValue("post"), 10, 64)
+	v := r.FormValue("done")
+	if e != nil || postID <= 0 || (v != "1" && v != "0") {
+		a.fail(w, ErrInvalid)
+		return
+	}
+	if e = a.store.SetPostDone(owner, id, postID, v == "1"); e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.changed(id)
+	http.Redirect(w, r, postURL(id, postID), http.StatusSeeOther)
+}
+func (a *App) fork(w http.ResponseWriter, r *http.Request, s Session) {
+	id := r.PathValue("id")
+	var postID int64
+	var e error
+	if v := r.FormValue("post_id"); v != "" {
+		postID, e = strconv.ParseInt(v, 10, 64)
+		if e != nil || postID < 0 {
+			a.fail(w, ErrInvalid)
+			return
+		}
+	}
+	title := strings.TrimSpace(r.FormValue("title"))
+	c, e := a.store.Fork(owner, Fork{ID: id, PostID: postID, Title: title, RequestID: "web:" + hash(title)})
+	if e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.changed(id)
+	a.changed(c.ID)
+	http.Redirect(w, r, c.URL, http.StatusSeeOther)
 }

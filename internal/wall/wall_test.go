@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/net/html"
 	"golang.org/x/net/websocket"
 	"image"
 	"image/png"
@@ -232,7 +234,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	for _, v := range list.Tools {
 		names = append(names, v.Name)
 	}
-	want := []string{"wall_append_post", "wall_get_card", "wall_get_image", "wall_identity", "wall_list_cards", "wall_mark_read", "wall_update_card", "wall_upsert_card"}
+	want := []string{"wall_append_post", "wall_fork_card", "wall_get_card", "wall_get_image", "wall_identity", "wall_list_cards", "wall_mark_read", "wall_set_post_done", "wall_update_card", "wall_upsert_card"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("tool list %v", names)
 	}
@@ -255,6 +257,90 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	thread, e := s.Get(owner, page.Cards[0].ID, 0, 20)
 	if e != nil || len(thread.Posts) != 2 || thread.Posts[1].Body != "Agent reply" {
 		t.Fatal("MCP append verification", e)
+	}
+
+	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_set_post_done", Arguments: map[string]any{"id": thread.Card.ID, "post_id": thread.Posts[0].ID, "done": true}})
+	if e != nil || result.IsError {
+		t.Fatalf("MCP done: %+v %v", result, e)
+	}
+	thread, e = s.Get(owner, thread.Card.ID, 0, 20)
+	if e != nil || !thread.Posts[0].Done {
+		t.Fatal("MCP did not mark comment done", e)
+	}
+	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_fork_card", Arguments: map[string]any{"id": thread.Card.ID, "title": "Follow-up", "post_id": thread.Posts[0].ID, "request_id": "test-fork"}})
+	if e != nil || result.IsError {
+		t.Fatalf("MCP fork: %+v %v", result, e)
+	}
+	b, e = json.Marshal(result.StructuredContent)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var child Card
+	if e = json.Unmarshal(b, &child); e != nil || child.Title != "Follow-up" {
+		t.Fatal("fork result", child, e)
+	}
+	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_get_card", Arguments: map[string]any{"id": child.ID}})
+	if e != nil || result.IsError {
+		t.Fatalf("MCP backlink: %+v %v", result, e)
+	}
+	b, e = json.Marshal(result.StructuredContent)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var childThread Thread
+	if e = json.Unmarshal(b, &childThread); e != nil || childThread.Parent == nil || childThread.Parent.URL != base+postURL(thread.Card.ID, thread.Posts[0].ID) {
+		t.Fatal("MCP source link", childThread, e)
+	}
+	r, e = client.Get(base + thread.Card.URL)
+	if e != nil {
+		t.Fatal(e)
+	}
+	doc, e := html.Parse(r.Body)
+	r.Body.Close()
+	if e != nil || r.StatusCode != 200 {
+		t.Fatal("card render", r.StatusCode, e)
+	}
+	var folded, backlink bool
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode {
+			attrs := map[string]string{}
+			for _, a := range n.Attr {
+				attrs[a.Key] = a.Val
+			}
+			if n.Data == "details" && attrs["id"] == fmt.Sprintf("post-%d", thread.Posts[0].ID) && attrs["class"] == "resolved-post" {
+				_, open := attrs["open"]
+				folded = !open
+			}
+			if n.Data == "a" && attrs["href"] == "/cards/"+child.ID {
+				backlink = true
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	if !folded || !backlink {
+		t.Fatal("card HTML lacks collapsed post or child backlink", folded, backlink)
+	}
+	r = post(fmt.Sprintf("/cards/%s/posts/%d/done", thread.Card.ID, thread.Posts[0].ID), url.Values{"csrf": {session.CSRF}, "done": {"0"}}, base)
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatal("HTTP reopen", r.StatusCode)
+	}
+	thread, e = s.Get(owner, thread.Card.ID, 0, 20)
+	if e != nil || thread.Posts[0].Done {
+		t.Fatal("HTTP reopen verification", e)
+	}
+	r = post("/cards/"+thread.Card.ID+"/fork", url.Values{"csrf": {session.CSRF}, "title": {"Another fork"}}, base)
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatal("HTTP fork", r.StatusCode)
+	}
+	thread, e = s.Get(owner, thread.Card.ID, 0, 20)
+	if e != nil || len(thread.Children) != 2 {
+		t.Fatal("HTTP fork verification", thread, e)
 	}
 	req, _ := http.NewRequest("POST", base+"/mcp", strings.NewReader("{}"))
 	r, e = http.DefaultClient.Do(req)
