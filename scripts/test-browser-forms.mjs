@@ -160,7 +160,7 @@ try {
   await delay(1100);
   await submit('/login',{password});
   await waitDOM("Boolean(document.querySelector('form[action=\"/oauth/consent\"]'))", 'OAuth consent missing');
-  await evaluate(`(() => {const form=document.querySelector('form[action="/oauth/consent"]');form.querySelector('input[name="tag"][value="pilot:browser"]').checked=true;form.querySelector('input[name="write"]').checked=true;form.requestSubmit(form.querySelector('button[value="allow"]'));return true;})()`).catch(error=>{if(!String(error).includes('context')&&!String(error).includes('target'))throw error;});
+  await evaluate(`(() => {const form=document.querySelector('form[action="/oauth/consent"]');form.querySelector('details').open=true;form.querySelector('input[name="access"][value="existing"]').checked=true;form.querySelector('input[name="tag"][value="pilot:browser"]').checked=true;form.querySelector('input[name="write"]').checked=true;form.requestSubmit(form.querySelector('button[value="authorize"]'));return true;})()`).catch(error=>{if(!String(error).includes('context')&&!String(error).includes('target'))throw error;});
   await waitFor(()=>callbackURL?.searchParams.get('code'),'native OAuth callback missing');
   assert.equal(callbackURL.searchParams.get('state'),'browser-state');
   assert.equal(callbackURL.searchParams.get('iss'),base);
