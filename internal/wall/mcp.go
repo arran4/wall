@@ -63,6 +63,10 @@ func (a *App) mcpServer(p Principal) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
+	mcp.AddTool(srv, &mcp.Tool{Name: "wall_list_changes", Description: "List scoped activity in durable cursor order; omit cursor for a baseline. Use next_cursor, has_more and resync_required; get referenced cards for current authorized content."}, func(_ context.Context, _ *mcp.CallToolRequest, v ChangeFilter) (*mcp.CallToolResult, ChangePage, error) {
+		x, e := a.store.ListChanges(p, v)
+		return nil, x, safeError(e)
+	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "wall_get_card", Description: "Get scoped discussion and visible append-only posts; paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
 		x, e := a.store.Get(p, v.ID, v.After, v.Limit)
 		x.Card.URL = a.cfg.BaseURL + x.Card.URL
