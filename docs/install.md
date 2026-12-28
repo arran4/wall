@@ -17,7 +17,7 @@ Open http://127.0.0.1:8080/login, enter the token from your local environment an
 - **Inbox** contains due and undeferred inbox cards. **Deferred** shows future-deferred cards; **Unread** highlights replies not yet marked read.
 - Open a discussion to see its chronological posts, reply with text or images, mark individual comments done (expand or reopen them at any time), mark read, set status, update tags or choose a deferral date.
 - Fork a discussion or specific comment into an independent inbox card, with backlinks to its original discussion. Normal forks inherit tags; owner forks of private notes start untagged. No original posts or attachments are copied.
-- Create an agent from **Agents**, assign exact tags, copy its token once, and configure your MCP client to send the token as an HTTP Authorization bearer header. Revocation stops access immediately.
+- For a hosted OAuth MCP client, enter the MCP URL and follow the owner consent screen; select exact existing access tags and optionally allow writes. Direct bearer clients can create an agent from **Agents** and privately copy its token once. Revocation stops access immediately. See [MCP integration](mcp.md).
 - Each card has its own stable URL under `/cards/{id}`. Linking a public external issue/repository is optional; the Wall discussion itself requires authentication.
 
 ## Docker

@@ -52,6 +52,9 @@ type pageData struct {
 	Guidance                                                  Guidance
 	ErrorStatus                                               int
 	Resources                                                 []ResourceView
+	OAuth                                                     oauthRequest
+	OAuthTags                                                 []string
+	OAuthLogin                                                string
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -123,6 +126,7 @@ func (a *App) Handler() http.Handler {
 		})
 	}
 	m.Handle("/mcp", a.mcpHandler())
+	a.oauthRoutes(m)
 	m.HandleFunc("GET /login", a.loginPage)
 	m.HandleFunc("POST /login", a.login)
 	m.HandleFunc("POST /bootstrap", a.bootstrap)
@@ -254,11 +258,16 @@ func (a *App) action(next func(http.ResponseWriter, *http.Request, Session)) htt
 	}
 }
 func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
+	oauth := a.oauthLoginRequest(r.URL.Query().Get("oauth"))
 	if _, e := a.session(r); e == nil {
+		if oauth != "" {
+			http.Redirect(w, r, "/oauth/consent?request="+oauth, 303)
+			return
+		}
 		http.Redirect(w, r, "/", 303)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Sign in", View: "login", HasOwner: a.store.HasOwner()})
+	a.draw(w, r, pageData{Title: "Sign in", View: "login", HasOwner: a.store.HasOwner(), OAuthLogin: oauth})
 }
 func (a *App) cookie(w http.ResponseWriter, tok string) {
 	http.SetCookie(w, &http.Cookie{Name: "wall_session", Value: tok, Path: "/", HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime / time.Second)})
@@ -314,10 +323,14 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 			a.browserFail(w, r, e)
 			return
 		}
-		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect password", HasOwner: true}, http.StatusUnauthorized)
+		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect password", HasOwner: true, OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth"))}, http.StatusUnauthorized)
 		return
 	}
 	a.cookie(w, tok)
+	if oauth := a.oauthLoginRequest(r.FormValue("oauth")); oauth != "" {
+		http.Redirect(w, r, "/oauth/consent?request="+oauth, 303)
+		return
+	}
 	http.Redirect(w, r, "/", 303)
 }
 func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
@@ -521,7 +534,7 @@ func (a *App) image(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "not found", 404)
 			return
 		}
-		p, e = a.store.Authenticate(tok)
+		p, _, e = a.authenticateMCP(tok)
 		if e != nil {
 			http.Error(w, "not found", 404)
 			return
