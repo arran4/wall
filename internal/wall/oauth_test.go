@@ -170,7 +170,11 @@ func TestOAuthProtocol(t *testing.T) {
 	refresh := func(token string) *httptest.ResponseRecorder {
 		return form("/oauth/token", url.Values{"grant_type": {"refresh_token"}, "client_id": {cid}, "refresh_token": {token}}, false)
 	}
-	w = refresh(tokens.Refresh)
+	w = form("/oauth/token", url.Values{"grant_type": {"refresh_token"}, "client_id": {cid}, "refresh_token": {tokens.Refresh}, "scope": {oauthScope}}, false)
+	if w.Code != 400 {
+		t.Fatal("scope expansion", w.Code)
+	}
+	w = form("/oauth/token", url.Values{"grant_type": {"refresh_token"}, "client_id": {cid}, "refresh_token": {tokens.Refresh}, "scope": {oauthRead}}, false)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}

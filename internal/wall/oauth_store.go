@@ -268,7 +268,7 @@ func (s *Store) exchangeOAuth(code, client, redirect, verifier, resource string)
 	}
 	return v, tx.Commit()
 }
-func (s *Store) refreshOAuth(token, client, resource string) (oauthTokens, error) {
+func (s *Store) refreshOAuth(token, client, resource, requested string) (oauthTokens, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, e := s.db.Begin()
@@ -291,6 +291,15 @@ func (s *Store) refreshOAuth(token, client, resource string) (oauthTokens, error
 			return oauthTokens{}, e
 		}
 		return oauthTokens{}, ErrInvalid
+	}
+	if requested != "" && requested != scope {
+		if requested != oauthRead || scope != oauthScope {
+			return oauthTokens{}, ErrScope
+		}
+		scope = requested
+		if _, e = tx.Exec("UPDATE oauth_grants SET scope=? WHERE id=?", scope, grant); e != nil {
+			return oauthTokens{}, e
+		}
 	}
 	if _, e = tx.Exec("UPDATE oauth_tokens SET used=1 WHERE grant_id=? AND (kind='access' OR hash=?)", grant, hash(token)); e != nil {
 		return oauthTokens{}, e

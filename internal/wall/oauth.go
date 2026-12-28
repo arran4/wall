@@ -265,17 +265,23 @@ func (a *App) tokenOAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Refresh keeps the original audience and scope; no expansion.
-		if form.Get("scope") != "" {
-			oauthError(w, 400, "invalid_scope")
-			return
+		requested := form.Get("scope")
+		if requested != "" {
+			requested, e = validScope(requested)
+			if e != nil {
+				oauthError(w, 400, "invalid_scope")
+				return
+			}
 		}
-		t, e = a.store.refreshOAuth(form.Get("refresh_token"), client, a.resourceURL())
+		t, e = a.store.refreshOAuth(form.Get("refresh_token"), client, a.resourceURL(), requested)
 	default:
 		oauthError(w, 400, "unsupported_grant_type")
 		return
 	}
 	if e != nil {
-		if errors.Is(e, ErrInvalid) {
+		if errors.Is(e, ErrScope) {
+			oauthError(w, 400, "invalid_scope")
+		} else if errors.Is(e, ErrInvalid) {
 			oauthError(w, 400, "invalid_grant")
 		} else {
 			oauthError(w, 500, "server_error")

@@ -105,7 +105,8 @@ try {
   // navigates the real consent form to the registered callback.
   let callbackURL;
   callback=createServer((req,res)=>{
-    callbackURL=new URL(req.url,'http://localhost');
+    const observed=new URL(req.url,'http://localhost');
+    if(observed.pathname==='/callback')callbackURL=observed;
     res.writeHead(200,{'Content-Type':'text/plain'});res.end('Synthetic callback');
   });
   await new Promise(resolve=>callback.listen(0,'127.0.0.1',resolve));
