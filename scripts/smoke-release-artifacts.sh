@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Test the built archives, not a fresh source build.
+cd "$(dirname "$0")/../dist"
+sha256sum -c checksums.txt
+shopt -s nullglob
+amd=(wall*linux*amd64.tar.gz)
+arm=(wall*linux*arm64.tar.gz)
+[[ "${#amd[@]}" == 1 && "${#arm[@]}" == 1 ]]
+scratch="$(mktemp -d)"
+pid=
+trap 'if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi; rm -rf -- "$scratch"' EXIT
+mkdir "$scratch/amd" "$scratch/arm"
+tar -xzf "${amd[0]}" -C "$scratch/amd"
+tar -xzf "${arm[0]}" -C "$scratch/arm"
+test -x "$scratch/amd/wall"
+test -x "$scratch/arm/wall"
+file "$scratch/arm/wall" | grep -q 'ARM aarch64'
+expected="$(jq -er '.tag | strings | select(length>0)' metadata.json)"
+[[ "$("$scratch/amd/wall" version)" == "$expected" ]]
+WALL_BOOTSTRAP_TOKEN=synthetic-ci-only-bootstrap-token "$scratch/amd/wall" serve \
+  -data-dir "$scratch/data" -listen 127.0.0.1:18089 -base-url http://127.0.0.1:18089 >"$scratch/server.log" 2>&1 &
+pid=$!
+for _ in $(seq 1 40); do
+  if curl -fsS http://127.0.0.1:18089/healthz | grep -qx ok; then
+    curl -fsS http://127.0.0.1:18089/login | grep -Fq "Wall $expected"
+    exit 0
+  fi
+  sleep 0.5
+done
+cat "$scratch/server.log"
+exit 1

@@ -1,14 +1,16 @@
 # Releases
 
 Ordinary pushes to main and pull requests validate the code and container;
-they never publish. Request a patch explicitly:
+they never publish. A monthly check verifies the same graph without publishing.
+Request a patch explicitly:
 
 ```sh
 gh workflow run ci.yml --ref main -f mode=release-patch
 ```
 
-The release job starts only after validation and a container smoke test. It
-checks the exact tested main commit, selects the next patch from the highest
+The publisher starts only after workflow, code, documentation, snapshot archive
+and container verification. It
+checks the exact tested main commit, selects the next patch with the shared `git-tag-inc` tool from the highest
 stable remote SemVer tag (first release: `v0.0.1`), requires the previous stable release and image to be complete (if present), verifies there is no
 collision, pushes the tag without force, and uses one GoReleaser publisher to
 produce the Linux archives, checksums and versioned GHCR image. Concurrent

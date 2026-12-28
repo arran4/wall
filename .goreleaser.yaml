@@ -23,7 +23,11 @@ archives:
       - tar.gz
     files:
       - README.md
+      - docs/install.md
+      - docs/message-formatting.md
       - docs/mcp.md
+      - docs/reconciliation.md
+      - docs/releases.md
 checksum:
   name_template: checksums.txt
 snapshot:

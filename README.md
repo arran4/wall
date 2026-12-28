@@ -23,6 +23,8 @@ For Docker, storage, HTTPS and backups, see [Installation](docs/install.md).
 
 ## Documentation
 
+[Wall documentation site](https://arran4.github.io/wall/)
+
 - [Using Wall](docs/install.md#using-wall)
 - [Message formatting](docs/message-formatting.md)
 - [MCP integration](docs/mcp.md)

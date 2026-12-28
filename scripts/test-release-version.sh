@@ -1,20 +1,36 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The Wall gate owns publication readiness; git-tag-inc owns version selection
+# and immutable tag preparation. Test the real CLI against a disposable remote.
 cd "$(dirname "$0")/.."
+root="$PWD"
+scratch="$(mktemp -d)"
+trap 'rm -rf -- "$scratch"' EXIT
+git init -q --bare "$scratch/remote.git"
+git init -q -b main "$scratch/work"
+cd "$scratch/work"
+git -c user.name=Fixture -c user.email=fixture@example.test commit --allow-empty -qm fixture
+git remote add origin "$scratch/remote.git"
+git push -q -u origin main
+sha="$(git rev-parse HEAD)"
 check() {
-  local expected="$1" input="$2" mode="${3:-next}" actual
-  actual="$(printf '%s' "$input" | bash scripts/release-version.sh "$mode")"
+  local expected="$1" actual
+  actual="$(git-tag-inc --remote origin --stable-base --print-version-only patch)"
   [[ "$actual" == "$expected" ]] || { printf 'Expected %s, got %s\n' "$expected" "$actual" >&2; exit 1; }
 }
-check v0.0.1 ''
-check v0.0.1 $'v0.1.0-rc.1\nnot-a-version\nv01.2.3\n'
-check v0.0.2 $'v0.0.1\n'
-check v1.10.3 $'v1.9.99\nv1.10.2\nv2.0.0-rc.1\nv1.8.0\n'
-check v4.0.1 $'v4.0.0\nv3.999.999'
-check v1.2.10 $'v1.2.9\nv1.2.8\nv1.2.09\n'
-check v1.2.9 $'v1.2.9\nv2.0.0-rc.1\n' latest
-check '' $'v2.0.0-rc.1\n' latest
-if printf '%s\n' v1.2.9999999999 | bash scripts/release-version.sh next >/dev/null 2>&1; then
-  echo "Unexpected acceptance of overflowing patch" >&2; exit 1
+check v0.0.1
+for tag in v1.9.99 v1.10.2 v2.0.0-rc.1; do git tag "$tag"; done
+git push -q origin --tags
+check v1.10.3
+latest="$(git ls-remote --tags --refs origin | cut -f2 | sed 's,^refs/tags/,,' | bash "$root/scripts/release-version.sh")"
+[[ "$latest" == v1.10.2 ]]
+actual="$(git-tag-inc --remote origin --branch main --commit "$sha" --tag v1.10.3 --push)"
+[[ "$actual" == v1.10.3 ]]
+[[ "$(git ls-remote origin refs/tags/v1.10.3 | cut -f1)" == "$sha" ]]
+git -c user.name=Fixture -c user.email=fixture@example.test commit --allow-empty -qm advance
+git push -q origin main
+if git-tag-inc --remote origin --branch main --commit "$sha" --tag v1.10.4 --push >/dev/null 2>&1; then
+  echo "Stale verified commit unexpectedly accepted" >&2; exit 1
 fi
-printf 'Release version cases passed\n'
+[[ -z "$(git ls-remote origin refs/tags/v1.10.4)" ]]
+printf 'Release version and exact tag lease cases passed\n'
