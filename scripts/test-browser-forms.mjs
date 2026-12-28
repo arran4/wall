@@ -123,6 +123,13 @@ try {
   assert.equal(await evaluate("document.querySelector('#reply textarea').value"),'Unsaved synthetic reply');
   assert.equal(await evaluate('window.fragmentGets'),0);
   console.log('Native WSS HTML push without GET and dirty draft preservation passed');
+  await send('Page.navigate',{url:base+'/?view=all&tags='+encodeURIComponent('pilot:browser AND NOT archived')});
+  await waitDOM("document.querySelector('input[name=\\\"tags\\\"]').value==='pilot:browser AND NOT archived' && document.body.textContent.includes('Synthetic browser discussion')",'exact access-tag query missing');
+  await send('Page.navigate',{url:base+'/?view=all&labels='+encodeURIComponent('pilot:browser')});
+  await waitDOM("document.querySelector('input[name=\\\"labels\\\"]').value==='pilot:browser' && document.body.textContent.includes('No cards in this view.')",'label incorrectly matched access tag');
+  await send('Page.navigate',{url:base+'/?view=all&tags='+encodeURIComponent('pilot:browser AND')});
+  await waitDOM("document.body.textContent.includes('Access tag expression is invalid')",'malformed query feedback missing');
+  console.log('Native exact tag/label filter and malformed query feedback passed');
   // Start authorization from a different loopback origin; verify the browser
   // navigates the real consent form to the registered callback.
   let callbackURL;

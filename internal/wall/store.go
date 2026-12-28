@@ -201,6 +201,8 @@ type Filter struct {
 	Search     string `json:"search,omitempty"`
 	Tag        string `json:"tag,omitempty"`
 	Label      string `json:"label,omitempty"`
+	TagQuery   string `json:"tag_query,omitempty"`
+	LabelQuery string `json:"label_query,omitempty"`
 	Namespace  string `json:"namespace,omitempty"`
 	ExternalID string `json:"external_id,omitempty"`
 	Deferred   bool   `json:"deferred,omitempty"`
@@ -404,6 +406,16 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	}
 	if f.Tag != "" {
 		add("EXISTS(SELECT 1 FROM tags WHERE card_id=c.id AND tag=?)", f.Tag)
+	}
+	if query, args, e := compileTagQuery(f.TagQuery, false); e != nil {
+		return out, e
+	} else if query != "" {
+		add(query, args...)
+	}
+	if query, args, e := compileTagQuery(f.LabelQuery, true); e != nil {
+		return out, e
+	} else if query != "" {
+		add(query, args...)
 	}
 	if f.Namespace != "" {
 		add("c.namespace=?", f.Namespace)
