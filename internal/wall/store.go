@@ -149,6 +149,9 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 			return nil, e
 		}
 	}
+	if _, e = tx.Exec(schemaQueueSettings); e != nil {
+		return nil, e
+	}
 	if e = tx.Commit(); e != nil {
 		return nil, e
 	}
@@ -393,7 +396,7 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	if f.Limit <= 0 {
 		f.Limit = 50
 	}
-	if f.Limit > 100 || f.Offset < 0 || f.Offset > 100000 || len(f.Search) > 2048 {
+	if f.Limit > 100 || f.Offset < 0 || f.Offset > 100000 || len(f.Search) > maxCardSearch {
 		return out, ErrInvalid
 	}
 	q, a := scope(p)

@@ -10,6 +10,8 @@ import (
 	"modernc.org/sqlite"
 )
 
+const maxCardSearch = 2048
+
 const resourceURLExpression = "wall_resource_url(r.provider,r.origin,r.repository,r.kind,r.identifier,r.parent_id)"
 
 func init() {

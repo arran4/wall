@@ -56,6 +56,10 @@ type pageData struct {
 	OAuth                                                     oauthRequest
 	OAuthTags                                                 []string
 	OAuthLogin                                                string
+	QueueShortcuts                                            []queueShortcutRow
+	QueueViews                                                []string
+	QueueButtons                                              []queueButton
+	AccessTagCatalog, LabelCatalog                            []tagCatalogEntry
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -143,6 +147,9 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /cards/{id}", a.view(a.card))
 	m.HandleFunc("GET /agents", a.view(a.agents))
 	m.HandleFunc("GET /guidance", a.view(a.guidance))
+	m.HandleFunc("GET /tags", a.view(a.tagsPage))
+	m.HandleFunc("GET /settings", a.view(a.settings))
+	m.HandleFunc("POST /settings", a.action(a.saveSettings))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.action(a.newCard))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
@@ -340,6 +347,12 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 	if v == "" {
 		v = "inbox"
 	}
+	shortcuts, e := a.store.queueShortcuts(owner)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	buttons := queueButtons(shortcuts, v, q.Get("q"), q.Get("tags"), q.Get("labels"))
 	off, _ := strconv.Atoi(q.Get("offset"))
 	f := Filter{Status: v, Search: q.Get("q"), TagQuery: q.Get("tags"), LabelQuery: q.Get("labels"), Limit: 50, Offset: off}
 	if v == "deferred" {
@@ -355,7 +368,13 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		labels           bool
 	}{{"Access tag", f.TagQuery, false}, {"Workflow label", f.LabelQuery, true}} {
 		if _, _, e := compileTagQuery(filter.expression, filter.labels); e != nil {
-			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, FilterError: filter.name + " expression is invalid. Use exact names, AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
+			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, QueueButtons: buttons, FilterError: filter.name + " expression is invalid. Use exact names, AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
+			return
+		}
+	}
+	if isLinkQuery(f.Search) {
+		if _, _, e := compileLinkQuery(f.Search); e != nil {
+			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, QueueButtons: buttons, FilterError: "Link expression is invalid. Use Link.Host(github.com), Link.Scheme(https), Link.Path(/example), AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
 			return
 		}
 	}
@@ -364,7 +383,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, NextOffset: x.NextOffset, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery})
+	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)

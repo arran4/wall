@@ -72,3 +72,20 @@ func TestLinkQueryScopedResults(t *testing.T) {
 		}
 	}
 }
+
+func TestSavedLinkQuery(t *testing.T) {
+	s, _ := newStore(t)
+	const query = "Link.Host(github.com) AND NOT Link.Path(/example/closed)"
+	shortcut := QueueShortcut{Name: "GitHub", View: "all", Search: query}
+	if e := s.saveQueueShortcuts(owner, []QueueShortcut{shortcut}); e != nil {
+		t.Fatal(e)
+	}
+	saved, e := s.queueShortcuts(owner)
+	if e != nil || !reflect.DeepEqual(saved, []QueueShortcut{shortcut}) {
+		t.Fatal(saved, e)
+	}
+	shortcut.Search = "Link.Host("
+	if e = s.saveQueueShortcuts(owner, []QueueShortcut{shortcut}); !errors.Is(e, ErrInvalid) {
+		t.Fatal("invalid saved link query accepted", e)
+	}
+}
