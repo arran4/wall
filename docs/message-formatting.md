@@ -30,5 +30,5 @@ Prefix consecutive lines with `> ` to display a quote:
 
 **Copy** copies only the displayed block text, without the fence, quote marker, language label or controls. Tabs, spaces and blank lines are preserved; CRLF rendering follows browser HTML line-ending normalization. A failed or unavailable clipboard operation selects the block for manual copying where possible. **Wrap lines** changes presentation only. Scrollable code is keyboard focusable, and the controls use ordinary buttons with accessible feedback.
 
-To show literal backticks inside a fenced block, use a longer opening and closing fence. An unclosed fence is displayed literally rather than hiding the rest of a post. Nothing is executed, fetched or interpreted as HTML. The MCP post body and stored text retain the original source.
+To show literal backticks inside a fenced block, use a longer opening and closing fence. An unclosed fence is displayed literally rather than hiding the rest of a post. Nothing is executed, fetched or interpreted as HTML. The formatter never rewrites stored text or the MCP post body.
 

@@ -234,7 +234,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	for _, v := range list.Tools {
 		names = append(names, v.Name)
 	}
-	want := []string{"wall_append_post", "wall_fork_card", "wall_get_card", "wall_get_image", "wall_identity", "wall_list_cards", "wall_mark_read", "wall_set_post_done", "wall_update_card", "wall_upsert_card"}
+	want := []string{"wall_append_post", "wall_fork_card", "wall_get_card", "wall_get_image", "wall_identity", "wall_list_cards", "wall_list_changes", "wall_mark_read", "wall_set_post_done", "wall_update_card", "wall_upsert_card"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("tool list %v", names)
 	}
@@ -250,13 +250,42 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	if e = json.Unmarshal(b, &page); e != nil || len(page.Cards) != 1 || page.Cards[0].Title != "Review example" {
 		t.Fatalf("MCP result: %s %v", b, e)
 	}
-	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_append_post", Arguments: map[string]any{"id": page.Cards[0].ID, "body": "Agent reply"}})
-	if e != nil || result.IsError {
-		t.Fatalf("MCP post: %+v %v", result, e)
+	args := map[string]any{"id": page.Cards[0].ID, "expected_revision": page.Cards[0].Revision, "title": "Updated by agent", "event_id": "sync:card:1"}
+	for range 2 {
+		result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_update_card", Arguments: args})
+		if e != nil || result.IsError {
+			t.Fatalf("MCP guarded update: %+v %v", result, e)
+		}
+	}
+	args["title"] = "Collision"
+	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_update_card", Arguments: args})
+	if e == nil && !result.IsError {
+		t.Fatal("MCP accepted event collision")
+	}
+	for range 2 {
+		result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_append_post", Arguments: map[string]any{"id": page.Cards[0].ID, "body": "Agent reply", "event_id": "sync:post:1"}})
+		if e != nil || result.IsError {
+			t.Fatalf("MCP post: %+v %v", result, e)
+		}
+	}
+	r = post("/cards/"+page.Cards[0].ID+"/done", url.Values{"csrf": {session.CSRF}, "expected_revision": {fmt.Sprint(page.Cards[0].Revision)}}, base)
+	r.Body.Close()
+	if r.StatusCode != 409 {
+		t.Fatal("stale browser form accepted", r.StatusCode)
 	}
 	thread, e := s.Get(owner, page.Cards[0].ID, 0, 20)
-	if e != nil || len(thread.Posts) != 2 || thread.Posts[1].Body != "Agent reply" {
+	if e != nil || thread.Card.Revision != 2 || thread.Card.Title != "Updated by agent" || len(thread.Posts) != 2 || thread.Posts[1].Body != "Agent reply" {
 		t.Fatal("MCP append verification", e)
+	}
+
+	r = post("/cards/"+thread.Card.ID+"/done", url.Values{"csrf": {session.CSRF}, "expected_revision": {fmt.Sprint(thread.Card.Revision)}}, base)
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatal("fresh browser form failed", r.StatusCode)
+	}
+	thread, e = s.Get(owner, thread.Card.ID, 0, 20)
+	if e != nil || thread.Card.Status != "done" || thread.Card.Revision != 3 {
+		t.Fatal("fresh browser update", thread.Card, e)
 	}
 
 	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_set_post_done", Arguments: map[string]any{"id": thread.Card.ID, "post_id": thread.Posts[0].ID, "done": true}})
@@ -291,6 +320,45 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	if e = json.Unmarshal(b, &childThread); e != nil || childThread.Parent == nil || childThread.Parent.URL != base+postURL(thread.Card.ID, thread.Posts[0].ID) {
 		t.Fatal("MCP source link", childThread, e)
 	}
+	var feed ChangePage
+	cursor := ""
+	var changes []Change
+	for range 10 {
+		params := map[string]any{"limit": 2}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_list_changes", Arguments: params})
+		if e != nil || result.IsError {
+			t.Fatal("MCP change feed", result, e)
+		}
+		b, e = json.Marshal(result.StructuredContent)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = json.Unmarshal(b, &feed); e != nil || feed.ResyncRequired || feed.NextCursor == "" {
+			t.Fatal("MCP change page", feed, e)
+		}
+		changes = append(changes, feed.Changes...)
+		cursor = feed.NextCursor
+		if !feed.HasMore {
+			break
+		}
+	}
+	var kinds []string
+	ids := map[string]bool{}
+	for _, v := range changes {
+		if v.ID == "" || ids[v.ID] {
+			t.Fatal("duplicate/missing event ID", v)
+		}
+		ids[v.ID] = true
+		kinds = append(kinds, v.Kind)
+	}
+	wantKinds := []string{"card_created", "post_appended", "card_updated", "post_appended", "card_updated", "post_resolved", "card_created", "fork_linked"}
+	if feed.HasMore || !reflect.DeepEqual(kinds, wantKinds) {
+		t.Fatal("MCP change ordering", kinds)
+	}
+
 	r, e = client.Get(base + thread.Card.URL)
 	if e != nil {
 		t.Fatal(e)

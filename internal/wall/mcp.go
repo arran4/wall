@@ -23,6 +23,7 @@ type getArgs struct {
 }
 type postArgs struct {
 	ID        string `json:"id"`
+	EventID   string `json:"event_id,omitempty"`
 	Body      string `json:"body,omitempty"`
 	AgentNote bool   `json:"agent_note,omitempty"`
 	Images    []struct {
@@ -62,6 +63,10 @@ func (a *App) mcpServer(p Principal) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
+	mcp.AddTool(srv, &mcp.Tool{Name: "wall_list_changes", Description: "List scoped activity in durable cursor order; omit cursor for a baseline. Use next_cursor, has_more and resync_required; get referenced cards for current authorized content."}, func(_ context.Context, _ *mcp.CallToolRequest, v ChangeFilter) (*mcp.CallToolResult, ChangePage, error) {
+		x, e := a.store.ListChanges(p, v)
+		return nil, x, safeError(e)
+	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "wall_get_card", Description: "Get scoped discussion and visible append-only posts; paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
 		x, e := a.store.Get(p, v.ID, v.After, v.Limit)
 		x.Card.URL = a.cfg.BaseURL + x.Card.URL
@@ -86,7 +91,7 @@ func (a *App) mcpServer(p Principal) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Name: "wall_update_card", Description: "Update title, external link, status, scoped tags or defer_until_ms (UTC Unix milliseconds; zero clears), omitting unchanged fields."}, func(_ context.Context, _ *mcp.CallToolRequest, v Update) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Name: "wall_update_card", Description: "Update title, external link, status, scoped tags or defer_until_ms (UTC Unix milliseconds; zero clears), omitting unchanged fields. Pass expected_revision from get/list; event_id makes retries idempotent and requires expected_revision."}, func(_ context.Context, _ *mcp.CallToolRequest, v Update) (*mcp.CallToolResult, Card, error) {
 		x, e := a.store.Update(p, v)
 		x.URL = a.cfg.BaseURL + x.URL
 		if e == nil {
@@ -94,7 +99,7 @@ func (a *App) mcpServer(p Principal) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each)."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
+	mcp.AddTool(srv, &mcp.Tool{Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). Supply event_id for idempotent retry."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
 		var imgs []ImageInput
 		if len(v.Images) > 3 {
 			return nil, Post{}, ErrInvalid
@@ -109,7 +114,7 @@ func (a *App) mcpServer(p Principal) *mcp.Server {
 			}
 			imgs = append(imgs, ImageInput{im.Name, data})
 		}
-		x, e := a.store.Append(p, v.ID, v.Body, v.AgentNote, imgs)
+		x, e := a.store.AppendEvent(p, v.ID, v.Body, v.AgentNote, imgs, v.EventID)
 		for i := range x.Images {
 			x.Images[i].URL = a.cfg.BaseURL + x.Images[i].URL
 		}
@@ -174,7 +179,7 @@ func (a *App) mcpHandler() http.Handler {
 	})
 }
 func safeError(e error) error {
-	if e == nil || errors.Is(e, ErrNotFound) || errors.Is(e, ErrScope) || errors.Is(e, ErrInvalid) {
+	if e == nil || errors.Is(e, ErrNotFound) || errors.Is(e, ErrScope) || errors.Is(e, ErrInvalid) || errors.Is(e, ErrConflict) {
 		return e
 	}
 	return errors.New("internal storage error")
@@ -187,6 +192,8 @@ func errorStatus(e error) int {
 		return 403
 	case errors.Is(e, ErrInvalid):
 		return 400
+	case errors.Is(e, ErrConflict):
+		return 409
 	default:
 		return 500
 	}

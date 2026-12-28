@@ -144,7 +144,7 @@ func TestSchemaV1Migration(t *testing.T) {
 		t.Fatal(e)
 	}
 	x, e := s.Get(owner, "old", 0, 20)
-	if e != nil || len(x.Posts) != 1 || x.Posts[0].ID != 7 || x.Posts[0].Body != "old body" || x.Posts[0].Done {
+	if e != nil || x.Card.Revision != 1 || len(x.Posts) != 1 || x.Posts[0].ID != 7 || x.Posts[0].Body != "old body" || x.Posts[0].Done {
 		t.Fatal("migration", x, e)
 	}
 	if e = s.SetPostDone(owner, "old", 7, true); e != nil {
@@ -158,7 +158,7 @@ func TestSchemaV1Migration(t *testing.T) {
 		t.Fatal("restart preservation", x, e)
 	}
 	var v int
-	if e = db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != 2 {
+	if e = db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != 4 {
 		t.Fatal(v, e)
 	}
 }
