@@ -61,3 +61,22 @@ For sync-style writes, supply a stable, caller-generated `event_id` of at most 1
 ```
 
 Private notes do not advance shared card metadata revision or timestamp. They remain visible only to the owner and author and are not exported by default. Card metadata revision is not an incremental change cursor; reliable durable change feeds and two-way reconciliation are separate follow-ups.
+
+
+## Durable change feed
+
+Use `wall_list_changes` when reconciling external tasks, rather than timestamp/offset-based listing.
+
+```json
+{"limit":50}
+```
+
+Start without a cursor for a baseline. The response contains ordered opaque event IDs, card IDs, change kinds, and post IDs when applicable. Fetch referenced cards using `wall_get_card` for the current authorized metadata and visible thread; these references are not historical content snapshots. The v4 migration emits one baseline event for each existing card. Subsequent card creation, metadata changes, appended posts, comment-resolution changes and fork links are logged in the same transaction as their mutations. No-op updates, receipt replays, repeated comment resolution and read cursors do not create events.
+
+Persist the returned `next_cursor` only after processing the returned events durably. Send it as `cursor` until `has_more` is false; poll that checkpoint later for new events. Pages traverse a fixed upper bound while new writes continue. Event IDs are stable on replay for the same principal; cursors are opaque and principal-bound. They are not timestamps, sortable numbers or transferable between agents. Never assume sequential IDs or exactly-once delivery: reconcile replay idempotently. Use a bounded limit (1–100; default 50).
+
+The feed applies current exact tag visibility and author-only private-note visibility on every request. Changes to an existing card's tags invalidate cursors for principals whose visibility changed, returning `resync_required:true` without inaccessible IDs; omit the cursor to rebuild that principal's scope. An unaffected principal can continue normally. Revoked agents cannot use their cursor. A restored database which no longer reaches a checkpoint also requests resnapshot; operationally discard checkpoints when restoring a database backup even if the sequence still appears valid. There is no physical deletion API or out-of-scope tombstone: done/deferred cards remain ordinary records and missing/inaccessible cards must not cause external deletion. Private-note/fork events do not reveal their source or IDs to peers. Attachments and bodies are retrieved separately under current scope.
+
+This is the Wall-side cursor primitive only; an external adapter must persist mappings/checkpoints and reconcile conflicts. It does not import or overwrite external records.
+
+The experimental [parallel metadata reconciliation package](reconciliation.md) defines the private checkpoint and conditional backend contract; it is not a live connector.

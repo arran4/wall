@@ -16,16 +16,40 @@ func (s *Store) SetPostDone(p Principal, cardID string, postID int64, done bool)
 	if _, e := s.get(p, cardID); e != nil {
 		return e
 	}
-	if _, e := s.visiblePost(p, cardID, postID); e != nil {
+	private, e := s.visiblePost(p, cardID, postID)
+	if e != nil {
 		return e
 	}
-	var e error
-	if done {
-		_, e = s.db.Exec("INSERT INTO post_done(post_id) VALUES(?) ON CONFLICT DO NOTHING", postID)
-	} else {
-		_, e = s.db.Exec("DELETE FROM post_done WHERE post_id=?", postID)
+	actor := ""
+	if private {
+		if e = s.db.QueryRow("SELECT actor FROM posts WHERE id=?", postID).Scan(&actor); e != nil {
+			return e
+		}
 	}
-	return e
+	tx, e := s.db.Begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	var res sql.Result
+	if done {
+		res, e = tx.Exec("INSERT INTO post_done(post_id) VALUES(?) ON CONFLICT DO NOTHING", postID)
+	} else {
+		res, e = tx.Exec("DELETE FROM post_done WHERE post_id=?", postID)
+	}
+	if e != nil {
+		return e
+	}
+	n, e := res.RowsAffected()
+	if e != nil {
+		return e
+	}
+	if n != 0 {
+		if e = recordChange(tx, cardID, "post_resolved", postID, actor, ""); e != nil {
+			return e
+		}
+	}
+	return tx.Commit()
 }
 
 // visiblePost checks the post belongs to the supplied card and is visible.
@@ -126,6 +150,16 @@ func (s *Store) Fork(p Principal, v Fork) (Card, error) {
 		}
 	}
 	if _, e = tx.Exec("INSERT INTO card_forks(child_id,parent_id,post_id,actor,request_id) VALUES(?,?,NULLIF(?,0),?,?)", id, v.ID, v.PostID, p.ID, v.RequestID); e != nil {
+		return out, e
+	}
+	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
+		return out, e
+	}
+	actor := ""
+	if private {
+		actor = owner.ID
+	}
+	if e = recordChange(tx, v.ID, "fork_linked", v.PostID, actor, id); e != nil {
 		return out, e
 	}
 	if e = tx.Commit(); e != nil {
