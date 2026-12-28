@@ -115,7 +115,11 @@ func TestGuidanceOwnerFormsAndMCP(t *testing.T) {
 		app.Handler().ServeHTTP(w, req)
 		return w
 	}
-	v := url.Values{"csrf": {session.CSRF}, "body": {"Private <script>synthetic</script>"}}
+	legacy, e := s.SetGuidance(owner, "", "Private <script>synthetic</script>", false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	v := url.Values{"csrf": {session.CSRF}, "expected_revision": {legacy.ID}, "body": {legacy.Body}}
 	if w := form(v, base, false); w.Code != 401 {
 		t.Fatal(w.Code)
 	}
@@ -127,15 +131,15 @@ func TestGuidanceOwnerFormsAndMCP(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	v.Set("csrf", session.CSRF)
-	if w := form(v, base, true); w.Code != 303 {
-		t.Fatal(w.Code, w.Body.String())
+	if w := form(v, base, true); w.Code != 409 {
+		t.Fatal("legacy private draft must not publish without explicit review", w.Code)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/guidance", nil)
 	req.AddCookie(&http.Cookie{Name: "wall_session", Value: cookie})
 	w := httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, req)
 	body := w.Body.String()
-	for _, needle := range []string{"<details><summary>Built-in basics", "Owner only; not included", "&lt;script&gt;synthetic&lt;/script&gt;", "Share these additions"} {
+	for _, needle := range []string{"<details><summary>Built-in basics", "Owner only; not included", "&lt;script&gt;synthetic&lt;/script&gt;", "I have reviewed the content"} {
 		if w.Code != 200 || !strings.Contains(body, needle) {
 			t.Fatal(w.Code, needle)
 		}
@@ -178,13 +182,48 @@ func TestGuidanceOwnerFormsAndMCP(t *testing.T) {
 	}
 	v.Set("expected_revision", current.Owner.ID)
 	v.Set("body", "Shared synthetic guidance")
-	v.Set("shared", "1")
+	v.Set("publish_legacy", "1")
 	if w := form(v, base, true); w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if g := get(); g.Owner == nil || g.Owner.Body != "Shared synthetic guidance" || len(g.Capabilities) == 0 || g.AppVersion == "" || g.EffectiveRevision == defaultGuidanceVersion || !reflect.DeepEqual(g.AllowedTags, []string{"project:example"}) {
 		t.Fatal(g)
 	}
+	g := get()
+	args := map[string]any{"event_id": "mcp-guidance", "expected_revision": g.EffectiveRevision, "operation": "append", "body": "<script>agent-text</script>", "reason": "A useful convention"}
+	result, e := client.CallTool(ctx, &mcp.CallToolParams{Name: "wall_propose_guidance", Arguments: args})
+	if e != nil || result.IsError {
+		t.Fatal(result, e)
+	}
+	b, e := json.Marshal(result.StructuredContent)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var receipt GuidanceProposalReceipt
+	if e = json.Unmarshal(b, &receipt); e != nil || receipt.Status != "pending" {
+		t.Fatal(receipt, e)
+	}
+	if got := get(); got.EffectiveRevision != g.EffectiveRevision {
+		t.Fatal("MCP suggestion edited guidance", got)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/guidance", nil)
+	req.AddCookie(&http.Cookie{Name: "wall_session", Value: cookie})
+	w = httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "&lt;script&gt;agent-text&lt;/script&gt;") || strings.Contains(w.Body.String(), "<script>agent-text</script>") {
+		t.Fatal("unsafe preview", w.Code)
+	}
+	decision := url.Values{"csrf": {session.CSRF}, "proposal_id": {receipt.ID}, "decision": {"approved"}}
+	if w := form(decision, base, false); w.Code != 401 {
+		t.Fatal(w.Code)
+	}
+	if w := form(decision, base, true); w.Code != 303 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if got := get(); got.Owner == nil || got.Owner.Body != g.Owner.Body+"\n\n<script>agent-text</script>" {
+		t.Fatal(got)
+	}
+
 }
 
 func TestGuidanceV5MigrationKeepsCardWorkflowAndChangeFeed(t *testing.T) {
@@ -229,7 +268,128 @@ func TestGuidanceV5MigrationKeepsCardWorkflowAndChangeFeed(t *testing.T) {
 		t.Fatal("guidance leaked into card feed", after, e)
 	}
 	var revision int
-	if e = db.QueryRow("PRAGMA user_version").Scan(&revision); e != nil || revision != 9 {
+	if e = db.QueryRow("PRAGMA user_version").Scan(&revision); e != nil || revision != 10 {
 		t.Fatal(revision, e)
+	}
+}
+
+func TestGuidanceProposalLifecycle(t *testing.T) {
+	s, _ := newStore(t)
+	p, _ := agent(t, s, "proposer", "project:a")
+	other, _ := agent(t, s, "other", "project:b")
+	g, e := s.GetGuidance(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	in := GuidanceProposalInput{"evt-1", g.EffectiveRevision, "append", "Shared conventions", "Explain a convention"}
+	receipt, e := s.ProposeGuidance(p, in)
+	if e != nil || receipt.Status != "pending" || receipt.ID == "" {
+		t.Fatal(receipt, e)
+	}
+	if retry, e := s.ProposeGuidance(p, in); e != nil || retry != receipt {
+		t.Fatal(retry, e)
+	}
+	changed := in
+	changed.Body = "different"
+	if _, e := s.ProposeGuidance(p, changed); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	if _, e = s.GuidanceProposals(other); !errors.Is(e, ErrScope) {
+		t.Fatal(e)
+	}
+	if e = s.DecideGuidanceProposal(other, receipt.ID, "approved"); !errors.Is(e, ErrScope) {
+		t.Fatal(e)
+	}
+	if g, e = s.GetGuidance(other); e != nil || g.Owner != nil {
+		t.Fatal("pending proposal leaked", g, e)
+	}
+	stale := in
+	stale.EventID = "evt-2"
+	stale.Body = "Another suggestion"
+	staleReceipt, e := s.ProposeGuidance(other, stale)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.DecideGuidanceProposal(owner, receipt.ID, "approved"); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.DecideGuidanceProposal(owner, receipt.ID, "approved"); e != nil {
+		t.Fatal("approval retry", e)
+	}
+	if e = s.DecideGuidanceProposal(owner, receipt.ID, "dismissed"); !errors.Is(e, ErrConflict) {
+		t.Fatal("conflicting decision", e)
+	}
+	if e = s.DecideGuidanceProposal(owner, staleReceipt.ID, "approved"); !errors.Is(e, ErrConflict) {
+		t.Fatal("stale approval", e)
+	}
+	if e = s.DecideGuidanceProposal(owner, staleReceipt.ID, "dismissed"); e != nil {
+		t.Fatal(e)
+	}
+	g, e = s.GetGuidance(other)
+	if e != nil || g.Owner == nil || g.Owner.Body != in.Body || !g.Owner.Shared {
+		t.Fatal(g, e)
+	}
+	amend := GuidanceProposalInput{"evt-3", g.EffectiveRevision, "amend", "Replacement", "Correct a convention"}
+	amendReceipt, e := s.ProposeGuidance(p, amend)
+	if e != nil {
+		t.Fatal(e)
+	}
+	proposals, e := s.GuidanceProposals(owner)
+	if e != nil || len(proposals) != 3 || proposals[0].ID != amendReceipt.ID ||
+		!reflect.DeepEqual(proposals[0].Diff(), []GuidanceDiffLine{{"-", in.Body}, {"+", amend.Body}}) {
+		t.Fatal(proposals, e)
+	}
+	if e = s.DecideGuidanceProposal(owner, amendReceipt.ID, "approved"); e != nil {
+		t.Fatal(e)
+	}
+	retry, e := s.ProposeGuidance(p, amend)
+	if e != nil || retry.ID != amendReceipt.ID || retry.Status != "approved" {
+		t.Fatal(retry, e)
+	}
+	g, e = s.GetGuidance(other)
+	if e != nil || g.Owner == nil || g.Owner.Body != amend.Body {
+		t.Fatal(g, e)
+	}
+	revoked := GuidanceProposalInput{"evt-4", g.EffectiveRevision, "append", "Extra", "Explain extra"}
+	revokedReceipt, e := s.ProposeGuidance(p, revoked)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Revoke(p.ID); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.DecideGuidanceProposal(owner, revokedReceipt.ID, "approved"); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	if _, e = s.ProposeGuidance(p, revoked); !errors.Is(e, ErrScope) {
+		t.Fatal(e)
+	}
+}
+
+func TestGuidanceProposalPreservesLegacyPrivateText(t *testing.T) {
+	s, _ := newStore(t)
+	p, _ := agent(t, s, "proposer", "project:a")
+	private, e := s.SetGuidance(owner, "", "Private installation note", false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	receipt, e := s.ProposeGuidance(p, GuidanceProposalInput{"evt-1", defaultGuidanceVersion, "append", "Public suggestion", "Improve guidance"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	proposals, e := s.GuidanceProposals(owner)
+	if e != nil || len(proposals) != 1 || proposals[0].BaseBody != "" || !proposals[0].Stale {
+		t.Fatal(proposals, e)
+	}
+	if e = s.DecideGuidanceProposal(owner, receipt.ID, "approved"); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	g, e := s.GetGuidance(owner)
+	if e != nil || g.Owner == nil || *g.Owner != private {
+		t.Fatal(g, e)
+	}
+	g, e = s.GetGuidance(p)
+	if e != nil || g.Owner != nil {
+		t.Fatal("legacy private guidance leaked", g, e)
 	}
 }
