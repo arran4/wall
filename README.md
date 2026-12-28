@@ -24,6 +24,7 @@ For Docker, storage, HTTPS and backups, see [Installation](docs/install.md).
 ## Documentation
 
 - [Using Wall](docs/install.md#using-wall)
+- [Message formatting](docs/message-formatting.md)
 - [MCP integration](docs/mcp.md)
 - [Release workflow](docs/releases.md)
 

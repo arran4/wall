@@ -38,6 +38,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Post block browser helpers
+        run: node --test internal/wall/post_blocks.test.mjs
       - name: Format, test, vet and build
         run: |
           set -euo pipefail

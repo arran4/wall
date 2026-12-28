@@ -71,7 +71,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"time": func(t int64) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postBlocks": postBlocks, "time": func(t int64) string {
 		if t == 0 {
 			return ""
 		}
@@ -105,7 +105,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"wall.css", "wall.js"} {
+	for _, name := range []string{"wall.css", "wall.js", "post-blocks.css", "post-blocks.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
