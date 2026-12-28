@@ -258,14 +258,19 @@ func (a *App) drawOAuthConsent(w http.ResponseWriter, r *http.Request, s Session
 	a.draw(w, r, pageData{Title: "Authorize client", View: "oauth", CSRF: s.CSRF, OAuth: v, OAuthTags: tags, Error: message})
 }
 func (a *App) consentOAuth(w http.ResponseWriter, r *http.Request, s Session) {
-	if r.FormValue("decision") != "allow" && r.FormValue("decision") != "deny" {
+	decision := r.FormValue("decision")
+	if decision != "allow" && decision != "allow_new" && decision != "deny" {
 		a.browserError(w, r, 400, "Choose authorize or deny.")
 		return
 	}
-	v, code, e := a.store.oauthConsent(r.FormValue("request"), r.PostForm["tag"], r.FormValue("write") == "1", r.FormValue("decision") == "deny")
+	v, code, e := a.store.oauthConsent(r.FormValue("request"), r.PostForm["tag"], r.FormValue("new_tag"), decision == "allow_new", r.FormValue("write") == "1", decision == "deny")
 	if e != nil {
 		if e == ErrInvalid && v.ID != "" {
-			a.drawOAuthConsent(w, r, s, v, "Choose at least one existing access tag and a valid permission.")
+			message := "Choose at least one existing access tag and a valid permission."
+			if decision == "allow_new" {
+				message = "Enter a valid, unused access tag and permission. To grant an existing tag, select it above instead."
+			}
+			a.drawOAuthConsent(w, r, s, v, message)
 			return
 		}
 		a.browserError(w, r, 400, "Authorization request expired or invalid.")

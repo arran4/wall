@@ -220,3 +220,139 @@ func testGeminiOAuthLinking(t *testing.T, method string) {
 		t.Fatal("missing diagnostics")
 	}
 }
+
+// A newly created access tag is an empty, durable grant scope, not a
+// placeholder card or implicit access to existing untagged discussions.
+func TestOAuthConsentCreatesEmptyAccessTag(t *testing.T) {
+	s, _ := newStore(t)
+	if e := s.Bootstrap("synthetic-password"); e != nil {
+		t.Fatal(e)
+	}
+	token, session, e := s.Login("synthetic-password")
+	if e != nil {
+		t.Fatal(e)
+	}
+	a, e := NewApp(s, Config{BaseURL: "https://example.test", CookieSecure: true})
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := a.Handler()
+	req := func(method, path string, data url.Values) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, a.cfg.BaseURL+path, strings.NewReader(data.Encode()))
+		r.AddCookie(&http.Cookie{Name: "wall_session", Value: token})
+		r.Header.Set("Origin", a.cfg.BaseURL)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	redirect := "https://oauth-redirect.googleusercontent.com/r/synthetic-empty"
+	cid, e := s.oauthRegister("Google", []string{redirect}, "gemini", "none", "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	verifier := strings.Repeat("v", 43)
+	authorize := func() (string, string) {
+		t.Helper()
+		q := url.Values{"client_id": {cid}, "redirect_uri": {redirect}, "response_type": {"code"}, "code_challenge": {pkce(verifier)}, "code_challenge_method": {"S256"}, "scope": {oauthRead}, "state": {"new-tag-state"}}
+		w := req("GET", "/oauth/authorize?"+q.Encode(), nil)
+		if w.Code != 303 {
+			t.Fatal(w.Code, w.Body)
+		}
+		u, e := url.Parse(w.Header().Get("Location"))
+		if e != nil || u.Query().Get("request") == "" {
+			t.Fatal(u, e)
+		}
+		return u.String(), u.Query().Get("request")
+	}
+	post := func(v url.Values) *httptest.ResponseRecorder {
+		v.Set("csrf", session.CSRF)
+		return req("POST", "/oauth/consent", v)
+	}
+	path, id := authorize()
+	w := req("GET", path, nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `name="new_tag"`) || !strings.Contains(w.Body.String(), `value="allow_new"`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	base := url.Values{"request": {id}, "decision": {"allow_new"}, "new_tag": {"agent:gemini"}}
+	// Cannot substitute a write grant or mix new and existing selections.
+	base.Set("write", "1")
+	if w = post(base); w.Code != 200 {
+		t.Fatal("scope escalation", w.Code, w.Body)
+	}
+	base.Del("write")
+	base.Set("tag", "other")
+	if w = post(base); w.Code != 200 {
+		t.Fatal("mixed grant", w.Code, w.Body)
+	}
+	base.Del("tag")
+	base.Set("new_tag", "defer:invalid")
+	if w = post(base); w.Code != 200 {
+		t.Fatal("invalid tag", w.Code, w.Body)
+	}
+	base.Set("new_tag", "agent:gemini")
+	w = post(base)
+	if w.Code != 303 {
+		t.Fatal(w.Code, w.Body)
+	}
+	cb, e := url.Parse(w.Header().Get("Location"))
+	if e != nil || cb.Query().Get("state") != "new-tag-state" || cb.Query().Get("code") == "" {
+		t.Fatal(cb, e)
+	}
+	tokens, e := s.exchangeOAuth(cb.Query().Get("code"), cid, redirect, verifier, a.resourceURL())
+	if e != nil || tokens.Scope != oauthRead {
+		t.Fatal(e, tokens.Scope)
+	}
+	p, write, e := a.authenticateMCP(tokens.Access)
+	if e != nil || write {
+		t.Fatal(e, "unexpected write")
+	}
+	tags, e := s.oauthTags()
+	if e != nil || len(tags) != 1 || tags[0] != "agent:gemini" {
+		t.Fatal(tags, e)
+	}
+	if _, e = s.Put(owner, Put{Title: "Untagged"}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Put(owner, Put{Title: "Unrelated", Tags: []string{"other"}}); e != nil {
+		t.Fatal(e)
+	}
+	page, e := s.List(p, Filter{Status: "all"})
+	if e != nil || len(page.Cards) != 0 {
+		t.Fatal(page, e)
+	}
+	_, id = authorize()
+	// Both standalone grant tags and real card tags collide with creation.
+	for _, tag := range []string{"agent:gemini", "other"} {
+		w = post(url.Values{"request": {id}, "decision": {"allow_new"}, "new_tag": {tag}})
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "unused access tag") {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	w = post(url.Values{"request": {id}, "decision": {"deny"}})
+	if w.Code != 303 || !strings.Contains(w.Header().Get("Location"), "access_denied") {
+		t.Fatal(w.Code, w.Body)
+	}
+	card, e := s.Put(owner, Put{Title: "Scoped later", Tags: []string{"agent:gemini"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	page, e = s.List(p, Filter{Status: "all"})
+	if e != nil || len(page.Cards) != 1 || page.Cards[0].ID != card.ID {
+		t.Fatal(page, e)
+	}
+	if e = s.revokeOAuth(tokens.Refresh, cid, a.resourceURL()); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e = a.authenticateMCP(tokens.Access); e == nil {
+		t.Fatal("revoked access remains")
+	}
+	var stored int
+	if e = s.db.QueryRow("SELECT count(*) FROM agent_tags WHERE agent_id=? AND tag=?", p.ID, "agent:gemini").Scan(&stored); e != nil || stored != 1 {
+		t.Fatal("durable tag scope missing after revocation", stored, e)
+	}
+	tags, e = s.oauthTags()
+	if e != nil || !contains(tags, "agent:gemini") {
+		t.Fatal("tag definition lost after revocation", tags, e)
+	}
+}

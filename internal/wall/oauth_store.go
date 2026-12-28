@@ -158,7 +158,7 @@ func getOAuthRequest(q oauthQuery, id string, now int64) (oauthRequest, error) {
 	return v, e
 }
 func (s *Store) oauthTags() ([]string, error) {
-	rows, e := s.db.Query("SELECT DISTINCT tag FROM tags ORDER BY tag")
+	rows, e := s.db.Query("SELECT tag FROM tags UNION SELECT tag FROM agent_tags ORDER BY tag")
 	if e != nil {
 		return nil, e
 	}
@@ -173,7 +173,7 @@ func (s *Store) oauthTags() ([]string, error) {
 	}
 	return out, rows.Err()
 }
-func (s *Store) oauthConsent(id string, tags []string, write, deny bool) (oauthRequest, string, error) {
+func (s *Store) oauthConsent(id string, tags []string, newTag string, create, write, deny bool) (oauthRequest, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, e := s.db.Begin()
@@ -191,16 +191,28 @@ func (s *Store) oauthConsent(id string, tags []string, write, deny bool) (oauthR
 	if deny {
 		return v, "", tx.Commit()
 	}
+	// A new access tag starts empty. The agent_tags row is its durable
+	// grant-scoped definition, as with directly registered agents.
+	// Collision checks are in this transaction so a newly selected tag
+	// cannot accidentally grant access to an existing scope.
+	if create {
+		if len(tags) != 0 {
+			return v, "", ErrInvalid
+		}
+		tags = []string{newTag}
+	} else if newTag != "" {
+		return v, "", ErrInvalid
+	}
 	tags, e = tagsValid(tags)
 	if e != nil || len(tags) == 0 {
 		return v, "", ErrInvalid
 	}
 	for _, tag := range tags {
 		var n int
-		if e = tx.QueryRow("SELECT count(*) FROM tags WHERE tag=?", tag).Scan(&n); e != nil {
+		if e = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tags WHERE tag=? UNION SELECT 1 FROM agent_tags WHERE tag=?)", tag, tag).Scan(&n); e != nil {
 			return v, "", e
 		}
-		if n == 0 {
+		if (create && n != 0) || (!create && n == 0) {
 			return v, "", ErrInvalid
 		}
 	}
