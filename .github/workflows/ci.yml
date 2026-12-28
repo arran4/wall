@@ -72,11 +72,13 @@ jobs:
               ;;
             *) echo "Unsupported event: $EVENT_NAME" >&2; exit 1 ;;
           esac
-          echo "validation=$validation" >> "$GITHUB_OUTPUT"
-          echo "build=$build" >> "$GITHUB_OUTPUT"
-          echo "publisher=$publisher" >> "$GITHUB_OUTPUT"
-          echo "docs=$docs" >> "$GITHUB_OUTPUT"
-          echo "pages=$pages" >> "$GITHUB_OUTPUT"
+          {
+            echo "validation=$validation"
+            echo "build=$build"
+            echo "publisher=$publisher"
+            echo "docs=$docs"
+            echo "pages=$pages"
+          } >> "$GITHUB_OUTPUT"
 
   workflow-validation:
     name: Validate CI and Release Configuration
@@ -194,7 +196,7 @@ jobs:
           docker build --pull --target local --build-arg WALL_VERSION=ci -t wall:ci .
           docker run --rm -d --name wall-ci -e WALL_BOOTSTRAP_TOKEN=synthetic-ci-only-bootstrap-token wall:ci
           trap 'docker stop wall-ci >/dev/null 2>&1 || true' EXIT
-          for i in $(seq 1 40); do
+          for _ in $(seq 1 40); do
             if docker exec wall-ci wget -qO- http://127.0.0.1:8080/healthz | grep -qx ok; then exit 0; fi
             sleep 1
           done
