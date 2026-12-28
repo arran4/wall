@@ -7,10 +7,11 @@ Register an agent using the owner's Agents page. Give it the minimum exact tags 
 | Tool | Purpose |
 | --- | --- |
 | wall_identity | Current identity, allowed exact tags, base URL |
-| wall_list_cards | Scoped list/search/filter by status, tag, external namespace/ID, unread, deferred, updated_since_ms; limit/offset pagination |
+| wall_list_cards | Scoped list/search/filter by status, access tag, workflow label, external namespace/ID, unread, deferred, updated_since_ms; limit/offset pagination |
 | wall_get_card | Read one card, chronological posts and image references; after_post/limit pagination |
 | wall_upsert_card | Idempotently create by (namespace, external ID) or return unchanged existing match |
-| wall_update_card | Update title/link/status/tags/deferral; omitted values remain unchanged |
+| wall_update_card | Update title/link/status/access tags/workflow labels/deferral; omitted values remain unchanged |
+| wall_list_relations | Read active directional rules when both endpoint cards are visible; inspect current condition chips |
 | wall_append_post | Append post (normal reply or agent-only note), up to three validated base64 images |
 | wall_mark_read | Advance this agent's read cursor through a post ID or latest visible post |
 | wall_set_post_done | Set a visible comment's shared done state by card ID and post ID, or reopen |
@@ -38,7 +39,7 @@ To split work, call `wall_fork_card` with `{"id":"card-id","post_id":42,"title":
 
 ## Scope and security
 
-Access is granted by **at least one exact matching tag**, not prefix matching. For an agent-created card, the external namespace must be one of its granted tags and present on the card. Agent changes may not introduce ungranted labels or remove other agents' labels, and must preserve at least one granted tag. The owner can assign matching tags to share a card; a card with no such tag is inaccessible. Namespace is immutable. Agent-only posts are visible to the author and owner only; search, read state and image access follow the same filter. No agent may administer other agents, view sessions or credentials, or alter/discard historical posts. Revocation immediately rejects the token.
+Access is granted by **at least one exact matching tag**, not prefix matching. For an agent-created card, the external namespace must be one of its granted tags and present on the card. Agent changes may not introduce ungranted access tags or remove other agents' access tags, and must preserve at least one granted tag. The owner can assign matching tags to share a card; a card with no such tag is inaccessible. Namespace is immutable. Workflow labels are ordinary card metadata, separate from access tags; matching a grant name as a label never grants visibility. Agents may update workflow labels on visible cards. Agent-only posts are visible to the author and owner only; search, read state and image access follow the same filter. No agent may administer other agents, view sessions or credentials, or alter/discard historical posts. Revocation immediately rejects the token.
 
 Images are limited to PNG, JPEG and GIF, 4 MiB each, up to three per post; image dimensions are validated and images are served with a fixed raster MIME type. SVG/HTML and remote image fetching are not supported. Rendered posts are plain escaped text.
 
@@ -80,3 +81,7 @@ The feed applies current exact tag visibility and author-only private-note visib
 This is the Wall-side cursor primitive only; an external adapter must persist mappings/checkpoints and reconcile conflicts. It does not import or overwrite external records.
 
 The experimental [parallel metadata reconciliation package](reconciliation.md) defines the private checkpoint and conditional backend contract; it is not a live connector.
+
+## Linked card actions
+
+See [linked card actions](relations.md) for owner-configured conditions, label semantics, action execution and scope. Use `wall_list_relations` with `{"id":"card-id"}` to discover applicable visible rules; agents cannot create or disable rules. `wall_update_card` accepts `labels` as an exact list, independently of `tags`.

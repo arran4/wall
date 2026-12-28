@@ -1,0 +1,58 @@
+package wall
+
+import (
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+func relationCardID(raw, base string) string {
+	raw = strings.TrimSpace(raw)
+	if u, e := url.Parse(raw); e == nil && u.IsAbs() {
+		if u.Scheme+"://"+u.Host != base || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return ""
+		}
+		raw = u.Path
+	}
+	raw = strings.TrimPrefix(raw, "/cards/")
+	if raw == "" || strings.ContainsAny(raw, "/?#") {
+		return ""
+	}
+	return raw
+}
+func (a *App) createRelation(w http.ResponseWriter, r *http.Request, s Session) {
+	id := r.PathValue("id")
+	other := relationCardID(r.FormValue("other"), a.cfg.BaseURL)
+	v := Relation{SourceID: id, TargetID: other, Condition: Condition{Status: r.FormValue("status"), All: splitTags(r.FormValue("all")), None: splitTags(r.FormValue("none")), Any: splitTags(r.FormValue("any"))},
+		TargetCondition: Condition{Status: r.FormValue("target_status"), All: splitTags(r.FormValue("target_all")), None: splitTags(r.FormValue("target_none")), Any: splitTags(r.FormValue("target_any"))},
+		Action:          RelationAction{Status: r.FormValue("set_status"), Add: splitTags(r.FormValue("add")), Remove: splitTags(r.FormValue("remove"))}}
+	switch r.FormValue("direction") {
+	case "outgoing":
+	case "incoming":
+		v.SourceID, v.TargetID = v.TargetID, v.SourceID
+	default:
+		a.fail(w, ErrInvalid)
+		return
+	}
+	if _, e := a.store.CreateRelation(owner, v); e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.changed("")
+	http.Redirect(w, r, "/cards/"+id, 303)
+}
+func (a *App) disableRelation(w http.ResponseWriter, r *http.Request, s Session) {
+	id := r.PathValue("id")
+	rule, e := strconv.ParseInt(r.PathValue("rule"), 10, 64)
+	if e != nil || rule < 1 {
+		a.fail(w, ErrInvalid)
+		return
+	}
+	if e = a.store.DisableRelation(owner, rule, id); e != nil {
+		a.fail(w, e)
+		return
+	}
+	a.changed("")
+	http.Redirect(w, r, "/cards/"+id, 303)
+}

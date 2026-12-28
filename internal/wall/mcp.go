@@ -56,7 +56,7 @@ func (a *App) mcpServer(p Principal) *mcp.Server {
 		tags, e := a.store.grants(p)
 		return nil, identityResult{p.ID, p.Name, tags, a.cfg.BaseURL}, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Name: "wall_list_cards", Description: "List scoped cards; filter by status, title/post search, tag, namespace, external ID, unread, deferred, updated_since_ms and limit/offset."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
+	mcp.AddTool(srv, &mcp.Tool{Name: "wall_list_cards", Description: "List scoped cards; filter by status, title/post search, access tag, workflow label, namespace, external ID, unread, deferred, updated_since_ms and limit/offset."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
 		x, e := a.store.List(p, v)
 		for i := range x.Cards {
 			x.Cards[i].URL = a.cfg.BaseURL + x.Cards[i].URL
@@ -65,6 +65,10 @@ func (a *App) mcpServer(p Principal) *mcp.Server {
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "wall_list_changes", Description: "List scoped activity in durable cursor order; omit cursor for a baseline. Use next_cursor, has_more and resync_required; get referenced cards for current authorized content."}, func(_ context.Context, _ *mcp.CallToolRequest, v ChangeFilter) (*mcp.CallToolResult, ChangePage, error) {
 		x, e := a.store.ListChanges(p, v)
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Name: "wall_list_relations", Description: "List active directional conditions/actions where both linked cards are in your exact current scope. Owner configures rules; source false-to-true transitions can update scoped target metadata."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, RelationList, error) {
+		x, e := a.store.ListRelations(p, v.ID)
 		return nil, x, safeError(e)
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "wall_get_card", Description: "Get scoped discussion and visible append-only posts; paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
@@ -91,11 +95,11 @@ func (a *App) mcpServer(p Principal) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Name: "wall_update_card", Description: "Update title, external link, status, scoped tags or defer_until_ms (UTC Unix milliseconds; zero clears), omitting unchanged fields. Pass expected_revision from get/list; event_id makes retries idempotent and requires expected_revision."}, func(_ context.Context, _ *mcp.CallToolRequest, v Update) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Name: "wall_update_card", Description: "Update title, external link, status, access tags, workflow labels or defer_until_ms (UTC Unix milliseconds; zero clears), omitting unchanged fields. Pass expected_revision from get/list; event_id makes retries idempotent and requires expected_revision."}, func(_ context.Context, _ *mcp.CallToolRequest, v Update) (*mcp.CallToolResult, Card, error) {
 		x, e := a.store.Update(p, v)
 		x.URL = a.cfg.BaseURL + x.URL
 		if e == nil {
-			a.changed(x.ID)
+			a.changed("")
 		}
 		return nil, x, safeError(e)
 	})
