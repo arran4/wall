@@ -165,6 +165,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/done", a.action(a.done))
 	m.HandleFunc("POST /agents", a.action(a.newAgent))
 	m.HandleFunc("POST /agents/{id}/revoke", a.action(a.revoke))
+	m.HandleFunc("POST /agents/{id}/edit", a.action(a.editAgent))
+	m.HandleFunc("POST /agents/{id}/purge", a.action(a.purgeAgent))
 	m.HandleFunc("GET /images/{id}", a.image)
 	m.HandleFunc("GET /ws", a.ws)
 	return logWallRequests(m, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -397,12 +399,20 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
+	a.drawAgents(w, r, s, "", "")
+}
+func (a *App) drawAgents(w http.ResponseWriter, r *http.Request, s Session, token, message string) {
 	x, e := a.store.Agents()
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x})
+	tags, e := a.store.oauthTags()
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x, Token: token, OAuthTags: tags, Error: message})
 }
 func splitTags(s string) []string {
 	if strings.TrimSpace(s) == "" {
@@ -527,18 +537,59 @@ func (a *App) done(w http.ResponseWriter, r *http.Request, s Session) {
 	a.changed("")
 	http.Redirect(w, r, c.URL, 303)
 }
+func agentFormTags(r *http.Request) []string {
+	return append(splitTags(r.PostForm.Get("tags")), r.PostForm["selected_tag"]...)
+}
 func (a *App) newAgent(w http.ResponseWriter, r *http.Request, s Session) {
-	_, tok, e := a.store.AddAgent(r.FormValue("name"), splitTags(r.FormValue("tags")))
+	permission := r.PostForm.Get("permission")
+	if permission != "" && permission != "read" && permission != "write" {
+		a.drawAgents(w, r, s, "", "Choose read or read/write permissions.")
+		return
+	}
+	_, tok, e := a.store.AddAgent(r.PostForm.Get("name"), agentFormTags(r), permission != "read")
 	if e != nil {
+		a.drawAgents(w, r, s, "", "Enter a valid name and at least one exact access tag.")
+		return
+	}
+	a.drawAgents(w, r, s, tok, "")
+}
+func (a *App) editAgent(w http.ResponseWriter, r *http.Request, s Session) {
+	revision, e := strconv.ParseInt(r.PostForm.Get("revision"), 10, 64)
+	permission := r.PostForm.Get("permission")
+	if e != nil || permission != "read" && permission != "write" {
+		a.drawAgents(w, r, s, "", "Choose permissions and refresh the agent revision.")
+		return
+	}
+	e = a.store.UpdateAgent(r.PathValue("id"), r.PostForm.Get("name"), agentFormTags(r), permission == "write", revision)
+	if e != nil {
+		if errors.Is(e, ErrConflict) {
+			a.drawAgents(w, r, s, "", "Agent changed, was revoked, or needs OAuth reauthorization to increase permission. Review the current settings.")
+			return
+		}
+		if errors.Is(e, ErrInvalid) {
+			a.drawAgents(w, r, s, "", "Enter a valid name and at least one exact access tag.")
+			return
+		}
 		a.browserFail(w, r, e)
 		return
 	}
-	x, e := a.store.Agents()
-	if e != nil {
+	http.Redirect(w, r, "/agents", 303)
+}
+func (a *App) purgeAgent(w http.ResponseWriter, r *http.Request, s Session) {
+	revision, e := strconv.ParseInt(r.PostForm.Get("revision"), 10, 64)
+	if e != nil || r.PostForm.Get("confirm") != "purge" {
+		a.drawAgents(w, r, s, "", "Confirm removal of this revoked agent.")
+		return
+	}
+	if e = a.store.PurgeAgent(r.PathValue("id"), revision); e != nil {
+		if errors.Is(e, ErrConflict) {
+			a.drawAgents(w, r, s, "", "Agent cannot be removed: its state changed or retained history refers to it.")
+			return
+		}
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x, Token: tok})
+	http.Redirect(w, r, "/agents", 303)
 }
 func (a *App) revoke(w http.ResponseWriter, r *http.Request, s Session) {
 	if e := a.store.Revoke(r.PathValue("id")); e != nil {

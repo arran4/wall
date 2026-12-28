@@ -408,8 +408,7 @@ func (a *App) authenticateMCP(token string) (Principal, bool, error) {
 		}
 		return a.store.authenticateOAuth(token, a.resourceURL())
 	}
-	p, e := a.store.Authenticate(token)
-	return p, true, e
+	return a.store.authenticateDirect(token)
 }
 func (a *App) oauthLoginRequest(id string) string {
 	if _, e := getOAuthRequest(a.store.db, id, a.store.stamp()); e == nil {

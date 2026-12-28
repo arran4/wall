@@ -56,6 +56,9 @@ var schemaV10 string
 
 //go:embed schema-v11.sql
 var schemaV11 string
+
+//go:embed schema-v12.sql
+var schemaV12 string
 var ErrNotFound = errors.New("card or attachment not found")
 var ErrInvalid = errors.New("invalid request")
 var ErrScope = errors.New("outside allowed scope")
@@ -84,7 +87,7 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if e := db.QueryRow("PRAGMA user_version").Scan(&v); e != nil {
 		return nil, e
 	}
-	if v > 11 {
+	if v > 12 {
 		return nil, fmt.Errorf("unsupported schema %d", v)
 	}
 	if _, e := db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"); e != nil {
@@ -154,6 +157,11 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	}
 	if v < 11 {
 		if _, e = tx.Exec(schemaV11); e != nil {
+			return nil, e
+		}
+	}
+	if v < 12 {
+		if _, e = tx.Exec(schemaV12); e != nil {
 			return nil, e
 		}
 	}
@@ -550,6 +558,9 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var c Card
+	if e := s.requireWrite(p); e != nil {
+		return c, e
+	}
 	v.Title = strings.TrimSpace(v.Title)
 	if len(v.Title) == 0 || len(v.Title) > 200 || !linkValid(v.Link) || v.DeferUntil < 0 || len(v.ExternalID) > 160 || len(v.Namespace) > 96 {
 		return c, ErrInvalid
@@ -640,6 +651,9 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 	defer s.mu.Unlock()
 	c, e := s.get(p, v.ID)
 	if e != nil {
+		return c, e
+	}
+	if e := s.requireWrite(p); e != nil {
 		return c, e
 	}
 	if v.ExpectedRevision != nil && *v.ExpectedRevision < 1 || v.EventID != "" && v.ExpectedRevision == nil {
@@ -853,6 +867,9 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 	if _, e := s.get(p, id); e != nil {
 		return out, e
 	}
+	if e := s.requireWrite(p); e != nil {
+		return out, e
+	}
 	body = strings.TrimSpace(body)
 	if len(body) > 24000 || (body == "" && len(images) == 0) || len(images) > 3 || p.Owner && private {
 		return out, ErrInvalid
@@ -926,6 +943,9 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 func (s *Store) MarkRead(p Principal, id string, through int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if e := s.requireWrite(p); e != nil {
+		return e
+	}
 	if _, e := s.get(p, id); e != nil {
 		return e
 	}
