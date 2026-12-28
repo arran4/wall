@@ -43,6 +43,27 @@ func run(args []string) error {
 		return e
 	}
 	secure := fs.Bool("cookie-secure", sd, "secure cookies")
+	limits := wall.DefaultAttachmentLimits()
+	fileLimit, e := strconv.ParseInt(env("WALL_ATTACHMENT_MAX_FILE_BYTES", strconv.FormatInt(limits.MaxFileBytes, 10)), 10, 64)
+	if e != nil {
+		return fmt.Errorf("invalid WALL_ATTACHMENT_MAX_FILE_BYTES: %w", e)
+	}
+	totalLimit, e := strconv.ParseInt(env("WALL_ATTACHMENT_MAX_TOTAL_BYTES", strconv.FormatInt(limits.MaxTotalBytes, 10)), 10, 64)
+	if e != nil {
+		return fmt.Errorf("invalid WALL_ATTACHMENT_MAX_TOTAL_BYTES: %w", e)
+	}
+	countLimit, e := strconv.Atoi(env("WALL_ATTACHMENT_MAX_FILES", strconv.Itoa(limits.MaxFiles)))
+	if e != nil {
+		return fmt.Errorf("invalid WALL_ATTACHMENT_MAX_FILES: %w", e)
+	}
+	attachmentTimeout, e := time.ParseDuration(env("WALL_ATTACHMENT_TIMEOUT", limits.Timeout.String()))
+	if e != nil {
+		return fmt.Errorf("invalid WALL_ATTACHMENT_TIMEOUT: %w", e)
+	}
+	fileBytes := fs.Int64("attachment-max-file-bytes", fileLimit, "max bytes per browser attachment")
+	totalBytes := fs.Int64("attachment-max-total-bytes", totalLimit, "max total attachment bytes per browser post")
+	maxFiles := fs.Int("attachment-max-files", countLimit, "max files per browser post")
+	timeout := fs.Duration("attachment-timeout", attachmentTimeout, "browser attachment transfer deadline")
 	if e = fs.Parse(args); e != nil {
 		return e
 	}
@@ -70,7 +91,7 @@ func run(args []string) error {
 			tok = strings.TrimSpace(string(b))
 		}
 	}
-	app, e := wall.NewApp(store, wall.Config{BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version})
+	app, e := wall.NewApp(store, wall.Config{BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version, Attachments: wall.AttachmentLimits{MaxFileBytes: *fileBytes, MaxTotalBytes: *totalBytes, MaxFiles: *maxFiles, Timeout: *timeout}})
 	if e != nil {
 		return e
 	}

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -26,6 +25,7 @@ type Config struct {
 	CookieSecure   bool
 	BootstrapToken string
 	Version        string
+	Attachments    AttachmentLimits
 }
 type App struct {
 	store     *Store
@@ -58,6 +58,7 @@ type pageData struct {
 	OAuthLogin                                                string
 	AccountName, Notice                                       string
 	NamedAccount                                              bool
+	AttachmentLimits                                          AttachmentLimits
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -68,6 +69,10 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	cfg.BaseURL = u.Scheme + "://" + u.Host
 	if u.Scheme == "https" && !cfg.CookieSecure {
 		return nil, fmt.Errorf("HTTPS base URL requires secure session cookies")
+	}
+	cfg.Attachments, e = cfg.Attachments.normalized()
+	if e != nil {
+		return nil, e
 	}
 	if cfg.Version == "" {
 		cfg.Version = "dev"
@@ -150,7 +155,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.action(a.newCard))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
-	m.HandleFunc("POST /cards/{id}/posts", a.action(a.post))
+	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
 	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
@@ -168,6 +173,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /agents/{id}/edit", a.action(a.editAgent))
 	m.HandleFunc("POST /agents/{id}/purge", a.action(a.purgeAgent))
 	m.HandleFunc("GET /images/{id}", a.image)
+	m.HandleFunc("GET /attachments/{id}", a.attachment)
 	m.HandleFunc("GET /ws", a.ws)
 	return logWallRequests(m, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -198,6 +204,7 @@ func (a *App) draw(w http.ResponseWriter, r *http.Request, d pageData) {
 func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, status int) {
 	d.BaseURL = a.cfg.BaseURL
 	d.Version = a.cfg.Version
+	d.AttachmentLimits = a.cfg.Attachments
 	name := "page.gohtml"
 	if d.CSRF != "" {
 		d.AccountName = a.store.AccountName()
@@ -237,6 +244,12 @@ func (a *App) view(next func(http.ResponseWriter, *http.Request, Session)) http.
 	}
 }
 func (a *App) action(next func(http.ResponseWriter, *http.Request, Session)) http.HandlerFunc {
+	return a.actionBounded(next, 13<<20, 13<<20, false)
+}
+func (a *App) postAction() http.HandlerFunc {
+	return a.actionBounded(a.post, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true)
+}
+func (a *App) actionBounded(next func(http.ResponseWriter, *http.Request, Session), limit, memory int64, attachment bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s, e := a.session(r)
 		if e != nil {
@@ -247,9 +260,17 @@ func (a *App) action(next func(http.ResponseWriter, *http.Request, Session)) htt
 			a.browserError(w, r, http.StatusForbidden, "Request origin is not allowed. Reload Wall from its configured address.")
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 13<<20)
-		if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-			e = r.ParseMultipartForm(13 << 20)
+		multipartForm := strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data")
+		max := int64(13 << 20)
+		if multipartForm {
+			max = limit
+			if attachment {
+				setAttachmentDeadline(w, a.cfg.Attachments.Timeout)
+			}
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, max)
+		if multipartForm {
+			e = r.ParseMultipartForm(memory)
 			if r.MultipartForm != nil {
 				defer r.MultipartForm.RemoveAll()
 			}
@@ -476,33 +497,18 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	http.Redirect(w, r, c.URL, 303)
 }
 func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
-	var imgs []ImageInput
+	id := r.PathValue("id")
 	if r.MultipartForm != nil {
-		files := r.MultipartForm.File["image"]
-		if len(files) > 3 {
-			a.browserFail(w, r, ErrInvalid)
+		files := append(r.MultipartForm.File["attachment"], r.MultipartForm.File["image"]...)
+		if _, e := a.store.AppendAttachments(owner, id, r.FormValue("body"), files, a.cfg.Attachments); e != nil {
+			if errors.Is(e, errAttachmentLimit) {
+				a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
+				return
+			}
+			a.browserFail(w, r, e)
 			return
 		}
-		for _, fh := range files {
-			if fh.Filename == "" {
-				continue
-			}
-			f, e := fh.Open()
-			if e != nil {
-				a.browserFail(w, r, e)
-				return
-			}
-			b, e := io.ReadAll(io.LimitReader(f, MaxImageBytes+1))
-			f.Close()
-			if e != nil {
-				a.browserFail(w, r, e)
-				return
-			}
-			imgs = append(imgs, ImageInput{fh.Filename, b})
-		}
-	}
-	id := r.PathValue("id")
-	if _, e := a.store.Append(owner, id, r.FormValue("body"), false, imgs); e != nil {
+	} else if _, e := a.store.Append(owner, id, r.FormValue("body"), false, nil); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
