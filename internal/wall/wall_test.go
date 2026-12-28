@@ -250,13 +250,42 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	if e = json.Unmarshal(b, &page); e != nil || len(page.Cards) != 1 || page.Cards[0].Title != "Review example" {
 		t.Fatalf("MCP result: %s %v", b, e)
 	}
-	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_append_post", Arguments: map[string]any{"id": page.Cards[0].ID, "body": "Agent reply"}})
-	if e != nil || result.IsError {
-		t.Fatalf("MCP post: %+v %v", result, e)
+	args := map[string]any{"id": page.Cards[0].ID, "expected_revision": page.Cards[0].Revision, "title": "Updated by agent", "event_id": "sync:card:1"}
+	for range 2 {
+		result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_update_card", Arguments: args})
+		if e != nil || result.IsError {
+			t.Fatalf("MCP guarded update: %+v %v", result, e)
+		}
+	}
+	args["title"] = "Collision"
+	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_update_card", Arguments: args})
+	if e == nil && !result.IsError {
+		t.Fatal("MCP accepted event collision")
+	}
+	for range 2 {
+		result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_append_post", Arguments: map[string]any{"id": page.Cards[0].ID, "body": "Agent reply", "event_id": "sync:post:1"}})
+		if e != nil || result.IsError {
+			t.Fatalf("MCP post: %+v %v", result, e)
+		}
+	}
+	r = post("/cards/"+page.Cards[0].ID+"/done", url.Values{"csrf": {session.CSRF}, "expected_revision": {fmt.Sprint(page.Cards[0].Revision)}}, base)
+	r.Body.Close()
+	if r.StatusCode != 409 {
+		t.Fatal("stale browser form accepted", r.StatusCode)
 	}
 	thread, e := s.Get(owner, page.Cards[0].ID, 0, 20)
-	if e != nil || len(thread.Posts) != 2 || thread.Posts[1].Body != "Agent reply" {
+	if e != nil || thread.Card.Revision != 2 || thread.Card.Title != "Updated by agent" || len(thread.Posts) != 2 || thread.Posts[1].Body != "Agent reply" {
 		t.Fatal("MCP append verification", e)
+	}
+
+	r = post("/cards/"+thread.Card.ID+"/done", url.Values{"csrf": {session.CSRF}, "expected_revision": {fmt.Sprint(thread.Card.Revision)}}, base)
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatal("fresh browser form failed", r.StatusCode)
+	}
+	thread, e = s.Get(owner, thread.Card.ID, 0, 20)
+	if e != nil || thread.Card.Status != "done" || thread.Card.Revision != 3 {
+		t.Fatal("fresh browser update", thread.Card, e)
 	}
 
 	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_set_post_done", Arguments: map[string]any{"id": thread.Card.ID, "post_id": thread.Posts[0].ID, "done": true}})
