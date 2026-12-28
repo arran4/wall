@@ -33,15 +33,17 @@ func validScope(v string) (string, error) {
 	var read, write bool
 	for _, x := range strings.Fields(v) {
 		switch x {
-		case oauthRead:
+		case oauthRead, "mcp":
 			read = true
+		case "offline_access":
+			// Compatibility request, not a permission or an identity scope.
 		case oauthWrite:
 			write = true
 		default:
 			return "", ErrInvalid
 		}
 	}
-	if !read {
+	if !read && write {
 		return "", ErrInvalid
 	}
 	if write {
@@ -49,7 +51,7 @@ func validScope(v string) (string, error) {
 	}
 	return oauthRead, nil
 }
-func (s *Store) oauthRegister(name string, redirects []string) (string, error) {
+func (s *Store) oauthRegister(name string, redirects []string, provider, method, secretHash string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, e := s.db.Begin()
@@ -79,10 +81,23 @@ func (s *Store) oauthRegister(name string, redirects []string) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	if _, e = tx.Exec("INSERT INTO oauth_clients VALUES(?,?,?,?)", id, name, string(b), now); e != nil {
+	if _, e = tx.Exec("INSERT INTO oauth_clients(id,name,redirects,created,provider,auth_method,secret_hash) VALUES(?,?,?,?,?,?,?)", id, name, string(b), now, provider, method, secretHash); e != nil {
 		return "", e
 	}
 	return id, tx.Commit()
+}
+func (s *Store) oauthClientAuth(id, secret string) (string, string, error) {
+	var provider, method, digest string
+	if len(id) != 64 || s.db.QueryRow("SELECT provider,auth_method,secret_hash FROM oauth_clients WHERE id=?", id).Scan(&provider, &method, &digest) != nil {
+		return "", "", ErrInvalid
+	}
+	if method == "none" && secret == "" {
+		return provider, method, nil
+	}
+	if method == "client_secret_post" && len(secret) == 64 && subtle.ConstantTimeCompare([]byte(digest), []byte(hash(secret))) == 1 {
+		return provider, method, nil
+	}
+	return "", "", ErrInvalid
 }
 func (s *Store) oauthClient(id, redirect string) (string, error) {
 	var name, raw string
@@ -268,7 +283,7 @@ func (s *Store) exchangeOAuth(code, client, redirect, verifier, resource string)
 	}
 	return v, tx.Commit()
 }
-func (s *Store) refreshOAuth(token, client, resource, requested string) (oauthTokens, error) {
+func (s *Store) refreshOAuth(token, client, resource, requested string, persistent bool) (oauthTokens, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, e := s.db.Begin()
@@ -300,6 +315,25 @@ func (s *Store) refreshOAuth(token, client, resource, requested string) (oauthTo
 		if _, e = tx.Exec("UPDATE oauth_grants SET scope=? WHERE id=?", scope, grant); e != nil {
 			return oauthTokens{}, e
 		}
+	}
+	if persistent {
+		// Confidential Google linking authenticates the client on every refresh.
+		// Keep the same refresh credential, extend its lifetime and revoke old access.
+		access, e := randomID(32)
+		if e != nil {
+			return oauthTokens{}, e
+		}
+		access = "wall_at_" + access
+		if _, e = tx.Exec("UPDATE oauth_tokens SET used=1 WHERE grant_id=? AND kind='access'", grant); e != nil {
+			return oauthTokens{}, e
+		}
+		if _, e = tx.Exec("UPDATE oauth_tokens SET expires=? WHERE hash=?", s.now().Add(30*24*time.Hour).UnixMilli(), hash(token)); e != nil {
+			return oauthTokens{}, e
+		}
+		if _, e = tx.Exec("INSERT INTO oauth_tokens(hash,grant_id,kind,expires) VALUES(?,?,?,?)", hash(access), grant, "access", s.now().Add(time.Hour).UnixMilli()); e != nil {
+			return oauthTokens{}, e
+		}
+		return oauthTokens{access, "Bearer", 3600, token, scope}, tx.Commit()
 	}
 	if _, e = tx.Exec("UPDATE oauth_tokens SET used=1 WHERE grant_id=? AND (kind='access' OR hash=?)", grant, hash(token)); e != nil {
 		return oauthTokens{}, e

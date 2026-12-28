@@ -161,7 +161,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /agents/{id}/revoke", a.action(a.revoke))
 	m.HandleFunc("GET /images/{id}", a.image)
 	m.HandleFunc("GET /ws", a.ws)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return logWallRequests(m, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		// Native POST navigations serialize Origin as null under no-referrer.
@@ -174,7 +174,7 @@ func (a *App) Handler() http.Handler {
 			return
 		}
 		m.ServeHTTP(w, r)
-	})
+	}))
 }
 func (a *App) session(r *http.Request) (Session, error) {
 	c, e := r.Cookie("wall_session")
