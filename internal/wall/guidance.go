@@ -34,6 +34,8 @@ type Guidance struct {
 	EffectiveRevision string            `json:"effective_revision"`
 	Owner             *GuidanceRevision `json:"owner_guidance,omitempty"`
 	AllowedTags       []string          `json:"allowed_tags,omitempty"`
+	AppVersion        string            `json:"app_version,omitempty"`
+	Capabilities      []string          `json:"capabilities,omitempty"`
 }
 
 func currentGuidance(q cardQueryer) (*GuidanceRevision, error) {
@@ -65,6 +67,12 @@ func (s *Store) GetGuidance(p Principal) (Guidance, error) {
 			return out, e
 		}
 		out.AllowedTags = tags
+		out.Capabilities = []string{
+			"Read scoped cards, visible discussions and attachments, linked actions, and change feed",
+			"Create cards only in granted namespaces; update visible card metadata within scope",
+			"Append replies or private notes, mark visible posts read or done, and fork visible discussions",
+			"Read shared guidance; discover exact callable operations via MCP tools/list",
+		}
 	}
 	r, e := currentGuidance(s.db)
 	if e != nil {

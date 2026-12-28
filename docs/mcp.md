@@ -89,4 +89,4 @@ See [linked card actions](relations.md) for owner-configured conditions, label s
 
 ## Agent guidance
 
-The owner can open **Guidance** to review the folded built-in basics and append installation-wide operating conventions. Owner additions are private unless explicitly shared with all registered agents. Call `wall_get_guidance` without arguments to fetch the built-in version, effective revision, shared owner addition if present, and current allowed access tags. Poll the effective revision when guidance may have changed. Guidance is advisory context, not a permission grant; agents cannot edit it.
+The owner can open **Guidance** to review the folded built-in basics and append installation-wide operating conventions. Owner additions are private unless explicitly shared with all registered agents. Call `wall_get_guidance` without arguments to fetch the built-in version, effective revision, shared owner addition if present, application version, operating capabilities, and current allowed access tags. Poll the effective revision when guidance may have changed. Guidance is advisory context, not a permission grant; agents cannot edit it.

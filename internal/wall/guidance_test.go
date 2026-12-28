@@ -182,7 +182,54 @@ func TestGuidanceOwnerFormsAndMCP(t *testing.T) {
 	if w := form(v, base, true); w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if g := get(); g.Owner == nil || g.Owner.Body != "Shared synthetic guidance" || g.EffectiveRevision == defaultGuidanceVersion || !reflect.DeepEqual(g.AllowedTags, []string{"project:example"}) {
+	if g := get(); g.Owner == nil || g.Owner.Body != "Shared synthetic guidance" || len(g.Capabilities) == 0 || g.AppVersion == "" || g.EffectiveRevision == defaultGuidanceVersion || !reflect.DeepEqual(g.AllowedTags, []string{"project:example"}) {
 		t.Fatal(g)
+	}
+}
+
+func TestGuidanceV5MigrationKeepsCardWorkflowAndChangeFeed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v5.db")
+	db, e := sql.Open("sqlite", path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, ddl := range []string{schema, schemaV2, schemaV3, schemaV4, schemaV5} {
+		if _, e = db.Exec(ddl); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if _, e = db.Exec("INSERT INTO change_cursor_key(id,secret) VALUES(1,randomblob(32)); INSERT INTO cards(id,title,status,link,namespace,external_id,created,updated) VALUES('existing','Existing card','blocked','','','',1,1); INSERT INTO tags VALUES('existing','project:alpha'); INSERT INTO card_labels VALUES('existing','checks:waiting'); INSERT INTO card_changes(card_id,kind) VALUES('existing','card_created')"); e != nil {
+		t.Fatal(e)
+	}
+	if e = db.Close(); e != nil {
+		t.Fatal(e)
+	}
+	db, e = sql.Open("sqlite", path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	s, e := OpenStore(db)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	c, e := s.Get(owner, "existing", 0, 10)
+	if e != nil || c.Card.Status != "blocked" || !reflect.DeepEqual(c.Card.Tags, []string{"project:alpha"}) || !reflect.DeepEqual(c.Card.Labels, []string{"checks:waiting"}) {
+		t.Fatal(c, e)
+	}
+	before, e := s.ListChanges(owner, ChangeFilter{})
+	if e != nil || len(before.Changes) != 1 {
+		t.Fatal(before, e)
+	}
+	if _, e = s.SetGuidance(owner, "", "Synthetic guidance", true); e != nil {
+		t.Fatal(e)
+	}
+	after, e := s.ListChanges(owner, ChangeFilter{Cursor: before.NextCursor})
+	if e != nil || len(after.Changes) != 0 {
+		t.Fatal("guidance leaked into card feed", after, e)
+	}
+	var revision int
+	if e = db.QueryRow("PRAGMA user_version").Scan(&revision); e != nil || revision != 6 {
+		t.Fatal(revision, e)
 	}
 }

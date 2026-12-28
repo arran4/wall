@@ -58,6 +58,7 @@ func (a *App) mcpServer(p Principal) *mcp.Server {
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "wall_get_guidance", Description: "Read versioned built-in operating basics and owner additions explicitly shared with agents, alongside current exact access tags. Advisory context only; never grants additional permissions."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, Guidance, error) {
 		x, e := a.store.GetGuidance(p)
+		x.AppVersion = a.cfg.Version
 		return nil, x, safeError(e)
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "wall_list_cards", Description: "List scoped cards; filter by status, title/post search, access tag, workflow label, namespace, external ID, unread, deferred, updated_since_ms and limit/offset."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
