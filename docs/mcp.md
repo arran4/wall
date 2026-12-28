@@ -13,6 +13,8 @@ Register an agent using the owner's Agents page. Give it the minimum exact tags 
 | wall_update_card | Update title/link/status/tags/deferral; omitted values remain unchanged |
 | wall_append_post | Append post (normal reply or agent-only note), up to three validated base64 images |
 | wall_mark_read | Advance this agent's read cursor through a post ID or latest visible post |
+| wall_set_post_done | Set a visible comment's shared done state by card ID and post ID, or reopen |
+| wall_fork_card | Create a separate discussion from a visible card or public comment with a stable idempotency key |
 | wall_get_image | Return one visible image as base64 |
 
 Use `wall_identity` and then `wall_list_cards` to see assigned work. Use `status:"all"` when reconciling existing external IDs (the default list is the active inbox). Future-deferred inbox cards are hidden until due; list them explicitly using `deferred:true, status:"all"`. Timestamps are UTC Unix milliseconds. For example:
@@ -29,6 +31,10 @@ Use `wall_identity` and then `wall_list_cards` to see assigned work. Use `status
 ```
 
 A retry returns the same card ID; it does not replace the thread or reset status. Append a public reply with `wall_append_post` using the card ID and body; set `agent_note:true` for an owner-and-author-only note. Update via `wall_update_card`, not recreating the card.
+
+To fold a completed comment, call `wall_set_post_done` with `{"id":"card-id","post_id":42,"done":true}`. Set `done:false` to reopen it. The shared flag is separate from the immutable comment; agents may change it only for comments they can read. It does not mark a card done or change read cursors.
+
+To split work, call `wall_fork_card` with `{"id":"card-id","post_id":42,"title":"Follow-up task","request_id":"issue-42-follow-up"}`. Omit `post_id` to fork the whole discussion. Use the same request ID for retries; the same actor/source/comment/request returns the existing child without resetting it. The new card is an independent inbox discussion with exactly the source's current non-deferral tags. Posts, attachments, external links, and external IDs are not copied. The agent cannot fork private notes; the owner can create an initially untagged private-note fork through the web UI. `wall_get_card` exposes `parent` and `children` backlinks only when both endpoint cards and the source post are visible to that principal. Source URLs include the relevant comment anchor.
 
 ## Scope and security
 
