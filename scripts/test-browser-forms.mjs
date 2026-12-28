@@ -1,0 +1,108 @@
+// Exercise native browser form navigation, not an HTTP client supplying Origin.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdtemp, readFile, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+
+const base = process.argv[2];
+assert.equal(new URL(base).hostname, '127.0.0.1', 'synthetic loopback instance only');
+const profile = await mkdtemp(join(tmpdir(), 'wall-chrome-'));
+const browser = spawn(process.env.CHROME_PATH || 'google-chrome', [
+  '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--no-first-run',
+  '--disable-background-networking', '--remote-debugging-port=0', '--user-data-dir='+profile,
+  'about:blank',
+], {stdio: 'ignore'});
+let launchError;
+browser.on('error', error => { launchError = error; });
+let socket;
+const pending = new Map();
+let seq = 0;
+async function waitFor(read, message) {
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    if (launchError) throw launchError;
+    try {
+      const result = await read();
+      if (result) return result;
+    } catch (error) {
+      if (launchError) throw launchError;
+    }
+    await delay(100);
+  }
+  throw Error(message);
+}
+function send(method, params = {}) {
+  const id = ++seq;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {pending.delete(id);reject(Error(method+' timed out'));}, 10000);
+    pending.set(id, {resolve, reject, timer});
+    socket.send(JSON.stringify({id, method, params}));
+  });
+}
+async function evaluate(expression) {
+  const answer = await send('Runtime.evaluate', {expression, returnByValue: true});
+  if (answer.exceptionDetails) throw Error(answer.exceptionDetails.text);
+  return answer.result?.value;
+}
+async function waitDOM(expression, description) {
+  return waitFor(() => evaluate(expression), description);
+}
+async function submit(path, fields) {
+  const selector = 'form[action="'+path+'"]';
+  await waitDOM('Boolean(document.querySelector('+JSON.stringify(selector)+'))', 'form missing: '+path);
+  await evaluate(`(() => {
+    const form=document.querySelector(${JSON.stringify(selector)});
+    for (const [name,value] of Object.entries(${JSON.stringify(fields)})) {
+      const input=form.elements.namedItem(name);
+      if (!input) throw Error('missing field '+name);
+      input.value=value;
+    }
+    form.requestSubmit();
+    return true;
+  })()`).catch(error => {
+    // A native navigation can destroy the old JavaScript execution context.
+    if (!String(error).includes('context') && !String(error).includes('target')) throw error;
+  });
+}
+try {
+  const port = await waitFor(async () => (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0], 'Chrome did not start');
+  const target = await fetch('http://127.0.0.1:'+port+'/json/new?about:blank', {method:'PUT'}).then(r=>r.json());
+  assert.ok(target.webSocketDebuggerUrl);
+  socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve,reject) => { socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true}); });
+  socket.addEventListener('message', event => {
+    const msg=JSON.parse(event.data);
+    const item=pending.get(msg.id);
+    if (!item) return;
+    pending.delete(msg.id);clearTimeout(item.timer);
+    if(msg.error) item.reject(Error(msg.error.message)); else item.resolve(msg.result);
+  });
+  await send('Page.enable');
+  await send('Page.navigate',{url:base+'/login'});
+  const password='synthetic-browser-password-123';
+  await submit('/bootstrap',{token:'synthetic-ci-only-bootstrap-token',password});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))", 'native bootstrap rejected');
+  console.log('Native bootstrap passed');
+  await submit('/logout',{});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))", 'native logout rejected');
+  await submit('/login',{password});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))", 'native login rejected');
+  console.log('Native logout and login passed');
+  await evaluate("document.querySelector('form[action=\"/cards\"]').closest('details').open=true");
+  await submit('/cards',{title:'Synthetic browser discussion',body:'```copy\necho synthetic\n```'});
+  await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
+  const path=await evaluate('location.pathname');
+  await submit(path+'/posts',{body:'Synthetic browser reply'});
+  await waitDOM("document.body.textContent.includes('Synthetic browser reply')", 'native thread reply rejected');
+  console.log('Native card and thread forms passed');
+} finally {
+  socket?.close();
+  for (const item of pending.values()) clearTimeout(item.timer);
+  if(browser.exitCode===null && !launchError) {
+    browser.kill();
+    await Promise.race([new Promise(resolve=>browser.once('exit',resolve)),delay(3000)]);
+  }
+  await rm(profile,{recursive:true,force:true});
+}

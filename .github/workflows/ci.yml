@@ -179,8 +179,11 @@ jobs:
           distribution: goreleaser
           version: '~> v2'
           args: release --snapshot --clean --skip=docker
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
       - name: Verify archives and launch the candidate
-        run: bash scripts/smoke-release-artifacts.sh
+        run: bash scripts/smoke-release-artifacts.sh --browser
 
   container-smoke:
     name: Container Build and Smoke
