@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM alpine:3.21 AS runtime-base
+FROM alpine:3.25 AS runtime-base
 RUN apk add --no-cache ca-certificates wget \
  && addgroup -g 10001 -S wall \
  && adduser -u 10001 -S -G wall -H -s /sbin/nologin wall \
@@ -17,7 +17,7 @@ FROM runtime-base AS goreleaser
 ARG TARGETPLATFORM
 COPY --chmod=755 $TARGETPLATFORM/wall /usr/local/bin/wall
 
-FROM golang:1.25-alpine AS builder
+FROM golang:1.27-alpine AS builder
 ARG WALL_VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
