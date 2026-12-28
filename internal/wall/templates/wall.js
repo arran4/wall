@@ -33,7 +33,7 @@
  }
  document.addEventListener("input",e=>{if(e.target.closest("main form"))dirty=true});
  document.addEventListener("change",e=>{if(e.target.closest("main form"))dirty=true});
- document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav]");if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(dirty&&!confirm("Discard unsaved edit?"))return;dirty=false;navigate(a.href,true,true)});
+ document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav]");if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(dirty&&!confirm("Discard unsaved edit?"))return;const menu=a.closest("details.account-menu");if(menu)menu.open=false;dirty=false;navigate(a.href,true,true)});
  document.addEventListener("submit",async e=>{
   const f=e.target;
   if(f.matches("form[data-search]")){e.preventDefault();const u=new URL(f.action);u.search=new URLSearchParams(new FormData(f));navigate(u.href,true,true);return}
