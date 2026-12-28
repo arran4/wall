@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>$title$ | Wall documentation</title>
+  <style>
+    :root { color-scheme: light dark; --paper: #f5f4ec; --ink: #212b2b; --panel: #e7e9e1; --accent: #285c60; }
+    @media (prefers-color-scheme: dark) { :root { --paper: #151b1c; --ink: #e4e7de; --panel: #263234; --accent: #a2d7d0; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 1rem/1.65 system-ui, sans-serif; background: var(--paper); color: var(--ink); }
+    header { border-bottom: 1px solid var(--accent); background: var(--panel); }
+    header .wrap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1rem; padding: 1rem; }
+    .brand { font-size: 1.45rem; font-weight: 700; }
+    .wrap { max-width: 68rem; margin: auto; }
+    nav { display: flex; flex-wrap: wrap; gap: .4rem 1rem; }
+    main { max-width: 54rem; padding: 2rem 1.2rem 3rem; margin: auto; overflow-wrap: anywhere; }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    h1,h2,h3 { line-height: 1.25; margin-top: 1.7em; }
+    h1 { font-size: clamp(1.8rem, 5vw, 2.5rem); margin-top: .3em; }
+    pre { background: var(--panel); padding: .8rem; border-left: 3px solid var(--accent); overflow: auto; overflow-wrap: normal; }
+    code { font-family: ui-monospace, monospace; }
+    table { border-collapse: collapse; display: block; max-width: 100%; overflow: auto; }
+    td, th { border: 1px solid var(--accent); padding: .45rem .7rem; text-align: left; }
+    footer { border-top: 1px solid var(--accent); padding: 1rem; text-align: center; }
+    .skip { position: absolute; left: -100vw; }
+    .skip:focus { left: 1rem; top: 1rem; padding: .5rem; background: var(--paper); }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main-content">Skip to content</a>
+  <header><div class="wrap">
+    <a class="brand" href="index.html">Wall</a>
+    <nav aria-label="Documentation">
+      <a href="install.html">Install and use</a>
+      <a href="message-formatting.html">Formatting</a>
+      <a href="mcp.html">MCP</a>
+      <a href="reconciliation.html">Reconciliation</a>
+      <a href="releases.html">Releases</a>
+    </nav>
+  </div></header>
+  <main id="main-content">$body$</main>
+  <footer><a href="https://github.com/arran4/wall">Source</a> · <a href="https://github.com/arran4/wall/issues">Issues</a></footer>
+</body>
+</html>

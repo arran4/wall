@@ -1,9 +1,15 @@
-# Based on https://arran4.github.io/blog/post/2026/043-canonical-github-actions-ci-cd-super-reference/
+# Generated using:
+# https://arran4.github.io/blog/post/2026/043-canonical-github-actions-ci-cd-super-reference/
 name: CI/CD
+
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize]
+    branches: [main]
+  schedule:
+    - cron: '0 19 1 * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -11,62 +17,269 @@ on:
         required: true
         default: build
         options: [build, release-patch, publish-tag]
+
 permissions:
   contents: read
+
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && inputs.mode != 'build' && 'wall-release' || github.event_name == 'pull_request' && format('wall-pr-{0}', github.event.pull_request.number) || format('wall-{0}', github.ref) }}
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('wall-pr-{0}', github.event.pull_request.number) || format('wall-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  verify:
+  route:
+    name: Route Event
     runs-on: ubuntu-latest
+    outputs:
+      validation: ${{ steps.route.outputs.validation }}
+      build: ${{ steps.route.outputs.build }}
+      publisher: ${{ steps.route.outputs.publisher }}
+      docs: ${{ steps.route.outputs.docs }}
+      pages: ${{ steps.route.outputs.pages }}
     steps:
-      - name: Verify event and release ref
-        if: github.event_name == 'workflow_dispatch'
+      - id: route
+        shell: bash
         env:
-          MODE: ${{ inputs.mode }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
-          case "$MODE" in
-            build) ;;
-            release-patch) [[ "$GITHUB_REF" == refs/heads/main ]] ;;
-            publish-tag) [[ "$GITHUB_REF" =~ ^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ;;
-            *) echo "Unsupported mode: $MODE" >&2; exit 1 ;;
+          validation=true
+          build=true
+          publisher=false
+          docs=true
+          pages=false
+          case "$EVENT_NAME" in
+            pull_request|schedule) ;;
+            push)
+              [[ "$GITHUB_REF" == refs/heads/main ]]
+              pages=true
+              ;;
+            workflow_dispatch)
+              case "$INPUT_MODE" in
+                build)
+                  if [[ "$GITHUB_REF" == refs/heads/main ]]; then pages=true; fi
+                  ;;
+                release-patch)
+                  [[ "$GITHUB_REF" == refs/heads/main ]]
+                  publisher=true
+                  ;;
+                publish-tag)
+                  [[ "$GITHUB_REF" =~ ^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+                  publisher=true
+                  ;;
+                *) echo "Unsupported mode: $INPUT_MODE" >&2; exit 1 ;;
+              esac
+              ;;
+            *) echo "Unsupported event: $EVENT_NAME" >&2; exit 1 ;;
           esac
+          {
+            echo "validation=$validation"
+            echo "build=$build"
+            echo "publisher=$publisher"
+            echo "docs=$docs"
+            echo "pages=$pages"
+          } >> "$GITHUB_OUTPUT"
+
+  workflow-validation:
+    name: Validate CI and Release Configuration
+    needs: [route]
+    if: ${{ needs.route.outputs.validation == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.27.x"
+          go-version: '1.27.x'
           check-latest: true
-      - uses: actions/setup-node@v7
+      - name: Validate Actions
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@latest
+      - uses: arran4/git-tag-inc-action@v1.3
         with:
-          node-version: "22"
-      - name: Post block browser helpers
-        run: node --test internal/wall/post_blocks.test.mjs
-      - name: Format, test, vet and build
+          mode: install
+      - name: Verify release-version fixtures
+        run: bash scripts/test-release-version.sh
+      - name: Validate GoReleaser configuration
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: check
+
+  go-test:
+    name: Go Format, Dependencies, Test and Vet
+    needs: [route]
+    if: ${{ needs.route.outputs.validation == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          check-latest: true
+      - name: Verify dependencies and formatting
         run: |
           set -euo pipefail
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+          go mod verify
           test -z "$(gofmt -l cmd internal)"
-          bash scripts/test-release-version.sh
-          go test -mod=readonly ./...
-          go vet -mod=readonly ./...
-          CGO_ENABLED=0 go build -mod=readonly -trimpath ./cmd/wall
-      - name: Container smoke test
+      - run: go test -count=1 -mod=readonly ./...
+      - run: go test -count=1 -race -mod=readonly ./...
+      - run: go vet -mod=readonly ./...
+
+  node-test:
+    name: Browser Helper Tests
+    needs: [route]
+    if: ${{ needs.route.outputs.validation == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: node --test internal/wall/post_blocks.test.mjs
+
+  validation:
+    name: Validation Aggregate
+    needs: [route, workflow-validation, go-test, node-test]
+    if: ${{ always() && needs.route.outputs.validation == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require selected checks
+        env:
+          WORKFLOW_RESULT: ${{ needs.workflow-validation.result }}
+          GO_RESULT: ${{ needs.go-test.result }}
+          NODE_RESULT: ${{ needs.node-test.result }}
         run: |
+          [[ "$WORKFLOW_RESULT" == success && "$GO_RESULT" == success && "$NODE_RESULT" == success ]]
+
+  artifact-smoke:
+    name: Build and Smoke Release Archives
+    needs: [route, validation]
+    if: ${{ needs.route.outputs.build == 'true' && needs.validation.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          check-latest: true
+      - name: Build non-publishing snapshot
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: release --snapshot --clean --skip=docker
+      - name: Verify archives and launch the candidate
+        run: bash scripts/smoke-release-artifacts.sh
+
+  container-smoke:
+    name: Container Build and Smoke
+    needs: [route, validation]
+    if: ${{ needs.route.outputs.build == 'true' && needs.validation.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
           set -euo pipefail
           docker build --pull --target local --build-arg WALL_VERSION=ci -t wall:ci .
           docker run --rm -d --name wall-ci -e WALL_BOOTSTRAP_TOKEN=synthetic-ci-only-bootstrap-token wall:ci
           trap 'docker stop wall-ci >/dev/null 2>&1 || true' EXIT
-          for i in $(seq 1 40); do
+          for _ in $(seq 1 40); do
             if docker exec wall-ci wget -qO- http://127.0.0.1:8080/healthz | grep -qx ok; then exit 0; fi
             sleep 1
           done
+          docker logs wall-ci
           exit 1
-  release:
-    needs: verify
-    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.mode == 'release-patch' || inputs.mode == 'publish-tag') }}
+
+  docs-build:
+    name: Build and Validate Documentation
+    needs: [route]
+    if: ${{ needs.route.outputs.docs == 'true' }}
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Markdown renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pandoc
+      - run: bash scripts/build-docs.sh "$RUNNER_TEMP/wall-pages"
+      - name: Upload Pages artifact
+        if: ${{ needs.route.outputs.pages == 'true' }}
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/wall-pages
+
+  docs-deploy:
+    name: Deploy Documentation to GitHub Pages
+    needs: [route, docs-build]
+    if: ${{ needs.route.outputs.pages == 'true' && needs.docs-build.result == 'success' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: wall-github-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Avoid deploying superseded main commits
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$current" == "$GITHUB_SHA" ]]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping superseded commit $GITHUB_SHA"
+          fi
+      - name: Deploy site
+        if: ${{ steps.current.outputs.deploy == 'true' }}
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+  release-ready:
+    name: Release Quality Gates Passed
+    needs: [route, validation, artifact-smoke, container-smoke, docs-build]
+    if: ${{ always() && needs.route.outputs.publisher == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all selected gates
+        env:
+          VALIDATION_RESULT: ${{ needs.validation.result }}
+          ARTIFACT_RESULT: ${{ needs.artifact-smoke.result }}
+          CONTAINER_RESULT: ${{ needs.container-smoke.result }}
+          DOCS_RESULT: ${{ needs.docs-build.result }}
+        run: |
+          [[ "$VALIDATION_RESULT" == success && "$ARTIFACT_RESULT" == success && "$CONTAINER_RESULT" == success && "$DOCS_RESULT" == success ]]
+
+  publisher:
+    name: Publish With GoReleaser
+    needs: [route, release-ready]
+    if: ${{ needs.route.outputs.publisher == 'true' && needs.release-ready.result == 'success' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: wall-release
+      cancel-in-progress: false
     permissions:
       contents: write
       packages: write
@@ -76,8 +289,11 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.27.x"
+          go-version: '1.27.x'
           check-latest: true
+      - uses: arran4/git-tag-inc-action@v1.3
+        with:
+          mode: install
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
