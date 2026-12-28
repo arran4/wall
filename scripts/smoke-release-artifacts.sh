@@ -24,6 +24,9 @@ pid=$!
 for _ in $(seq 1 40); do
   if curl -fsS http://127.0.0.1:18089/healthz | grep -qx ok; then
     curl -fsS http://127.0.0.1:18089/login | grep -Fq "Wall $expected"
+    if [[ "${1:-}" == --browser ]]; then
+      node ../scripts/test-browser-forms.mjs http://127.0.0.1:18089
+    fi
     exit 0
   fi
   sleep 0.5

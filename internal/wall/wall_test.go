@@ -166,6 +166,21 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 		}
 		return r
 	}
+	login, e := client.Get(base + "/login")
+	if e != nil {
+		t.Fatal(e)
+	}
+	login.Body.Close()
+	if login.Header.Get("Referrer-Policy") != "same-origin" {
+		t.Fatal("native same-origin forms must preserve Origin")
+	}
+	for _, origin := range []string{"null", "", "https://example.com"} {
+		r := post("/bootstrap", url.Values{"token": {"synthetic-bootstrap-value-12345"}, "password": {"synthetic-test-password"}}, origin)
+		r.Body.Close()
+		if r.StatusCode != 403 {
+			t.Fatalf("bootstrap accepted origin %q: %d", origin, r.StatusCode)
+		}
+	}
 	r := post("/bootstrap", url.Values{"token": {"synthetic-bootstrap-value-12345"}, "password": {"synthetic-test-password"}}, base)
 	if r.StatusCode != 200 {
 		b, _ := io.ReadAll(r.Body)
@@ -181,10 +196,12 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	r = post("/cards", url.Values{"title": {"Wrong"}, "csrf": {session.CSRF}}, "https://example.com")
-	r.Body.Close()
-	if r.StatusCode != 403 {
-		t.Fatal("origin accepted")
+	for _, origin := range []string{"https://example.com", "null", ""} {
+		r = post("/cards", url.Values{"title": {"Wrong"}, "csrf": {session.CSRF}}, origin)
+		r.Body.Close()
+		if r.StatusCode != 403 {
+			t.Fatalf("mutation accepted origin %q: %d", origin, r.StatusCode)
+		}
 	}
 	r = post("/cards", url.Values{"title": {"Wrong"}, "csrf": {"bad"}}, base)
 	r.Body.Close()
