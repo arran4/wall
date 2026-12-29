@@ -7,7 +7,7 @@
 <aside><strong title="{{.Author}} ({{.Actor}})">{{if eq .Kind "summary"}}User summary by {{end}}{{.DisplayAuthor}}</strong>
 {{if .Private}}<span class="tag">Agent note</span>{{end}}{{if .OwnerAttention}}<span class="tag">Owner notice</span>{{end}}
 {{if eq .Kind "action"}}<span class="tag">Actionable</span>{{else if eq .Kind "information"}}<span class="tag">Information</span>{{end}}
-{{if .IntendedActor}}<span class="tag">For: {{.IntendedActor}}</span>{{end}}
+{{if eq .IntendedActor "owner"}}<span class="tag">For: owner</span>{{else if eq .IntendedActor "assigned_agent"}}<span class="tag">For: assigned agent</span>{{end}}
 {{range .Labels}}<span class="pill workflow-pill {{labelCategory .}}" title="Descriptive comment label">{{.}}</span>{{end}}
 <small>Created {{time .Created}}</small>
 {{if .Done}}<small>{{if .ResolvedAt}}Resolved {{time .ResolvedAt}}{{if .ResolvedDisplayAuthor}} by {{.ResolvedDisplayAuthor}}{{end}}{{else}}Resolved earlier (time unknown){{end}}</small>{{end}}
