@@ -42,3 +42,6 @@ input[type=checkbox][name=post_done]{width:auto}
 .parent-context-dialog > .parent-context { margin:0; border:0; padding:0; }
 .parent-context-dialog > button { position:sticky; top:0; float:right; z-index:1; }
 .parent-context-post { margin-block:0.8rem; }
+
+/* Keep the title, description and actionable labels together; let chips wrap. */
+.queue td:first-child{width:auto;min-width:0;font-weight:normal;vertical-align:top;overflow-wrap:anywhere}.queue-card-title{font-weight:600;margin-bottom:4px}.queue-card-description{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 5px;color:#56687e;font-size:13px;line-height:1.35}.queue-updated{width:1%;min-width:7rem;vertical-align:top;overflow-wrap:normal}.queue-filter-count{font-size:.85em;white-space:nowrap;font-variant-numeric:tabular-nums}.blocker-summary p{margin:4px 0 0}.blocker-summary:empty{display:none}@media(max-width:640px){.queue-updated{min-width:5rem;font-size:12px}}

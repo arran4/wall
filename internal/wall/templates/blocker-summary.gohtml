@@ -1,0 +1,1 @@
+<div class="blocker-summary meta" data-wall-frame="blockers" {{if ne .Card.Status "blocked"}}hidden{{end}}>{{if eq .Card.Status "blocked"}}{{with .BlockerReason}}<p>{{.}}</p>{{end}}{{with index .QueueBlockers .Card.ID}}<p>Waiting for: {{range $i,$b := .}}{{if $i}}, {{end}}<a data-nav href="{{$.BlockerURL $b.ID}}">{{$b.Title}}</a> ({{$b.Status}}){{end}}</p>{{end}}{{end}}</div>

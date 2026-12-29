@@ -98,6 +98,7 @@ type pageData struct {
 	QueueShortcuts                                                    []queueShortcutRow
 	QueueViews                                                        []string
 	QueueButtons                                                      []queueButton
+	QueueBlockers                                                     map[string][]queueBlocker
 	AgentQueues                                                       []queueButton
 	AccessTagCatalog, LabelCatalog                                    []tagCatalogEntry
 	TagRename                                                         *TagRenamePreview
@@ -680,7 +681,19 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: queueTitle(append(append([]queueButton{}, buttons...), agentButtons...), search), AgentQueues: agentButtons, View: "queue", CSRF: s.CSRF, Cards: x.Cards, QueueReadThrough: x.ReadThrough, QueueButtons: buttons, NextOffset: x.NextOffset, QueueOffset: off, Search: search, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	if e = a.store.countQueueButtons(owner, buttons, ""); e == nil {
+		e = a.store.countQueueButtons(owner, agentButtons, "")
+	}
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	blockers, e := a.store.queueBlockers(owner, x.Cards)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: queueTitle(append(append([]queueButton{}, buttons...), agentButtons...), search), AgentQueues: agentButtons, View: "queue", CSRF: s.CSRF, Cards: x.Cards, QueueReadThrough: x.ReadThrough, QueueButtons: buttons, QueueBlockers: blockers, NextOffset: x.NextOffset, QueueOffset: off, Search: search, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	tab := r.URL.Query().Get("tab")
@@ -803,7 +816,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{PostLabelCatalog: postLabels, AttentionPostIDs: strings.Join(attentionIDs, ","), ReplyEventID: replyEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	a.draw(w, r, pageData{PostLabelCatalog: postLabels, AttentionPostIDs: strings.Join(attentionIDs, ","), ReplyEventID: replyEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, QueueBlockers: map[string][]queueBlocker{x.Card.ID: queueBlockersFrom(x.Card, x.Prerequisites, rules.Relations)}, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")

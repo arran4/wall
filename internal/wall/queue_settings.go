@@ -33,6 +33,7 @@ type queueShortcutRow struct {
 type queueButton struct {
 	Name, URL string
 	Current   bool
+	Count     *queueCount
 }
 
 var queueViews = []string{"inbox", "agent-queues", "blocked", "scheduled", "hold", "planned", "backlog", "done", "abandoned", "failed", "skipped", "all", "triage", "completed-unread"}

@@ -1,6 +1,6 @@
-<section class="panel queue" data-wall-frame="queue"><table><thead><tr><th>Card</th><th>Labels and access</th><th>Updated</th></tr></thead><tbody>
-{{range .Cards}}{{$card := .}}<tr data-wall-frame="row-{{.ID}}"><td><a data-nav href="{{$.QueueCardURL .}}">{{.Title}}</a>{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener noreferrer">↗</a>{{end}}</td>
-<td><div class="queue-pills" aria-label="State and workflow labels">
+<section class="panel queue" data-wall-frame="queue"><table><thead><tr><th>Card</th><th class="queue-updated">Updated</th></tr></thead><tbody>
+{{range .Cards}}{{$card := .}}<tr data-wall-frame="row-{{.ID}}"><td><div class="queue-card-title"><a data-nav href="{{$.QueueCardURL .}}">{{.Title}}</a>{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener noreferrer">↗</a>{{end}}</div>{{if .Description}}<p class="queue-card-description">{{.Description}}</p>{{end}}
+<div class="queue-pills" aria-label="State and workflow labels">
 {{template "status-pill.gohtml" ($.WithCard .)}}
 {{if .SkippedActions}}<a data-nav class="pill" href="{{$.QueuePredicateURL "postoutcome" "skipped" false}}">Skipped actions: {{.SkippedActions}}</a>{{end}}
 {{if .Assignment}}{{template "assignment.gohtml" ($.WithCard .)}}{{end}}
@@ -12,4 +12,4 @@
 {{template "queue-label-editor.gohtml" (queueLabelEditor $ .)}}
 {{range .Labels}}{{template "individual-pill.gohtml" (pillEditor $ $card . false)}}{{end}}
 {{range .Tags}}{{if not (isDeferTag .)}}{{template "individual-pill.gohtml" (pillEditor $ $card . true)}}{{end}}{{end}}
-</div></td><td>{{time .Updated $.Timezone}}</td></tr>{{else}}<tr data-wall-frame="queue-empty"><td colspan="3">No cards in this view.</td></tr>{{end}}</tbody></table></section>{{if .NextOffset}}<p data-wall-frame="queue-pagination"><a data-nav href="{{.QueueNextURL}}">Next page →</a></p>{{end}}
+</div>{{template "blocker-summary.gohtml" ($.WithCard .)}}</td><td class="queue-updated">{{time .Updated $.Timezone}}</td></tr>{{else}}<tr data-wall-frame="queue-empty"><td colspan="2">No cards in this view.</td></tr>{{end}}</tbody></table></section>{{if .NextOffset}}<p data-wall-frame="queue-pagination"><a data-nav href="{{.QueueNextURL}}">Next page →</a></p>{{end}}
