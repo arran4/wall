@@ -915,10 +915,10 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 // AppendEventWithDone sets the initial resolution in the same transaction as
 // the new post. A retry cannot change a subsequent owner resolution.
 func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool) (Post, error) {
-	return s.appendEventFiles(p, id, body, private, images, nil, eventID, done)
+	return s.appendEventFiles(p, id, body, private, images, nil, eventID, done, DefaultAttachmentLimits())
 }
 
-func (s *Store) appendEventFiles(p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, done bool) (Post, error) {
+func (s *Store) appendEventFiles(p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, done bool, limits AttachmentLimits) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Post
@@ -937,22 +937,19 @@ func (s *Store) appendEventFiles(p Principal, id, body string, private bool, ima
 			return out, e
 		}
 	}
-	if len(files) > 3 || len(files) > 0 && eventID == "" {
+	limits = mcpDirectLimits(limits)
+	if len(files) > limits.MaxFiles || len(files) > 0 && eventID == "" {
 		return out, ErrInvalid
 	}
-	var total int
+	var total int64
 	for _, im := range images {
-		total += len(im.Data)
+		total += int64(len(im.Data))
 	}
-	var fileBytes int
 	for _, f := range files {
-		if _, e := attachmentName(f.Name); e != nil || len(f.Data) == 0 || len(f.Data) > MaxMCPFileBytes {
+		if _, e := attachmentName(f.Name); e != nil || f.Reader == nil || f.Size <= 0 || f.Size > limits.MaxFileBytes || f.Size > limits.MaxTotalBytes-total {
 			return out, ErrInvalid
 		}
-		fileBytes += len(f.Data)
-	}
-	if fileBytes > MaxMCPFileBytes || total+fileBytes > 3*MaxImageBytes {
-		return out, ErrInvalid
+		total += f.Size
 	}
 	digest, e := mutationDigest(eventID, struct {
 		Body    string
@@ -999,7 +996,7 @@ func (s *Store) appendEventFiles(p Principal, id, body string, private bool, ima
 	if len(files) > 0 {
 		buf := make([]byte, attachmentChunkBytes)
 		for _, f := range files {
-			ref, e := insertAttachmentReader(tx, pid, f.Name, int64(len(f.Data)), bytes.NewReader(f.Data), buf)
+			ref, e := insertAttachmentReader(tx, pid, f.Name, f.Size, f.Reader, buf)
 			if e != nil {
 				return Post{}, e
 			}
