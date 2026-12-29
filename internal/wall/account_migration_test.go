@@ -26,7 +26,7 @@ func TestAccountFactorsMigrationRetainsIndependentAccounts(t *testing.T) {
 	previous := fstest.MapFS{}
 	for _, entry := range entries {
 		name := entry.Name()
-		if !strings.HasSuffix(name, ".sql") || strings.HasSuffix(name, "_account_factors.sql") {
+		if !strings.HasSuffix(name, ".sql") || name >= "00024_account_factors.sql" {
 			continue
 		}
 		data, err := fs.ReadFile(files, name)

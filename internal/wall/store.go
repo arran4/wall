@@ -595,6 +595,9 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		if e != nil {
 			return out, e
 		}
+		if len(post.Labels) == 0 {
+			post.Labels = nil
+		}
 		if post.AttentionPending {
 			out.AttentionPosts = append(out.AttentionPosts, post.ID)
 		}

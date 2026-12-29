@@ -38,6 +38,9 @@ func normalizePostMetadata(p Principal, private bool, eventID string, meta PostM
 	if e != nil {
 		return meta, "", false, e
 	}
+	if len(labels) == 0 {
+		labels = nil
+	}
 	meta.Labels = labels
 	kind := meta.Kind
 	if kind == "" {
