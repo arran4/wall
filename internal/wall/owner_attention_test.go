@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -163,6 +164,23 @@ func TestOwnerAttentionIsIndependentOfRoutingAndRead(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Closing notice") || !strings.Contains(w.Body.String(), "Directed unread owner notice") {
 		t.Fatal(w.Code, w.Body.String())
 	}
+	// Evidence, reference and relationship tabs render the card header but not
+	// the actual notice. They must not send an acknowledgment for hidden posts.
+	for _, tab := range []string{"reference", "evidence", "relationships", "discussion"} {
+		req := httptest.NewRequest("GET", base+"/cards/"+c.ID+"?tab="+tab, nil)
+		req.AddCookie(&http.Cookie{Name: "wall_session", Value: ownerToken})
+		res := httptest.NewRecorder()
+		app.Handler().ServeHTTP(res, req)
+		expected := ""
+		if tab == "discussion" {
+			expected = strconv.FormatInt(final.ID, 10)
+		}
+		if res.Code != 200 || !strings.Contains(res.Body.String(), `data-attention-posts="`+expected+`"`) {
+			t.Fatalf("tab %s exposed wrong notice waterline: %d", tab, res.Code)
+		}
+	}
+	check("AttentionFor(owner)", c.ID)
+
 }
 
 func TestOwnerAttentionDeepLinkDoesNotAcknowledgeUnrenderedPage(t *testing.T) {
