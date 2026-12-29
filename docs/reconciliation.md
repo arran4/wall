@@ -35,11 +35,30 @@ adapter, not a deployed integration or replacement for an existing tracker.
 
 ## Backend contract and next pilot
 
-The first Go package implements conditional shared **metadata** only. It does
-not yet mirror comments, attachments, owner-private notes, source-specific
-read/resolved semantics or actual provider operations. The tests use synthetic
-in-memory source records and a real private checkpoint file, including
-simulated lost response, concurrent revisions and scope loss across restart.
+The Go package implements conditional shared metadata and explicitly selected
+public append-only comment/attachment exchanges. It never mirrors private notes,
+read markers, resolution flags, or arbitrary thread contents. Select a specific
+source post and exact attachment IDs (an empty list shares no files); the pilot
+adapter bounds those selected bytes to 4 MiB total per comment. This deliberately
+small pilot bound is not Wall's upload limit. A stable revision and verified
+SHA-256 fingerprint bind each selected post and its bytes to an event ID saved
+before any write. Exact replays return the same target receipt; receipt IDs and
+fingerprints prevent copies from being selected again as new origins. Changed
+source or target content blocks that selection: do not overwrite or delete it.
+Pause/resume and dry-run use the same private mapping and scoped reads. The
+checkpoint stores IDs and hashes, not copied post or file contents.
+
+The SDK-based Wall adapter (internal/reconcile.WallBackend) consumes a
+caller-owned authenticated MCP session. Its metadata allowlist is title, status,
+link and deferral timestamp (when the source can represent it). Access tags are
+not writable through this adapter; source-specific mappings must never grant
+permissions. Explicit creation uses a stable namespace/external ID and required
+initial_post; retry never appends the initial comment again. Bind itself still
+only pairs existing, matching records. Synthetic integration tests exercise two
+isolated Wall installations through real SDK transports, selected files,
+bidirectional posts, guarded updates, scope revocation, a lost append response
+and checkpoint restart. These are implementation tests, not evidence of a
+deployed Wall or a real external provider pilot.
 
 A Wall backend can map the scoped `wall_get_card` revision to an opaque
 revision string and call `wall_update_card` with its exact
@@ -50,8 +69,8 @@ unattended until an explicit reconciliation mechanism is built. Each backend mus
 there is no distributed atomic authorization transaction across two providers.
 Do not treat
 a transport timeout as a definitive conflict or fabricate an event receipt.
-The package intentionally does not implement HTTP authentication or
-source-specific API calls.
+The Wall adapter uses the caller’s authenticated SDK session; the generic package
+does not supply credentials or guess other providers’ semantics.
 
 A first pilot should use disposable non-sensitive fixture tasks, one
 explicitly authorized agent scope and a user-controlled source client.
@@ -66,3 +85,31 @@ Production use requires owner approval of exact scope, the stable source
 mapping, readable/writable fields, data/attachment visibility, a verified
 durable idempotency path for both sides, and pause/recovery controls.
 Maintain both surfaces with no automatic deletion, import or cutover.
+
+### Deployment acceptance gate
+
+The synthetic pilot is not an imported Live Queue or a running synchronization
+service. Before closing the real pilot issue, the owner and agent must agree
+the exact source, one disposable/non-sensitive task pair, and explicitly
+shared fields, comments and attachment IDs. On the deployed release:
+
+1. Create the external reference and Wall card only if absent, with a nonblank
+   initial comment, and record both stable IDs. Bind their matching fields.
+   Read both via the respective authorized APIs and capture the baseline.
+2. Dry-run the selected pair, then verify one guarded metadata change in each
+   direction. Change the same field differently on each side and ensure the
+   conflict preserves both values until manually resolved.
+3. Select one public post and one attachment in each direction; verify exact
+   SHA-256, receipts and no duplicate initial or mirrored comments. Keep a
+   private note and unselected attachment on their original side.
+4. Pause, restart from the private checkpoint, retry an identical event, and
+   recheck scope before resuming. Confirm that revocation and ambiguity stop
+   writes rather than treating unavailable items as deleted.
+5. Record sanitized source and Wall references, deployed version, result,
+   outstanding limitations and owner feedback. Do not migrate additional
+   records or retire either surface until separately authorized.
+
+If the real source does not expose equivalent guarded, idempotent mutations,
+keep the pair manual and report that constraint instead of claiming unattended
+synchronization. Deployment-dependent verification is separate from the
+synthetic implementation evidence above.

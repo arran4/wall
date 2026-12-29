@@ -65,16 +65,20 @@ type Conflict struct {
 	Right string `json:"right"`
 }
 type Binding struct {
-	LeftID        string     `json:"left_id"`
-	RightID       string     `json:"right_id"`
-	Fields        []string   `json:"fields"`
-	Baseline      Fields     `json:"baseline"`
-	LeftRevision  string     `json:"left_revision"`
-	RightRevision string     `json:"right_revision"`
-	Pending       *Operation `json:"pending,omitempty"`
-	Conflicts     []Conflict `json:"conflicts,omitempty"`
-	Blocked       string     `json:"blocked,omitempty"`
-	LastSuccessMS int64      `json:"last_success_ms,omitempty"`
+	SharedPosts         []SharedPostBinding `json:"shared_posts,omitempty"`
+	ThreadPaused        bool                `json:"thread_paused,omitempty"`
+	ThreadLastSuccessMS int64               `json:"thread_last_success_ms,omitempty"`
+	ThreadBlocked       string              `json:"thread_blocked,omitempty"`
+	LeftID              string              `json:"left_id"`
+	RightID             string              `json:"right_id"`
+	Fields              []string            `json:"fields"`
+	Baseline            Fields              `json:"baseline"`
+	LeftRevision        string              `json:"left_revision"`
+	RightRevision       string              `json:"right_revision"`
+	Pending             *Operation          `json:"pending,omitempty"`
+	Conflicts           []Conflict          `json:"conflicts,omitempty"`
+	Blocked             string              `json:"blocked,omitempty"`
+	LastSuccessMS       int64               `json:"last_success_ms,omitempty"`
 }
 type State struct {
 	Version  int                `json:"version"`

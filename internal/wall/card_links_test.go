@@ -163,7 +163,7 @@ func TestPrimaryLinkMigrationAndProtection(t *testing.T) {
 			t.Fatal(thread, e)
 		}
 		var version int
-		if e = s.db.QueryRow("PRAGMA user_version").Scan(&version); e != nil || version != 15 {
+		if e = s.db.QueryRow("PRAGMA user_version").Scan(&version); e != nil || version != 16 {
 			t.Fatal(version, e)
 		}
 		// Older OpenStore versions reject v15; even unversioned legacy link
