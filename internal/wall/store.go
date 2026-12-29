@@ -207,6 +207,9 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if _, e = tx.Exec(schemaCardAssignments); e != nil {
 		return nil, e
 	}
+	if _, e = tx.Exec(schemaAccountFactors); e != nil {
+		return nil, e
+	}
 	if _, e = tx.Exec(schemaAttachmentStaging); e != nil {
 		return nil, e
 	}

@@ -73,13 +73,34 @@ func (s *Store) LoginAccount(username, pass string) (string, Session, error) {
 }
 
 func (s *Store) loginAccountFor(username, pass string, lifetime time.Duration) (string, Session, error) {
+	return s.loginAccountWithFactor(username, pass, "", lifetime)
+}
+func (s *Store) loginAccountWithFactor(username, pass, factor string, lifetime time.Duration) (string, Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	tx, e := s.db.Begin()
+	if e != nil {
+		return "", Session{}, e
+	}
+	defer tx.Rollback()
 	var h []byte
 	var name string
-	if s.db.QueryRow("SELECT username,password FROM owner WHERE id=1").Scan(&name, &h) != nil || !verifyPassword(h, pass) || name != username {
+	if tx.QueryRow("SELECT username,password FROM owner WHERE id=1").Scan(&name, &h) != nil || !verifyPassword(h, pass) || name != username {
 		return "", Session{}, ErrInvalid
 	}
+	if e = s.verifyFactorTx(tx, factor); e != nil {
+		return "", Session{}, e
+	}
+	tok, session, e := s.createSessionTx(tx, lifetime)
+	if e != nil {
+		return "", Session{}, e
+	}
+	if e = tx.Commit(); e != nil {
+		return "", Session{}, e
+	}
+	return tok, session, nil
+}
+func (s *Store) createSessionTx(tx *sql.Tx, lifetime time.Duration) (string, Session, error) {
 	tok, e := randomID(32)
 	if e != nil {
 		return "", Session{}, e
@@ -88,11 +109,10 @@ func (s *Store) loginAccountFor(username, pass string, lifetime time.Duration) (
 	if e != nil {
 		return "", Session{}, e
 	}
-	_, e = s.db.Exec("DELETE FROM sessions WHERE expires<=?", s.stamp())
-	if e != nil {
+	if _, e = tx.Exec("DELETE FROM sessions WHERE expires<=?", s.stamp()); e != nil {
 		return "", Session{}, e
 	}
-	_, e = s.db.Exec("INSERT INTO sessions VALUES(?,?,?)", hash(tok), csrf, s.now().Add(lifetime).UnixMilli())
+	_, e = tx.Exec("INSERT INTO sessions VALUES(?,?,?)", hash(tok), csrf, s.now().Add(lifetime).UnixMilli())
 	return tok, Session{csrf}, e
 }
 func (s *Store) Session(tok string) (Session, error) {

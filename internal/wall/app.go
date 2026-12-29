@@ -47,6 +47,9 @@ type pageData struct {
 	CanInvite                                                 bool
 	Invites                                                   []tenantInvite
 	InviteLink, InviteCSRF                                    string
+	TOTPEnabled                                               bool
+	TOTPSecret                                                string
+	RecoveryCodes                                             []string
 	Cards                                                     []Card
 	Card                                                      Card
 	Posts                                                     []Post
@@ -248,6 +251,9 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /cards/{id}", a.view(a.card))
 	m.HandleFunc("GET /account", a.view(a.accountPage))
 	m.HandleFunc("POST /account", a.action(a.updateAccount))
+	m.HandleFunc("POST /account/totp/begin", a.action(a.beginTOTPForm))
+	m.HandleFunc("POST /account/totp/activate", a.action(a.activateTOTPForm))
+	m.HandleFunc("POST /account/totp/disable", a.action(a.disableTOTPForm))
 	m.HandleFunc("GET /agents", a.view(a.agents))
 	m.HandleFunc("GET /guidance", a.view(a.guidance))
 	m.HandleFunc("GET /tags", a.view(a.tagsPage))
@@ -315,6 +321,7 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 	d.BaseURL = a.cfg.BaseURL
 	d.ProtocolPrefix = a.protocolPrefix()
 	d.CanInvite = a.installation != nil && a.store.AccountName() != ""
+	d.TOTPEnabled = d.CSRF != "" && a.store.hasTOTP()
 	d.Version = a.cfg.Version
 	d.Now = a.store.stamp()
 	d.AttachmentLimits = a.cfg.Attachments
@@ -478,13 +485,13 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	if remember {
 		lifetime = a.cfg.RememberDuration
 	}
-	tok, _, e := a.store.loginAccountFor(r.FormValue("username"), r.FormValue("password"), lifetime)
+	tok, _, e := a.store.loginAccountWithFactor(r.FormValue("username"), r.FormValue("password"), r.FormValue("factor"), lifetime)
 	if e != nil {
 		if !errors.Is(e, ErrInvalid) {
 			a.browserFail(w, r, e)
 			return
 		}
-		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect sign-in credentials", HasOwner: true, NamedAccount: a.store.AccountName() != "", OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth")), ReturnTo: loginDestination(r.FormValue("next")), Remember: remember}, http.StatusUnauthorized)
+		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect sign-in credentials or second factor", HasOwner: true, NamedAccount: a.store.AccountName() != "", OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth")), ReturnTo: loginDestination(r.FormValue("next")), Remember: remember}, http.StatusUnauthorized)
 		return
 	}
 	a.cookieFor(w, tok, lifetime)

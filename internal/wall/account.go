@@ -18,6 +18,9 @@ func (s *Store) AccountName() string {
 // ChangeAccount replaces the legacy password or rotates named credentials and
 // sessions in one transaction. Failure leaves the previous login usable.
 func (s *Store) ChangeAccount(session Session, current, username, password, confirmation string) (string, error) {
+	return s.changeAccountWithFactor(session, current, username, password, confirmation, "")
+}
+func (s *Store) changeAccountWithFactor(session Session, current, username, password, confirmation, factor string) (string, error) {
 	if !validUsername.MatchString(username) || len(password) < 12 || len(password) > 256 || password != confirmation {
 		return "", ErrInvalid
 	}
@@ -43,6 +46,9 @@ func (s *Store) ChangeAccount(session Session, current, username, password, conf
 	if !verifyPassword(previous, current) || (oldName == "" && password == current) || (oldName == username && password == current) {
 		return "", ErrInvalid
 	}
+	if e = s.verifyFactorTx(tx, factor); e != nil {
+		return "", e
+	}
 	h, e := passwordHash(password)
 	if e != nil {
 		return "", e
@@ -61,7 +67,7 @@ func (s *Store) ChangeAccount(session Session, current, username, password, conf
 	if e != nil {
 		return "", e
 	}
-	if _, e = tx.Exec("DELETE FROM sessions"); e != nil {
+	if _, e = tx.Exec("DELETE FROM account_totp_pending; DELETE FROM sessions"); e != nil {
 		return "", e
 	}
 	if _, e = tx.Exec("INSERT INTO sessions VALUES(?,?,?)", hash(tok), csrf, s.now().Add(sessionLifetime).UnixMilli()); e != nil {
@@ -89,9 +95,9 @@ func (a *App) updateAccount(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	a.nextLogin = now.Add(time.Second)
 	a.loginMu.Unlock()
-	tok, e := a.store.ChangeAccount(s, r.FormValue("current"), r.FormValue("username"), r.FormValue("password"), r.FormValue("confirm"))
+	tok, e := a.store.changeAccountWithFactor(s, r.FormValue("current"), r.FormValue("username"), r.FormValue("password"), r.FormValue("confirm"), r.FormValue("factor"))
 	if errors.Is(e, ErrInvalid) {
-		a.drawStatus(w, r, pageData{Title: "Account", View: "account", CSRF: s.CSRF, AccountName: a.store.AccountName(), Error: "Check your current password, choose a valid username and a password of at least 12 characters (different from your legacy password), and repeat it exactly."}, http.StatusBadRequest)
+		a.drawStatus(w, r, pageData{Title: "Account", View: "account", CSRF: s.CSRF, AccountName: a.store.AccountName(), Error: "Check your current password and factor (if enabled), choose a valid username and a password of at least 12 characters (different from your legacy password), and repeat it exactly."}, http.StatusBadRequest)
 		return
 	}
 	if e != nil {
