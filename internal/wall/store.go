@@ -219,6 +219,12 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 			return nil, e
 		}
 	}
+	if _, e = tx.Exec(schemaAttachmentStaging); e != nil {
+		return nil, e
+	}
+	if _, e = tx.Exec("DELETE FROM staged_attachments WHERE expires<=?", s.stamp()); e != nil {
+		return nil, e
+	}
 	if e = tx.Commit(); e != nil {
 		return nil, e
 	}
@@ -1073,6 +1079,12 @@ func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private b
 }
 
 func (s *Store) AppendEventWithMetadata(p Principal, id, body string, private bool, images []ImageInput, eventID string, meta PostMetadata) (Post, error) {
+	return s.appendEventMetadataFiles(p, id, body, private, images, nil, eventID, nil, DefaultAttachmentLimits(), meta)
+}
+func (s *Store) appendEventFiles(p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, done bool, uploadIDs []string, limits AttachmentLimits, ack AppendAcknowledgement) (Post, error) {
+	return s.appendEventMetadataFiles(p, id, body, private, images, files, eventID, uploadIDs, limits, PostMetadata{Done: &done, Acknowledgement: ack})
+}
+func (s *Store) appendEventMetadataFiles(p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, uploadIDs []string, limits AttachmentLimits, meta PostMetadata) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Post
@@ -1083,13 +1095,27 @@ func (s *Store) AppendEventWithMetadata(p Principal, id, body string, private bo
 		return out, e
 	}
 	body = strings.TrimSpace(body)
-	if len(body) > 24000 || (body == "" && len(images) == 0) || len(images) > 3 || p.Owner && private {
+	if len(body) > 24000 || (body == "" && len(images) == 0 && len(files) == 0 && len(uploadIDs) == 0) || len(images) > 3 || p.Owner && private {
 		return out, ErrInvalid
 	}
 	for _, im := range images {
 		if _, _, e := validImage(im); e != nil {
 			return out, e
 		}
+	}
+	directLimits := mcpDirectLimits(limits)
+	if len(files)+len(uploadIDs) > limits.MaxFiles || len(uploadIDs) > 0 && len(files) > 0 || (len(files) > 0 || len(uploadIDs) > 0) && eventID == "" {
+		return out, ErrInvalid
+	}
+	var total int64
+	for _, im := range images {
+		total += int64(len(im.Data))
+	}
+	for _, f := range files {
+		if _, e := attachmentName(f.Name); e != nil || f.Reader == nil || f.Size <= 0 || f.Size > directLimits.MaxFileBytes || f.Size > directLimits.MaxTotalBytes-total {
+			return out, ErrInvalid
+		}
+		total += f.Size
 	}
 	ack := meta.Acknowledgement
 	if e := ack.validate(p); e != nil {
@@ -1104,13 +1130,15 @@ func (s *Store) AppendEventWithMetadata(p Principal, id, body string, private bo
 		Body                string
 		Private             bool
 		Images              []ImageInput
-		Done                bool     `json:",omitempty"` // Preserve the digest for legacy unresolved events.
-		SkipAcknowledgement bool     `json:",omitempty"`
-		ReadThroughPost     *int64   `json:",omitempty"`
-		Kind                string   `json:",omitempty"`
-		SourceRefs          []string `json:",omitempty"`
-		ResolutionEvidence  string   `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence})
+		Done                bool        `json:",omitempty"` // Preserve the digest for legacy unresolved events.
+		SkipAcknowledgement bool        `json:",omitempty"`
+		ReadThroughPost     *int64      `json:",omitempty"`
+		Files               []FileInput `json:",omitempty"`
+		UploadIDs           []string    `json:",omitempty"`
+		Kind                string      `json:",omitempty"`
+		SourceRefs          []string    `json:",omitempty"`
+		ResolutionEvidence  string      `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence})
 	if e != nil {
 		return out, e
 	}
@@ -1125,6 +1153,24 @@ func (s *Store) AppendEventWithMetadata(p Principal, id, body string, private bo
 	}
 	if e = s.checkAcknowledgement(p, id, ack); e != nil {
 		return out, e
+	}
+	var staged []stageStatus
+	stagedBytes := total
+	seen := map[string]bool{}
+	for _, uid := range uploadIDs {
+		if seen[uid] {
+			return out, ErrInvalid
+		}
+		seen[uid] = true
+		v, e := s.stageForAgent(p, uid)
+		if e != nil {
+			return out, e
+		}
+		if v.CardID != id || v.Received != v.Size || v.Size > limits.MaxFileBytes || v.Size > limits.MaxTotalBytes-stagedBytes {
+			return out, ErrInvalid
+		}
+		stagedBytes += v.Size
+		staged = append(staged, v)
 	}
 	tx, e := s.db.Begin()
 	if e != nil {
@@ -1157,6 +1203,23 @@ func (s *Store) AppendEventWithMetadata(p Principal, id, body string, private bo
 			return out, e
 		}
 		out.Images = append(out.Images, ImageRef{ID: iid, Name: name, MIME: mime, URL: "/images/" + iid})
+	}
+	if len(files) > 0 {
+		buf := make([]byte, attachmentChunkBytes)
+		for _, f := range files {
+			ref, e := insertAttachmentReader(tx, pid, f.Name, f.Size, f.Reader, buf)
+			if e != nil {
+				return Post{}, e
+			}
+			out.Attachments = append(out.Attachments, ref)
+		}
+	}
+	for _, v := range staged {
+		ref, e := insertStagedAttachment(tx, p, id, pid, v, s.stamp())
+		if e != nil {
+			return Post{}, e
+		}
+		out.Attachments = append(out.Attachments, ref)
 	}
 	// A private note must not advance the shared card timestamp or revision.
 	if !private {

@@ -102,7 +102,23 @@ func run(args []string) error {
 	}
 	srv := &http.Server{Addr: *listen, Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	pruneDone := make(chan struct{})
+	go func() {
+		defer close(pruneDone)
+		tick := time.NewTicker(time.Hour)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if e := store.PruneExpiredUploads(); e != nil {
+					slog.Warn("Expired upload cleanup failed")
+				}
+			}
+		}
+	}()
+	defer func() { stop(); <-pruneDone }()
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
