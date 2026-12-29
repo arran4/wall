@@ -652,9 +652,9 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	return out, nil
 }
 func (s *Store) Put(p Principal, v Put) (Card, error) {
-	return s.put(p, v, "", nil, false, nil)
+	return s.put(p, v, "", nil, false, nil, false)
 }
-func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment, done bool, files []*multipart.FileHeader) (Card, error) {
+func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment, done bool, files []*multipart.FileHeader, requireInitial bool) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var c Card
@@ -700,7 +700,7 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 		var id string
 		e = s.db.QueryRow("SELECT id FROM cards WHERE namespace=? AND external_id=?", v.Namespace, v.ExternalID).Scan(&id)
 		if e == nil {
-			if body != "" || assignment != nil || len(files) > 0 {
+			if !requireInitial && (body != "" || assignment != nil || len(files) > 0) {
 				return c, fmt.Errorf("%w: card with external ID already exists", ErrConflict)
 			}
 			c, e = s.get(p, id)
@@ -713,6 +713,9 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 		if !errors.Is(e, sql.ErrNoRows) {
 			return c, e
 		}
+	}
+	if requireInitial && v.Status == "done" {
+		return c, fmt.Errorf("%w: create a discussion with an unresolved initial post; resolve completed actions separately", ErrInvalid)
 	}
 	id, e := randomID(16)
 	if e != nil {

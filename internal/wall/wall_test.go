@@ -315,7 +315,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	if e != nil || !thread.Posts[0].Done {
 		t.Fatal("MCP did not mark comment done", e)
 	}
-	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_fork_card", Arguments: map[string]any{"id": thread.Card.ID, "title": "Follow-up", "post_id": thread.Posts[0].ID, "request_id": "test-fork"}})
+	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_fork_card", Arguments: map[string]any{"id": thread.Card.ID, "title": "Follow-up", "post_id": thread.Posts[0].ID, "request_id": "test-fork", "initial_post": "Investigate follow-up"}})
 	if e != nil || result.IsError {
 		t.Fatalf("MCP fork: %+v %v", result, e)
 	}
@@ -336,7 +336,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 		t.Fatal(e)
 	}
 	var childThread Thread
-	if e = json.Unmarshal(b, &childThread); e != nil || childThread.Parent == nil || childThread.Parent.URL != base+postURL(thread.Card.ID, thread.Posts[0].ID) {
+	if e = json.Unmarshal(b, &childThread); e != nil || childThread.Parent == nil || childThread.Parent.URL != base+postURL(thread.Card.ID, thread.Posts[0].ID) || len(childThread.Posts) != 1 || childThread.Posts[0].Body != "Investigate follow-up" || childThread.Posts[0].Done {
 		t.Fatal("MCP source link", childThread, e)
 	}
 	var feed ChangePage
@@ -373,7 +373,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 		ids[v.ID] = true
 		kinds = append(kinds, v.Kind)
 	}
-	wantKinds := []string{"card_created", "post_appended", "card_updated", "post_appended", "post_resolved", "card_updated", "post_resolved", "card_created", "fork_linked"}
+	wantKinds := []string{"card_created", "post_appended", "card_updated", "post_appended", "post_resolved", "card_updated", "post_resolved", "card_created", "post_appended", "fork_linked"}
 	if feed.HasMore || !reflect.DeepEqual(kinds, wantKinds) {
 		t.Fatal("MCP change ordering", kinds)
 	}

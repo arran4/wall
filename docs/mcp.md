@@ -20,7 +20,7 @@ Agents should poll `wall_list_cards` with `{"status":"all","triage_pending":true
 | wall_propose_guidance | Suggest installation-wide additions or amendments for owner approval (write scope) |
 | wall_complete_triage | Mark your own assigned card as triaged, with the current card revision; does not complete or unassign the card |
 | wall_get_card | Read one card, chronological posts and image references; after_post/limit pagination |
-| wall_upsert_card | Idempotently create by (namespace, external ID) or return unchanged existing match |
+| wall_upsert_card | Atomically create with a nonblank initial_post by (namespace, external ID), or return unchanged existing match |
 | wall_update_card | Update title/link/status/access tags/workflow labels/deferral; omitted values remain unchanged |
 | wall_list_resources | List external resource references and evidence for scoped cards |
 | wall_list_due_resource_checks | List scoped references due for independent provider checks |
@@ -55,7 +55,7 @@ A retry returns the same card ID; it does not replace the thread or reset status
 
 To fold a completed comment, call `wall_set_post_done` with `{"id":"card-id","post_id":42,"done":true}`. Set `done:false` to reopen it. The shared flag is separate from the immutable comment; agents may change it only for comments they can read. It does not mark a card done or change read cursors.
 
-To split work, call `wall_fork_card` with `{"id":"card-id","post_id":42,"title":"Follow-up task","request_id":"issue-42-follow-up"}`. Omit `post_id` to fork the whole discussion. Use the same request ID for retries; the same actor/source/comment/request returns the existing child without resetting it. The new card is an independent inbox discussion with exactly the source's current non-deferral tags. Posts, attachments, external links, and external IDs are not copied. The agent cannot fork private notes; the owner can create an initially untagged private-note fork through the web UI. `wall_get_card` exposes `parent` and `children` backlinks only when both endpoint cards and the source post are visible to that principal. Source URLs include the relevant comment anchor.
+To split work, call `wall_fork_card` with `{"id":"card-id","post_id":42,"title":"Follow-up task","request_id":"issue-42-follow-up","initial_post":"Investigate the follow-up action."}`. Omit `post_id` to fork the whole discussion. Use the same request ID for retries; the same actor/source/comment/request returns the existing child without resetting it. The new card is an independent inbox discussion with exactly the source's current non-deferral tags. Posts, attachments, external links, and external IDs are not copied. The agent cannot fork private notes; the owner can create an initially untagged private-note fork through the web UI. `wall_get_card` exposes `parent` and `children` backlinks only when both endpoint cards and the source post are visible to that principal. Source URLs include the relevant comment anchor.
 
 ## Scope and security
 
@@ -161,6 +161,10 @@ Combine predicates with `NOT`, `AND`, `OR` and parentheses, with the same preced
 
 In Wall's browser reply editor, paste files or images into the message, drop files on the message field, or choose attachments. Wall inserts Markdown references immediately and keeps files staged locally until you post. Duplicate filenames are renamed for that comment. The progress indicator distinguishes sending and saving; errors retain the draft and staged files. The native file picker continues to work without JavaScript (attachments then appear after the comment).
 
+
+### Creating a discussion
+
+Both `wall_upsert_card` and `wall_fork_card` require `initial_post`, a nonblank Markdown message of at most 24,000 UTF-8 bytes describing the work or context. Use the body to convey the goal, current verified state, relevant attempts or next step, blockers and evidence or sources where useful. Call out who needs to act only when relevant; make any owner action precise, with target environment, exact resource links and verification steps where needed. Keep meaningful context for handoff or resumed work, not a title-only card or repetitive development diary. The first comment and new discussion are committed together, so a failed comment cannot leave an empty discussion. The initial comment is unresolved; new upserts cannot start in status done. Use the normal completion workflow after verifying specific outcomes. Existing external-ID upserts and request-ID fork retries return the same visible card unchanged and never append the initial comment again. Use `wall_update_card` for metadata changes and `wall_append_post` for subsequent comments (including attachments).
 
 ### Canonical Wall task URLs
 

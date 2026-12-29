@@ -188,8 +188,8 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Description: "Create idempotent external card within granted namespace (exact scope tag also present in tags); existing match returned unchanged. Supply stable external_id. Use update to modify. Returned card url is the canonical task identity."}, func(_ context.Context, _ *mcp.CallToolRequest, v Put) (*mcp.CallToolResult, Card, error) {
-		x, e := a.store.Put(p, v)
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Description: "Create an external card and its required initial_post (nonblank Markdown, max 24000 bytes) atomically within granted namespace (exact scope tag also present in tags). The first comment is unresolved; new cards cannot start done. Existing namespace/external_id matches return unchanged, without duplicate posts even on retries. Use update to modify existing metadata and append_post for further comments. Returned card url is canonical."}, func(_ context.Context, _ *mcp.CallToolRequest, v putWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
+		x, e := a.store.PutWithInitialPost(p, v.Put, v.InitialPost)
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
 			a.changed(x.ID)
@@ -350,8 +350,8 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, receipt, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_fork_card", Description: "Fork a visible card or public comment into an independent empty inbox discussion. Inherits source tags, never copies content or external link. Supply a stable request_id for retries."}, func(_ context.Context, _ *mcp.CallToolRequest, v Fork) (*mcp.CallToolResult, Card, error) {
-		x, e := a.store.Fork(p, v)
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_fork_card", Description: "Fork a visible card or public comment into an independent inbox discussion with a required nonblank initial_post supplied by the agent (max 24000 bytes). Inherits source tags, never copies source content or external link. The first comment is unresolved and atomically created with the fork. Supply a stable request_id for retries; no duplicate posts."}, func(_ context.Context, _ *mcp.CallToolRequest, v forkWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
+		x, e := a.store.ForkWithInitialPost(p, v.Fork, v.InitialPost)
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
 			a.changed(v.ID)
