@@ -155,6 +155,9 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 			return nil, e
 		}
 	}
+	if _, e = tx.Exec(schemaQueueSettings); e != nil {
+		return nil, e
+	}
 	if v < 11 {
 		if _, e = tx.Exec(schemaV11); e != nil {
 			return nil, e
@@ -227,6 +230,7 @@ type Filter struct {
 	Label      string `json:"label,omitempty"`
 	TagQuery   string `json:"tag_query,omitempty"`
 	LabelQuery string `json:"label_query,omitempty"`
+	LinkQuery  string `json:"link_query,omitempty"`
 	Namespace  string `json:"namespace,omitempty"`
 	ExternalID string `json:"external_id,omitempty"`
 	Deferred   bool   `json:"deferred,omitempty"`
@@ -408,7 +412,7 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	if f.Limit <= 0 {
 		f.Limit = 50
 	}
-	if f.Limit > 100 || f.Offset < 0 || f.Offset > 100000 || len(f.Search) > 300 {
+	if f.Limit > 100 || f.Offset < 0 || f.Offset > 100000 || len(f.Search) > maxCardSearch {
 		return out, ErrInvalid
 	}
 	q, a := scope(p)
@@ -450,9 +454,20 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	if f.Since > 0 {
 		add("c.updated>=?", f.Since)
 	}
-	if f.Search != "" {
+	if query, args, e := compileLinkQuery(f.LinkQuery); e != nil {
+		return out, e
+	} else if query != "" {
+		add(query, args...)
+	}
+	if isLinkQuery(f.Search) {
+		query, args, e := compileLinkQuery(f.Search)
+		if e != nil {
+			return out, e
+		}
+		add(query, args...)
+	} else if f.Search != "" {
 		v := strings.ToLower(f.Search)
-		add("(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR instr(lower(c.link),?)>0 OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0))", v, v, v, p.Owner, p.ID, v)
+		add("(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR instr(lower(c.link),?)>0 OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND instr(lower("+resourceURLExpression+"),?)>0) OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0))", v, v, v, v, p.Owner, p.ID, v)
 	}
 	if f.Unread {
 		add("EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND x.actor!=? AND (? OR x.private=0 OR x.actor=?) AND x.id>COALESCE((SELECT last_post FROM reads WHERE card_id=c.id AND actor=?),0))", p.ID, p.Owner, p.ID, p.ID)

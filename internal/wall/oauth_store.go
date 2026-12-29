@@ -17,6 +17,9 @@ const oauthScope = oauthRead + " " + oauthWrite
 
 type oauthRequest struct {
 	ID, Client, Name, Redirect, Challenge, State, Resource, Scope string
+	ConsentAccess, ConsentNewTag                                  string
+	ConsentTags                                                   []string
+	ConsentWrite                                                  bool
 }
 type oauthTokens struct {
 	Access  string `json:"access_token"`
@@ -103,10 +106,23 @@ func (s *Store) oauthClientAuth(id, secret, suppliedMethod string) (string, erro
 // The provider label comes from the already-validated callback, not an
 // arbitrary display name asserted during dynamic registration.
 func (v oauthRequest) DisplayName() string {
-	if googleOAuthRedirect(v.Redirect) && (strings.EqualFold(v.Name, "Google") || v.Name == "") {
+	switch v.DefaultTag() {
+	case "agent:gemini":
 		return "Gemini"
+	case "agent:chatgpt":
+		return "ChatGPT"
 	}
 	return v.Name
+}
+
+func (v oauthRequest) DefaultTag() string {
+	if googleOAuthRedirect(v.Redirect) {
+		return "agent:gemini"
+	}
+	if chatGPTOAuthRedirect(v.Redirect) {
+		return "agent:chatgpt"
+	}
+	return ""
 }
 func (s *Store) oauthClient(id, redirect string) (string, error) {
 	var name, raw string
