@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -26,6 +25,7 @@ type Config struct {
 	CookieSecure   bool
 	BootstrapToken string
 	Version        string
+	Attachments    AttachmentLimits
 }
 type App struct {
 	store     *Store
@@ -59,6 +59,13 @@ type pageData struct {
 	OAuth                                                     oauthRequest
 	OAuthTags                                                 []string
 	OAuthLogin                                                string
+	QueueShortcuts                                            []queueShortcutRow
+	QueueViews                                                []string
+	QueueButtons                                              []queueButton
+	AccessTagCatalog, LabelCatalog                            []tagCatalogEntry
+	AccountName                                               string
+	NamedAccount                                              bool
+	AttachmentLimits                                          AttachmentLimits
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -69,6 +76,10 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	cfg.BaseURL = u.Scheme + "://" + u.Host
 	if u.Scheme == "https" && !cfg.CookieSecure {
 		return nil, fmt.Errorf("HTTPS base URL requires secure session cookies")
+	}
+	cfg.Attachments, e = cfg.Attachments.normalized()
+	if e != nil {
+		return nil, e
 	}
 	if cfg.Version == "" {
 		cfg.Version = "dev"
@@ -83,7 +94,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postBlocks": postBlocks, "time": func(t int64) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "time": func(t int64) string {
 		if t == 0 {
 			return ""
 		}
@@ -117,7 +128,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"wall.css", "wall.js", "post-blocks.css", "post-blocks.mjs"} {
+	for _, name := range []string{"wall.css", "wall.js", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -144,12 +155,17 @@ func (a *App) Handler() http.Handler {
 	}))
 	m.HandleFunc("GET /{$}", a.view(a.list))
 	m.HandleFunc("GET /cards/{id}", a.view(a.card))
+	m.HandleFunc("GET /account", a.view(a.accountPage))
+	m.HandleFunc("POST /account", a.action(a.updateAccount))
 	m.HandleFunc("GET /agents", a.view(a.agents))
 	m.HandleFunc("GET /guidance", a.view(a.guidance))
+	m.HandleFunc("GET /tags", a.view(a.tagsPage))
+	m.HandleFunc("GET /settings", a.view(a.settings))
+	m.HandleFunc("POST /settings", a.action(a.saveSettings))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.action(a.newCard))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
-	m.HandleFunc("POST /cards/{id}/posts", a.action(a.post))
+	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
 	m.HandleFunc("GET /cards/{id}/fork", a.view(a.forkPage))
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
@@ -165,7 +181,10 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/done", a.action(a.done))
 	m.HandleFunc("POST /agents", a.action(a.newAgent))
 	m.HandleFunc("POST /agents/{id}/revoke", a.action(a.revoke))
+	m.HandleFunc("POST /agents/{id}/edit", a.action(a.editAgent))
+	m.HandleFunc("POST /agents/{id}/purge", a.action(a.purgeAgent))
 	m.HandleFunc("GET /images/{id}", a.image)
+	m.HandleFunc("GET /attachments/{id}", a.attachment)
 	m.HandleFunc("GET /ws", a.ws)
 	return logWallRequests(m, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -196,7 +215,11 @@ func (a *App) draw(w http.ResponseWriter, r *http.Request, d pageData) {
 func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, status int) {
 	d.BaseURL = a.cfg.BaseURL
 	d.Version = a.cfg.Version
+	d.AttachmentLimits = a.cfg.Attachments
 	name := "page.gohtml"
+	if d.CSRF != "" {
+		d.AccountName = a.store.AccountName()
+	}
 	if r.Header.Get("X-Wall-Fragment") == "1" && status == http.StatusOK && d.View != "login" && d.Token == "" {
 		name = "content.gohtml"
 	}
@@ -232,6 +255,12 @@ func (a *App) view(next func(http.ResponseWriter, *http.Request, Session)) http.
 	}
 }
 func (a *App) action(next func(http.ResponseWriter, *http.Request, Session)) http.HandlerFunc {
+	return a.actionBounded(next, 13<<20, 13<<20, false)
+}
+func (a *App) postAction() http.HandlerFunc {
+	return a.actionBounded(a.post, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true)
+}
+func (a *App) actionBounded(next func(http.ResponseWriter, *http.Request, Session), limit, memory int64, attachment bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s, e := a.session(r)
 		if e != nil {
@@ -242,9 +271,17 @@ func (a *App) action(next func(http.ResponseWriter, *http.Request, Session)) htt
 			a.browserError(w, r, http.StatusForbidden, "Request origin is not allowed. Reload Wall from its configured address.")
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 13<<20)
-		if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-			e = r.ParseMultipartForm(13 << 20)
+		multipartForm := strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data")
+		max := int64(13 << 20)
+		if multipartForm {
+			max = limit
+			if attachment {
+				setAttachmentDeadline(w, a.cfg.Attachments.Timeout)
+			}
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, max)
+		if multipartForm {
+			e = r.ParseMultipartForm(memory)
 			if r.MultipartForm != nil {
 				defer r.MultipartForm.RemoveAll()
 			}
@@ -272,7 +309,7 @@ func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", 303)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Sign in", View: "login", HasOwner: a.store.HasOwner(), OAuthLogin: oauth})
+	a.draw(w, r, pageData{Title: "Sign in", View: "login", HasOwner: a.store.HasOwner(), NamedAccount: a.store.AccountName() != "", OAuthLogin: oauth})
 }
 func (a *App) cookie(w http.ResponseWriter, tok string) {
 	http.SetCookie(w, &http.Cookie{Name: "wall_session", Value: tok, Path: "/", HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime / time.Second)})
@@ -306,11 +343,15 @@ func (a *App) bootstrap(w http.ResponseWriter, r *http.Request) {
 		a.browserError(w, r, http.StatusForbidden, "Setup token is invalid or setup is complete. Open the sign-in page.")
 		return
 	}
-	if e := a.store.Bootstrap(r.FormValue("password")); e != nil {
+	if r.FormValue("password") != r.FormValue("confirm") || r.FormValue("password") == a.cfg.BootstrapToken {
+		a.browserError(w, r, http.StatusBadRequest, "Choose a password different from the bootstrap token and repeat it exactly.")
+		return
+	}
+	if e := a.store.BootstrapAccount(r.FormValue("username"), r.FormValue("password")); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
-	tok, _, e := a.store.Login(r.FormValue("password"))
+	tok, _, e := a.store.LoginAccount(r.FormValue("username"), r.FormValue("password"))
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
@@ -322,13 +363,13 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	if !a.authForm(w, r) {
 		return
 	}
-	tok, _, e := a.store.Login(r.FormValue("password"))
+	tok, _, e := a.store.LoginAccount(r.FormValue("username"), r.FormValue("password"))
 	if e != nil {
 		if !errors.Is(e, ErrInvalid) {
 			a.browserFail(w, r, e)
 			return
 		}
-		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect password", HasOwner: true, OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth"))}, http.StatusUnauthorized)
+		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect sign-in credentials", HasOwner: true, NamedAccount: a.store.AccountName() != "", OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth"))}, http.StatusUnauthorized)
 		return
 	}
 	a.cookie(w, tok)
@@ -344,6 +385,12 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 	if v == "" {
 		v = "inbox"
 	}
+	shortcuts, e := a.store.queueShortcuts(owner)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	buttons := queueButtons(shortcuts, v, q.Get("q"), q.Get("tags"), q.Get("labels"))
 	off, _ := strconv.Atoi(q.Get("offset"))
 	f := Filter{Status: v, Search: q.Get("q"), TagQuery: q.Get("tags"), LabelQuery: q.Get("labels"), Limit: 50, Offset: off}
 	if v == "deferred" {
@@ -359,7 +406,13 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		labels           bool
 	}{{"Access tag", f.TagQuery, false}, {"Workflow label", f.LabelQuery, true}} {
 		if _, _, e := compileTagQuery(filter.expression, filter.labels); e != nil {
-			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, FilterError: filter.name + " expression is invalid. Use exact names, AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
+			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, QueueButtons: buttons, FilterError: filter.name + " expression is invalid. Use exact names, AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
+			return
+		}
+	}
+	if isLinkQuery(f.Search) {
+		if _, _, e := compileLinkQuery(f.Search); e != nil {
+			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, QueueButtons: buttons, FilterError: "Link expression is invalid. Use Link.Host(github.com), Link.Scheme(https), Link.Path(/example), AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
 			return
 		}
 	}
@@ -368,7 +421,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, NextOffset: x.NextOffset, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery})
+	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
@@ -390,12 +443,20 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
+	a.drawAgents(w, r, s, "", "")
+}
+func (a *App) drawAgents(w http.ResponseWriter, r *http.Request, s Session, token, message string) {
 	x, e := a.store.Agents()
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x})
+	tags, e := a.store.oauthTags()
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x, Token: token, OAuthTags: tags, Error: message})
 }
 func splitTags(s string) []string {
 	if strings.TrimSpace(s) == "" {
@@ -459,33 +520,18 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	http.Redirect(w, r, c.URL, 303)
 }
 func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
-	var imgs []ImageInput
+	id := r.PathValue("id")
 	if r.MultipartForm != nil {
-		files := r.MultipartForm.File["image"]
-		if len(files) > 3 {
-			a.browserFail(w, r, ErrInvalid)
+		files := append(r.MultipartForm.File["attachment"], r.MultipartForm.File["image"]...)
+		if _, e := a.store.AppendAttachments(owner, id, r.FormValue("body"), files, a.cfg.Attachments); e != nil {
+			if errors.Is(e, errAttachmentLimit) {
+				a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
+				return
+			}
+			a.browserFail(w, r, e)
 			return
 		}
-		for _, fh := range files {
-			if fh.Filename == "" {
-				continue
-			}
-			f, e := fh.Open()
-			if e != nil {
-				a.browserFail(w, r, e)
-				return
-			}
-			b, e := io.ReadAll(io.LimitReader(f, MaxImageBytes+1))
-			f.Close()
-			if e != nil {
-				a.browserFail(w, r, e)
-				return
-			}
-			imgs = append(imgs, ImageInput{fh.Filename, b})
-		}
-	}
-	id := r.PathValue("id")
-	if _, e := a.store.Append(owner, id, r.FormValue("body"), false, imgs); e != nil {
+	} else if _, e := a.store.Append(owner, id, r.FormValue("body"), false, nil); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
@@ -520,18 +566,59 @@ func (a *App) done(w http.ResponseWriter, r *http.Request, s Session) {
 	a.changed("")
 	http.Redirect(w, r, c.URL, 303)
 }
+func agentFormTags(r *http.Request) []string {
+	return append(splitTags(r.PostForm.Get("tags")), r.PostForm["selected_tag"]...)
+}
 func (a *App) newAgent(w http.ResponseWriter, r *http.Request, s Session) {
-	_, tok, e := a.store.AddAgent(r.FormValue("name"), splitTags(r.FormValue("tags")))
+	permission := r.PostForm.Get("permission")
+	if permission != "" && permission != "read" && permission != "write" {
+		a.drawAgents(w, r, s, "", "Choose read or read/write permissions.")
+		return
+	}
+	_, tok, e := a.store.AddAgent(r.PostForm.Get("name"), agentFormTags(r), permission != "read")
 	if e != nil {
+		a.drawAgents(w, r, s, "", "Enter a valid name and at least one exact access tag.")
+		return
+	}
+	a.drawAgents(w, r, s, tok, "")
+}
+func (a *App) editAgent(w http.ResponseWriter, r *http.Request, s Session) {
+	revision, e := strconv.ParseInt(r.PostForm.Get("revision"), 10, 64)
+	permission := r.PostForm.Get("permission")
+	if e != nil || permission != "read" && permission != "write" {
+		a.drawAgents(w, r, s, "", "Choose permissions and refresh the agent revision.")
+		return
+	}
+	e = a.store.UpdateAgent(r.PathValue("id"), r.PostForm.Get("name"), agentFormTags(r), permission == "write", revision)
+	if e != nil {
+		if errors.Is(e, ErrConflict) {
+			a.drawAgents(w, r, s, "", "Agent changed, was revoked, or needs OAuth reauthorization to increase permission. Review the current settings.")
+			return
+		}
+		if errors.Is(e, ErrInvalid) {
+			a.drawAgents(w, r, s, "", "Enter a valid name and at least one exact access tag.")
+			return
+		}
 		a.browserFail(w, r, e)
 		return
 	}
-	x, e := a.store.Agents()
-	if e != nil {
+	http.Redirect(w, r, "/agents", 303)
+}
+func (a *App) purgeAgent(w http.ResponseWriter, r *http.Request, s Session) {
+	revision, e := strconv.ParseInt(r.PostForm.Get("revision"), 10, 64)
+	if e != nil || r.PostForm.Get("confirm") != "purge" {
+		a.drawAgents(w, r, s, "", "Confirm removal of this revoked agent.")
+		return
+	}
+	if e = a.store.PurgeAgent(r.PathValue("id"), revision); e != nil {
+		if errors.Is(e, ErrConflict) {
+			a.drawAgents(w, r, s, "", "Agent cannot be removed: its state changed or retained history refers to it.")
+			return
+		}
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x, Token: tok})
+	http.Redirect(w, r, "/agents", 303)
 }
 func (a *App) revoke(w http.ResponseWriter, r *http.Request, s Session) {
 	if e := a.store.Revoke(r.PathValue("id")); e != nil {

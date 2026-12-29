@@ -72,7 +72,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Description: "List scoped cards; filter by status, title/post search, access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, updated_since_ms and limit/offset."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Description: "List scoped cards; filter by status, title/post/URL search, link_query (Link.Host, Link.Scheme, Link.Path with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, updated_since_ms and limit/offset."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
 		x, e := a.store.List(p, v)
 		for i := range x.Cards {
 			x.Cards[i].URL = a.cfg.BaseURL + x.Cards[i].URL
@@ -103,7 +103,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		x, e := a.store.ListRelations(p, v.ID)
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Description: "Get scoped discussion and visible append-only posts; paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Description: "Get scoped discussion, visible posts and attachment metadata (browser attachments are authenticated HTTP downloads, not MCP bytes); paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
 		x, e := a.store.Get(p, v.ID, v.After, v.Limit)
 		x.Card.URL = a.cfg.BaseURL + x.Card.URL
 		if x.Parent != nil {
@@ -113,6 +113,9 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 			x.Children[i].URL = a.cfg.BaseURL + x.Children[i].URL
 		}
 		for i := range x.Posts {
+			for j := range x.Posts[i].Attachments {
+				x.Posts[i].Attachments[j].URL = a.cfg.BaseURL + x.Posts[i].Attachments[j].URL
+			}
 			for j := range x.Posts[i].Images {
 				x.Posts[i].Images[j].URL = a.cfg.BaseURL + x.Posts[i].Images[j].URL
 			}
@@ -135,7 +138,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). Supply event_id for idempotent retry."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). Supply event_id for idempotent retry. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
 		var imgs []ImageInput
 		if len(v.Images) > 3 {
 			return nil, Post{}, ErrInvalid
@@ -166,7 +169,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, map[string]bool{"read": e == nil}, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_image", Description: "Read an image in a visible scoped post by ID as base64."}, func(_ context.Context, _ *mcp.CallToolRequest, v imageArgs) (*mcp.CallToolResult, imageResult, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_image", Description: "Read an image in a visible scoped post by ID as base64 (PNG/JPEG/GIF up to 4 MiB, including small verified browser uploads). Larger browser attachments require an authenticated HTTP download."}, func(_ context.Context, _ *mcp.CallToolRequest, v imageArgs) (*mcp.CallToolResult, imageResult, error) {
 		im, b, e := a.store.Image(p, v.ID)
 		im.URL = a.cfg.BaseURL + im.URL
 		return nil, imageResult{im, base64.StdEncoding.EncodeToString(b)}, safeError(e)

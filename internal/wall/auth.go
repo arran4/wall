@@ -14,10 +14,13 @@ const sessionLifetime = 12 * time.Hour
 
 type Session struct{ CSRF string }
 type Agent struct {
-	ID, Name string
-	Tags     []string
-	Revoked  bool
+	ID, Name                         string
+	Tags                             []string
+	Revoked, Write, OAuth, Purgeable bool
+	Revision                         int64
 }
+
+func (a Agent) HasTag(tag string) bool { return contains(a.Tags, tag) }
 
 func passwordHash(pass string) ([]byte, error) {
 	salt := make([]byte, 16)
@@ -37,6 +40,17 @@ func (s *Store) HasOwner() bool {
 	return s.db.QueryRow("SELECT COUNT(*) FROM owner").Scan(&n) == nil && n == 1
 }
 func (s *Store) Bootstrap(pass string) error {
+	return s.bootstrapAccount("", pass)
+}
+
+func (s *Store) BootstrapAccount(username, pass string) error {
+	if !validUsername.MatchString(username) {
+		return ErrInvalid
+	}
+	return s.bootstrapAccount(username, pass)
+}
+
+func (s *Store) bootstrapAccount(username, pass string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.HasOwner() || len(pass) < 12 || len(pass) > 256 {
@@ -46,14 +60,19 @@ func (s *Store) Bootstrap(pass string) error {
 	if e != nil {
 		return e
 	}
-	_, e = s.db.Exec("INSERT INTO owner VALUES(1,?)", h)
+	_, e = s.db.Exec("INSERT INTO owner(id,password,username) VALUES(1,?,?)", h, username)
 	return e
 }
 func (s *Store) Login(pass string) (string, Session, error) {
+	return s.LoginAccount("", pass)
+}
+
+func (s *Store) LoginAccount(username, pass string) (string, Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var h []byte
-	if s.db.QueryRow("SELECT password FROM owner WHERE id=1").Scan(&h) != nil || !verifyPassword(h, pass) {
+	var name string
+	if s.db.QueryRow("SELECT username,password FROM owner WHERE id=1").Scan(&name, &h) != nil || !verifyPassword(h, pass) || name != username {
 		return "", Session{}, ErrInvalid
 	}
 	tok, e := randomID(32)
@@ -80,7 +99,8 @@ func (s *Store) Session(tok string) (Session, error) {
 	return v, e
 }
 func (s *Store) Logout(tok string) { _, _ = s.db.Exec("DELETE FROM sessions WHERE hash=?", hash(tok)) }
-func (s *Store) AddAgent(name string, tags []string) (Agent, string, error) {
+func (s *Store) AddAgent(name string, tags []string, permission ...bool) (Agent, string, error) {
+	write := len(permission) == 0 || permission[0]
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var a Agent
@@ -106,7 +126,7 @@ func (s *Store) AddAgent(name string, tags []string) (Agent, string, error) {
 		return a, "", e
 	}
 	defer tx.Rollback()
-	if _, e = tx.Exec("INSERT INTO agents(id,name,token_hash) VALUES(?,?,?)", id, name, hash(tok)); e != nil {
+	if _, e = tx.Exec("INSERT INTO agents(id,name,token_hash,can_write) VALUES(?,?,?,?)", id, name, hash(tok), write); e != nil {
 		return a, "", e
 	}
 	for _, t := range ts {
@@ -117,19 +137,19 @@ func (s *Store) AddAgent(name string, tags []string) (Agent, string, error) {
 	if e = tx.Commit(); e != nil {
 		return a, "", e
 	}
-	return Agent{ID: id, Name: name, Tags: ts}, tok, nil
+	return Agent{ID: id, Name: name, Tags: ts, Write: write, Revision: 1}, tok, nil
 }
 func (s *Store) Agents() ([]Agent, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, e := s.db.Query("SELECT id,name,revoked FROM agents ORDER BY name,id")
+	rows, e := s.db.Query("SELECT a.id,a.name,a.revoked,a.revision,COALESCE(g.scope=?,a.can_write),g.id IS NOT NULL FROM agents a LEFT JOIN oauth_grants g ON g.id=a.id ORDER BY a.name,a.id", oauthScope)
 	if e != nil {
 		return nil, e
 	}
 	out := []Agent{}
 	for rows.Next() {
 		var a Agent
-		if e = rows.Scan(&a.ID, &a.Name, &a.Revoked); e != nil {
+		if e = rows.Scan(&a.ID, &a.Name, &a.Revoked, &a.Revision, &a.Write, &a.OAuth); e != nil {
 			rows.Close()
 			return nil, e
 		}
@@ -158,13 +178,19 @@ func (s *Store) Agents() ([]Agent, error) {
 		if e != nil {
 			return nil, e
 		}
+		if out[i].Revoked {
+			out[i].Purgeable, e = agentUnreferenced(s.db, out[i].ID)
+			if e != nil {
+				return nil, e
+			}
+		}
 	}
 	return out, nil
 }
 func (s *Store) Revoke(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, e := s.db.Exec("UPDATE agents SET revoked=1 WHERE id=?", id)
+	r, e := s.db.Exec("UPDATE agents SET revoked=1,revision=revision+1 WHERE id=?", id)
 	if e != nil {
 		return e
 	}
@@ -178,13 +204,18 @@ func (s *Store) Revoke(id string) error {
 	return nil
 }
 func (s *Store) Authenticate(tok string) (Principal, error) {
+	p, _, e := s.authenticateDirect(tok)
+	return p, e
+}
+func (s *Store) authenticateDirect(tok string) (Principal, bool, error) {
 	var p Principal
+	var write bool
 	if len(tok) != 69 || !strings.HasPrefix(tok, "wall_") {
-		return p, ErrScope
+		return p, false, ErrScope
 	}
-	e := s.db.QueryRow("SELECT id,name FROM agents WHERE token_hash=? AND revoked=0", hash(tok)).Scan(&p.ID, &p.Name)
+	e := s.db.QueryRow("SELECT id,name,can_write FROM agents WHERE token_hash=? AND revoked=0", hash(tok)).Scan(&p.ID, &p.Name, &write)
 	if errors.Is(e, sql.ErrNoRows) {
 		e = ErrScope
 	}
-	return p, e
+	return p, write, e
 }

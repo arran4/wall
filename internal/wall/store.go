@@ -53,6 +53,15 @@ var schemaV9 string
 
 //go:embed schema-v10.sql
 var schemaV10 string
+
+//go:embed schema-v11.sql
+var schemaV11 string
+
+//go:embed schema-v12.sql
+var schemaV12 string
+
+//go:embed schema-v13.sql
+var schemaV13 string
 var ErrNotFound = errors.New("card or attachment not found")
 var ErrInvalid = errors.New("invalid request")
 var ErrScope = errors.New("outside allowed scope")
@@ -81,7 +90,7 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if e := db.QueryRow("PRAGMA user_version").Scan(&v); e != nil {
 		return nil, e
 	}
-	if v > 10 {
+	if v > 13 {
 		return nil, fmt.Errorf("unsupported schema %d", v)
 	}
 	if _, e := db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"); e != nil {
@@ -149,6 +158,24 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 			return nil, e
 		}
 	}
+	if _, e = tx.Exec(schemaQueueSettings); e != nil {
+		return nil, e
+	}
+	if v < 11 {
+		if _, e = tx.Exec(schemaV11); e != nil {
+			return nil, e
+		}
+	}
+	if v < 12 {
+		if _, e = tx.Exec(schemaV12); e != nil {
+			return nil, e
+		}
+	}
+	if v < 13 {
+		if _, e = tx.Exec(schemaV13); e != nil {
+			return nil, e
+		}
+	}
 	if e = tx.Commit(); e != nil {
 		return nil, e
 	}
@@ -182,14 +209,15 @@ type Card struct {
 	URL        string   `json:"url"`
 }
 type Post struct {
-	ID      int64      `json:"id"`
-	Actor   string     `json:"actor"`
-	Author  string     `json:"author"`
-	Body    string     `json:"body"`
-	Private bool       `json:"agent_note"`
-	Created int64      `json:"created_ms"`
-	Done    bool       `json:"done"`
-	Images  []ImageRef `json:"images"`
+	ID          int64           `json:"id"`
+	Actor       string          `json:"actor"`
+	Author      string          `json:"author"`
+	Body        string          `json:"body"`
+	Private     bool            `json:"agent_note"`
+	Created     int64           `json:"created_ms"`
+	Done        bool            `json:"done"`
+	Images      []ImageRef      `json:"images"`
+	Attachments []AttachmentRef `json:"attachments,omitempty"`
 }
 type ImageRef struct {
 	ID   string `json:"id"`
@@ -211,6 +239,7 @@ type Filter struct {
 	Label      string `json:"label,omitempty"`
 	TagQuery   string `json:"tag_query,omitempty"`
 	LabelQuery string `json:"label_query,omitempty"`
+	LinkQuery  string `json:"link_query,omitempty"`
 	Namespace  string `json:"namespace,omitempty"`
 	ExternalID string `json:"external_id,omitempty"`
 	Deferred   bool   `json:"deferred,omitempty"`
@@ -392,7 +421,7 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	if f.Limit <= 0 {
 		f.Limit = 50
 	}
-	if f.Limit > 100 || f.Offset < 0 || f.Offset > 100000 || len(f.Search) > 300 {
+	if f.Limit > 100 || f.Offset < 0 || f.Offset > 100000 || len(f.Search) > maxCardSearch {
 		return out, ErrInvalid
 	}
 	q, a := scope(p)
@@ -434,9 +463,20 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	if f.Since > 0 {
 		add("c.updated>=?", f.Since)
 	}
-	if f.Search != "" {
+	if query, args, e := compileLinkQuery(f.LinkQuery); e != nil {
+		return out, e
+	} else if query != "" {
+		add(query, args...)
+	}
+	if isLinkQuery(f.Search) {
+		query, args, e := compileLinkQuery(f.Search)
+		if e != nil {
+			return out, e
+		}
+		add(query, args...)
+	} else if f.Search != "" {
 		v := strings.ToLower(f.Search)
-		add("(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR instr(lower(c.link),?)>0 OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0))", v, v, v, p.Owner, p.ID, v)
+		add("(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR instr(lower(c.link),?)>0 OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND instr(lower("+resourceURLExpression+"),?)>0) OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0))", v, v, v, v, p.Owner, p.ID, v)
 	}
 	if f.Unread {
 		add("EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND x.actor!=? AND (? OR x.private=0 OR x.actor=?) AND x.id>COALESCE((SELECT last_post FROM reads WHERE card_id=c.id AND actor=?),0))", p.ID, p.Owner, p.ID, p.ID)
@@ -535,6 +575,10 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		if e != nil {
 			return out, e
 		}
+		out.Posts[i].Attachments, e = s.postAttachments(out.Posts[i].ID)
+		if e != nil {
+			return out, e
+		}
 	}
 	return out, nil
 }
@@ -542,6 +586,9 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var c Card
+	if e := s.requireWrite(p); e != nil {
+		return c, e
+	}
 	v.Title = strings.TrimSpace(v.Title)
 	if len(v.Title) == 0 || len(v.Title) > 200 || !linkValid(v.Link) || v.DeferUntil < 0 || len(v.ExternalID) > 160 || len(v.Namespace) > 96 {
 		return c, ErrInvalid
@@ -632,6 +679,9 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 	defer s.mu.Unlock()
 	c, e := s.get(p, v.ID)
 	if e != nil {
+		return c, e
+	}
+	if e := s.requireWrite(p); e != nil {
 		return c, e
 	}
 	if v.ExpectedRevision != nil && *v.ExpectedRevision < 1 || v.EventID != "" && v.ExpectedRevision == nil {
@@ -845,6 +895,9 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 	if _, e := s.get(p, id); e != nil {
 		return out, e
 	}
+	if e := s.requireWrite(p); e != nil {
+		return out, e
+	}
 	body = strings.TrimSpace(body)
 	if len(body) > 24000 || (body == "" && len(images) == 0) || len(images) > 3 || p.Owner && private {
 		return out, ErrInvalid
@@ -918,6 +971,9 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 func (s *Store) MarkRead(p Principal, id string, through int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if e := s.requireWrite(p); e != nil {
+		return e
+	}
 	if _, e := s.get(p, id); e != nil {
 		return e
 	}
@@ -937,7 +993,7 @@ func (s *Store) Image(p Principal, id string) (ImageRef, []byte, error) {
 	a = append([]any{id, p.Owner, p.ID}, a...)
 	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.data FROM images i JOIN posts p ON p.id=i.post_id JOIN cards c ON c.id=p.card_id WHERE i.id=? AND (? OR p.private=0 OR p.actor=?) AND "+q, a...).Scan(&im.ID, &im.Name, &im.MIME, &data)
 	if errors.Is(e, sql.ErrNoRows) {
-		e = ErrNotFound
+		return s.smallAttachmentImage(p, id)
 	}
 	if e != nil {
 		return im, nil, e
