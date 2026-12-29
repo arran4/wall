@@ -360,7 +360,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_complete_triage", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
+		srv.RemoveTools("wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
 	}
 	return srv
 }
