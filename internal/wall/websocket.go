@@ -58,7 +58,7 @@ func validFragmentPath(path string) (*url.URL, string, error) {
 		return nil, "", nil
 	}
 	u, e := url.ParseRequestURI(path)
-	if e != nil || u.IsAbs() || u.Host != "" || u.RawPath != "" || u.Fragment != "" || len(path) > 7000 {
+	if e != nil || u.IsAbs() || u.Host != "" || u.RawPath != "" || u.Fragment != "" || len(path) > 30000 {
 		return nil, "", ErrInvalid
 	}
 	switch u.Path {
@@ -106,7 +106,7 @@ func (a *App) ws(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	server := websocket.Server{Handshake: func(*websocket.Config, *http.Request) error { return nil }, Handler: func(ws *websocket.Conn) {
-		ws.MaxPayloadBytes = 8192
+		ws.MaxPayloadBytes = 32768
 		changes := make(chan string, 1)
 		a.mu.Lock()
 		a.clients[changes] = true

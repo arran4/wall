@@ -47,7 +47,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(new URL(r.url).pathname==="/login"){location.assign(new URL(r.url).pathname+new URL(r.url).search);return}
    if(!r.ok){if(force){location.assign(url);return}throw Error(await responseError(r))}
    const html=await r.text();if(n!==generation||(!force&&dirty))return;
-   if(!replace(html))return;if(push)history.pushState({},"",url);subscription();if(opened)openedCard();
+   if(!replace(html))return;if(push)history.pushState({},"",r.redirected?r.url:url);subscription();if(opened)openedCard();
   }catch(e){note(e.message);subscription()}
  }
  document.addEventListener("input",e=>{const f=e.target.closest("main form");if(f&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});
@@ -95,7 +95,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    finally{forkSubmitting=false;buttons.forEach(b=>b.disabled=false)}
    return;
   }
-  if(f.matches("form[data-search]")){e.preventDefault();const u=new URL(f.action);u.search=new URLSearchParams(new FormData(f));navigate(u.href,true,true);return}
+  if(f.matches("form[data-search]")){e.preventDefault();const u=new URL(f.action);u.search=new URLSearchParams(new FormData(f,e.submitter));navigate(u.href,true,true);return}
   if(!f.matches("form[data-async]"))return;
   if(f.matches("form[data-attachment-editor]")&&f.elements.attachment.files.length){
    e.preventDefault();dirty=true;

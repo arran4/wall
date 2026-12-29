@@ -161,21 +161,32 @@ func TestCardContextualControls(t *testing.T) {
 
 func TestQueuePillFilterLinksKeepNamespacesSeparate(t *testing.T) {
 	p := pageData{View: "all", Search: "Link.Host(example.test)", TagQuery: "project:a OR project:b", LabelQuery: "ready"}
+	base, e := combineLegacySearch(p.Search, p.TagQuery, p.LabelQuery)
+	if e != nil {
+		t.Fatal(e)
+	}
 	for _, tt := range []struct {
-		url                            string
-		wantView, wantTags, wantLabels string
+		url, field, tag string
+		exclude         bool
 	}{
-		{p.QueueTagURL("review", true, false), "all", "project:a OR project:b", "(ready) AND \"review\""},
-		{p.QueueTagURL("project:a", false, true), "all", "(project:a OR project:b) AND NOT \"project:a\"", "ready"},
-		{p.QueueViewURL("done"), "done", "project:a OR project:b", "ready"},
+		{p.QueueTagURL("review", true, false), "Label", "review", false},
+		{p.QueueTagURL("project:a", false, true), "Tag", "project:a", true},
 	} {
 		u, e := url.Parse(tt.url)
 		if e != nil {
 			t.Fatal(e)
 		}
+		want, e := addCardSearchTerm(base, tt.field, tt.tag, tt.exclude)
+		if e != nil {
+			t.Fatal(e)
+		}
 		q := u.Query()
-		if q.Get("view") != tt.wantView || q.Get("tags") != tt.wantTags || q.Get("labels") != tt.wantLabels || q.Get("q") != p.Search {
+		if q.Get("view") != "all" || q.Get("tags") != "" || q.Get("labels") != "" || q.Get("q") != want {
 			t.Fatal(q)
 		}
+	}
+	u, e := url.Parse(p.QueueViewURL("done"))
+	if e != nil || u.Query().Get("view") != "done" || u.Query().Get("tags") != p.TagQuery || u.Query().Get("labels") != p.LabelQuery || u.Query().Get("q") != p.Search {
+		t.Fatal(u, e)
 	}
 }

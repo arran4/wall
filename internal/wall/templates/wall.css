@@ -19,3 +19,5 @@
 dialog#fork-dialog{width:min(440px,calc(100% - 24px));border:1px solid var(--border);border-radius:4px;padding:20px;background:#fff;color:var(--ink);box-shadow:0 4px 24px #15365a55}dialog#fork-dialog::backdrop{background:#27374d80}dialog#fork-dialog h2{margin-top:0}.fork-buttons{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.post-actions>a[data-fork-trigger]{padding:7px 0}
 
 input[type=checkbox][name=post_done]{width:auto}
+
+.queue-query-picker{position:relative;flex:0 0 auto}.queue-query-picker>summary{padding:7px 10px;border:1px solid var(--border);border-radius:3px;background:white}.queue-query-options{position:absolute;z-index:4;right:0;top:100%;width:min(280px,85vw);background:white;border:1px solid var(--border);padding:12px;box-shadow:0 3px 9px #15365a33}.queue-query-options label{display:block;margin-bottom:8px}.queue-query-options button{margin-right:5px}@media(max-width:640px){.queue-query-options{position:static}}

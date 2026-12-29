@@ -87,20 +87,18 @@ func (p pageData) QueueTagURL(tag string, labels, exclude bool) string {
 	if view == "card" {
 		view = "all"
 	}
-	values := url.Values{"view": {view}, "q": {p.Search}, "tags": {p.TagQuery}, "labels": {p.LabelQuery}}
-	field := "tags"
+	field := "Tag"
 	if labels {
-		field = "labels"
+		field = "Label"
 	}
-	atom := strconv.Quote(tag)
-	if exclude {
-		atom = "NOT " + atom
+	search, err := combineLegacySearch(p.Search, p.TagQuery, p.LabelQuery)
+	if err == nil {
+		if result, err := addCardSearchTerm(search, field, tag, exclude); err == nil {
+			return "/?" + (url.Values{"view": {view}, "q": {result}}).Encode()
+		}
 	}
-	if previous := strings.TrimSpace(values.Get(field)); previous != "" {
-		atom = "(" + previous + ") AND " + atom
-	}
-	values.Set(field, atom)
-	return "/?" + values.Encode()
+	// Keep the current search if an invalid old bookmark is being displayed.
+	return "/?" + (url.Values{"view": {view}, "q": {p.Search}, "tags": {p.TagQuery}, "labels": {p.LabelQuery}}).Encode()
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -443,9 +441,43 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	buttons := queueButtons(shortcuts, v, q.Get("q"), q.Get("tags"), q.Get("labels"))
+	search, tags, labels := q.Get("q"), q.Get("tags"), q.Get("labels")
+	badQuery := func(message string) {
+		a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: search, QueueButtons: queueButtons(shortcuts, v, search, tags, labels), FilterError: message}, http.StatusBadRequest)
+	}
+	if _, _, e := compileTagQuery(tags, false); e != nil {
+		badQuery("Access tag expression is invalid.")
+		return
+	}
+	if _, _, e := compileTagQuery(labels, true); e != nil {
+		badQuery("Workflow label expression is invalid.")
+		return
+	}
+	if _, _, e := compileCardSearch(owner, search, a.store.stamp()); e != nil {
+		badQuery("Search expression is invalid. Use text or =AND(Tag(project:a) NOT(Label(archived))).")
+		return
+	}
+	search, e = combineLegacySearch(search, tags, labels)
+	if e != nil {
+		badQuery("Cannot combine search expressions.")
+		return
+	}
+	if action := q.Get("add"); action != "" {
+		if action != "include" && action != "exclude" {
+			badQuery("Unknown filter action.")
+			return
+		}
+		search, e = addCardSearchTerm(search, q.Get("field"), q.Get("value"), action == "exclude")
+		if e != nil {
+			badQuery("Invalid filter value.")
+			return
+		}
+		values := url.Values{"view": {v}, "q": {search}}
+		http.Redirect(w, r, "/?"+values.Encode(), http.StatusSeeOther)
+		return
+	}
 	off, _ := strconv.Atoi(q.Get("offset"))
-	f := Filter{Status: v, Search: q.Get("q"), TagQuery: q.Get("tags"), LabelQuery: q.Get("labels"), Limit: 50, Offset: off}
+	f := Filter{Status: v, Search: search, Limit: 50, Offset: off}
 	if v == "deferred" {
 		f.Status = "all"
 		f.Deferred = true
@@ -454,27 +486,17 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		f.Status = "all"
 		f.Unread = true
 	}
-	for _, filter := range []struct {
-		name, expression string
-		labels           bool
-	}{{"Access tag", f.TagQuery, false}, {"Workflow label", f.LabelQuery, true}} {
-		if _, _, e := compileTagQuery(filter.expression, filter.labels); e != nil {
-			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, QueueButtons: buttons, FilterError: filter.name + " expression is invalid. Use exact names, AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
-			return
-		}
-	}
-	if isLinkQuery(f.Search) {
-		if _, _, e := compileLinkQuery(f.Search); e != nil {
-			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, QueueButtons: buttons, FilterError: "Link expression is invalid. Use Link.Host(github.com), Link.Scheme(https), Link.Path(/example), Link.Type(dependency), AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
-			return
-		}
-	}
+	buttons := queueButtons(shortcuts, v, search, "", "")
 	x, e := a.store.List(owner, f)
 	if e != nil {
+		if errors.Is(e, ErrInvalid) {
+			badQuery("Search expression is invalid or exceeds its length or nesting limit.")
+			return
+		}
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery})
+	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: search})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
