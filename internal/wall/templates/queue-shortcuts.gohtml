@@ -1,0 +1,10 @@
+<p><a data-nav href="/settings">Settings</a> › Queue filter buttons</p>
+<h1>Queue filter buttons</h1><p>Each button fills the same queue search with its saved text or expression. It does not change agent access permissions. Leave the query empty to see all cards.</p>
+<section class="panel"><form method="post" action="/settings/queue" class="queue-shortcuts">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="count" value="{{len .QueueShortcuts}}">
+{{range $i,$row:=.QueueShortcuts}}<fieldset><legend>{{if $row.New}}Add a filter button (optional){{else}}{{$row.Name}}{{end}}</legend>
+<div class="shortcut-fields"><label>Button name<input name="{{$i}}-name" maxlength="60" value="{{$row.Name}}"></label><label>Position<input type="number" name="{{$i}}-position" min="1" max="25" value="{{$row.Position}}"></label></div>
+<label>Search query<textarea name="{{$i}}-search" rows="3" maxlength="8192" placeholder="Text, URL or =AND(Status(inbox),NOT(Deferred()))">{{$row.Search}}</textarea></label>
+{{if not $row.New}}<label class="checkbox"><input type="checkbox" name="{{$i}}-remove" value="1">Remove this button</label>{{end}}</fieldset>{{end}}
+<button name="operation" value="save">Save queue buttons</button><button name="operation" value="reset">Restore default buttons</button>
+</form></section>

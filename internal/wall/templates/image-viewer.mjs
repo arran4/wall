@@ -99,7 +99,7 @@ export function installImageViewer(doc) {
   const delta={"ArrowLeft":[40,0],"ArrowRight":[-40,0],"ArrowUp":[0,40],"ArrowDown":[0,-40]}[e.key];
   if(delta){e.preventDefault();x+=delta[0];y+=delta[1];fitMode=false;transform()}
  });
- dialog.addEventListener("close",()=>{generation++;pointers.clear();gesture=null;image.removeAttribute("src");if(trigger?.isConnected)trigger.focus();else doc.querySelector(".header-inbox")?.focus();trigger=null});
+ dialog.addEventListener("close",()=>{generation++;pointers.clear();gesture=null;image.removeAttribute("src");if(trigger?.isConnected)trigger.focus();else doc.querySelector("a.brand")?.focus();trigger=null});
  window.addEventListener("resize",()=>{if(dialog.open&&fitMode)reset(true)});
 }
 if(typeof document!=="undefined")installImageViewer(document);

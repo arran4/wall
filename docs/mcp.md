@@ -164,7 +164,7 @@ In Wall's browser reply editor, paste files or images into the message, drop fil
 
 ### Creating a discussion
 
-Both `wall_upsert_card` and `wall_fork_card` require `initial_post`, a nonblank Markdown message of at most 24,000 UTF-8 bytes describing the work or context. The first comment and new discussion are committed together, so a failed comment cannot leave an empty discussion. Set initial_kind:action for an unresolved required step or initial_kind:information for context; omission retains legacy comment behavior. New upserts cannot start in status done. Use the normal completion workflow after verifying specific outcomes. Existing external-ID upserts and request-ID fork retries return the same visible card unchanged and never append the initial comment again. Use `wall_update_card` for metadata changes and `wall_append_post` for subsequent comments (including attachments).
+Both `wall_upsert_card` and `wall_fork_card` require `initial_post`, a nonblank Markdown message of at most 24,000 UTF-8 bytes describing the work or context. Use the body to convey the goal, current verified state, relevant attempts or next step, blockers and evidence or sources where useful. Call out who needs to act only when relevant; make any owner action precise, with target environment, exact resource links and verification steps where needed. Keep meaningful context for handoff or resumed work, not a title-only card or repetitive development diary. The first comment and new discussion are committed together, so a failed comment cannot leave an empty discussion. Set initial_kind:action for an unresolved required step or initial_kind:information for context; omission retains legacy comment behavior. New upserts cannot start in status done. Use the normal completion workflow after verifying specific outcomes. Existing external-ID upserts and request-ID fork retries return the same visible card unchanged and never append the initial comment again. Use `wall_update_card` for metadata changes and `wall_append_post` for subsequent comments (including attachments).
 
 ### Canonical Wall task URLs
 
@@ -183,6 +183,15 @@ A card can hold up to 50 ordinary references in addition to its primary `link` a
 An ordinary reference is not a monitored external resource. It does not poll, verify, fetch or trigger any external or linked-card action. It follows the card's existing access scope; adding a reference never grants access to another card or changes the visibility of the destination. Successful edits appear as ordinary card updates in the change feed.
 
 Search includes reference labels and exact URLs in ordinary text queries and the existing `Link.Host`, `Link.Scheme` and `Link.Path` predicates. `Link.Type(dependency)` matches cards with that reference relationship. `Link.Type(primary)` matches the original primary URL, and `Link.Type(resource)` matches cards with a monitored resource. Predicates apply independently across links, so `Link.Type(dependency) AND Link.Host(github.com)` may match two different links on the same card.
+
+
+### Sorting the unified search
+
+A formula can end with a single `OrderBy(field, direction)` clause, outside Boolean predicates. For example, `=AND(Label(review), NOT(New())) OrderBy(Updated, desc)`. Functional groups accept either commas or the original space-separated predicates; `New()` is an alias for `Unread()`. The sort can also stand alone as `=OrderBy(Title, asc)`. Available fields: Updated, Created, Title (case-insensitive), Status and Deferred (timestamp, zero for no deferral). Use asc or desc. The unique card ID breaks ties consistently. Omitting the clause preserves the existing updated-newest-first order.
+
+The `Assigned()` and `TriagePending()` predicates match the existing principal-scoped assignment filters; agents only see their own qualifying assignments.
+
+The clause travels with the search string, so a bookmarked URL, a saved queue filter and the MCP `search` argument use the same sorting semantics. Adding another predicate preserves the sort. Sorting never changes card access or the set of matching cards.
 
 ### Acknowledging earlier comments with a reply
 

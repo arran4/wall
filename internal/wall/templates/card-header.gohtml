@@ -1,4 +1,4 @@
-<p data-wall-frame="breadcrumb"><a data-nav href="/">Inbox</a> › Discussion</p>
+<p data-wall-frame="breadcrumb"><a data-nav href="/">Queue</a> › Discussion</p>
 <section class="panel card-header" data-wall-frame="header" data-read-through="{{.ReadThrough}}" data-unread="{{.Card.Unread}}" data-read-csrf="{{.CSRF}}">
 <div class="card-heading">
 <h1>{{.Card.Title}}</h1>
@@ -29,7 +29,7 @@
 </form>
 </div></details>
 <details class="card-menu" data-dialog-editor>
-<summary class="pill {{if .Card.Unread}}unread-pill{{end}}">{{if .Card.Unread}}Unread{{else}}Read{{end}}</summary>
+<summary class="pill {{if .Card.Unread}}unread-pill{{end}}">{{if .Card.Unread}}New{{else}}Read{{end}}</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/read" data-async>
 <input type="hidden" name="csrf" value="{{.CSRF}}">
