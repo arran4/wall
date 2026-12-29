@@ -1,5 +1,5 @@
 <h1>Agent access</h1>
-<p>MCP endpoint: <code>{{.BaseURL}}/mcp</code>. OAuth clients such as ChatGPT or Gemini register automatically; leave client ID and secret blank when supported. Direct bearer tokens are not OAuth client credentials.</p>
+<p>MCP endpoint: <code>{{.BaseURL}}{{.ProtocolPrefix}}/mcp</code>. OAuth clients such as ChatGPT or Gemini register automatically; leave client ID and secret blank when supported. Direct bearer tokens are not OAuth client credentials.</p>
 <p>Agents see cards matching at least one exact access tag; workflow labels do not grant access. Private notes remain visible only to the owner and their author.</p>
 {{if .Error}}<p class="panel important" role="alert">{{.Error}}</p>{{end}}
 {{if .Token}}<section class="panel important"><h2>Copy this direct bearer token now</h2><p>Displayed only once. Keep it private.</p><textarea readonly rows="2">{{.Token}}</textarea></section>{{end}}

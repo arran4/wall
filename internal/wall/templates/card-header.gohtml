@@ -14,28 +14,16 @@
 </div></details>
 </div>
 <div class="card-pills" aria-label="Card state" data-wall-frame="pills">
-<details class="card-menu" data-dialog-editor data-wall-frame="status">
-<summary class="pill state-pill {{.Card.Status}}"><span class="sr-only">Status: </span>{{.Card.Status}}</summary>
-<div class="card-popover">
-<form method="post" action="/cards/{{.Card.ID}}/update" data-async>
-{{template "card-revision.gohtml" .}}
-<p class="meta">Move to</p>
-<div class="status-options">
-<button name="status" value="inbox" {{if eq .Card.Status "inbox"}}disabled aria-current="true"{{end}}>Inbox</button>
-<button name="status" value="blocked" {{if eq .Card.Status "blocked"}}disabled aria-current="true"{{end}}>Blocked</button>
-<button name="status" value="scheduled" {{if eq .Card.Status "scheduled"}}disabled aria-current="true"{{end}}>Scheduled</button>
-<button name="status" value="done" {{if eq .Card.Status "done"}}disabled aria-current="true"{{end}}>Done</button>
-</div><button type="reset" data-close-card-menu>Cancel</button>
-</form>
-</div></details>
+{{template "status-pill.gohtml" .}}
 <details class="card-menu" data-dialog-editor data-wall-frame="read-state">
 <summary class="pill {{if .Card.Unread}}unread-pill{{end}}">{{if .Card.Unread}}New{{else}}Read{{end}}</summary>
 <div class="card-popover">
-<form method="post" action="/cards/{{.Card.ID}}/read" data-async>
+<div class="queue-label-options">{{if .Card.Unread}}<a data-nav href="{{.QueuePredicateURL "new" "" false}}">Include New in query</a><a data-nav href="{{.QueuePredicateURL "new" "" true}}">Exclude New from query</a>{{else}}<a data-nav href="{{.QueuePredicateURL "read" "" false}}">Include Read in query</a><a data-nav href="{{.QueuePredicateURL "read" "" true}}">Exclude Read from query</a>{{end}}</div>
+{{if not .Card.Unread}}<form method="post" action="/cards/{{.Card.ID}}/read" data-async>
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<input type="hidden" name="read_state" value="{{if .Card.Unread}}read{{else}}unread{{end}}">
-<button>{{if .Card.Unread}}Mark read{{else}}Mark unread{{end}}</button><button type="reset" data-close-card-menu>Cancel</button>
-</form>
+<input type="hidden" name="read_state" value="unread">
+<button>Mark unread</button><button type="reset" data-close-card-menu>Cancel</button>
+</form>{{end}}
 </div></details>
 <details class="card-menu" data-dialog-editor data-wall-frame="defer">
 <summary class="pill {{if .Deferred}}deferred-pill{{end}}">{{if .Deferred}}Deferred until {{date .Card.DeferUntil}}{{else if .Card.DeferUntil}}Past deferral {{date .Card.DeferUntil}}{{else}}Not deferred{{end}}</summary>
@@ -58,7 +46,7 @@
 </form>
 </div></details>
 {{template "assignment.gohtml" .}}
-{{range .Card.Labels}}<details class="queue-label" data-wall-frame="pill-workflow-{{.}}"><summary class="pill workflow-pill {{labelCategory .}}" title="Workflow label">{{.}}</summary><div class="queue-label-options"><a data-nav href="{{$.QueueTagURL . true false}}">Find cards with label</a><a data-nav href="{{$.QueueTagURL . true true}}">Find cards without label</a></div></details>{{end}}
+{{range .Card.Labels}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . false)}}{{end}}
 
 <details class="card-menu" data-dialog-editor data-wall-frame="access-editor">
 <summary class="pill access-pill">Access +</summary>
@@ -70,9 +58,9 @@
 <button>Save access tags</button><button type="reset" data-close-card-menu>Cancel</button>
 </form>
 </div></details>
-{{range .Card.Tags}}{{if not (isDeferTag .)}}<details class="queue-label" data-wall-frame="pill-access-{{.}}"><summary class="pill access-pill {{labelCategory .}}" title="Access tag">{{.}}</summary><div class="queue-label-options"><a data-nav href="{{$.QueueTagURL . false false}}">Find cards with access tag</a><a data-nav href="{{$.QueueTagURL . false true}}">Find cards without access tag</a></div></details>{{end}}{{end}}
+{{range .Card.Tags}}{{if not (isDeferTag .)}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . true)}}{{end}}{{end}}
 </div>
 <p class="meta card-updated" data-wall-frame="card-updated">{{if .Card.Link}}<a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Primary record ↗</a> · {{end}}{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated}}</p>
 <datalist id="card-label-options">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 <datalist id="card-tag-options">{{range .AccessTagCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
-</section>
+{{template "pill-catalogs.gohtml" .}}</section>

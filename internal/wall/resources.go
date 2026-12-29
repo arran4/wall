@@ -60,6 +60,7 @@ type ResourceConfirmation struct {
 	Outcome          string `json:"outcome"`
 }
 type ResourceMapping struct {
+	RuleText  string         `json:"rule_text"`
 	State     string         `json:"state"`
 	Condition Condition      `json:"condition"`
 	Action    RelationAction `json:"action"`

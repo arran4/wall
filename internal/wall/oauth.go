@@ -16,7 +16,17 @@ var pkceVerifier = regexp.MustCompile("^[A-Za-z0-9._~-]{43,128}$")
 var googleCallbackPath = regexp.MustCompile("^/[ra]/[A-Za-z0-9._~-]{1,512}$")
 var legacyCallback = regexp.MustCompile("^/connector/oauth/[A-Za-z0-9_-]{1,200}$")
 
-func (a *App) resourceURL() string { return a.cfg.BaseURL + "/mcp" }
+func (a *App) protocolPrefix() string {
+	if a.cfg.TenantID == "" {
+		return ""
+	}
+	return "/t/" + a.cfg.TenantID
+}
+func (a *App) issuerURL() string   { return a.cfg.BaseURL + a.protocolPrefix() }
+func (a *App) resourceURL() string { return a.issuerURL() + "/mcp" }
+func (a *App) resourceMetadataURL() string {
+	return a.cfg.BaseURL + "/.well-known/oauth-protected-resource" + a.protocolPrefix() + "/mcp"
+}
 func (a *App) oauthEnabled() bool {
 	u, e := url.Parse(a.cfg.BaseURL)
 	return e == nil && (u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")))
@@ -48,11 +58,11 @@ func oauthError(w http.ResponseWriter, status int, code string) {
 }
 func (a *App) resourceMetadata(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	oauthJSON(w, 200, map[string]any{"resource": a.resourceURL(), "authorization_servers": []string{a.cfg.BaseURL}, "scopes_supported": []string{oauthRead, oauthWrite}, "bearer_methods_supported": []string{"header"}})
+	oauthJSON(w, 200, map[string]any{"resource": a.resourceURL(), "authorization_servers": []string{a.issuerURL()}, "scopes_supported": []string{oauthRead, oauthWrite}, "bearer_methods_supported": []string{"header"}})
 }
 func (a *App) authorizationMetadata(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	b := a.cfg.BaseURL
+	b := a.issuerURL()
 	oauthJSON(w, 200, map[string]any{"issuer": b, "authorization_endpoint": b + "/oauth/authorize", "token_endpoint": b + "/oauth/token", "registration_endpoint": b + "/oauth/register", "revocation_endpoint": b + "/oauth/revoke", "scopes_supported": []string{oauthRead, oauthWrite}, "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"}, "code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none", "client_secret_post", "client_secret_basic"}, "revocation_endpoint_auth_methods_supported": []string{"none", "client_secret_post", "client_secret_basic"}, "authorization_response_iss_parameter_supported": true})
 }
 func googleOAuthRedirect(raw string) bool {
@@ -177,7 +187,7 @@ func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
 func (a *App) oauthCallback(w http.ResponseWriter, r *http.Request, v oauthRequest, code, err string) {
 	u, _ := url.Parse(v.Redirect)
 	q := u.Query()
-	q.Set("iss", a.cfg.BaseURL)
+	q.Set("iss", a.issuerURL())
 	if v.State != "" {
 		q.Set("state", v.State)
 	}
@@ -235,7 +245,7 @@ func (a *App) authorizeOAuth(w http.ResponseWriter, r *http.Request) {
 		a.oauthCallback(w, r, v, "", "temporarily_unavailable")
 		return
 	}
-	http.Redirect(w, r, "/oauth/consent?request="+id, 303)
+	http.Redirect(w, r, a.protocolPrefix()+"/oauth/consent?request="+id, 303)
 }
 func (a *App) consentOAuthPage(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("request")
@@ -246,7 +256,7 @@ func (a *App) consentOAuthPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s, e := a.session(r)
 	if e != nil {
-		http.Redirect(w, r, "/login?oauth="+id, 303)
+		http.Redirect(w, r, a.protocolPrefix()+"/login?oauth="+id, 303)
 		return
 	}
 	a.drawOAuthConsent(w, r, s, v, "")

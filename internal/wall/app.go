@@ -24,6 +24,7 @@ var assets embed.FS
 
 type Config struct {
 	BaseURL          string
+	TenantID         string
 	CookieSecure     bool
 	BootstrapToken   string
 	Version          string
@@ -31,16 +32,21 @@ type Config struct {
 	RememberDuration time.Duration
 }
 type App struct {
-	store     *Store
-	cfg       Config
-	tmpl      *template.Template
-	mu        sync.Mutex
-	clients   map[chan string]bool
-	loginMu   sync.Mutex
-	nextLogin time.Time
+	store        *Store
+	installation *Installation
+	cfg          Config
+	tmpl         *template.Template
+	mu           sync.Mutex
+	clients      map[chan string]bool
+	loginMu      sync.Mutex
+	nextLogin    time.Time
 }
 type pageData struct {
 	Title, View, CSRF, Error, Token, BaseURL, Version, Search string
+	ProtocolPrefix                                            string
+	CanInvite                                                 bool
+	Invites                                                   []tenantInvite
+	InviteLink, InviteCSRF                                    string
 	Cards                                                     []Card
 	Card                                                      Card
 	Posts                                                     []Post
@@ -143,6 +149,9 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 		return nil, fmt.Errorf("WALL_BASE_URL must be an absolute HTTP(S) origin")
 	}
 	cfg.BaseURL = u.Scheme + "://" + u.Host
+	if cfg.TenantID != "" && !tenantKeyPattern.MatchString(cfg.TenantID) {
+		return nil, ErrInvalid
+	}
 	if u.Scheme == "https" && !cfg.CookieSecure {
 		return nil, fmt.Errorf("HTTPS base URL requires secure session cookies")
 	}
@@ -169,7 +178,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
 		if t == 0 {
 			return ""
 		}
@@ -203,7 +212,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "chip-editor.mjs"} {
+	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "invite.js", "chip-editor.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -217,6 +226,13 @@ func (a *App) Handler() http.Handler {
 	}
 	m.Handle("/mcp", a.mcpHandler())
 	a.oauthRoutes(m)
+	if a.installation != nil {
+		m.HandleFunc("GET /invitations", a.view(a.installation.invitesPage))
+		m.HandleFunc("POST /invitations", a.action(a.installation.createInvite))
+		m.HandleFunc("POST /invitations/revoke", a.action(a.installation.revokeInvite))
+		m.HandleFunc("GET /invite", a.installation.enrollPage)
+		m.HandleFunc("POST /invite", a.installation.enroll)
+	}
 	m.HandleFunc("GET /login", a.loginPage)
 	m.HandleFunc("POST /login", a.login)
 	m.HandleFunc("POST /bootstrap", a.bootstrap)
@@ -243,6 +259,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
 	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
+	m.HandleFunc("POST /cards/{id}/pill", a.action(a.editPill))
 	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
@@ -297,6 +314,8 @@ func (a *App) draw(w http.ResponseWriter, r *http.Request, d pageData) {
 }
 func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, status int) {
 	d.BaseURL = a.cfg.BaseURL
+	d.ProtocolPrefix = a.protocolPrefix()
+	d.CanInvite = a.installation != nil && a.store.AccountName() != ""
 	d.Version = a.cfg.Version
 	d.Now = a.store.stamp()
 	d.AttachmentLimits = a.cfg.Attachments
@@ -394,7 +413,7 @@ func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
 	next := loginDestination(r.URL.Query().Get("next"))
 	if _, e := a.session(r); e == nil {
 		if oauth != "" {
-			http.Redirect(w, r, "/oauth/consent?request="+oauth, 303)
+			http.Redirect(w, r, a.protocolPrefix()+"/oauth/consent?request="+oauth, 303)
 			return
 		}
 		http.Redirect(w, r, next, 303)
@@ -471,7 +490,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	}
 	a.cookieFor(w, tok, lifetime)
 	if oauth := a.oauthLoginRequest(r.FormValue("oauth")); oauth != "" {
-		http.Redirect(w, r, "/oauth/consent?request="+oauth, 303)
+		http.Redirect(w, r, a.protocolPrefix()+"/oauth/consent?request="+oauth, 303)
 		return
 	}
 	http.Redirect(w, r, loginDestination(r.FormValue("next")), 303)
@@ -563,7 +582,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	if tab == "" {
 		tab = "discussion"
 	}
-	if tab != "discussion" && tab != "links" && tab != "rules" && tab != "external" {
+	if tab != "discussion" && tab != "links" && tab != "rules" && tab != "external" && tab != "relationships" {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
@@ -719,7 +738,7 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed("")
-	http.Redirect(w, r, c.URL, 303)
+	http.Redirect(w, r, cardActionDestination(r, c.ID), 303)
 }
 func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
@@ -777,7 +796,7 @@ func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed(id)
-	http.Redirect(w, r, "/cards/"+id, 303)
+	http.Redirect(w, r, cardActionDestination(r, id), 303)
 }
 func (a *App) done(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
