@@ -13,6 +13,7 @@
 </form>
 </div></details>
 </div>
+<p class="card-description" data-wall-frame="description">{{if .Card.Description}}{{.Card.Description}}{{end}}</p>
 <div class="card-pills" aria-label="Card state" data-wall-frame="pills">
 {{template "status-pill.gohtml" .}}
 {{if not (or (eq .Card.Status "done") (eq .Card.Status "abandoned") (eq .Card.Status "failed"))}}<details class="card-menu" data-dialog-editor data-wall-frame="next-actor"><summary class="pill">Next: {{.Card.NextActor}}</summary><div class="card-popover"><form method="post" action="/cards/{{.Card.ID}}/update" data-async>{{template "card-revision.gohtml" .}}<label>Next action<select name="next_actor"><option value="owner" {{if eq .Card.NextActor "owner"}}selected{{end}}>Owner</option>{{if .Card.Assignment}}<option value="assigned_agent" {{if eq .Card.NextActor "assigned_agent"}}selected{{end}}>Assigned agent</option>{{end}}<option value="none" {{if eq .Card.NextActor "none"}}selected{{end}}>None</option></select></label><button>Set next action</button></form></div></details>{{end}}

@@ -22,6 +22,7 @@
 {{template "card-tabs.gohtml" .}}
 {{if eq .CardTab "links"}}<section class="panel fork-links" data-wall-frame="links"><h2>Linked cards</h2>{{if .Card.Link}}<p><a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">{{.Card.Link}} ↗</a></p>{{end}}{{if .Parent}}<p>Forked from <a href="{{.OriginURL .Parent.URL}}">{{.Parent.Title}}{{if .Parent.PostID}} · post #{{.Parent.PostID}}{{end}}</a></p>{{end}}{{if .Children}}<h2>Forked cards</h2><ul>{{range .Children}}<li><a href="{{$.OriginURL .URL}}">{{.Title}}</a>{{if .PostID}} <small>from post #{{.PostID}}</small>{{end}}</li>{{end}}</ul>{{end}}<a href="{{.OriginURL (printf "/cards/%s/fork" .Card.ID)}}" data-fork-trigger>Fork card</a></section>
 {{template "card-links.gohtml" .}}
+{{else if eq .CardTab "reference"}}{{template "card-reference.gohtml" .}}
 {{else if eq .CardTab "relationships"}}{{template "relationships.gohtml" .}}
 {{else if eq .CardTab "rules"}}{{template "relations.gohtml" .}}
 {{else if eq .CardTab "external"}}{{template "resources.gohtml" .}}

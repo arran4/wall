@@ -120,6 +120,8 @@ func randomID(n int) (string, error) {
 func hash(v string) string { h := sha256.Sum256([]byte(v)); return hex.EncodeToString(h[:]) }
 
 type Card struct {
+	Description        string          `json:"description,omitempty"`
+	ReferenceRevision  int64           `json:"reference_revision"`
 	NextActor          string          `json:"next_actor"`
 	StatusReason       string          `json:"status_reason,omitempty"`
 	ID                 string          `json:"id"`
@@ -179,13 +181,14 @@ type ImageRef struct {
 	URL  string `json:"url"`
 }
 type Thread struct {
-	ReadThrough int64      `json:"-"`
-	Links       []CardLink `json:"links"`
-	Card        Card       `json:"card"`
-	Posts       []Post     `json:"posts"`
-	NextAfter   int64      `json:"next_after,omitempty"`
-	Parent      *ForkLink  `json:"parent,omitempty"`
-	Children    []ForkLink `json:"children"`
+	Reference   CardReference `json:"reference"`
+	ReadThrough int64         `json:"-"`
+	Links       []CardLink    `json:"links"`
+	Card        Card          `json:"card"`
+	Posts       []Post        `json:"posts"`
+	NextAfter   int64         `json:"next_after,omitempty"`
+	Parent      *ForkLink     `json:"parent,omitempty"`
+	Children    []ForkLink    `json:"children"`
 }
 type Filter struct {
 	Status        string `json:"status,omitempty"`
@@ -302,13 +305,13 @@ func grants(q cardQueryer, p Principal) ([]string, error) {
 	return out, rows.Err()
 }
 
-const cols = "c.id,c.title,c.status,COALESCE((SELECT l.url FROM card_links l WHERE l.card_id=c.id AND l.relationship='primary'),''),c.namespace,c.external_id,c.created,c.updated," + timedDueColumn + ",c.revision,c.next_actor"
+const cols = "c.id,c.title,c.status,COALESCE((SELECT l.url FROM card_links l WHERE l.card_id=c.id AND l.relationship='primary'),''),c.namespace,c.external_id,c.created,c.updated," + timedDueColumn + ",c.revision,c.next_actor,COALESCE((SELECT description FROM card_reference_revisions n WHERE n.card_id=c.id ORDER BY revision DESC LIMIT 1),''),COALESCE((SELECT MAX(revision) FROM card_reference_revisions n WHERE n.card_id=c.id),0)"
 
 type scanner interface{ Scan(...any) error }
 
 func scanCard(r scanner) (Card, error) {
 	var c Card
-	e := r.Scan(&c.ID, &c.Title, &c.Status, &c.Link, &c.Namespace, &c.ExternalID, &c.Created, &c.Updated, &c.DeferUntil, &c.Revision, &c.NextActor)
+	e := r.Scan(&c.ID, &c.Title, &c.Status, &c.Link, &c.Namespace, &c.ExternalID, &c.Created, &c.Updated, &c.DeferUntil, &c.Revision, &c.NextActor, &c.Description, &c.ReferenceRevision)
 	return c, e
 }
 func (s *Store) get(p Principal, id string) (Card, error) {
@@ -516,6 +519,10 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		return out, e
 	}
 	out.Card = c
+	out.Reference, e = latestCardReference(s.queries, id)
+	if e != nil {
+		return out, e
+	}
 	out.Links, e = s.cardLinks(id)
 	if e != nil {
 		return out, e

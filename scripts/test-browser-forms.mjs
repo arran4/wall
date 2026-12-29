@@ -1,6 +1,7 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
 import {testTimedBrowser} from './test-timed-browser.mjs';
+import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
 import {createHash,createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
@@ -196,6 +197,7 @@ try {
   await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
   const path=await evaluate('location.pathname');
   await testTimedBrowser({base,path,send,evaluate,waitDOM,submit});
+  await testCardReferenceBrowser({path,evaluate,waitDOM,submit});
   await evaluate("document.querySelector('.card-pills .state-pill').click()");
   await waitDOM("document.querySelector('.wall-editor-dialog:modal')", 'status editor not modal');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});

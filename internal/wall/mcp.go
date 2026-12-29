@@ -239,7 +239,19 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, map[string]bool{"disabled": e == nil}, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Annotations: readToolHints(), Description: "Get scoped discussion, typed references, visible posts and attachment metadata (browser attachments are authenticated HTTP downloads, not MCP bytes); paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_card_reference_revisions", Annotations: readToolHints(), Description: "Read newest-first shared card reference revisions. Requires current access to the card; use before_revision and limit to paginate."}, func(_ context.Context, _ *mcp.CallToolRequest, in CardReferenceHistoryFilter) (*mcp.CallToolResult, CardReferenceHistory, error) {
+		x, e := a.store.ReferenceHistory(p, in)
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_update_card_reference", Annotations: mutableToolHints(true), Description: "Edit a card's shared reference (short description and/or full Markdown note), not discussion history. Use reference.revision from wall_get_card as expected_revision (0 if empty), stable event_id, description and/or body. Omitted fields remain unchanged; explicit empty clears. Refresh and deliberately reconcile conflicts. Only actors with existing card write scope may edit; never include private material or change workflow/read status."}, func(_ context.Context, _ *mcp.CallToolRequest, in CardReferenceInput) (*mcp.CallToolResult, CardReferenceReceipt, error) {
+		x, e := a.store.UpdateCardReference(p, in)
+		if e == nil {
+			x.URL = a.cfg.BaseURL + x.URL
+			a.changed(x.ID)
+		}
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Annotations: readToolHints(), Description: "Get scoped card description, current shared reference and reference revision, discussion, typed references, visible posts and attachment metadata (browser attachments are authenticated HTTP downloads, not MCP bytes); paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
 		x, e := a.store.Get(p, v.ID, v.After, v.Limit)
 		if e != nil {
 			return nil, x, safeError(e)
@@ -475,7 +487,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
+		srv.RemoveTools("wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
 	}
 	return srv
 }

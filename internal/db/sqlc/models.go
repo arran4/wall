@@ -134,6 +134,16 @@ type CardLink struct {
 	Revision     int64
 }
 
+type CardReferenceRevision struct {
+	CardID      string
+	Revision    int64
+	Description string
+	Body        string
+	Updated     int64
+	Actor       string
+	Author      string
+}
+
 type CardRelation struct {
 	ID                  int64
 	SourceID            string
