@@ -134,7 +134,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    }catch(e){note(e.message)}
    return;
   }
-  e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
+  e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header,.queue-label-editor")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
   try{const r=await fetch(f.action,{method:"POST",body:new FormData(f,e.submitter),credentials:"same-origin"});if(!r.ok)throw Error(await responseError(r));const frame=f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);dirty=false;dirtyForms.clear();navigate(r.url,r.url!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[])}catch(e){note(e.message)}
  });
  function closeCardMenu(menu){
