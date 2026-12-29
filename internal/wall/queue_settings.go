@@ -53,7 +53,7 @@ func queueViewSearch(view, search string) (string, error) {
 		return addCardSearchTerm(search, "actionfor", NextAssignedAgent, false)
 	case "unread":
 		return addCardSearchTerm(search, "new", "", false)
-	case "completed-unread":
+	case "completed-unread", "closed-unread":
 		q, e := addCardSearchTerm(search, "status", "done", false)
 		if e != nil {
 			return "", e
@@ -86,7 +86,9 @@ func defaultQueueShortcuts() []QueueShortcut {
 		if view == "agent-queues" {
 			name = "Agent queues"
 		} else if view == "completed-unread" {
-			name = "Completed unread"
+			name = "Closed unread"
+		} else if view == "done" {
+			name = "Closed"
 		}
 		q, _ := queueViewSearch(view, "")
 		shortcuts = append(shortcuts, QueueShortcut{Name: name, View: "all", Search: q})

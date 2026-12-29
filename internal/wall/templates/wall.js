@@ -10,7 +10,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  rememberDiscussion(main());
  let explicitPostAnchor="";
  function openPostAnchor(){
-  const hash=location.hash;explicitPostAnchor=hash;if(!/^#post-[0-9]+$/.test(hash))return;
+  const hash=location.hash;explicitPostAnchor=hash;if(hash==="#reply"){const composer=document.querySelector("details#reply");if(composer)composer.open=true;return}if(!/^#post-[0-9]+$/.test(hash))return;
   const post=document.getElementById(hash.slice(1));
   if(post?.matches("details.resolved-post"))post.open=true;
   post?.scrollIntoView({block:"nearest"});
@@ -37,9 +37,10 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  const forkOpen=()=>Boolean(forkDialog()?.open);
  let forkTrigger=null,forkSubmitting=false,editor=null,globalCapture=null,captureLoading=false,parentPreview=null,parentLoading=false;
  function closeEditor(reset=true){
-  if(!editor)return;
+  if(!editor||editor.submitting)return;
   const {details,summary,dialog,content}=editor;editor=null;
   if(reset)for(const f of content.querySelectorAll("form")){f.reset();dirtyForms.delete(f)}
+  if(details.hasAttribute("data-comment-menu"))for(const section of content.querySelectorAll("details"))section.open=false;
   dialog.close();for(const node of [...content.childNodes])details.insertBefore(node,dialog);
   dialog.remove();details.open=false;dirty=dirtyForms.size>0;summary.focus();
  }
@@ -49,6 +50,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   e.preventDefault();
   const details=summary.parentElement,dialog=document.createElement("dialog"),heading=document.createElement("h2"),content=document.createElement("div"),cancel=document.createElement("button");
   dialog.className="wall-editor-dialog";dialog.setAttribute("aria-labelledby","wall-editor-title");heading.id="wall-editor-title";heading.textContent=summary.textContent.trim();
+  if(details.hasAttribute("data-comment-menu")){const post=details.closest(".post")?.closest("[id^=post-]");if(post)heading.textContent+=" · #"+post.id.slice(5)}
   cancel.type="button";cancel.className="dialog-close";cancel.textContent="Close";
   details.open=true;for(const node of [...details.childNodes])if(node!==summary)content.append(node);
   if(!content.querySelector("[data-close-card-menu]"))dialog.append(heading,content,cancel);else dialog.append(heading,content);
@@ -57,6 +59,11 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   dialog.addEventListener("cancel",event=>{event.preventDefault();closeEditor()});
  });
 
+ document.addEventListener("keydown",e=>{
+  const summary=e.target.closest("[data-comment-menu] > summary");
+  if(!summary||!["Enter"," "].includes(e.key)||e.repeat||editor||typeof HTMLDialogElement==="undefined"||!HTMLDialogElement.prototype.showModal)return;
+  e.preventDefault();summary.click();
+ });
  const note=t=>status().textContent=t, route=()=>location.pathname+location.search;
  function closeParentPreview(){
   if(!parentPreview)return;
@@ -108,7 +115,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  }
  refreshComposeLink();
  function replyError(f,message){
-  const alert=f.querySelector("[data-reply-error]");alert.textContent=message;alert.hidden=false;
+  const composer=f.closest("details#reply");if(composer)composer.open=true;const alert=f.querySelector("[data-reply-error]");alert.textContent=message;alert.hidden=false;
   f.querySelector("[data-reply-recovery]").hidden=false;note(message);
  }
  document.addEventListener("click",async e=>{
@@ -127,6 +134,17 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    replyError(f,"Security token refreshed. Your original draft, revision and event ID are unchanged; retry after reviewing the card.");
   }catch(err){replyError(f,err.message)}finally{button.disabled=false}
  });
+ function captureReason(form){
+  if(!form?.matches('form[action="/cards"]'))return;
+  const reason=form.querySelector("[data-capture-reason]"),status=form.elements.status;
+  if(!reason||!status)return;
+  const required=["abandoned","failed","skipped"].includes(status.value);
+  reason.hidden=!required;reason.querySelector("input").disabled=!required;reason.querySelector("input").required=required;
+ }
+ function captureReasons(root=document){for(const form of root.querySelectorAll('form[action="/cards"]'))captureReason(form)}
+ document.addEventListener("change",e=>{if(e.target.name==="status")captureReason(e.target.form)});
+ document.addEventListener("reset",e=>queueMicrotask(()=>captureReason(e.target)));
+ captureReasons();
  function captureError(message){
   if(!globalCapture){note(message);return}
   const alert=globalCapture.dialog.querySelector("[data-capture-error]");alert.textContent=message;alert.hidden=false;
@@ -158,7 +176,11 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    heading.id="global-capture-title";heading.textContent="New card";
    alert.hidden=true;alert.setAttribute("role","alert");alert.dataset.captureError="";
    cancel.type="button";cancel.textContent="Cancel";cancel.dataset.captureCancel="";
-   const form=content.querySelector("form");dialog.append(heading,alert,content,cancel);document.body.append(dialog);
+   const form=content.querySelector("form"),actions=form?.querySelector(".capture-actions");
+   if(!form||!actions){location.assign(trigger.href);return}
+   // The fetched standalone page has its own disclosure. A modal already
+   // supplies a heading; move the form intact, preserving all input names.
+   content.replaceChildren(form);actions.append(cancel);dialog.append(heading,alert,content);document.body.append(dialog);captureReason(form);
    globalCapture={dialog,trigger,form};dialog.showModal();form.elements.body.focus();
    cancel.addEventListener("click",()=>closeCapture());
    dialog.addEventListener("cancel",event=>{event.preventDefault();closeCapture()});
@@ -184,7 +206,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   const doc=new DOMParser().parseFromString(html,"text/html"),next=doc.querySelector("main[data-wall]");
   if(!next)return false;
   if(live&&!forceFrames.length&&sameServerFragment(main(),next))return true;
-  if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}document.title=next.dataset.title+" · Wall";refreshComposeLink();dirty=false;dirtyForms.clear();pending=null;note("");return true;
+  if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}document.title=next.dataset.title+" · Wall";refreshComposeLink();captureReasons(main());dirty=false;dirtyForms.clear();pending=null;note("");return true;
  }
  function offer(event){
   pending=event;note("New activity. ");
@@ -210,10 +232,25 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  document.addEventListener("input",e=>{const f=e.target.closest("main form,#global-capture-dialog form");if(f&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});
  document.addEventListener("change",e=>{const f=e.target.closest("main form,#global-capture-dialog form");if(f&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});
  document.addEventListener("click",e=>{
+  const reply=e.target.closest("a[data-comment-reply]");
+  if(!reply||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+  const target=main()?.querySelector("#reply textarea");
+  if(!target)return;
+  e.preventDefault();
+  if(editor?.details===reply.closest("[data-comment-menu]")){
+   if(editor.submitting)return;
+   if([...dirtyForms].some(f=>editor.content.contains(f))&&!confirm("Discard the unfinished comment action?"))return;
+   closeEditor();
+  }
+  const composer=target.closest("details#reply");if(composer)composer.open=true;target.focus();target.scrollIntoView({block:"nearest"});
+ });
+ document.addEventListener("click",e=>{
   const trigger=e.target.closest("a[data-fork-trigger]");
   if(trigger&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&e.button===0){
    const dialog=forkDialog();
    if(!dialog?.showModal)return; // Follow the normal link without dialog support.
+   const menu=trigger.closest("[data-comment-menu]"),returnTrigger=menu?.querySelector("summary")||trigger;
+   if(editor?.details===menu){if(editor.submitting)return;if([...dirtyForms].some(f=>editor.content.contains(f))&&!confirm("Discard the unfinished comment action?")){e.preventDefault();return}closeEditor()}
    e.preventDefault();
    if(uploading()){note("Wait for the attachment upload to finish.");return;}
    const form=dialog.querySelector("form");
@@ -221,7 +258,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    dialog.querySelector("#fork-heading").textContent=trigger.dataset.postId?"Fork comment #"+trigger.dataset.postId:"Fork card";
    dialog.querySelector("[data-fork-private]").hidden=!trigger.hasAttribute("data-private");
    const error=dialog.querySelector("[data-fork-error]");error.hidden=true;error.textContent="";
-   forkTrigger=trigger;dialog.showModal();form.elements.title.focus();
+   forkTrigger=returnTrigger;dialog.showModal();form.elements.title.focus();
    return;
   }
   if(e.target.closest("[data-fork-cancel]")&&!forkSubmitting)forkDialog()?.close();
@@ -253,6 +290,38 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    finally{forkSubmitting=false;buttons.forEach(b=>b.disabled=false)}
    return;
   }
+  if(f.matches("form[data-comment-action]")){
+   e.preventDefault();
+   if(f.dataset.commentSubmitting==="true"||editor?.submitting)return;
+   if(uploading()){note("Wait for the attachment upload to finish.");return}
+   if([...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits and apply this comment action?"))return;
+   const menu=f.closest("[data-comment-menu]"),post=f.closest(".post")?.closest("[id^=post-]"),postID=post?.id;
+   const index=menu&&post?Array.from(post.querySelectorAll("[data-comment-menu]")).indexOf(menu):0;
+   const active=editor?.details===menu?editor:null;
+   let alert=active?.dialog.querySelector("[data-comment-error]");
+   if(active&&!alert){alert=document.createElement("p");alert.dataset.commentError="";alert.setAttribute("role","alert");active.dialog.prepend(alert)}
+   if(alert){alert.hidden=true;alert.textContent=""}
+   const buttons=[...f.querySelectorAll("button")];const body=new FormData(f,e.submitter);
+   f.dataset.commentSubmitting="true";dirty=true;dirtyForms.add(f);
+   if(active)active.submitting=true;buttons.forEach(b=>b.disabled=true);
+   try{
+    const r=await fetch(f.action,{method:"POST",body,credentials:"same-origin"});
+    if(new URL(r.url,location.href).pathname==="/login")throw Error("Session expired. Sign in separately before retrying.");
+    if(!r.ok)throw Error(await responseError(r));
+    if(!r.redirected||new URL(r.url).pathname!==location.pathname)throw Error("No comment action redirect received. Check the card before retrying.");
+    if(active){active.submitting=false;closeEditor(false)}
+    dirty=false;dirtyForms.clear();
+    const dest=new URL(r.url);if(postID)dest.hash=postID;
+    await navigate(dest.href,dest.href!==location.href,true,false,postID?[postID]:[]);
+    const fresh=postID&&document.getElementById(postID);
+    if(fresh){
+     const target=fresh.matches("details:not([open])")?fresh.querySelector(":scope > summary"):fresh.querySelectorAll("[data-comment-menu] > summary")[Math.max(0,index)];
+     target?.focus();
+    }
+   }catch(error){if(alert){alert.textContent=error.message;alert.hidden=false}note(error.message)}
+   finally{delete f.dataset.commentSubmitting;if(active)active.submitting=false;buttons.forEach(b=>b.disabled=false)}
+   return;
+  }
   if(f.matches("form[data-search]")){e.preventDefault();const u=new URL(f.action);u.search=new URLSearchParams(new FormData(f,e.submitter));navigate(u.href,true,true);return}
   if(!f.matches("form[data-async]"))return;
   if(f.matches("form[data-attachment-editor]")&&f.elements.attachment.files.length){
@@ -266,7 +335,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    }catch(e){if(globalCapture?.form===f)captureError(e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}
    return;
   }
-  e.preventDefault();if(f.dataset.replySubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header,.queue-label-editor")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
+  e.preventDefault();if(f.dataset.replySubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header,.queue-label-editor,form[data-close-next]")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
   try{const reply=f.matches("[data-reply]");if(reply){f.dataset.replySubmitting="true";dirtyForms.add(f)}
     const r=await fetch(f.getAttribute("action"),{method:"POST",body:new FormData(f,e.submitter),credentials:"same-origin",headers:reply?{"X-Wall-Reply":"1"}:{}});
     if(!r.ok)throw Error(await responseError(r));

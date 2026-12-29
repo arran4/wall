@@ -130,7 +130,7 @@ func TestDefaultCompletionPresetKeepsComposableReadFilters(t *testing.T) {
 		if v.Name == "New" || v.Name == "Unread" {
 			t.Fatal("standalone read queue is not default")
 		}
-		if v.Name == "Completed unread" {
+		if v.Name == "Closed unread" {
 			completed = true
 		}
 	}

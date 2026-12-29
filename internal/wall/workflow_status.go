@@ -15,8 +15,17 @@ var ErrWorkflowTransition = errors.New("workflow transition denied")
 var workflowStatuses = []string{"inbox", "blocked", "scheduled", "hold", "planned", "backlog", "done", "abandoned", "failed", "skipped"}
 
 func canonicalStatus(v string) string {
+	if v == "closed" {
+		return "done"
+	}
 	if v == "deferred" {
 		return "hold"
+	}
+	return v
+}
+func displayCardStatus(v string) string {
+	if canonicalStatus(v) == "done" {
+		return "Closed"
 	}
 	return v
 }

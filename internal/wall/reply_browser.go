@@ -23,6 +23,13 @@ func (d pageData) ReplyQueueReason() string {
 	return "The assigned agent cannot write to this card."
 }
 
+func canCloseCardNext(card Card) bool {
+	return card.OpenActions == 0 && card.SkippedActions == 0 && card.Status != "hold" && !terminalStatus(card.Status)
+}
+func (d pageData) CanCloseCardNext() bool {
+	o, e := parseQueueOrigin(d.OriginToken)
+	return e == nil && o.ID == d.Card.ID && canCloseCardNext(d.Card)
+}
 func (d pageData) ReplyCompleteReason() string {
 	if d.Card.OpenActions > 0 {
 		return "Resolve the remaining actionable comments first."
