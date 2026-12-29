@@ -15,6 +15,7 @@ var schemaCardLinks string
 const maxCardLinks = 50
 
 type CardLink struct {
+	CardURL      string `json:"card_url,omitempty"`
 	ID           string `json:"id"`
 	CardID       string `json:"card_id"`
 	Relationship string `json:"relationship"`

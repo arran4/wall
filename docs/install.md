@@ -61,16 +61,16 @@ Back up the SQLite data using a SQLite-consistent online backup or stop the serv
 
 ### Browser attachments
 
-The web reply form accepts files including logs, documents, archives and images. It defaults to 12 files per reply, 64 MiB per file, 128 MiB total, and a five-minute transfer deadline. Configure these independently of MCP:
+The web capture and reply forms accept files including logs, documents, archives and images. It defaults to 12 files per post, 256 MiB per file, 512 MiB total, and a five-minute transfer deadline. These limits also apply to general MCP attachments; the direct MCP combined request is capped at 512 MiB:
 
 | Environment | CLI option | Default |
 | --- | --- | --- |
-| `WALL_ATTACHMENT_MAX_FILE_BYTES` | `-attachment-max-file-bytes` | 67108864 |
-| `WALL_ATTACHMENT_MAX_TOTAL_BYTES` | `-attachment-max-total-bytes` | 134217728 |
+| `WALL_ATTACHMENT_MAX_FILE_BYTES` | `-attachment-max-file-bytes` | 268435456 |
+| `WALL_ATTACHMENT_MAX_TOTAL_BYTES` | `-attachment-max-total-bytes` | 536870912 |
 | `WALL_ATTACHMENT_MAX_FILES` | `-attachment-max-files` | 12 |
 | `WALL_ATTACHMENT_TIMEOUT` | `-attachment-timeout` | 5m |
 
-Use bytes for size limits; per-file size cannot exceed total, total is capped at 1 GiB, maximum files at 100, and transfer timeout at one hour. Allow capacity for temporary multipart staging and downloads (in the process's `TMPDIR`, typically `/tmp`) as well as persistent SQLite storage and backup growth. Configure any reverse-proxy request-body and timeout limits for this route to permit the desired size and multipart headers; Wall reserves up to 1 MiB for form overhead. Wall stores attachment contents in bounded chunks in the existing SQLite database, atomically with the reply. Only recognized PNG/JPEG/GIF images display inline; all other formats download as attachments. The same card and private-post access rules apply to each retrieval.
+Use bytes for size limits; per-file size cannot exceed total, each file is capped at 512 MiB and total at 768 MiB, maximum files at 100, and transfer timeout at one hour. Allow capacity for temporary multipart staging and downloads (in the process's `TMPDIR`, typically `/tmp`) as well as persistent SQLite storage and backup growth. Configure any reverse-proxy request-body and timeout limits for this route to permit the desired size and multipart headers; Wall reserves up to 1 MiB for form overhead. Wall stores attachment contents in bounded chunks in the existing SQLite database, atomically with the initial post or reply. Only recognized PNG/JPEG/GIF images display inline; all other formats download as attachments. The same card and private-post access rules apply to each retrieval.
 
 
 

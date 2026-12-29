@@ -25,6 +25,8 @@ type Resource struct {
 	Paused         bool   `json:"paused"`
 }
 type ResourceObservation struct {
+	CardID            string `json:"card_id,omitempty"`
+	CardURL           string `json:"card_url,omitempty"`
 	ID                string `json:"id"`
 	ResourceID        string `json:"resource_id"`
 	Revision          int64  `json:"revision"`
@@ -63,6 +65,7 @@ type ResourceMapping struct {
 	Action    RelationAction `json:"action"`
 }
 type ResourceView struct {
+	CardURL string `json:"card_url,omitempty"`
 	Resource
 	CardTitle    string                `json:"card_title"`
 	States       []string              `json:"states"`
