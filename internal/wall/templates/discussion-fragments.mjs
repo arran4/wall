@@ -3,7 +3,7 @@
 const snapshots = new WeakMap();
 const key = node => node.dataset.wallFrame || node.id;
 // A fresh idempotency token alone is not a changed view. Actual reply submission forces the reply frame.
-const signatureOf=node=>node.outerHTML.replace(/name="reply_event" value="[a-f0-9]{32}"/g,'name="reply_event" value=""');
+const signatureOf=node=>node.outerHTML.replace(/<input type="hidden" name="reply_event" value="[a-f0-9]{32}">/g,'<input type="hidden" name="reply_event" value="">');
 
 function keyedChildren(parent) {
  const nodes = Array.from(parent.children), records = new Map();

@@ -96,3 +96,14 @@ test("changed folded comments preserve both explicit open and closed state",()=>
  assert.equal(patchDiscussion(old,card([article,details("post-2","new b",true)])),true);
  assert.equal(old.children[1].children[0].tagName,"ARTICLE");
 });
+
+test("only the hidden reply event token is ignored, never displayed comment text",()=>{
+ const tokenA="a".repeat(32),tokenB="b".repeat(32);
+ const body=t=>'name="reply_event" value="'+t+'"';
+ const input=t=>'<input type="hidden" '+body(t)+'>';
+ const old=card([new Node("post-1",body(tokenA))]);old.children[2].html=input(tokenA);rememberDiscussion(old);
+ const same=card([new Node("post-1",body(tokenA))]);same.children[2].html=input(tokenB);
+ assert.equal(sameServerFragment(old,same),true);
+ const changed=card([new Node("post-1",body(tokenB))]);changed.children[2].html=input(tokenB);
+ assert.equal(sameServerFragment(old,changed),false);
+});
