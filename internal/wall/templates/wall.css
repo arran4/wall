@@ -12,3 +12,5 @@
 .agent-management input[type=checkbox]{width:auto;margin-right:6px}.agent-management td{vertical-align:top}.agent-management details{margin-bottom:6px}.agent-management fieldset{border:1px solid var(--border)}
 
 dialog#fork-dialog{width:min(440px,calc(100% - 24px));border:1px solid var(--border);border-radius:4px;padding:20px;background:#fff;color:var(--ink);box-shadow:0 4px 24px #15365a55}dialog#fork-dialog::backdrop{background:#27374d80}dialog#fork-dialog h2{margin-top:0}.fork-buttons{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.post-actions>a[data-fork-trigger]{padding:7px 0}
+
+input[type=checkbox][name=post_done]{width:auto}

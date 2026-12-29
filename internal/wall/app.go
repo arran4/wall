@@ -486,7 +486,7 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	if body := strings.TrimSpace(r.FormValue("body")); body != "" {
-		if _, e = a.store.Append(owner, c.ID, body, false, nil); e != nil {
+		if _, e = a.store.AppendEventWithDone(owner, c.ID, body, false, nil, "", r.FormValue("post_done") == "1"); e != nil {
 			a.browserFail(w, r, e)
 			return
 		}
@@ -523,7 +523,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
 	if r.MultipartForm != nil {
 		files := append(r.MultipartForm.File["attachment"], r.MultipartForm.File["image"]...)
-		if _, e := a.store.AppendAttachments(owner, id, r.FormValue("body"), files, a.cfg.Attachments); e != nil {
+		if _, e := a.store.AppendAttachmentsWithDone(owner, id, r.FormValue("body"), files, a.cfg.Attachments, r.FormValue("post_done") == "1"); e != nil {
 			if errors.Is(e, errAttachmentLimit) {
 				a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
 				return
@@ -531,7 +531,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			a.browserFail(w, r, e)
 			return
 		}
-	} else if _, e := a.store.Append(owner, id, r.FormValue("body"), false, nil); e != nil {
+	} else if _, e := a.store.AppendEventWithDone(owner, id, r.FormValue("body"), false, nil, "", r.FormValue("post_done") == "1"); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}

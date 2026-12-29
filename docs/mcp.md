@@ -19,7 +19,7 @@ On **Agents**, choose existing access tags or create new exact tags; workflow la
 | wall_list_due_resource_checks | List scoped references due for independent provider checks |
 | wall_observe_resource | Record a revisioned agent observation or blocker; never applies a card action |
 | wall_list_relations | Read active directional rules when both endpoint cards are visible; inspect current condition chips |
-| wall_append_post | Append post (normal reply or agent-only note), up to three validated base64 images |
+| wall_append_post | Append post (normal reply or agent-only note), optional initial done state, up to three validated base64 images |
 | wall_mark_read | Advance this agent's read cursor through a post ID or latest visible post |
 | wall_set_post_done | Set a visible comment's shared done state by card ID and post ID, or reopen |
 | wall_fork_card | Create a separate discussion from a visible card or public comment with a stable idempotency key |
@@ -38,7 +38,7 @@ Use `wall_identity` and then `wall_list_cards` to see assigned work. Use `status
 }
 ```
 
-A retry returns the same card ID; it does not replace the thread or reset status. Append a public reply with `wall_append_post` using the card ID and body; set `agent_note:true` for an owner-and-author-only note. Update via `wall_update_card`, not recreating the card.
+A retry returns the same card ID; it does not replace the thread or reset status. Append a public reply with `wall_append_post` using the card ID and body; set `agent_note:true` for an owner-and-author-only note. Set `done:true` when the comment is informational or the matter it raises is already resolved; omit it or use `done:false` for a comment that requires action. This affects only the comment, never the parent card. An owner can reopen a resolved comment, and a repeated event ID cannot undo their decision. Update via `wall_update_card`, not recreating the card.
 
 To fold a completed comment, call `wall_set_post_done` with `{"id":"card-id","post_id":42,"done":true}`. Set `done:false` to reopen it. The shared flag is separate from the immutable comment; agents may change it only for comments they can read. It does not mark a card done or change read cursors.
 
