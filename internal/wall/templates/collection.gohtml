@@ -1,0 +1,33 @@
+<p><a data-nav href="/projects">Projects</a> › Label collection</p>
+<h1>{{.Collection.Label}}</h1>
+<p>{{.Collection.CardCount}} cards carrying this exact workflow label. The label does not grant access.</p>
+<nav class="queue-nav" aria-label="Collection status">
+<a data-nav href="{{.QueueViewURL "all"}}" {{if eq .CollectionView "all"}}aria-current="page"{{end}}>All</a>
+<a data-nav href="{{.QueueViewURL "inbox"}}" {{if eq .CollectionView "inbox"}}aria-current="page"{{end}}>Inbox</a>
+<a data-nav href="{{.QueueViewURL "unread"}}" {{if eq .CollectionView "unread"}}aria-current="page"{{end}}>New</a>
+<a data-nav href="{{.QueueViewURL "triage"}}" {{if eq .CollectionView "triage"}}aria-current="page"{{end}}>Triage</a>
+<a data-nav href="{{.QueueViewURL "blocked"}}" {{if eq .CollectionView "blocked"}}aria-current="page"{{end}}>Blocked</a>
+<a data-nav href="{{.QueueViewURL "scheduled"}}" {{if eq .CollectionView "scheduled"}}aria-current="page"{{end}}>Scheduled</a>
+<a data-nav href="{{.QueueViewURL "deferred"}}" {{if eq .CollectionView "deferred"}}aria-current="page"{{end}}>Deferred</a>
+<a data-nav href="{{.QueueViewURL "done"}}" {{if eq .CollectionView "done"}}aria-current="page"{{end}}>Done</a>
+</nav>
+<form method="get" action="{{.Collection.URL}}" data-search>
+<input type="hidden" name="view" value="{{.CollectionView}}">
+<label>Search within this label<input type="search" name="q" value="{{.Search}}" maxlength="8192"></label>
+<button>Find</button>
+</form>
+<p><a data-nav href="/?view={{.CollectionView}}&amp;q={{.CollectionSearch}}">Open equivalent filter in queue</a></p>
+{{template "queue-table.gohtml" .}}
+<section class="panel">
+<h2>Working notes</h2>
+<p class="meta">Owner only. Saved revisions are retained; these notes never change card access or agent guidance.</p>
+{{if .CollectionNote.Body}}<div class="markdown-body">{{collectionMarkdown .CollectionNote.Body}}</div>{{end}}
+<details><summary>Edit working notes</summary>
+<form method="post" action="{{.Collection.URL}}/notes">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="expected_revision" value="{{.CollectionNote.Revision}}">
+<label>Notes (Markdown)<textarea name="body" rows="10" maxlength="24000">{{.CollectionNote.Body}}</textarea></label>
+<button>Save revision</button>
+</form></details>
+{{if .CollectionHistory}}<details><summary>Previous revisions</summary>{{range .CollectionHistory}}<article><h3>Revision {{.Revision}}</h3><p>{{time .Updated}}</p><div class="markdown-body">{{collectionMarkdown .Body}}</div></article>{{end}}</details>{{end}}
+</section>

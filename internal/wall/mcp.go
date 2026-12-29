@@ -100,6 +100,13 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_collections", Description: "List exact workflow-label collections and counts of currently visible cards; prefix defaults to project: (use repo: or another literal prefix for alternative groupings). No additional access is granted and owner notes are not exposed."}, func(_ context.Context, _ *mcp.CallToolRequest, v CollectionFilter) (*mcp.CallToolResult, CollectionPage, error) {
+		x, e := a.store.ListCollections(p, v)
+		for i := range x.Collections {
+			x.Collections[i].URL = a.cfg.BaseURL + x.Collections[i].URL
+		}
+		return nil, x, safeError(e)
+	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_changes", Description: "List scoped activity in durable cursor order; omit cursor for a baseline. Use next_cursor, has_more and resync_required; get referenced cards for current authorized content."}, func(_ context.Context, _ *mcp.CallToolRequest, v ChangeFilter) (*mcp.CallToolResult, ChangePage, error) {
 		x, e := a.store.ListChanges(p, v)
 		if e == nil {

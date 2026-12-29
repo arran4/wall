@@ -40,6 +40,11 @@ type App struct {
 	nextLogin time.Time
 }
 type pageData struct {
+	Collections                                               []LabelCollection
+	Collection                                                *LabelCollection
+	CollectionView, CollectionSearch                          string
+	CollectionNote                                            CollectionNote
+	CollectionHistory                                         []CollectionNote
 	Title, View, CSRF, Error, Token, BaseURL, Version, Search string
 	Cards                                                     []Card
 	Card                                                      Card
@@ -93,15 +98,34 @@ func (d pageData) ReleaseURL() string {
 	return wallRepositoryURL + "/releases/tag/" + d.Version
 }
 
+func (p pageData) QueuePath() string {
+	if p.Collection != nil {
+		return p.Collection.URL
+	}
+	return "/"
+}
+func (p pageData) QueueCurrentView() string {
+	if p.Collection != nil {
+		return p.CollectionView
+	}
+	return p.View
+}
+func (p pageData) QueueNextURL() string {
+	if p.NextOffset == nil {
+		return ""
+	}
+	return p.QueuePath() + "?" + (url.Values{"view": {p.QueueCurrentView()}, "q": {p.Search}, "tags": {p.TagQuery}, "labels": {p.LabelQuery}, "offset": {strconv.Itoa(*p.NextOffset)}}).Encode()
+}
+
 // Queue state links retain existing text and tag/label expressions.
 func (p pageData) QueueViewURL(view string) string {
 	values := url.Values{"view": {view}, "q": {p.Search}, "tags": {p.TagQuery}, "labels": {p.LabelQuery}}
-	return "/?" + values.Encode()
+	return p.QueuePath() + "?" + values.Encode()
 }
 
 // QueueTagURL adds an exact tag or label predicate to the current filter.
 func (p pageData) QueueTagURL(tag string, labels, exclude bool) string {
-	view := p.View
+	view := p.QueueCurrentView()
 	if view == "card" {
 		view = "all"
 	}
@@ -112,11 +136,11 @@ func (p pageData) QueueTagURL(tag string, labels, exclude bool) string {
 	search, err := combineLegacySearch(p.Search, p.TagQuery, p.LabelQuery)
 	if err == nil {
 		if result, err := addCardSearchTerm(search, field, tag, exclude); err == nil {
-			return "/?" + (url.Values{"view": {view}, "q": {result}}).Encode()
+			return p.QueuePath() + "?" + (url.Values{"view": {view}, "q": {result}}).Encode()
 		}
 	}
 	// Keep the current search if an invalid old bookmark is being displayed.
-	return "/?" + (url.Values{"view": {view}, "q": {p.Search}, "tags": {p.TagQuery}, "labels": {p.LabelQuery}}).Encode()
+	return p.QueuePath() + "?" + (url.Values{"view": {view}, "q": {p.Search}, "tags": {p.TagQuery}, "labels": {p.LabelQuery}}).Encode()
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -151,7 +175,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
 		if t == 0 {
 			return ""
 		}
@@ -211,6 +235,9 @@ func (a *App) Handler() http.Handler {
 		http.Redirect(w, r, "/login", 303)
 	}))
 	m.HandleFunc("GET /{$}", a.view(a.list))
+	m.HandleFunc("GET /projects", a.view(a.projects))
+	m.HandleFunc("GET /collections/{label}", a.view(a.collection))
+	m.HandleFunc("POST /collections/{label}/notes", a.action(a.editCollectionNote))
 	m.HandleFunc("GET /cards/{id}", a.view(a.card))
 	m.HandleFunc("GET /account", a.view(a.accountPage))
 	m.HandleFunc("POST /account", a.action(a.updateAccount))

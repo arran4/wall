@@ -58,7 +58,7 @@
 </form>
 </div></details>
 {{template "assignment.gohtml" .}}
-{{range .Card.Labels}}<details class="queue-label"><summary class="pill workflow-pill {{labelCategory .}}" title="Workflow label">{{.}}</summary><div class="queue-label-options"><a data-nav href="{{$.QueueTagURL . true false}}">Find cards with label</a><a data-nav href="{{$.QueueTagURL . true true}}">Find cards without label</a></div></details>{{end}}
+{{range .Card.Labels}}<details class="queue-label"><summary class="pill workflow-pill {{labelCategory .}}" title="Workflow label">{{.}}</summary><div class="queue-label-options"><a data-nav href="{{$.QueueTagURL . true false}}">Find cards with label</a><a data-nav href="{{$.QueueTagURL . true true}}">Find cards without label</a><a data-nav href="{{collectionURL .}}">Open collection</a></div></details>{{end}}
 
 <details class="card-menu" data-dialog-editor>
 <summary class="pill access-pill">Access +</summary>
