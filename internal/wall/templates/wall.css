@@ -52,3 +52,12 @@ input[type=checkbox][name=post_done]{width:auto}
 .capture-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:12px}.capture-actions button{margin:0;flex:0 0 auto}form[action="/cards"]>details>summary{cursor:pointer;margin:8px 0}.capture-actions button[data-capture-cancel]{background:white;color:var(--ink)}[data-capture-reason][hidden]{display:none!important}
 
 .comment-labels{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}.comment-labels .pill{padding:3px 7px;font-size:12px}.comment-labels .card-popover{left:0;right:auto}.reply-advanced{margin:8px 0}.comment-action-options [data-supersede-result] select{white-space:normal}
+
+.rule-condition-columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem}
+.rule-condition-columns textarea{width:100%;box-sizing:border-box;min-width:0}
+[data-rule-card-results]{display:flex;flex-direction:column;max-height:15rem;overflow:auto;gap:.2rem}
+[data-rule-card-results] button{text-align:left;display:flex;flex-direction:column;white-space:normal}
+[data-rule-card-results] button[aria-selected=true]{outline:2px solid currentColor;outline-offset:-2px}
+.rule-exact pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:700px){.rule-condition-columns{grid-template-columns:1fr}}
+[data-rule-editor] textarea[aria-invalid=true]{outline:2px solid #b54708}

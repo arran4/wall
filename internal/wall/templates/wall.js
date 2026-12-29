@@ -1,6 +1,7 @@
 // Install post controls before SPA navigation or live discussion fragments.
 import "./post-blocks.mjs";
 import { installImageViewer } from "./image-viewer.mjs";
+import { openRuleEditor, markRuleError } from "./rule-editor.mjs";
 import { installChipEditor } from "./chip-editor.mjs";
 import { patchDiscussion, patchQueue, sameServerFragment, rememberDiscussion } from "./discussion-fragments.mjs";
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
@@ -10,7 +11,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  rememberDiscussion(main());
  let explicitPostAnchor="";
  function openPostAnchor(){
-  const hash=location.hash;explicitPostAnchor=hash;if(hash==="#reply"){const composer=document.querySelector("details#reply");if(composer)composer.open=true;return}if(!/^#post-[0-9]+$/.test(hash))return;
+  const hash=location.hash;explicitPostAnchor=hash;if(hash==="#reply"){const composer=document.querySelector("details#reply");if(composer)composer.open=true;return}if(/^#rule-[0-9]+$/.test(hash)){document.getElementById(hash.slice(1))?.scrollIntoView({block:"nearest"});return}if(!/^#post-[0-9]+$/.test(hash))return;
   const post=document.getElementById(hash.slice(1));
   if(post?.matches("details.resolved-post"))post.open=true;
   post?.scrollIntoView({block:"nearest"});
@@ -38,7 +39,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  let forkTrigger=null,forkSubmitting=false,editor=null,globalCapture=null,captureLoading=false,parentPreview=null,parentLoading=false;
  function closeEditor(reset=true){
   if(!editor||editor.submitting)return;
-  const {details,summary,dialog,content}=editor;editor=null;
+  const {details,summary,dialog,content,ruleCleanup}=editor;editor=null;ruleCleanup?.();
   if(reset)for(const f of content.querySelectorAll("form")){f.reset();dirtyForms.delete(f)}
   if(details.hasAttribute("data-comment-menu"))for(const section of content.querySelectorAll("details"))section.open=false;
   for(const picker of content.querySelectorAll("[data-supersede-picker]")){picker.querySelector("[data-supersede-result]").replaceChildren();picker.querySelector("p").hidden=false;picker.querySelector("[data-supersede-error]").hidden=true;}
@@ -55,7 +56,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   cancel.type="button";cancel.className="dialog-close";cancel.textContent="Close";
   details.open=true;for(const node of [...details.childNodes])if(node!==summary)content.append(node);
   if(!content.querySelector("[data-close-card-menu]"))dialog.append(heading,content,cancel);else dialog.append(heading,content);
-  details.append(dialog);editor={details,summary,dialog,content};dialog.showModal();
+  details.append(dialog);editor={details,summary,dialog,content};const ruleForm=content.querySelector("[data-rule-editor]");if(ruleForm){cancel.textContent="Cancel";editor.ruleCleanup=openRuleEditor(ruleForm)}dialog.showModal();
   cancel.addEventListener("click",()=>closeEditor());
   dialog.addEventListener("cancel",event=>{event.preventDefault();closeEditor()});
  });
@@ -353,6 +354,29 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
     }
    }catch(error){if(alert){alert.textContent=error.message;alert.hidden=false}note(error.message)}
    finally{delete f.dataset.commentSubmitting;if(active)active.submitting=false;buttons.forEach(b=>b.disabled=false)}
+   return;
+  }
+  if(f.matches("form[data-rule-editor]")){
+   e.preventDefault();const active=editor?.content.contains(f)?editor:null;if(active?.submitting||f.dataset.ruleSubmitting)return;
+   const alert=f.querySelector("[data-rule-error]");alert.hidden=true;alert.textContent="";
+   const body=new FormData(f,e.submitter),buttons=[...f.querySelectorAll("button")];
+   dirty=true;dirtyForms.add(f);f.dataset.ruleSubmitting="true";if(active)active.submitting=true;buttons.forEach(b=>b.disabled=true);
+   try{
+    const r=await fetch(f.action,{method:"POST",body,credentials:"same-origin",headers:{"X-Wall-Rule":"1"}});
+    if(new URL(r.url,location.href).pathname==="/login")throw Error("Session expired. Sign in separately before retrying.");
+    if(!r.ok)throw Error(await responseError(r));
+    const id=r.headers.get("X-Wall-Rule-ID"),dest=new URL(r.headers.get("X-Wall-Rule-Location")||"",location.href);
+    if(r.status!==204||!/^\d+$/.test(id||"")||dest.origin!==location.origin||dest.pathname!==location.pathname||dest.searchParams.get("tab")!=="rules")throw Error("No rule save receipt received. Check the card before retrying.");
+    if(active){active.submitting=false;closeEditor(false)}
+    dirty=false;dirtyForms.clear();
+    // Prefer the committed WSS snapshot; only fetch if the socket is delayed
+    // or disconnected. Never replace the draft before the save receipt.
+    const rowID="rule-"+id,currentGeneration=generation;
+    if(pending?.generation===generation&&pending.path===route()&&new DOMParser().parseFromString(pending.html,"text/html").getElementById(rowID))replace(pending.html,true,["rules"]);
+    if(!document.getElementById(rowID))await new Promise(resolve=>setTimeout(resolve,600));
+    if(currentGeneration===generation&&!document.getElementById(rowID))await navigate(dest.href,dest.href!==location.href,true,false,["rules"]);
+   }catch(err){alert.textContent=err.message;alert.hidden=false;markRuleError(f,err.message,true);note(err.message)}
+   finally{delete f.dataset.ruleSubmitting;if(active)active.submitting=false;buttons.forEach(b=>b.disabled=false)}
    return;
   }
   if(f.matches("form[data-search]")){e.preventDefault();const u=new URL(f.action);u.search=new URLSearchParams(new FormData(f,e.submitter));navigate(u.href,true,true);return}

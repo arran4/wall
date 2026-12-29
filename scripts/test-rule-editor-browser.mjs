@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+
+export async function testRuleEditorBrowser({base,send,evaluate,waitDOM,submit}) {
+ const create=async(title,status,labels='')=>{
+  await send('Page.navigate',{url:base+'/'});
+  await waitDOM("document.readyState==='complete' && document.querySelector('form[action=\\\"/cards\\\"] .chip-editor')",'rule fixture capture missing');
+  await evaluate("document.querySelector('form[action=\\\"/cards\\\"]').closest('details').open=true");
+  await submit('/cards',{title,body:'Synthetic rule fixture',post_kind:'information',status,labels});
+  await waitDOM(`location.pathname.startsWith('/cards/') && document.querySelector('h1')?.textContent===${JSON.stringify(title)}`,'rule fixture card missing');
+  return evaluate('location.pathname');
+ };
+ const openRules=async(path)=>{
+  await send('Page.navigate',{url:base+path+'?tab=rules'});
+  await waitDOM("document.readyState==='complete' && document.querySelector('[data-wall-frame=rules]')",'rules tab missing');
+ };
+ const openNew=async()=>{
+  await evaluate("[...document.querySelectorAll('[data-wall-frame=rules] details[data-dialog-editor]>summary')].find(s=>s.textContent==='Add linked card action').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal form[data-rule-editor]')",'rule dialog missing');
+ };
+ const modal="document.querySelector('.wall-editor-dialog form[data-rule-editor]')";
+ const choose=async(q,title)=>{
+  await evaluate(`(()=>{const f=${modal};f.elements.other.value=${JSON.stringify(q)};f.elements.other.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+  await waitDOM(`[...document.querySelectorAll('[data-rule-card-results] button')].some(b=>b.textContent.includes(${JSON.stringify(title)}))`,'card search no match');
+  await evaluate(`(()=>{const f=${modal};f.elements.other.focus();f.elements.other.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));f.elements.other.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));return true})()`);
+ };
+ const preset=async(title)=>{
+  await evaluate(`(()=>{const s=document.querySelector('.wall-editor-dialog [data-rule-preset]');s.value=[...s.options].find(o=>o.textContent===${JSON.stringify(title)}).value;s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+  await waitDOM(`document.querySelector('.wall-editor-dialog [data-rule-preview]').textContent.includes(${JSON.stringify(title)})`,'preset parser preview missing');
+ };
+ const raw=async(value)=>evaluate(`(()=>{const f=${modal};f.elements.rule_text.value=${JSON.stringify(value)};f.elements.rule_text.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+ const save=async()=>evaluate(modal+'.requestSubmit()');
+ const status=async(path,to)=>{
+  await send('Page.navigate',{url:base+path});
+  await waitDOM("document.readyState==='complete' && document.querySelector('.card-pills .state-pill')",'rule source card missing');
+  await evaluate("document.querySelector('.card-pills .state-pill').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal .status-options')",'source disposition dialog missing');
+  await evaluate(`(()=>{document.querySelector('.wall-editor-dialog input[name=status_reason]').value='Synthetic rule test';document.querySelector('.status-options button[value=${to}]').click();return true})()`);
+  await waitDOM(`document.querySelector('.card-pills .state-pill').classList.contains(${JSON.stringify(to)}) && !document.querySelector('.wall-editor-dialog')`,'source disposition did not save');
+ };
+ const target=await create('Rule fixture closed target','blocked');
+ const source=await create('Rule fixture source','inbox','review');
+ await openRules(source);
+ await openNew();await choose('Rule fixture closed target','Rule fixture closed target');
+ assert.equal(await evaluate(modal+'.elements.other.value'),target.slice(7));
+ await preset('Unblock on closure → owner inbox');
+ await evaluate("document.querySelector('.wall-editor-dialog .dialog-close').click()");
+ await waitDOM("!document.querySelector('.wall-editor-dialog') && document.activeElement.textContent==='Add linked card action'",'Cancel focus not restored');
+ assert.equal(await evaluate("document.querySelectorAll('[data-wall-frame=rules] tr[id^=rule-]').length"),0);
+ await openNew();await choose('=AND(Status(blocked) Text("Rule fixture closed target"))','Rule fixture closed target');
+ const invalid='if\n - Source: Status(done)\n - Target: OR(Status(blocked) Status(Scheduled))\nthen\n - Target.SetStatus("inbox")\n - Target.SetNextActor("assigned_agent")';
+ await raw(invalid);await evaluate("window.ruleDocumentProbe=true");await save();
+ await waitDOM("document.querySelector('.wall-editor-dialog [data-rule-error]')?.textContent.includes('line 3') && document.querySelector('.wall-editor-dialog [data-rule-target]').getAttribute('aria-invalid')==='true'",'inline parser 400 not shown beside target');
+ assert.equal(await evaluate(modal+'.elements.rule_text.value'),invalid);
+ assert.equal(await evaluate(modal+'.elements.other.value'),target.slice(7));
+ assert.equal(await evaluate("window.ruleDocumentProbe && document.querySelector('.wall-editor-dialog:modal')!==null"),true);
+ await preset('Unblock on closure → owner inbox');await save();
+ await waitDOM("!document.querySelector('.wall-editor-dialog') && document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-] strong')?.textContent==='Unblock on closure → owner inbox'",'rule save receipt not rendered');
+ assert.equal(await evaluate('window.ruleDocumentProbe'),true,'rule save navigated full document');
+ await evaluate("[...document.querySelectorAll('[data-wall-frame=rules] summary')].find(s=>s.textContent==='Edit rule').click()");
+ await waitDOM("document.querySelector('.wall-editor-dialog form[data-rule-editor]')",'rule edit dialog missing');
+ await evaluate(`(()=>{const s=document.querySelector('.wall-editor-dialog [data-rule-source]');s.value='(Status(done) OR Status(failed)) AND Label("review")';s.dispatchEvent(new Event('input',{bubbles:true}));const t=document.querySelector('.wall-editor-dialog [data-rule-target]');t.value='Status(blocked) AND NOT Label("hold")';t.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+ await waitDOM("document.querySelector('.wall-editor-dialog [data-rule-preview]').textContent.includes('Custom rule')",'nested two-sided expression preview missing');
+ await save();
+ await waitDOM("!document.querySelector('.wall-editor-dialog') && [...document.querySelectorAll('[data-wall-frame=rules] tr[id^=rule-] strong')].some(e=>e.textContent==='Custom rule')",'replacement did not render');
+ await evaluate("[...document.querySelectorAll('.card-tabs a')].find(a=>a.textContent.includes('Relationships')).click()");
+ await waitDOM("document.querySelector('[data-wall-frame=relationships]')?.textContent.includes('Custom rule')",'derived relationship summary missing');
+ await evaluate("[...document.querySelectorAll('.rule-exact summary')].find(s=>s.textContent.includes('Custom rule')).click()");
+ assert.match(await evaluate("[...document.querySelectorAll('.rule-exact[open] pre')].map(e=>e.textContent).join(' ')"),/Status\(blocked\) AND NOT Label\("hold"\)/);
+ await status(source,'done');
+ await send('Page.navigate',{url:base+target});
+ await waitDOM("document.querySelector('.card-pills .state-pill.inbox')",'nested closure did not promote target');
+ const failureTarget=await create('Rule fixture failure target','blocked');
+ const failureSource=await create('Rule fixture failure source','inbox');
+ await openRules(failureSource);await openNew();await choose('Rule fixture failure target','Rule fixture failure target');await preset('Promote on failure → owner inbox');await save();
+ await waitDOM("!document.querySelector('.wall-editor-dialog') && document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-] strong')?.textContent.includes('Promote on failure')",'failure rule not rendered');
+ await status(failureSource,'failed');
+ await send('Page.navigate',{url:base+failureTarget});
+ await waitDOM("document.querySelector('.card-pills .state-pill.inbox')",'failure did not promote target');
+ console.log('Native scoped card search, Cancel, inline invalid rule, preset, nested replacement, closure and failure promotions passed');
+}

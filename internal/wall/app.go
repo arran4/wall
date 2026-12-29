@@ -260,7 +260,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "passkey.mjs"} {
+	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "rule-editor.mjs", "passkey.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -350,6 +350,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
 	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
 	m.HandleFunc("POST /cards/{id}/relations", a.action(a.createRelation))
+	m.HandleFunc("GET /cards/{id}/relations/candidates", a.view(a.ruleCandidates))
+	m.HandleFunc("POST /cards/{id}/relations/preview", a.action(a.previewRule))
 	m.HandleFunc("POST /cards/{id}/links", a.action(a.saveCardLink))
 	m.HandleFunc("POST /cards/{id}/links/{link}", a.action(a.saveCardLink))
 	m.HandleFunc("POST /cards/{id}/links/{link}/remove", a.action(a.removeCardLink))

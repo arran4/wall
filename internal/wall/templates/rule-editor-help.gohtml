@@ -1,0 +1,11 @@
+<div data-rule-structured hidden>
+<label>Common rule<select data-rule-preset><option value="">Choose a preset (or edit any rule)</option>{{range .RulePresets}}<option value="{{.Text}}">{{.Title}}</option>{{end}}</select></label>
+<div class="rule-condition-columns">
+<label>Source / when (one expression per line)<textarea data-rule-source rows="3" placeholder="Status(closed)"></textarea></label>
+<label>Target / only if (optional)<textarea data-rule-target rows="3" placeholder="Status(blocked) AND NOT Label(&quot;hold&quot;)"></textarea></label>
+<label>Actions (one per line)<textarea data-rule-actions rows="3" placeholder="Target.SetStatus(inbox)"></textarea></label>
+</div>
+<p data-rule-preview role="status" class="meta"></p>
+</div>
+<p class="meta">Every line on each side is required (AND). Within a line use infix AND, OR, NOT, parentheses (not prefix OR(...)), Status(...) and Label(...), for example <code>(Status(closed) OR Status(failed)) AND Label("review")</code>. Closed is successful completion of a card (the existing <code>Status(done)</code> alias also works); Done marks a comment action. Failed is unsuccessful; abandoned is deliberately stopped; hold awaits manual resumption. The source changing into a matching state triggers the rule; target conditions guard actions at that moment. Set target status or next actor (owner, assigned_agent, none), or add/remove workflow labels. Agent routing requires an eligible assignment. Access tags are not changed. Earlier events are never replayed.</p>
+<p data-rule-error role="alert" hidden></p>
