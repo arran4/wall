@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"database/sql"
 )
 
 const insertAttachment = `-- name: InsertAttachment :exec
@@ -15,7 +16,7 @@ INSERT INTO attachments(id,post_id,name,mime,size) VALUES(?,?,?,?,?)
 
 type InsertAttachmentParams struct {
 	ID     string
-	PostID int64
+	PostID sql.NullInt64
 	Name   string
 	Mime   string
 	Size   int64
@@ -47,13 +48,42 @@ func (q *Queries) InsertAttachmentChunk(ctx context.Context, arg InsertAttachmen
 	return err
 }
 
+const insertCardAttachment = `-- name: InsertCardAttachment :exec
+INSERT INTO attachments(id,card_id,name,mime,size,actor,author,created) VALUES(?,?,?,?,?,?,?,?)
+`
+
+type InsertCardAttachmentParams struct {
+	ID      string
+	CardID  sql.NullString
+	Name    string
+	Mime    string
+	Size    int64
+	Actor   string
+	Author  string
+	Created int64
+}
+
+func (q *Queries) InsertCardAttachment(ctx context.Context, arg InsertCardAttachmentParams) error {
+	_, err := q.db.ExecContext(ctx, insertCardAttachment,
+		arg.ID,
+		arg.CardID,
+		arg.Name,
+		arg.Mime,
+		arg.Size,
+		arg.Actor,
+		arg.Author,
+		arg.Created,
+	)
+	return err
+}
+
 const insertLegacyImage = `-- name: InsertLegacyImage :exec
 INSERT INTO attachments(id,post_id,name,mime,size,legacy_image) VALUES(?,?,?,?,?,1)
 `
 
 type InsertLegacyImageParams struct {
 	ID     string
-	PostID int64
+	PostID sql.NullInt64
 	Name   string
 	Mime   string
 	Size   int64
@@ -81,7 +111,7 @@ type ListPostAttachmentsRow struct {
 	Size int64
 }
 
-func (q *Queries) ListPostAttachments(ctx context.Context, postID int64) ([]ListPostAttachmentsRow, error) {
+func (q *Queries) ListPostAttachments(ctx context.Context, postID sql.NullInt64) ([]ListPostAttachmentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPostAttachments, postID)
 	if err != nil {
 		return nil, err
@@ -119,7 +149,7 @@ type ListPostLegacyImagesRow struct {
 	Mime string
 }
 
-func (q *Queries) ListPostLegacyImages(ctx context.Context, postID int64) ([]ListPostLegacyImagesRow, error) {
+func (q *Queries) ListPostLegacyImages(ctx context.Context, postID sql.NullInt64) ([]ListPostLegacyImagesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPostLegacyImages, postID)
 	if err != nil {
 		return nil, err

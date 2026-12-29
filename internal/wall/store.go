@@ -588,7 +588,7 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		} else {
 			post.Folded = post.Done
 		}
-		images, e := s.queries.ListPostLegacyImages(context.Background(), out.Posts[i].ID)
+		images, e := s.queries.ListPostLegacyImages(context.Background(), sql.NullInt64{Int64: out.Posts[i].ID, Valid: true})
 		if e != nil {
 			return out, e
 		}
@@ -1294,7 +1294,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 			return out, e
 		}
 		q := s.queries.WithTx(tx)
-		if e = q.InsertLegacyImage(context.Background(), sqlc.InsertLegacyImageParams{ID: iid, PostID: pid, Name: name, Mime: mime, Size: int64(len(im.Data))}); e != nil {
+		if e = q.InsertLegacyImage(context.Background(), sqlc.InsertLegacyImageParams{ID: iid, PostID: sql.NullInt64{Int64: pid, Valid: true}, Name: name, Mime: mime, Size: int64(len(im.Data))}); e != nil {
 			return out, e
 		}
 		if e = insertAttachmentChunks(q, iid, int64(len(im.Data)), bytes.NewReader(im.Data), make([]byte, min(attachmentChunkBytes, len(im.Data)))); e != nil {

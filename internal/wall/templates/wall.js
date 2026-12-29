@@ -187,6 +187,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(f.dataset.uploading==="true")return;
    try{
     const url=await submitAttachmentEditor(f);
+    if(editor&&editor.content.contains(f))closeEditor(false);
     if(globalCapture?.form===f)closeCapture(false);
     dirty=false;dirtyForms.clear();navigate(url,url!==location.href,true,false,f.closest("#reply")?["reply"]:[]);
    }catch(e){if(globalCapture?.form===f)captureError(e.message);else note(e.message)}

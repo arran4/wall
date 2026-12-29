@@ -42,6 +42,9 @@ type App struct {
 	nextLogin    time.Time
 }
 type pageData struct {
+	EvidencePage                                                CardEvidencePage
+	EvidenceSearch                                              string
+	ReferencePost                                               Post
 	CardReference                                               CardReference
 	CardReferenceHistory                                        CardReferenceHistory
 	Timezone                                                    *time.Location
@@ -303,6 +306,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
 	m.HandleFunc("POST /cards/{id}/reference", a.action(a.saveCardReference))
+	m.HandleFunc("POST /cards/{id}/evidence", a.actionBounded(a.uploadCardEvidence, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/schedule", a.action(a.scheduleFromBrowser))
 	m.HandleFunc("POST /cards/{id}/schedule/cancel", a.action(a.cancelScheduleFromBrowser))
 	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
@@ -652,7 +656,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	if tab == "" {
 		tab = "discussion"
 	}
-	if tab != "discussion" && tab != "links" && tab != "rules" && tab != "external" && tab != "relationships" && tab != "reference" {
+	if tab != "discussion" && tab != "links" && tab != "rules" && tab != "external" && tab != "relationships" && tab != "reference" && tab != "evidence" {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
@@ -661,6 +665,31 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
+	}
+	var evidence CardEvidencePage
+	var referencePost Post
+	evidenceSearch := r.URL.Query().Get("evidence_q")
+	if tab == "evidence" {
+		offset := 0
+		if raw := r.URL.Query().Get("evidence_offset"); raw != "" {
+			offset, e = strconv.Atoi(raw)
+			if e != nil || offset < 0 {
+				a.browserFail(w, r, ErrInvalid)
+				return
+			}
+		}
+		evidence, e = a.store.ListCardEvidence(owner, CardEvidenceFilter{ID: x.Card.ID, Search: evidenceSearch, Offset: offset})
+		if e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+	}
+	if tab == "reference" {
+		referencePost, e = a.store.referenceEvidence(owner, x.Card.ID, x.Reference.Body)
+		if e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
 	}
 	var history CardReferenceHistory
 	if tab == "reference" {
@@ -722,7 +751,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	if next.ID != "" {
 		nextURL = originCardURL(next, o)
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")

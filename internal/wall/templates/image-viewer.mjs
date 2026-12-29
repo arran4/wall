@@ -34,7 +34,7 @@ export function installImageViewer(doc) {
  const linkFor=el=>{const a=el.closest("a[href]");return a&&a.href===local(el)?.href?a:null};
  function equip(root){
   if(!(root instanceof Element))return;
-  const images=root.matches(".post img")?[root]:root.querySelectorAll(".post img");
+  const images=root.matches(".post img,[data-card-evidence] img,[data-card-reference-body] img")?[root]:root.querySelectorAll(".post img,[data-card-evidence] img,[data-card-reference-body] img");
   for(const el of images){
    if(!local(el))continue;
    if(el.dataset.wallPreviewEquipped!==undefined)continue;

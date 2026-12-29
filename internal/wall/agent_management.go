@@ -123,6 +123,7 @@ func agentUnreferenced(q oauthQuery, id string) (bool, error) {
 		UNION ALL SELECT 1 FROM guidance_revisions WHERE author=?1
 		UNION ALL SELECT 1 FROM collection_note_revisions WHERE author=?1
 		UNION ALL SELECT 1 FROM card_reference_revisions WHERE actor=?1
+		UNION ALL SELECT 1 FROM attachments WHERE actor=?1 AND card_id IS NOT NULL
 		UNION ALL SELECT 1 FROM oauth_grants WHERE id=?1
  UNION ALL SELECT 1 FROM card_assignments WHERE agent_id=?1
 		UNION ALL SELECT 1 FROM card_relations WHERE creator=?1
