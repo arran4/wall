@@ -198,7 +198,13 @@ func insertAttachment(tx *sql.Tx, pid int64, fh *multipart.FileHeader, buf []byt
 		return a, e
 	}
 	defer f.Close()
-	a.Name, e = attachmentName(fh.Filename)
+	return insertAttachmentReader(tx, pid, fh.Filename, fh.Size, f, buf)
+}
+
+func insertAttachmentReader(tx *sql.Tx, pid int64, name string, size int64, f io.ReadSeeker, buf []byte) (AttachmentRef, error) {
+	var a AttachmentRef
+	var e error
+	a.Name, e = attachmentName(name)
 	if e != nil {
 		return a, e
 	}
@@ -210,7 +216,7 @@ func insertAttachment(tx *sql.Tx, pid int64, fh *multipart.FileHeader, buf []byt
 	if e != nil {
 		return a, e
 	}
-	a.Size = fh.Size
+	a.Size = size
 	a.URL = "/attachments/" + a.ID
 	if _, e = tx.Exec("INSERT INTO attachments(id,post_id,name,mime,size) VALUES(?,?,?,?,?)", a.ID, pid, a.Name, a.MIME, a.Size); e != nil {
 		return a, e

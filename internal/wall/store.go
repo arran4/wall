@@ -915,6 +915,10 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 // AppendEventWithDone sets the initial resolution in the same transaction as
 // the new post. A retry cannot change a subsequent owner resolution.
 func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool) (Post, error) {
+	return s.appendEventFiles(p, id, body, private, images, nil, eventID, done)
+}
+
+func (s *Store) appendEventFiles(p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, done bool) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Post
@@ -925,7 +929,7 @@ func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, 
 		return out, e
 	}
 	body = strings.TrimSpace(body)
-	if len(body) > 24000 || (body == "" && len(images) == 0) || len(images) > 3 || p.Owner && private {
+	if len(body) > 24000 || (body == "" && len(images) == 0 && len(files) == 0) || len(images) > 3 || p.Owner && private {
 		return out, ErrInvalid
 	}
 	for _, im := range images {
@@ -933,12 +937,30 @@ func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, 
 			return out, e
 		}
 	}
+	if len(files) > 3 || len(files) > 0 && eventID == "" {
+		return out, ErrInvalid
+	}
+	var total int
+	for _, im := range images {
+		total += len(im.Data)
+	}
+	var fileBytes int
+	for _, f := range files {
+		if _, e := attachmentName(f.Name); e != nil || len(f.Data) == 0 || len(f.Data) > MaxMCPFileBytes {
+			return out, ErrInvalid
+		}
+		fileBytes += len(f.Data)
+	}
+	if fileBytes > MaxMCPFileBytes || total+fileBytes > 3*MaxImageBytes {
+		return out, ErrInvalid
+	}
 	digest, e := mutationDigest(eventID, struct {
 		Body    string
 		Private bool
 		Images  []ImageInput
-		Done    bool `json:",omitempty"` // Preserve the digest for legacy unresolved events.
-	}{body, private, images, done})
+		Done    bool        `json:",omitempty"` // Preserve legacy unresolved event digest.
+		Files   []FileInput `json:",omitempty"`
+	}{body, private, images, done, files})
 	if e != nil {
 		return out, e
 	}
@@ -973,6 +995,16 @@ func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, 
 			return out, e
 		}
 		out.Images = append(out.Images, ImageRef{ID: iid, Name: name, MIME: mime, URL: "/images/" + iid})
+	}
+	if len(files) > 0 {
+		buf := make([]byte, attachmentChunkBytes)
+		for _, f := range files {
+			ref, e := insertAttachmentReader(tx, pid, f.Name, int64(len(f.Data)), bytes.NewReader(f.Data), buf)
+			if e != nil {
+				return Post{}, e
+			}
+			out.Attachments = append(out.Attachments, ref)
+		}
 	}
 	// A private note must not advance the shared card timestamp or revision.
 	if !private {

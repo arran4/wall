@@ -35,6 +35,10 @@ type postArgs struct {
 		Name   string `json:"name"`
 		Base64 string `json:"base64"`
 	} `json:"images,omitempty"`
+	Files []struct {
+		Name   string `json:"name"`
+		Base64 string `json:"base64"`
+	} `json:"files,omitempty"`
 }
 type readArgs struct {
 	ID      string `json:"id"`
@@ -166,7 +170,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, map[string]bool{"removed": e == nil}, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). Supply event_id for idempotent retry. Set done=true for informational or resolved comments; leave actionable comments unresolved. This never marks the parent card done. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; max 3 MiB total per call, at most 3, event_id required; mixed image/file total 12 MiB). Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. Set done=true for informational or resolved comments; leave actionable comments unresolved. This never marks the parent card done. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
 		var imgs []ImageInput
 		if len(v.Images) > 3 {
 			return nil, Post{}, ErrInvalid
@@ -181,7 +185,29 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 			}
 			imgs = append(imgs, ImageInput{im.Name, data})
 		}
-		x, e := a.store.AppendEventWithDone(p, v.ID, v.Body, v.AgentNote, imgs, v.EventID, v.Done)
+		var files []FileInput
+		if len(v.Files) > 3 || len(v.Files) > a.cfg.Attachments.MaxFiles {
+			return nil, Post{}, ErrInvalid
+		}
+		var total int
+		for _, f := range v.Files {
+			if len(f.Base64) > base64.StdEncoding.EncodedLen(MaxMCPFileBytes) {
+				return nil, Post{}, ErrInvalid
+			}
+			b, e := base64.StdEncoding.DecodeString(f.Base64)
+			if e != nil || len(b) == 0 || int64(len(b)) > a.cfg.Attachments.MaxFileBytes {
+				return nil, Post{}, ErrInvalid
+			}
+			total += len(b)
+			if total > MaxMCPFileBytes || int64(total) > a.cfg.Attachments.MaxTotalBytes {
+				return nil, Post{}, ErrInvalid
+			}
+			files = append(files, FileInput{f.Name, b})
+		}
+		x, e := a.store.appendEventFiles(p, v.ID, v.Body, v.AgentNote, imgs, files, v.EventID, v.Done)
+		for i := range x.Attachments {
+			x.Attachments[i].URL = a.cfg.BaseURL + x.Attachments[i].URL
+		}
 		for i := range x.Images {
 			x.Images[i].URL = a.cfg.BaseURL + x.Images[i].URL
 		}
@@ -201,6 +227,15 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		im, b, e := a.store.Image(p, v.ID)
 		im.URL = a.cfg.BaseURL + im.URL
 		return nil, imageResult{im, base64.StdEncoding.EncodeToString(b)}, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_attachment", Description: "Read visible attachment bytes by ID in bounded base64 ranges (offset_bytes, limit_bytes; maximum 3 MiB per call). Includes exact size/name, next_offset_bytes and eof. No inline executable content; each range rechecks scope."}, func(_ context.Context, _ *mcp.CallToolRequest, v attachmentReadArgs) (*mcp.CallToolResult, attachmentResult, error) {
+		ref, b, e := a.store.attachmentRange(p, v)
+		if e != nil {
+			return nil, attachmentResult{}, safeError(e)
+		}
+		ref.URL = a.cfg.BaseURL + ref.URL
+		next := v.Offset + int64(len(b))
+		return nil, attachmentResult{ref, v.Offset, next, next == ref.Size, base64.StdEncoding.EncodeToString(b)}, nil
 	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_post_done", Description: "Mark or reopen a visible comment by card ID and post ID. Changes shared resolution state, never comment content."}, func(_ context.Context, _ *mcp.CallToolRequest, v postDoneArgs) (*mcp.CallToolResult, map[string]bool, error) {
 		if v.PostID <= 0 {
