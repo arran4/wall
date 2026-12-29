@@ -52,6 +52,7 @@ type pageData struct {
 	GuidanceProposals                                         []GuidanceProposal
 	ErrorStatus                                               int
 	Resources                                                 []ResourceView
+	CardLinks                                                 []CardLink
 	TagQuery, LabelQuery, FilterError                         string
 	OAuth                                                     oauthRequest
 	OAuthTags                                                 []string
@@ -162,6 +163,9 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
 	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
 	m.HandleFunc("POST /cards/{id}/relations", a.action(a.createRelation))
+	m.HandleFunc("POST /cards/{id}/links", a.action(a.saveCardLink))
+	m.HandleFunc("POST /cards/{id}/links/{link}", a.action(a.saveCardLink))
+	m.HandleFunc("POST /cards/{id}/links/{link}/remove", a.action(a.removeCardLink))
 	m.HandleFunc("POST /cards/{id}/resources", a.action(a.resourceCreate))
 	m.HandleFunc("POST /cards/{id}/resources/{resource}/observe", a.action(a.resourceObserve))
 	m.HandleFunc("POST /cards/{id}/resources/{resource}/confirm", a.action(a.resourceConfirm))
@@ -387,7 +391,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	if isLinkQuery(f.Search) {
 		if _, _, e := compileLinkQuery(f.Search); e != nil {
-			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, QueueButtons: buttons, FilterError: "Link expression is invalid. Use Link.Host(github.com), Link.Scheme(https), Link.Path(/example), AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
+			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, QueueButtons: buttons, FilterError: "Link expression is invalid. Use Link.Host(github.com), Link.Scheme(https), Link.Path(/example), Link.Type(dependency), AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
 			return
 		}
 	}
@@ -415,7 +419,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources})
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
