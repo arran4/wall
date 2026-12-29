@@ -73,3 +73,9 @@ Use bytes for size limits; per-file size cannot exceed total, total is capped at
 
 
 When the owner is signed in, Wall subscribes to the current queue, discussion or guidance view over WebSocket. The server sends rendered HTML directly for live updates; unsaved form edits remain untouched until the owner chooses Apply update. Normal navigation remains HTTP. Account and OAuth consent pages do not subscribe.
+
+### Sign-in duration
+
+Normal sign-in continues to expire after 12 hours. Select **Keep me signed in on this device** for an opt-in persistent session (30 days by default). Configure the lifetime with `WALL_REMEMBER_DURATION` or `-remember-duration` using a Go duration such as `720h` (12 hours through 90 days). Both browser cookie and server-side session expire; sign out on shared devices. Password or username changes revoke existing sessions. Session tokens remain opaque random values stored only as hashes in SQLite, not credentials or JWTs. HTTPS deployments require secure, HttpOnly cookies. SameSite=Lax allows a valid session to accompany a top-level link from another site; all browser writes, including marking a card read, remain POST operations requiring exact Origin and CSRF validation. Login attempts are already rate-limited globally to one per second; this is not a distributed rate limiter.
+
+A signed-out visitor opening an authenticated card URL returns to that card after successful sign-in. Only known local UI routes and their recognized query parameters are retained. OAuth consent continues on its own verified authorization path.

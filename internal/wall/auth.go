@@ -11,6 +11,7 @@ import (
 )
 
 const sessionLifetime = 12 * time.Hour
+const DefaultRememberDuration = 30 * 24 * time.Hour
 
 type Session struct{ CSRF string }
 type Agent struct {
@@ -68,6 +69,10 @@ func (s *Store) Login(pass string) (string, Session, error) {
 }
 
 func (s *Store) LoginAccount(username, pass string) (string, Session, error) {
+	return s.loginAccountFor(username, pass, sessionLifetime)
+}
+
+func (s *Store) loginAccountFor(username, pass string, lifetime time.Duration) (string, Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var h []byte
@@ -87,7 +92,7 @@ func (s *Store) LoginAccount(username, pass string) (string, Session, error) {
 	if e != nil {
 		return "", Session{}, e
 	}
-	_, e = s.db.Exec("INSERT INTO sessions VALUES(?,?,?)", hash(tok), csrf, s.now().Add(sessionLifetime).UnixMilli())
+	_, e = s.db.Exec("INSERT INTO sessions VALUES(?,?,?)", hash(tok), csrf, s.now().Add(lifetime).UnixMilli())
 	return tok, Session{csrf}, e
 }
 func (s *Store) Session(tok string) (Session, error) {

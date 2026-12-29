@@ -44,7 +44,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   const n=++generation;pending=null;
   try{
    const r=await fetch(url,{headers:{"X-Wall-Fragment":"1"},credentials:"same-origin"});
-   if(new URL(r.url).pathname==="/login"){location.assign("/login");return}
+   if(new URL(r.url).pathname==="/login"){location.assign(new URL(r.url).pathname+new URL(r.url).search);return}
    if(!r.ok){if(force){location.assign(url);return}throw Error(await responseError(r))}
    const html=await r.text();if(n!==generation||(!force&&dirty))return;
    if(!replace(html))return;if(push)history.pushState({},"",url);subscription();if(opened)openedCard();
@@ -86,7 +86,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    const buttons=Array.from(f.querySelectorAll("button"));buttons.forEach(b=>b.disabled=true);
    try{
     const r=await fetch(f.action,{method:"POST",body:new FormData(f),credentials:"same-origin"});
-    if(new URL(r.url).pathname==="/login"){location.assign("/login");return}
+    if(new URL(r.url).pathname==="/login"){location.assign(new URL(r.url).pathname+new URL(r.url).search);return}
     if(!r.ok)throw Error(await responseError(r));
     // The explicit fork navigates away. Keep any unrelated draft intact
     // until the owner confirms they want to leave it.

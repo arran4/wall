@@ -21,11 +21,12 @@ import (
 var assets embed.FS
 
 type Config struct {
-	BaseURL        string
-	CookieSecure   bool
-	BootstrapToken string
-	Version        string
-	Attachments    AttachmentLimits
+	BaseURL          string
+	CookieSecure     bool
+	BootstrapToken   string
+	Version          string
+	Attachments      AttachmentLimits
+	RememberDuration time.Duration
 }
 type App struct {
 	store     *Store
@@ -69,6 +70,8 @@ type pageData struct {
 	Deferred                                                  bool
 	Now                                                       int64
 	ReadThrough                                               int64
+	ReturnTo                                                  string
+	Remember                                                  bool
 	AttachmentLimits                                          AttachmentLimits
 }
 
@@ -108,6 +111,12 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	cfg.BaseURL = u.Scheme + "://" + u.Host
 	if u.Scheme == "https" && !cfg.CookieSecure {
 		return nil, fmt.Errorf("HTTPS base URL requires secure session cookies")
+	}
+	if cfg.RememberDuration == 0 {
+		cfg.RememberDuration = DefaultRememberDuration
+	}
+	if cfg.RememberDuration < sessionLifetime || cfg.RememberDuration > 90*24*time.Hour || cfg.RememberDuration%time.Second != 0 {
+		return nil, fmt.Errorf("remember duration must be between 12h and 90 days, in whole seconds")
 	}
 	cfg.Attachments, e = cfg.Attachments.normalized()
 	if e != nil {
@@ -182,7 +191,7 @@ func (a *App) Handler() http.Handler {
 		if c != nil {
 			a.store.Logout(c.Value)
 		}
-		http.SetCookie(w, &http.Cookie{Name: "wall_session", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(w, &http.Cookie{Name: "wall_session", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteLaxMode})
 		http.Redirect(w, r, "/login", 303)
 	}))
 	m.HandleFunc("GET /{$}", a.view(a.list))
@@ -285,7 +294,7 @@ func (a *App) view(next func(http.ResponseWriter, *http.Request, Session)) http.
 	return func(w http.ResponseWriter, r *http.Request) {
 		s, e := a.session(r)
 		if e != nil {
-			http.Redirect(w, r, "/login", 303)
+			http.Redirect(w, r, "/login?next="+url.QueryEscape(loginDestination(r.URL.RequestURI())), 303)
 			return
 		}
 		next(w, r, s)
@@ -338,25 +347,27 @@ func (a *App) actionBounded(next func(http.ResponseWriter, *http.Request, Sessio
 }
 func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
 	oauth := a.oauthLoginRequest(r.URL.Query().Get("oauth"))
+	next := loginDestination(r.URL.Query().Get("next"))
 	if _, e := a.session(r); e == nil {
 		if oauth != "" {
 			http.Redirect(w, r, "/oauth/consent?request="+oauth, 303)
 			return
 		}
-		http.Redirect(w, r, "/", 303)
+		http.Redirect(w, r, next, 303)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Sign in", View: "login", HasOwner: a.store.HasOwner(), NamedAccount: a.store.AccountName() != "", OAuthLogin: oauth})
+	a.draw(w, r, pageData{Title: "Sign in", View: "login", HasOwner: a.store.HasOwner(), NamedAccount: a.store.AccountName() != "", OAuthLogin: oauth, ReturnTo: next})
 }
-func (a *App) cookie(w http.ResponseWriter, tok string) {
-	http.SetCookie(w, &http.Cookie{Name: "wall_session", Value: tok, Path: "/", HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime / time.Second)})
+func (a *App) cookie(w http.ResponseWriter, tok string) { a.cookieFor(w, tok, sessionLifetime) }
+func (a *App) cookieFor(w http.ResponseWriter, tok string, lifetime time.Duration) {
+	http.SetCookie(w, &http.Cookie{Name: "wall_session", Value: tok, Path: "/", HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteLaxMode, MaxAge: int(lifetime / time.Second)})
 }
 func (a *App) authForm(w http.ResponseWriter, r *http.Request) bool {
 	if !a.sameOrigin(r) {
 		a.browserError(w, r, http.StatusForbidden, "Request origin is not allowed. Reload Wall from its configured address.")
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 2048)
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
 	if e := r.ParseForm(); e != nil {
 		a.browserFormError(w, r, e)
 		return false
@@ -394,27 +405,32 @@ func (a *App) bootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.cookie(w, tok)
-	http.Redirect(w, r, "/", 303)
+	http.Redirect(w, r, loginDestination(r.FormValue("next")), 303)
 }
 func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	if !a.authForm(w, r) {
 		return
 	}
-	tok, _, e := a.store.LoginAccount(r.FormValue("username"), r.FormValue("password"))
+	remember := r.FormValue("remember") == "1"
+	lifetime := sessionLifetime
+	if remember {
+		lifetime = a.cfg.RememberDuration
+	}
+	tok, _, e := a.store.loginAccountFor(r.FormValue("username"), r.FormValue("password"), lifetime)
 	if e != nil {
 		if !errors.Is(e, ErrInvalid) {
 			a.browserFail(w, r, e)
 			return
 		}
-		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect sign-in credentials", HasOwner: true, NamedAccount: a.store.AccountName() != "", OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth"))}, http.StatusUnauthorized)
+		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect sign-in credentials", HasOwner: true, NamedAccount: a.store.AccountName() != "", OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth")), ReturnTo: loginDestination(r.FormValue("next")), Remember: remember}, http.StatusUnauthorized)
 		return
 	}
-	a.cookie(w, tok)
+	a.cookieFor(w, tok, lifetime)
 	if oauth := a.oauthLoginRequest(r.FormValue("oauth")); oauth != "" {
 		http.Redirect(w, r, "/oauth/consent?request="+oauth, 303)
 		return
 	}
-	http.Redirect(w, r, "/", 303)
+	http.Redirect(w, r, loginDestination(r.FormValue("next")), 303)
 }
 func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 	q := r.URL.Query()
