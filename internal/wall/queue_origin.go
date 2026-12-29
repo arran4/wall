@@ -219,7 +219,10 @@ func (p pageData) queueContext() queueOrigin {
 	}
 	return queueOrigin{Search: p.Search, Name: name, Path: p.QueuePath()}
 }
-func (p pageData) QueueCardURL(c Card) string  { return originCardURL(c, p.queueContext()) }
+func (p pageData) QueueCardURL(c Card) string { return originCardURL(c, p.queueContext()) }
+func (p pageData) QueueNoticeURL(c Card) string {
+	return originURL(c.OwnerAttentionPostURL, p.queueContext().forCard(c).token())
+}
 func (p pageData) OriginURL(raw string) string { return originURL(raw, p.OriginToken) }
 func (a *App) cardOrigin(r *http.Request, c Card) (queueOrigin, Card, Card, error) {
 	o, e := parseQueueOrigin(r.URL.Query().Get("origin"))

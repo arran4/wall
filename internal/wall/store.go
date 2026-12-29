@@ -120,31 +120,35 @@ func randomID(n int) (string, error) {
 func hash(v string) string { h := sha256.Sum256([]byte(v)); return hex.EncodeToString(h[:]) }
 
 type Card struct {
-	NextActor          string          `json:"next_actor"`
-	StatusReason       string          `json:"status_reason,omitempty"`
-	ID                 string          `json:"id"`
-	Title              string          `json:"title"`
-	Status             string          `json:"status"`
-	Link               string          `json:"link,omitempty"`
-	Namespace          string          `json:"namespace,omitempty"`
-	ExternalID         string          `json:"external_id,omitempty"`
-	Created            int64           `json:"created_ms"`
-	Updated            int64           `json:"updated_ms"`
-	Revision           int64           `json:"revision"`
-	Schedule           *ScheduledCard  `json:"schedule,omitempty"`
-	DeferUntil         int64           `json:"defer_until_ms"`
-	Tags               []string        `json:"tags"`
-	Labels             []string        `json:"labels"`
-	Unread             bool            `json:"unread"`
-	URL                string          `json:"url"`
-	ActionCount        int             `json:"action_count,omitempty"`
-	OpenActions        int             `json:"open_actions,omitempty"`
-	OpenLegacyComments int             `json:"open_legacy_comments,omitempty"`
-	Assignment         *CardAssignment `json:"assignment,omitempty"`
+	NextActor             string          `json:"next_actor"`
+	StatusReason          string          `json:"status_reason,omitempty"`
+	ID                    string          `json:"id"`
+	Title                 string          `json:"title"`
+	Status                string          `json:"status"`
+	Link                  string          `json:"link,omitempty"`
+	Namespace             string          `json:"namespace,omitempty"`
+	ExternalID            string          `json:"external_id,omitempty"`
+	Created               int64           `json:"created_ms"`
+	Updated               int64           `json:"updated_ms"`
+	Revision              int64           `json:"revision"`
+	Schedule              *ScheduledCard  `json:"schedule,omitempty"`
+	DeferUntil            int64           `json:"defer_until_ms"`
+	Tags                  []string        `json:"tags"`
+	Labels                []string        `json:"labels"`
+	Unread                bool            `json:"unread"`
+	OwnerAttention        bool            `json:"owner_attention,omitempty"`
+	OwnerAttentionPostURL string          `json:"-"`
+	URL                   string          `json:"url"`
+	ActionCount           int             `json:"action_count,omitempty"`
+	OpenActions           int             `json:"open_actions,omitempty"`
+	OpenLegacyComments    int             `json:"open_legacy_comments,omitempty"`
+	Assignment            *CardAssignment `json:"assignment,omitempty"`
 }
 type Post struct {
 	AcknowledgedThroughPost *int64 `json:"acknowledged_through_post,omitempty"`
 	IntendedActor           string `json:"intended_actor,omitempty"`
+	OwnerAttention          bool   `json:"owner_attention,omitempty"`
+	AttentionPending        bool   `json:"-"`
 	CardRevision            int64  `json:"card_revision,omitempty"`
 	CardStatus              string `json:"card_status,omitempty"`
 	NextActor               string `json:"next_actor,omitempty"`
@@ -180,13 +184,14 @@ type ImageRef struct {
 	URL  string `json:"url"`
 }
 type Thread struct {
-	ReadThrough int64      `json:"-"`
-	Links       []CardLink `json:"links"`
-	Card        Card       `json:"card"`
-	Posts       []Post     `json:"posts"`
-	NextAfter   int64      `json:"next_after,omitempty"`
-	Parent      *ForkLink  `json:"parent,omitempty"`
-	Children    []ForkLink `json:"children"`
+	ReadThrough    int64      `json:"-"`
+	AttentionPosts []int64    `json:"-"`
+	Links          []CardLink `json:"links"`
+	Card           Card       `json:"card"`
+	Posts          []Post     `json:"posts"`
+	NextAfter      int64      `json:"next_after,omitempty"`
+	Parent         *ForkLink  `json:"parent,omitempty"`
+	Children       []ForkLink `json:"children"`
 }
 type Filter struct {
 	Status        string `json:"status,omitempty"`
@@ -388,7 +393,20 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if e = enrichAssignment(q, p, c); e != nil {
 		return e
 	}
-	return q.QueryRow("SELECT COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0)<0 OR EXISTS(SELECT 1 FROM posts p WHERE p.card_id=? AND p.actor!=? AND (? OR p.private=0 OR p.actor=?) AND p.id>COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0))", c.ID, p.ID, c.ID, p.ID, p.Owner, p.ID, c.ID, p.ID).Scan(&c.Unread)
+	if e := q.QueryRow("SELECT COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0)<0 OR EXISTS(SELECT 1 FROM posts p WHERE p.card_id=? AND p.actor!=? AND (? OR p.private=0 OR p.actor=?) AND p.id>COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0))", c.ID, p.ID, c.ID, p.ID, p.Owner, p.ID, c.ID, p.ID).Scan(&c.Unread); e != nil {
+		return e
+	}
+	if p.Owner {
+		var first int64
+		if e := q.QueryRow("SELECT COALESCE(MIN(id),0) FROM posts WHERE card_id=? AND owner_attention=1 AND owner_attention_ack=0 AND private=0 AND actor!=?", c.ID, p.ID).Scan(&first); e != nil {
+			return e
+		}
+		c.OwnerAttention = first > 0
+		if first > 0 {
+			c.OwnerAttentionPostURL = postURL(c.ID, first)
+		}
+	}
+	return nil
 }
 func (s *Store) List(p Principal, f Filter) (Page, error) {
 	s.mu.Lock()
@@ -535,14 +553,15 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	if limit > 200 || after < 0 {
 		return out, ErrInvalid
 	}
-	rows, e := s.db.Query("SELECT id,actor,author,body,private,created,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),kind,summary_refs,COALESCE(intended_actor,''),COALESCE((SELECT resolved_ms FROM post_done WHERE post_id=posts.id),0),COALESCE((SELECT resolved_by FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT resolved_author FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT evidence FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT outcome FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT follow_up_post_id FROM post_done WHERE post_id=posts.id),0) FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
+	rows, e := s.db.Query("SELECT id,actor,author,body,private,created,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),kind,summary_refs,COALESCE(intended_actor,''),owner_attention,owner_attention_ack,COALESCE((SELECT resolved_ms FROM post_done WHERE post_id=posts.id),0),COALESCE((SELECT resolved_by FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT resolved_author FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT evidence FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT outcome FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT follow_up_post_id FROM post_done WHERE post_id=posts.id),0) FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
 	if e != nil {
 		return out, e
 	}
 	for rows.Next() {
 		var v Post
 		var refs string
-		if e = rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created, &v.Done, &v.Kind, &refs, &v.IntendedActor, &v.ResolvedAt, &v.ResolvedBy, &v.ResolvedAuthor, &v.ResolvedEvidence, &v.ResolutionOutcome, &v.FollowUpPostID); e != nil {
+		var attentionAck bool
+		if e = rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created, &v.Done, &v.Kind, &refs, &v.IntendedActor, &v.OwnerAttention, &attentionAck, &v.ResolvedAt, &v.ResolvedBy, &v.ResolvedAuthor, &v.ResolvedEvidence, &v.ResolutionOutcome, &v.FollowUpPostID); e != nil {
 			rows.Close()
 			return out, e
 		}
@@ -551,6 +570,7 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 			rows.Close()
 			return out, e
 		}
+		v.AttentionPending = p.Owner && v.OwnerAttention && !attentionAck
 		v.Images = []ImageRef{}
 		out.Posts = append(out.Posts, v)
 	}
@@ -565,6 +585,9 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	}
 	for i := range out.Posts {
 		post := &out.Posts[i]
+		if post.AttentionPending {
+			out.AttentionPosts = append(out.AttentionPosts, post.ID)
+		}
 		if post.FollowUpPostID != 0 {
 			post.FollowUpPostURL = postURL(id, post.FollowUpPostID)
 		}
@@ -578,7 +601,7 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		}
 		post.Folded = post.Kind == CommentInformation || post.Kind == CommentSummary
 		if post.Folded {
-			post.Folded = i < len(out.Posts)-1 || out.NextAfter != 0
+			post.Folded = !post.AttentionPending && (i < len(out.Posts)-1 || out.NextAfter != 0)
 		} else {
 			post.Folded = post.Done
 		}
@@ -763,7 +786,7 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 		if meta.Kind == CommentAction && next != NextNone && v.NextActor != "" {
 			intent = next
 		}
-		res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs,intended_actor) VALUES(?,?,?,?,0,?,?,?,NULLIF(?,''))", id, p.ID, p.Name, body, now, meta.Kind, refs, intent)
+		res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs,intended_actor,owner_attention) VALUES(?,?,?,?,0,?,?,?,NULLIF(?,''),?)", id, p.ID, p.Name, body, now, meta.Kind, refs, intent, meta.OwnerAttention)
 		if e != nil {
 			return c, e
 		}
@@ -1209,7 +1232,8 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		NextActor           string      `json:",omitempty"`
 		ExpectedRevision    *int64      `json:",omitempty"`
 		ReplyDisposition    string      `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition})
+		OwnerAttention      bool        `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention})
 	if e != nil {
 		return out, e
 	}
@@ -1288,7 +1312,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 			}
 		}
 	}
-	res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs,intended_actor) VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''))", id, p.ID, p.Name, body, private, now, meta.Kind, refs, intent)
+	res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs,intended_actor,owner_attention) VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''),?)", id, p.ID, p.Name, body, private, now, meta.Kind, refs, intent, meta.OwnerAttention)
 	if e != nil {
 		return out, e
 	}
@@ -1296,7 +1320,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 	if e != nil {
 		return out, e
 	}
-	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Done: done, Kind: meta.Kind, SourceRefs: meta.SourceRefs, IntendedActor: intent, Images: []ImageRef{}}
+	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Done: done, Kind: meta.Kind, SourceRefs: meta.SourceRefs, IntendedActor: intent, OwnerAttention: meta.OwnerAttention, Images: []ImageRef{}}
 	if out.DisplayAuthor, e = canonicalAgentLabel(tx, p.ID, p.Name); e != nil {
 		return out, e
 	}
@@ -1389,7 +1413,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 	return out, nil
 }
 func (s *Store) MarkRead(p Principal, id string, through int64) error {
-	return s.markRead(p, id, through, through == 0)
+	return s.markRead(p, id, through, through == 0, nil)
 }
 
 // MarkReadThrough is bounded by the card snapshot actually presented to the
@@ -1398,10 +1422,22 @@ func (s *Store) MarkReadThrough(p Principal, id string, through int64) error {
 	if through < 0 {
 		return ErrInvalid
 	}
-	return s.markRead(p, id, through, false)
+	return s.markRead(p, id, through, false, nil)
 }
 
-func (s *Store) markRead(p Principal, id string, through int64, all bool) error {
+// Opening a rendered page acknowledges only the explicit notice IDs it showed.
+func (s *Store) MarkOpened(p Principal, id string, through int64, notices []int64) error {
+	if through < 0 {
+		return ErrInvalid
+	}
+	for _, notice := range notices {
+		if notice > through {
+			return ErrInvalid
+		}
+	}
+	return s.markRead(p, id, through, false, notices)
+}
+func (s *Store) markRead(p Principal, id string, through int64, all bool, notices []int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e := s.requireWrite(p); e != nil {
@@ -1414,8 +1450,18 @@ func (s *Store) markRead(p Principal, id string, through int64, all bool) error 
 	if e := s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (? OR id<=?)", id, p.Owner, p.ID, all, through).Scan(&last); e != nil {
 		return e
 	}
-	_, e := s.db.Exec("INSERT INTO reads VALUES(?,?,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=MAX(last_post,excluded.last_post)", id, p.ID, last)
-	return e
+	tx, e := s.db.Begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	if e = acknowledgeOwnerNotices(tx, p, id, notices); e != nil {
+		return e
+	}
+	if _, e = tx.Exec("INSERT INTO reads(card_id,actor,last_post) VALUES(?,?,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=MAX(last_post,excluded.last_post)", id, p.ID, last); e != nil {
+		return e
+	}
+	return tx.Commit()
 }
 
 // MarkUnread explicitly marks a card unread for this actor, even when there
@@ -1429,7 +1475,7 @@ func (s *Store) MarkUnread(p Principal, id string) error {
 	if _, e := s.get(p, id); e != nil {
 		return e
 	}
-	_, e := s.db.Exec("INSERT INTO reads VALUES(?,?,-1) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=-1", id, p.ID)
+	_, e := s.db.Exec("INSERT INTO reads(card_id,actor,last_post) VALUES(?,?,-1) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=-1", id, p.ID)
 	return e
 }
 

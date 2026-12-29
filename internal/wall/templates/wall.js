@@ -18,8 +18,9 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(!opening||document.visibilityState!=="visible")return;
   opening=false;
   const card=main()?.dataset.card,header=main()?.querySelector("[data-wall-frame=thread]")&&main()?.querySelector(".card-header");
-  if(!card||!header||header.dataset.unread!=="true")return;
+  if(!card||!header||(header.dataset.unread!=="true"&&!header.dataset.attentionPosts))return;
   const form=new URLSearchParams({csrf:header.dataset.readCsrf,read_state:"opened",through:header.dataset.readThrough});
+  for(const id of (header.dataset.attentionPosts||"").split(",").filter(Boolean))form.append("attention_post",id);
   readOpening=fetch("/cards/"+card+"/read",{method:"POST",body:form,credentials:"same-origin"}).then(r=>{if(!r.ok)note("Could not mark opened card as read.")}).catch(()=>note("Could not mark opened card as read."));
  }
  function openedCard(){opening=Boolean(main()?.dataset.card);maybeReadOpenedCard()}

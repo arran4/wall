@@ -53,7 +53,7 @@ func acknowledgePriorPosts(tx *sql.Tx, p Principal, cardID string, postID int64,
 		return nil, e
 	}
 	if through > 0 {
-		if _, e := tx.Exec("INSERT INTO reads VALUES(?,?,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=MAX(last_post,excluded.last_post)", cardID, p.ID, through); e != nil {
+		if _, e := tx.Exec("INSERT INTO reads(card_id,actor,last_post) VALUES(?,?,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=MAX(last_post,excluded.last_post)", cardID, p.ID, through); e != nil {
 			return nil, e
 		}
 	}

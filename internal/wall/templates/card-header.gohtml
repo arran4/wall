@@ -1,5 +1,5 @@
 <p data-wall-frame="breadcrumb"><a data-nav href="{{.OriginBack}}">Back to {{.OriginName}}</a> › Card</p>
-<section class="panel card-header" data-wall-frame="header" data-read-through="{{.ReadThrough}}" data-unread="{{.Card.Unread}}" data-read-csrf="{{.CSRF}}">
+<section class="panel card-header" data-wall-frame="header" data-read-through="{{.ReadThrough}}" data-attention-posts="{{.AttentionPostIDs}}" data-unread="{{.Card.Unread}}" data-read-csrf="{{.CSRF}}">
 <div class="card-heading" data-wall-frame="heading">
 <h1 data-wall-frame="title">{{.Card.Title}}</h1>
 <details class="card-menu" data-dialog-editor data-wall-frame="edit">
@@ -15,6 +15,7 @@
 </div>
 <div class="card-pills" aria-label="Card state" data-wall-frame="pills">
 {{template "status-pill.gohtml" .}}
+{{if .Card.OwnerAttention}}<a data-wall-frame="owner-notice" class="pill" data-nav href="{{.OriginURL .Card.OwnerAttentionPostURL}}">Unread notice</a>{{end}}
 {{if not (or (eq .Card.Status "done") (eq .Card.Status "abandoned") (eq .Card.Status "failed"))}}<details class="card-menu" data-dialog-editor data-wall-frame="next-actor"><summary class="pill">Next: {{.Card.NextActor}}</summary><div class="card-popover"><form method="post" action="/cards/{{.Card.ID}}/update" data-async>{{template "card-revision.gohtml" .}}<label>Next action<select name="next_actor"><option value="owner" {{if eq .Card.NextActor "owner"}}selected{{end}}>Owner</option>{{if .Card.Assignment}}<option value="assigned_agent" {{if eq .Card.NextActor "assigned_agent"}}selected{{end}}>Assigned agent</option>{{end}}<option value="none" {{if eq .Card.NextActor "none"}}selected{{end}}>None</option></select></label><button>Set next action</button></form></div></details>{{end}}
 <details class="card-menu" data-dialog-editor data-wall-frame="read-state">
 <summary class="pill {{if .Card.Unread}}unread-pill{{end}}">{{if .Card.Unread}}New{{else}}Read{{end}}</summary>

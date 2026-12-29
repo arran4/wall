@@ -9,16 +9,18 @@ import (
 
 type putWithInitialPostArgs struct {
 	Put
-	InitialPost string `json:"initial_post"`
-	InitialKind string `json:"initial_kind,omitempty"`
-	NextActor   string `json:"next_actor"`
+	InitialPost           string `json:"initial_post"`
+	InitialKind           string `json:"initial_kind,omitempty"`
+	InitialOwnerAttention bool   `json:"initial_owner_attention,omitempty"`
+	NextActor             string `json:"next_actor"`
 }
 
 type forkWithInitialPostArgs struct {
 	Fork
-	InitialPost string `json:"initial_post"`
-	InitialKind string `json:"initial_kind,omitempty"`
-	NextActor   string `json:"next_actor"`
+	InitialPost           string `json:"initial_post"`
+	InitialKind           string `json:"initial_kind,omitempty"`
+	InitialOwnerAttention bool   `json:"initial_owner_attention,omitempty"`
+	NextActor             string `json:"next_actor"`
 }
 
 // The server requires actual content, not whitespace or invisible-only text.
@@ -42,11 +44,14 @@ func (s *Store) PutWithInitialPost(p Principal, v Put, body string) (Card, error
 	return s.PutWithInitialPostKind(p, v, body, "")
 }
 func (s *Store) PutWithInitialPostKind(p Principal, v Put, body, kind string) (Card, error) {
+	return s.putWithInitialMetadata(p, v, body, PostMetadata{Kind: kind})
+}
+func (s *Store) putWithInitialMetadata(p Principal, v Put, body string, meta PostMetadata) (Card, error) {
 	body, e := cleanInitialPost(body)
 	if e != nil {
 		return Card{}, e
 	}
-	meta, _, _, e := normalizePostMetadata(p, false, "", PostMetadata{Kind: kind})
+	meta, _, _, e = normalizePostMetadata(p, false, "", meta)
 	if e != nil {
 		return Card{}, e
 	}
@@ -59,11 +64,14 @@ func (s *Store) ForkWithInitialPost(p Principal, v Fork, body string) (Card, err
 	return s.ForkWithInitialPostKind(p, v, body, "")
 }
 func (s *Store) ForkWithInitialPostKind(p Principal, v Fork, body, kind string) (Card, error) {
+	return s.forkWithInitialMetadata(p, v, body, PostMetadata{Kind: kind})
+}
+func (s *Store) forkWithInitialMetadata(p Principal, v Fork, body string, meta PostMetadata) (Card, error) {
 	body, e := cleanInitialPost(body)
 	if e != nil {
 		return Card{}, e
 	}
-	meta, _, _, e := normalizePostMetadata(p, false, "", PostMetadata{Kind: kind})
+	meta, _, _, e = normalizePostMetadata(p, false, "", meta)
 	if e != nil {
 		return Card{}, e
 	}
