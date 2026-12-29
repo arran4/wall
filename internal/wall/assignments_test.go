@@ -228,7 +228,7 @@ func TestCaptureActionMetadataAndAssignmentAtomic(t *testing.T) {
 		t.Fatal(x, e)
 	}
 	c, e = s.CaptureWithMetadata(Put{}, "Already verified", nil, PostMetadata{Kind: CommentAction, Done: &done, ResolutionEvidence: "Verified exact result"})
-	if e != nil || c.Status != "done" || c.OpenActions != 0 {
+	if e != nil || c.Status != "inbox" || c.NextActor != NextOwner || c.OpenActions != 0 {
 		t.Fatal(c, e)
 	}
 	x, e = s.Get(owner, c.ID, 0, 10)

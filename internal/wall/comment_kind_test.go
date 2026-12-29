@@ -41,8 +41,11 @@ func TestActionableCompletionAndLegacyHistory(t *testing.T) {
 	if e = s.SetPostDone(owner, c.ID, legacy.ID, true); e != nil {
 		t.Fatal(e)
 	}
-	if got := relationGet(t, s, c.ID); got.Status != "done" {
-		t.Fatal("all explicitly resolved", got)
+	if got := relationGet(t, s, c.ID); got.Status != "inbox" || got.OpenActions != 0 || got.OpenLegacyComments != 0 {
+		t.Fatal("resolved comments implicitly closed card", got)
+	}
+	if _, e = s.Update(owner, Update{ID: c.ID, Status: ptrComment("done")}); e != nil {
+		t.Fatal(e)
 	}
 	info, e := s.AppendEventWithMetadata(p, c.ID, "CI status", false, nil, "info:1", PostMetadata{Kind: CommentInformation})
 	if e != nil || info.Done {
@@ -175,8 +178,15 @@ func TestOwnerCommentClassificationAndRuleCannotPrematurelyComplete(t *testing.T
 	if e = s.SetPostDoneWithEvidence(p, source.ID, src.ID, true, "Prerequisite verified"); e != nil {
 		t.Fatal(e)
 	}
-	if got := relationGet(t, s, source.ID); got.Status != "done" {
-		t.Fatal("source completion rolled back", got)
+	if got := relationGet(t, s, source.ID); got.Status != "inbox" || got.OpenActions != 0 {
+		t.Fatal("action resolution implicitly closed source", got)
+	}
+	var count int
+	if e = s.db.QueryRow("SELECT count(*) FROM relation_runs WHERE rule_id=?", rule.ID).Scan(&count); e != nil || count != 0 {
+		t.Fatal("resolution ran dependency", count, e)
+	}
+	if _, e = s.Update(owner, Update{ID: source.ID, Status: ptrComment("done")}); e != nil {
+		t.Fatal(e)
 	}
 	if got := relationGet(t, s, target.ID); got.Status != "inbox" || got.OpenActions != 1 {
 		t.Fatal("rule prematurely completed target", got)
@@ -198,7 +208,7 @@ func TestOwnerCommentClassificationAndRuleCannotPrematurelyComplete(t *testing.T
 }
 
 func TestDefaultGuidanceRequiresObservedCompletion(t *testing.T) {
-	for _, phrase := range []string{"independently checked", "not completion", "equivalent new action", "outcome=superseded", "failed attempt is not successful completion", "read acknowledgment never resolves", "creation timestamp", "never infer", "different action", "summary"} {
+	for _, phrase := range []string{"independently checked", "not completion", "equivalent new action", "outcome=superseded", "failed attempt is not successful completion", "read acknowledgment never resolves", "creation timestamp", "never infer", "different action", "summary", "never closes the card or changes the next actor", "at each work session or poll", "pick up eligible/promoted work unprompted", "atomically set next_actor=owner", "repeat an already-pending question"} {
 		if !strings.Contains(strings.ToLower(defaultGuidance), strings.ToLower(phrase)) {
 			t.Fatalf("missing built-in guidance: %s", phrase)
 		}
@@ -302,8 +312,8 @@ func TestSupersededActionKeepsReplacementOpenAndPreservesHistory(t *testing.T) {
 	if e != nil || done.Outcome != "completed" {
 		t.Fatal(done, e)
 	}
-	if got := relationGet(t, s, c.ID); got.Status != "done" {
-		t.Fatal("replacement completed", got)
+	if got := relationGet(t, s, c.ID); got.Status != "inbox" || got.OpenActions != 0 {
+		t.Fatal("replacement resolution changed card lifecycle", got)
 	}
 	retry, e := s.SetPostResolution(p, c.ID, old.ID, in)
 	if e != nil || retry != res {
@@ -348,6 +358,9 @@ func TestCompletedClosingReportRemainsUnread(t *testing.T) {
 		t.Fatal(e)
 	}
 	if e = s.SetPostDoneWithEvidence(p, c.ID, action.ID, true, "Verified provider merge"); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Update(owner, Update{ID: c.ID, Status: ptrComment("done")}); e != nil {
 		t.Fatal(e)
 	}
 	report, e := s.AppendEventWithMetadata(p, c.ID, "The reviewed PR is merged; verified against the provider.", false, nil, "closing-report", PostMetadata{Kind: CommentInformation})

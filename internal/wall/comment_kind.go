@@ -100,21 +100,20 @@ func normalizePostMetadata(p Principal, private bool, eventID string, meta PostM
 }
 
 // Public legacy comments remain unresolved until explicitly completed or
-// classified. They do not block manual done for existing discussions, but
-// prevent automatic completion from treating the old conversation as resolved.
+// classified. They do not block explicit card closure for existing discussions.
 func countComments(q cardQueryer, cardID string) (total, open, legacy, skipped int, e error) {
 	r, e := sqlc.New(q).CountCardComments(context.Background(), cardID)
 	return int(r.ActionCount), int(r.OpenActions), int(r.OpenLegacy), int(r.SkippedActions), e
 }
 
-// Aggregate card status uses the existing transactional workflow mutation and
-// propagation path. Only public actionable state can reopen a done card, and
-// only inbox cards without pending legacy work or a future defer date can be
-// completed automatically. Explicit blocked/scheduled routing stays intact.
-func (s *Store) applyCommentAggregate(tx *sql.Tx, p Principal, cardID string) error {
-	return s.applyCommentAggregateWithNextActor(tx, p, cardID, "")
+// Comment resolution and successful card closure are separate operations.
+// Preserve lifecycle and next actor unless an explicit route is supplied or
+// unresolved public actionable work requires reopening a successfully closed card.
+// Any actual routing/reopening uses the existing transaction and rule executor.
+func (s *Store) applyCommentRouting(tx *sql.Tx, p Principal, cardID string) error {
+	return s.applyCommentRoutingWithNextActor(tx, p, cardID, "")
 }
-func (s *Store) applyCommentAggregateWithNextActor(tx *sql.Tx, p Principal, cardID, desired string) error {
+func (s *Store) applyCommentRoutingWithNextActor(tx *sql.Tx, p Principal, cardID, desired string) error {
 	before, e := scanCard(tx.QueryRow("SELECT "+cols+" FROM cards c WHERE c.id=?", cardID))
 	if e != nil {
 		return e
@@ -125,11 +124,6 @@ func (s *Store) applyCommentAggregateWithNextActor(tx *sql.Tx, p Principal, card
 	status := ""
 	if before.Status == "done" && before.OpenActions > 0 {
 		status = "inbox"
-	} else if before.Status == "inbox" && before.ActionCount > 0 && before.OpenActions == 0 && before.OpenLegacyComments == 0 && before.SkippedActions == 0 && before.DeferUntil <= s.stamp() {
-		status = "done"
-	}
-	if status == "done" {
-		desired = NextNone
 	}
 	if status == "inbox" && desired == "" {
 		desired = NextOwner
@@ -222,7 +216,7 @@ func (s *Store) ClassifyComment(p Principal, cardID string, postID int64, expect
 		return e
 	}
 	if !private {
-		if e = s.applyCommentAggregate(tx, p, cardID); e != nil {
+		if e = s.applyCommentRouting(tx, p, cardID); e != nil {
 			return e
 		}
 	}

@@ -928,7 +928,7 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 			}
 		}
 		if meta.Kind == CommentAction {
-			if e = s.applyCommentAggregate(tx, p, id); e != nil {
+			if e = s.applyCommentRouting(tx, p, id); e != nil {
 				return c, e
 			}
 		}
@@ -1550,7 +1550,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 			return out, e
 		}
 	} else if !private && (meta.Kind == CommentAction || route != "") {
-		if e = s.applyCommentAggregateWithNextActor(tx, p, id, route); e != nil {
+		if e = s.applyCommentRoutingWithNextActor(tx, p, id, route); e != nil {
 			return out, e
 		}
 	}

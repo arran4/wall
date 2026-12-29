@@ -71,8 +71,8 @@ func TestReplyDispositionAtomicHandoffAndRetry(t *testing.T) {
 		t.Fatal(e)
 	}
 	got = get()
-	if got.Card.Status != "done" {
-		t.Fatal(got)
+	if got.Card.Status != "inbox" || got.Card.NextActor != NextAssignedAgent || got.Card.OpenActions != 0 {
+		t.Fatal("resolved action implicitly changed card status", got)
 	}
 	meta = PostMetadata{Kind: CommentInformation, ReplyDisposition: ReplyComplete, ExpectedRevision: &got.Card.Revision}
 	closing, e := s.appendBrowserReply(c.ID, "Closing confirmation", "closing", meta, nil, DefaultAttachmentLimits())

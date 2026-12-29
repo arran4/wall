@@ -207,7 +207,7 @@ func (s *Store) AppendAttachmentsWithMetadata(p Principal, id, body string, file
 		out.ResolvedDisplayAuthor = out.DisplayAuthor
 	}
 	if meta.Kind == CommentAction || route != "" {
-		if e = s.applyCommentAggregateWithNextActor(tx, p, id, route); e != nil {
+		if e = s.applyCommentRoutingWithNextActor(tx, p, id, route); e != nil {
 			return out, e
 		}
 	}
