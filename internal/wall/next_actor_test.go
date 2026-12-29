@@ -151,3 +151,29 @@ func TestOwnerCompletionReturnsPendingAgentAction(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestBatchActorHandoffUsesOuterReceipt(t *testing.T) {
+	s, _ := newStore(t)
+	p, _ := agent(t, s, "worker", "project:a")
+	create := CardBatch{Items: []CardBatchItem{{EventID: "create", Namespace: "project:a", ExternalID: "batch-route", Create: &BatchCreate{Title: "Task", Tags: []string{"project:a"}, InitialPost: "Pending", NextActor: NextAssignedAgent}}}}
+	r, e := s.ApplyCardBatch(p, create)
+	if e != nil || r.Items[0].Status != "applied" {
+		t.Fatal(r, e)
+	}
+	item := CardBatch{Items: []CardBatchItem{{EventID: "route", CardID: r.Items[0].CardID, Update: &BatchUpdate{ExpectedRevision: r.Items[0].Revision, NextActor: ptrComment(NextOwner)}}}}
+	r, e = s.ApplyCardBatch(p, item)
+	if e != nil || r.Items[0].Status != "applied" {
+		t.Fatal(r, e)
+	}
+	if c := relationGet(t, s, r.Items[0].CardID); c.NextActor != NextOwner {
+		t.Fatal(c)
+	}
+	r, e = s.ApplyCardBatch(p, item)
+	if e != nil || r.Items[0].Status != "replayed" {
+		t.Fatal(r, e)
+	}
+	var n int
+	if e = s.db.QueryRow("SELECT count(*) FROM mutation_receipts").Scan(&n); e != nil || n != 0 {
+		t.Fatal(n, e)
+	}
+}

@@ -231,7 +231,7 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 	if item.Update != nil {
 		u := item.Update
 		before := card.Revision
-		card, e = s.updateTx(tx, p, Update{ID: id, ExpectedRevision: &u.ExpectedRevision, NextActor: u.NextActor, StatusReason: u.StatusReason, Title: u.Title, Status: u.Status, Link: u.Link, Tags: u.Tags, Labels: u.Labels, DeferUntil: u.DeferUntil})
+		card, e = s.updateTx(tx, p, Update{ID: id, ExpectedRevision: &u.ExpectedRevision, NextActor: u.NextActor, StatusReason: u.StatusReason, Title: u.Title, Status: u.Status, Link: u.Link, Tags: u.Tags, Labels: u.Labels, DeferUntil: u.DeferUntil}, true)
 		if e != nil {
 			return out, e
 		}

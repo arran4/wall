@@ -795,7 +795,7 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 	return out, tx.Commit()
 }
 
-func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update) (Card, error) {
+func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool) (Card, error) {
 	c, e := getCard(tx, p, v.ID)
 	if e != nil {
 		return c, e
@@ -844,7 +844,7 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update) (Card, error) {
 		return c, ErrInvalid
 	}
 	if v.NextActor != nil {
-		if v.ExpectedRevision == nil || (!p.Owner && v.EventID == "") {
+		if v.ExpectedRevision == nil || (!p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
 			return c, ErrInvalid
 		}
 		if e = validateNextActor(tx, p, c, *v.NextActor); e != nil {
