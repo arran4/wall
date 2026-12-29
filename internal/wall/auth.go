@@ -37,6 +37,17 @@ func (s *Store) HasOwner() bool {
 	return s.db.QueryRow("SELECT COUNT(*) FROM owner").Scan(&n) == nil && n == 1
 }
 func (s *Store) Bootstrap(pass string) error {
+	return s.bootstrapAccount("", pass)
+}
+
+func (s *Store) BootstrapAccount(username, pass string) error {
+	if !validUsername.MatchString(username) {
+		return ErrInvalid
+	}
+	return s.bootstrapAccount(username, pass)
+}
+
+func (s *Store) bootstrapAccount(username, pass string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.HasOwner() || len(pass) < 12 || len(pass) > 256 {
@@ -46,14 +57,19 @@ func (s *Store) Bootstrap(pass string) error {
 	if e != nil {
 		return e
 	}
-	_, e = s.db.Exec("INSERT INTO owner VALUES(1,?)", h)
+	_, e = s.db.Exec("INSERT INTO owner(id,password,username) VALUES(1,?,?)", h, username)
 	return e
 }
 func (s *Store) Login(pass string) (string, Session, error) {
+	return s.LoginAccount("", pass)
+}
+
+func (s *Store) LoginAccount(username, pass string) (string, Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var h []byte
-	if s.db.QueryRow("SELECT password FROM owner WHERE id=1").Scan(&h) != nil || !verifyPassword(h, pass) {
+	var name string
+	if s.db.QueryRow("SELECT username,password FROM owner WHERE id=1").Scan(&name, &h) != nil || !verifyPassword(h, pass) || name != username {
 		return "", Session{}, ErrInvalid
 	}
 	tok, e := randomID(32)

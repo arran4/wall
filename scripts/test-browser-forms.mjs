@@ -85,13 +85,13 @@ try {
   await send('Page.enable');
   await send('Page.navigate',{url:base+'/login'});
   const password='synthetic-browser-password-123';
-  await submit('/bootstrap',{token:'synthetic-ci-only-bootstrap-token',password});
+  await submit('/bootstrap',{token:'synthetic-ci-only-bootstrap-token',username:'initial-fixture',password,confirm:password});
   await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))", 'native bootstrap rejected');
   console.log('Native bootstrap passed');
   await submit('/logout',{});
   await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))", 'native logout rejected');
   await delay(1100); // existing auth attempt rate limit
-  await submit('/login',{password});
+  await submit('/login',{username:'initial-fixture',password});
   await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))", 'native login rejected');
   console.log('Native logout and login passed');
   await evaluate("document.querySelector('form[action=\"/cards\"]').closest('details').open=true");
@@ -177,7 +177,7 @@ try {
   await send('Page.navigate',{url:base+'/oauth/authorize?'+authParams});
   await waitDOM("Boolean(document.querySelector('form[action=\"/login\"] input[name=\"oauth\"]'))",'OAuth login continuation missing');
   await delay(1100);
-  await submit('/login',{password});
+  await submit('/login',{username:'initial-fixture',password});
   await waitDOM("Boolean(document.querySelector('form[action=\"/oauth/consent\"]'))", 'OAuth consent missing');
   await evaluate(`(() => {const form=document.querySelector('form[action="/oauth/consent"]');form.querySelector('input[name="tag"][value="pilot:browser"]').checked=true;form.querySelector('input[name="write"]').checked=true;form.requestSubmit(form.querySelector('button[value="allow"]'));return true;})()`).catch(error=>{if(!String(error).includes('context')&&!String(error).includes('target'))throw error;});
   await waitFor(()=>callbackURL?.searchParams.get('code'),'native OAuth callback missing');
@@ -194,6 +194,18 @@ try {
   await waitDOM("Boolean(document.querySelector('[data-wall-error]')) && document.body.textContent.includes('404')", 'native error page missing');
   assert.equal(await evaluate("document.querySelector('footer').textContent"),footer);
   console.log('Native error page and runtime footer passed');
+  await send('Page.navigate',{url:base+'/account'});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/account\"]'))",'Account form missing');
+  const newPassword='synthetic-browser-replacement-password';
+  await delay(1100);
+  await submit('/account',{current:password,username:'fixture',password:newPassword,confirm:newPassword});
+  await waitDOM("location.pathname==='/account' && document.body.textContent.includes('Sign-in username: fixture')",'Credential enrollment failed');
+  await submit('/logout',{});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/login\"] input[name=\"username\"]'))",'Named login missing');
+  await delay(1100);
+  await submit('/login',{username:'fixture',password:newPassword});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))",'Named login failed');
+  console.log('Native credential enrollment and named login passed');
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     await Promise.race([send('Browser.close').catch(() => {}), delay(1500)]);
