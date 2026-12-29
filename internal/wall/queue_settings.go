@@ -1,6 +1,7 @@
 package wall
 
 import (
+	"context"
 	"database/sql"
 	_ "embed"
 	"encoding/json"
@@ -10,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/arran4/wall/internal/db/sqlc"
 )
 
 //go:embed schema-queue-settings.sql
@@ -111,8 +114,7 @@ func (s *Store) queueShortcuts(p Principal) ([]QueueShortcut, error) {
 	if !p.Owner {
 		return nil, ErrScope
 	}
-	var raw string
-	err := s.db.QueryRow("SELECT shortcuts FROM queue_settings WHERE principal=?", p.ID).Scan(&raw)
+	raw, err := s.queries.GetQueueShortcuts(context.Background(), p.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return defaultQueueShortcuts(), nil
 	}
@@ -137,8 +139,7 @@ func (s *Store) saveQueueShortcuts(p Principal, shortcuts []QueueShortcut) error
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec("INSERT INTO queue_settings(principal,shortcuts) VALUES(?,?) ON CONFLICT(principal) DO UPDATE SET shortcuts=excluded.shortcuts", p.ID, string(raw))
-	return err
+	return s.queries.SaveQueueShortcuts(context.Background(), sqlc.SaveQueueShortcutsParams{Principal: p.ID, Shortcuts: string(raw)})
 }
 
 func queueSearchURL(search string) string {
