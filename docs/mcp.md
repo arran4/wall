@@ -117,3 +117,10 @@ Access tokens expire after one hour. Public-client refresh tokens rotate on ever
 ## Query filters
 
 `wall_list_cards` supports `tag_query` and `label_query` independently, alongside the existing exact `tag` and `label` filters. Use `NOT` (highest precedence), `AND`, `OR`, and parentheses, e.g. `project:alpha AND NOT archived`, or `(review OR ready) AND NOT blocked`. Quote literal names that are operator words, e.g. `"AND"`. All terms match exact, case-sensitive tag or workflow-label names. Empty expressions do not filter. The browser queue exposes both expression fields and keeps them in the URL for pagination. Access scope is always enforced first; a label or negated expression never expands grants.
+
+
+### Formatting discussion comments
+
+Comments accept Markdown, including paragraphs, lists, links, tables, inline code, quotes and fenced code blocks. Code fences (including the `copy` fence language) provide copy and wrap controls. Use Markdown rather than raw HTML.
+
+For an image uploaded in the same `wall_append_post` call with filename `example.png`, embed it at the relevant position with `![Example](attachment:example.png)`. For a browser-uploaded attachment, use `[Download report](attachment:report.pdf)`. Percent-encode spaces or other URL characters in filenames (e.g. `attachment:my%20report.pdf`). References by name must match a unique attachment on that comment. You can also use the returned exact local attachment URL for that comment. Unreferenced files still appear after the comment. Images from other comments or external websites will not embed; link to external pages instead. SVG, HTML and non-raster files are downloads, not inline images.
