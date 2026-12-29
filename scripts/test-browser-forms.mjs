@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
 import {testLocalCommentPills} from './test-local-comment-pills-browser.mjs';
+import {testStatusPopout} from './test-status-popout-browser.mjs';
 import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 
@@ -206,15 +207,16 @@ try {
   await testTimedBrowser({base,path,send,evaluate,waitDOM,submit});
   await testClosedCardBrowser({base,path,send,evaluate,waitDOM,submit});
   await testLocalCommentPills({base,path,send,evaluate,waitDOM,submit});
+  await testStatusPopout({base,path,send,evaluate,waitDOM,submit});
   await testCardReferenceBrowser({path,evaluate,waitDOM,submit});
   await testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit});
   await evaluate("document.querySelector('.card-pills .state-pill').click()");
-  await waitDOM("document.querySelector('.wall-editor-dialog:modal')", 'status editor not modal');
+  await waitDOM("document.querySelector('[data-status-editor][open] select[name=status]')&&!document.querySelector('.wall-editor-dialog:modal')", 'status editor not local');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await waitDOM("!document.querySelector('.wall-editor-dialog') && document.activeElement.matches('.state-pill')", 'Escape did not restore status pill focus');
-  await evaluate("document.querySelector('.card-pills .state-pill').click();document.querySelector('.status-options button[value=blocked]').click()");
+  await waitDOM("!document.querySelector('[data-status-editor][open]') && document.activeElement.matches('.state-pill')", 'Escape did not restore status pill focus');
+  await evaluate("document.querySelector('.card-pills .state-pill').click();(()=>{const f=document.querySelector('[data-status-editor][open] form');f.elements.status.value='blocked';f.elements.status.dispatchEvent(new Event('change',{bubbles:true}));f.requestSubmit()})()");
   await waitDOM("document.querySelector('.state-pill').classList.contains('blocked') && document.querySelector('h1').textContent==='Synthetic browser discussion'",'contextual status change failed');
-  await evaluate("document.querySelector('.card-pills .state-pill').parentElement.open=true;document.querySelector('.status-options button[value=inbox]').click()");
+  await evaluate("document.querySelector('.card-pills .state-pill').parentElement.open=true;(()=>{const f=document.querySelector('[data-status-editor][open] form');f.elements.status.value='inbox';f.elements.status.dispatchEvent(new Event('change',{bubbles:true}));f.requestSubmit()})()");
   await waitDOM("document.querySelector('.state-pill').classList.contains('inbox')",'contextual status restore failed');
   await evaluate("document.querySelector('.card-pills form[action$=\"/read\"]').closest('details').open=true;document.querySelector('.card-pills form[action$=\"/read\"] button').click()");
   await waitDOM("document.querySelector('.card-pills .unread-pill')",'contextual mark unread failed');
@@ -789,7 +791,7 @@ try {
   await waitDOM("new URL(location.href).searchParams.get('origin')===document.querySelector('main[data-wall]').dataset.origin",'origin opening timestamp was not captured');
   const captured=await evaluate("new URL(location.href).searchParams.get('origin')");
   assert.ok(captured,'explicit origin not in URL');
-  await evaluate("document.querySelector('.card-pills .state-pill').click();document.querySelector('.status-options button[value=inbox]').click()");
+  await evaluate("document.querySelector('.card-pills .state-pill').click();(()=>{const f=document.querySelector('[data-status-editor][open] form');f.elements.status.value='inbox';f.elements.status.dispatchEvent(new Event('change',{bubbles:true}));f.requestSubmit()})()");
   await waitDOM("document.querySelector('.state-pill').classList.contains('inbox')",'origin fixture movement failed');
   assert.equal(await evaluate("new URL(location.href).searchParams.get('origin')"),captured,'status mutation lost stable origin');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");

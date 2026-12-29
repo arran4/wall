@@ -19,11 +19,12 @@ export async function testSkippedBrowser({base,send,evaluate,waitDOM,submit}) {
   async function setStatus(status, reason='') {
     await waitDOM("document.readyState==='complete' && window.wallFragments?.some(f=>f.path===location.pathname+location.search) && Boolean(document.querySelector('[data-wall-frame=status] summary'))",'status controls not ready');
     await evaluate("document.querySelector('[data-wall-frame=status] summary').click()");
-    await waitDOM("document.querySelector('.wall-editor-dialog:modal form[action$=\"/update\"]')",'status editor did not open');
+    await waitDOM("document.querySelector('[data-status-editor][open] form[data-status-form]')",'status editor did not open');
     await evaluate(`(() => {
-      const f=document.querySelector('.wall-editor-dialog form[action$="/update"]');
+      const f=document.querySelector('[data-status-editor][open] form[data-status-form]');
+      f.elements.status.value=${JSON.stringify(status)};f.elements.status.dispatchEvent(new Event('change',{bubbles:true}));
       f.elements.status_reason.value=${JSON.stringify(reason)};
-      f.querySelector('button[name=status][value='+${JSON.stringify(status)}+']').click();
+      f.requestSubmit();
       return true;
     })()`).catch(error=>{if(!/context|target/.test(String(error)))throw error;});
     await waitDOM("document.querySelector('.state-pill')?.classList.contains("+JSON.stringify(status)+")",'wrong waiver status '+status);

@@ -143,9 +143,34 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   reason.hidden=!required;reason.querySelector("input").disabled=!required;reason.querySelector("input").required=required;
  }
  function captureReasons(root=document){for(const form of root.querySelectorAll('form[action="/cards"]'))captureReason(form)}
+ function statusReason(form){
+  const status=form.elements.status.value,reason=form.elements.status_reason;
+  const needed=["abandoned","failed","skipped"].includes(status)||(status==="done"&&form.dataset.closeReasonRequired==="true");
+  form.querySelector("[data-status-reason]").hidden=!needed;
+  reason.disabled=!needed;reason.required=needed;
+  form.querySelector("[data-status-change]").disabled=!status||status===form.dataset.currentStatus;
+ }
+ function statusForms(root=document){for(const form of root.querySelectorAll("[data-status-form]"))statusReason(form)}
+ function clearStatusError(form){
+  const alert=form.querySelector("[data-status-error]");alert.textContent="";alert.hidden=true;
+  form.elements.status.removeAttribute("aria-invalid");form.elements.status_reason.removeAttribute("aria-invalid");
+ }
+ function statusError(form,message,field=form.elements.status){
+  const alert=form.querySelector("[data-status-error]");alert.textContent=message;alert.hidden=false;
+  field.setAttribute("aria-invalid","true");field.focus({preventScroll:true});
+ }
+ document.addEventListener("change",e=>{
+  const form=e.target.closest("[data-status-form]");
+  if(form){clearStatusError(form);statusReason(form)}
+ });
+ document.addEventListener("invalid",e=>{
+  const form=e.target.closest("[data-status-form]");
+  if(form&&e.target.name==="status_reason")statusError(form,"Enter a reason for this status change.",e.target);
+ },true);
+
  document.addEventListener("change",e=>{if(e.target.name==="status")captureReason(e.target.form)});
  document.addEventListener("reset",e=>queueMicrotask(()=>captureReason(e.target)));
- captureReasons();
+ captureReasons();statusForms();
  function captureError(message){
   if(!globalCapture){note(message);return}
   const alert=globalCapture.dialog.querySelector("[data-capture-error]");alert.textContent=message;alert.hidden=false;
@@ -215,12 +240,12 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}
    dirty=false;dirtyForms.clear();
   }
-  document.title=next.dataset.title+" · Wall";refreshComposeLink();captureReasons(main());pending=null;note("");return true;
+  document.title=next.dataset.title+" · Wall";refreshComposeLink();captureReasons(main());statusForms(main());pending=null;note("");return true;
  }
  function offer(event){
   pending=event;note("New activity. ");
   const button=document.createElement("button");button.type="button";button.textContent="Apply update";
-  button.addEventListener("click",()=>{if(uploading()){note("Wait for the attachment upload to finish.");return}if(editor||globalCapture||parentPreview||main()?.querySelector("[data-local-comment-menu][open]")){note("Close the editor before applying updates.");return}if(dirty&&!confirm("Discard unsaved edit?"))return;if(pending&&pending.generation===generation&&pending.path===route())replace(pending.html,!dirty)});
+  button.addEventListener("click",()=>{if(uploading()){note("Wait for the attachment upload to finish.");return}if(editor||globalCapture||parentPreview||main()?.querySelector("[data-local-menu][open]")){note("Close the editor before applying updates.");return}if(dirty&&!confirm("Discard unsaved edit?"))return;if(pending&&pending.generation===generation&&pending.path===route())replace(pending.html,!dirty)});
   status().append(button);
  }
  async function responseError(r){const doc=new DOMParser().parseFromString(await r.text(),"text/html");return doc.querySelector("[data-wall-error]")?.textContent.trim()||"Request failed ("+r.status+")"}
@@ -379,38 +404,47 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    }catch(e){if(globalCapture?.form===f)captureError(e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}
    return;
   }
-  e.preventDefault();if(f.dataset.replySubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header,.queue-label-editor,form[data-close-next]")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
+  e.preventDefault();if(f.dataset.replySubmitting==="true"||f.dataset.statusSubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;
+  const statusForm=f.matches("[data-status-form]"),keepReply=Boolean(statusForm&&[...dirtyForms].some(other=>other.matches("form[data-reply]")));
+  if((statusForm||f.closest(".card-header,.queue-label-editor,form[data-close-next]"))&&[...dirtyForms].some(other=>other!==f&&!(statusForm&&other.matches("form[data-reply]")))&&!confirm("Discard other unsaved edits?"))return;
+  if(statusForm){clearStatusError(f);f.dataset.statusSubmitting="true";dirtyForms.add(f)}dirty=true;
   try{const reply=f.matches("[data-reply]");if(reply){f.dataset.replySubmitting="true";dirtyForms.add(f)}
     const r=await fetch(f.getAttribute("action"),{method:"POST",body:new FormData(f,e.submitter),credentials:"same-origin",headers:reply?{"X-Wall-Reply":"1"}:{}});
     if(!r.ok)throw Error(await responseError(r));
+    if(statusForm&&(!r.redirected||new URL(r.url).pathname==="/login"))throw Error("Status not confirmed. Sign in or reload before retrying.");
     let dest=r.url;
     if(reply){
       if(r.url&&new URL(r.url).pathname==="/login")throw Error("Session expired. Your draft is retained; sign in separately before retrying.");
       if(r.status!==204||!r.headers.get("X-Wall-Reply-Location")||!r.headers.get("X-Wall-Reply-Post"))throw Error("No save receipt received. Draft retained. Check the card or retry the same submission.");
       dest=new URL(r.headers.get("X-Wall-Reply-Location"),location.href).href;
     }
-    const frame=f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);dirty=false;dirtyForms.clear();navigate(dest,dest!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[])}catch(e){if(globalCapture?.form===f)captureError(e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}finally{delete f.dataset.replySubmitting}
+    const frame=f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);
+    if(statusForm)f.closest("[data-status-editor]").open=false;
+    if(keepReply){for(const other of dirtyForms)if(!other.matches("form[data-reply]"))dirtyForms.delete(other);dirty=dirtyForms.size>0}else{dirty=false;dirtyForms.clear()}
+    await navigate(dest,dest!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[],keepReply?["reply"]:[]);
+    if(statusForm)main()?.querySelector("[data-status-editor] > summary")?.focus({preventScroll:true});
+   }catch(e){if(globalCapture?.form===f)captureError(e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else if(statusForm)statusError(f,e.message);else note(e.message)}finally{delete f.dataset.replySubmitting;delete f.dataset.statusSubmitting}
  });
  function closeCardMenu(menu){
-  if(!menu||menu.querySelector("[data-comment-submitting=true]"))return;
+  if(!menu||menu.querySelector("[data-comment-submitting=true],[data-status-submitting=true]"))return;
   if(editor?.details===menu){closeEditor();return}
-  for(const f of menu.querySelectorAll("form")){f.reset();dirtyForms.delete(f)}
+  for(const f of menu.querySelectorAll("form")){f.reset();dirtyForms.delete(f);if(f.matches("[data-status-form]")){clearStatusError(f);statusReason(f)}}
   for(const alert of menu.querySelectorAll("[data-comment-error]")){alert.hidden=true;alert.textContent=""}
   dirty=dirtyForms.size>0;menu.open=false;menu.querySelector("summary").focus();
  }
  document.addEventListener("click",e=>{const button=e.target.closest("[data-close-card-menu]");if(button){e.preventDefault();closeCardMenu(button.closest("details.card-menu"))}});
  document.addEventListener("keydown",e=>{
-  const summary=e.target.closest("[data-local-comment-menu] > summary");
+  const summary=e.target.closest("[data-local-menu] > summary");
   if(!summary||!["Enter"," "].includes(e.key)||e.repeat)return;
   e.preventDefault();summary.click();
  });
  document.addEventListener("toggle",e=>{
   const menu=e.target;
-  if(menu.matches?.("[data-local-comment-menu]")&&menu.open&&!menu.contains(document.activeElement))menu.querySelector(":scope > summary")?.focus();
+  if(menu.matches?.("[data-local-menu]")&&menu.open&&!menu.contains(document.activeElement))menu.querySelector(":scope > summary")?.focus();
  },true);
  document.addEventListener("click",e=>{
-  for(const menu of main()?.querySelectorAll("[data-local-comment-menu][open]")||[]){
-   if(menu.contains(e.target)||menu.querySelector("[data-comment-submitting=true]"))continue;
+  for(const menu of main()?.querySelectorAll("[data-local-menu][open]")||[]){
+   if(menu.contains(e.target)||menu.querySelector("[data-comment-submitting=true],[data-status-submitting=true]"))continue;
    menu.open=false;
   }
  });
@@ -438,7 +472,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(event.type!=="fragment"||typeof event.html!=="string")return;
    const next=new DOMParser().parseFromString(event.html,"text/html").querySelector("main[data-wall]");
    if(sameServerFragment(main(),next)){if(pending){pending=null;note("")}return;}
-   if(dirty||forkOpen()||editor||globalCapture||parentPreview||main()?.querySelector("[data-local-comment-menu][open]"))offer(event);else replace(event.html,true);
+   if(dirty||forkOpen()||editor||globalCapture||parentPreview||main()?.querySelector("[data-local-menu][open]"))offer(event);else replace(event.html,true);
   };
   ws.onclose=()=>{clearInterval(beat);clearTimeout(reconnect);reconnect=setTimeout(connect,5000)};
  }

@@ -55,3 +55,6 @@ input[type=checkbox][name=post_done]{width:auto}
 
 /* Compact metadata changes stay anchored; larger editors use dialogs. */
 .local-comment-menu>summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px;cursor:pointer;list-style:none}.local-comment-menu>summary::-webkit-details-marker{display:none}.local-comment-menu>summary .pill{cursor:pointer}.local-comment-menu .card-popover{left:0;right:auto;top:100%}.local-comment-menu form{display:grid;gap:5px;margin:0}.local-comment-menu form>button{margin:0;text-align:left}.local-comment-menu [data-comment-error]{margin:0}.local-comment-menu [data-comment-error][hidden]{display:none}@media(max-width:740px){.local-comment-menu .card-popover{position:static;width:100%;min-width:0}}
+
+/* Local status editor keeps one deliberate submit action and inline validation. */
+[data-status-form]{gap:8px}[data-status-form] select{width:100%}[data-status-form] [data-status-reason][hidden],[data-status-form] [data-status-error][hidden]{display:none!important}[data-status-form] [data-status-error]{color:#922c28;background:#fff0ee;border:1px solid #d8a19a;border-radius:4px;padding:6px;margin:0}[data-status-form] [aria-invalid=true]{outline:2px solid #b94640;outline-offset:1px}.status-change-actions{display:flex;gap:6px;flex-wrap:wrap}.status-change-actions button{margin:0}
