@@ -104,7 +104,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   const trigger=forkTrigger;forkTrigger=null;
   if(trigger?.isConnected)trigger.focus();
  },true);
- document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav]");if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(dirty&&!confirm("Discard unsaved edit?"))return;const menu=a.closest("details.account-menu");if(menu)menu.open=false;dirty=false;dirtyForms.clear();navigate(a.href,true,true)});
+ document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav]");if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(dirty&&!confirm("Discard unsaved edit?"))return;const menu=a.closest("details.account-menu");if(menu)menu.open=false;if(editor)closeEditor();dirty=false;dirtyForms.clear();navigate(a.href,true,true)});
  document.addEventListener("submit",async e=>{
   const f=e.target;
   if(f.matches("#fork-dialog form[data-fork-form]")){
@@ -136,7 +136,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    return;
   }
   e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header,.queue-label-editor")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
-  try{const r=await fetch(f.action,{method:"POST",body:new FormData(f,e.submitter),credentials:"same-origin"});if(!r.ok)throw Error(await responseError(r));const frame=f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);dirty=false;dirtyForms.clear();navigate(r.url,r.url!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[])}catch(e){note(e.message)}
+  try{const r=await fetch(f.getAttribute("action"),{method:"POST",body:new FormData(f,e.submitter),credentials:"same-origin"});if(!r.ok)throw Error(await responseError(r));const frame=f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);dirty=false;dirtyForms.clear();navigate(r.url,r.url!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[])}catch(e){note(e.message)}
  });
  function closeCardMenu(menu){
   if(editor?.details===menu){closeEditor();return}

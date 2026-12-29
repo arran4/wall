@@ -155,6 +155,20 @@ try {
     dialog.querySelector('.chip-entry button').click();dialog.querySelector('form').requestSubmit();return true;
   })()`);
   await waitDOM("location.pathname==='/' && !document.querySelector('.wall-editor-dialog') && Array.from(document.querySelectorAll('.workflow-pill')).some(e=>e.textContent==='outcome:passed') && !Array.from(document.querySelectorAll('.workflow-pill')).some(e=>e.textContent==='needs-triage')",'queue label edits did not persist');
+  await evaluate("Array.from(document.querySelectorAll('.queue-pills summary')).find(e=>e.textContent==='outcome:passed').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal input[name=value]')",'individual pill editor not modal');
+  await evaluate("document.querySelector('.wall-editor-dialog input[name=value]').value='outcome:verified';document.querySelector('.wall-editor-dialog button[value=change]').click()");
+  await waitDOM("location.pathname==='/' && !document.querySelector('.wall-editor-dialog') && Array.from(document.querySelectorAll('.queue-pills summary')).some(e=>e.textContent==='outcome:verified')",'individual label change did not persist');
+  await evaluate("Array.from(document.querySelectorAll('.queue-pills summary')).find(e=>e.textContent==='outcome:verified').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal')",'individual label reopen failed');
+  await evaluate("document.querySelector('.wall-editor-dialog button[value=remove]').click()");
+  await waitDOM("location.pathname==='/' && !document.querySelector('.wall-editor-dialog') && !Array.from(document.querySelectorAll('.queue-pills summary')).some(e=>e.textContent==='outcome:verified')",'individual label removal failed');
+  await evaluate("Array.from(document.querySelectorAll('.queue-pills summary')).find(e=>e.textContent==='project:retained').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal a[data-nav]')",'pill filter actions missing');
+  await evaluate("document.querySelector('.wall-editor-dialog a[data-nav]').click()");
+  await waitDOM("location.pathname==='/' && !document.querySelector('.wall-editor-dialog') && document.querySelector('input[name=q]').value.includes('project:retained')",'pill filter failed to close modal and navigate');
+  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(e=>e.textContent==='Inbox').click()");
+  await waitDOM("document.querySelector('.queue-nav [aria-current=page]').textContent==='Inbox'",'could not return from pill filter');
   console.log('Native capture chips and initial attachment passed');
   await evaluate("document.querySelector('form[action=\"/cards\"]').closest('details').open=true");
   await submit('/cards',{title:'Synthetic browser discussion',tags:'pilot:browser',body:'```copy\necho synthetic\n```'});
@@ -177,10 +191,7 @@ try {
   await evaluate("document.querySelector('.card-pills form[action$=\"/read\"]').closest('details').open=true;document.querySelector('.card-pills form[action$=\"/read\"] button').click()");
   await waitDOM("document.querySelector('.card-pills .unread-pill')",'explicit unread was cleared on the same page');
 
-  await evaluate("document.querySelector('.card-pills .unread-pill').parentElement.open=true;document.querySelector('.card-pills form[action$=\"/read\"] button').click()");
-  await waitDOM("!document.querySelector('.card-pills .unread-pill')",'contextual mark read failed');
-  await evaluate("document.querySelector('.card-pills form[action$=\"/read\"]').closest('details').open=true;document.querySelector('.card-pills form[action$=\"/read\"] button').click()");
-  await waitDOM("document.querySelector('.card-pills .unread-pill')",'could not mark New for queue dismiss test');
+  assert.equal(await evaluate("Boolean(document.querySelector('.card-pills form[action$=\"/read\"]'))"),false,'opening is the only automatic read in discussion; no redundant Mark read form');
   await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
   await waitDOM("document.querySelector('.queue-pills .unread-pill')",'New menu missing');
   const menuQueries=await evaluate(`Array.from(document.querySelector('.queue-pills .unread-pill').parentElement.querySelectorAll('a')).map(a=>new URL(a.href).searchParams.get('q'))`);
@@ -319,6 +330,8 @@ try {
   assert.ok(delayedPostBlockRequests>0,'the post-block module was not actually delayed');
   assert.equal(await evaluate('window.wallControlsAtSocket'),true,'Wall connected before post controls were installed');
   await send('Fetch.disable');
+  await evaluate("document.querySelector('.card-tabs a[href$=\"?tab=relationships\"]').click()");
+  await waitDOM("document.querySelector('[data-wall-frame=relationships]') && document.body.textContent.includes('Synthetic fallback fork') && !document.querySelector('#reply')",'relationships tab did not show visible fork without discussion clutter');
 
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
   await waitDOM("document.querySelector('#reply')",'return to parent discussion failed');
@@ -472,8 +485,8 @@ try {
   await waitDOM("location.pathname==='/settings/queue' && document.querySelector('form.queue-shortcuts')",'dedicated queue settings missing');
   await evaluate(`(() => {
     const form=document.querySelector('form.queue-shortcuts');
-    form.elements.namedItem('8-name').value='Browser pilot filter';
-    form.elements.namedItem('8-search').value='=Tag(pilot:browser)';
+    form.elements.namedItem('9-name').value='Browser pilot filter';
+    form.elements.namedItem('9-search').value='=Tag(pilot:browser)';
     form.querySelector('button[value=save]').click();
   })()`).catch(error => { if (!String(error).includes('context') && !String(error).includes('target')) throw error; });
   await waitDOM("document.querySelector('legend') && document.body.textContent.includes('Browser pilot filter')",'settings save failed');
@@ -562,6 +575,31 @@ try {
   await submit('/login',{username:'fixture',password:newPassword});
   await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))",'Named login failed');
   console.log('Native credential enrollment and named login passed');
+  await send('Page.navigate',{url:base+'/invitations'});
+  await submit('/invitations',{});
+  await waitDOM("Boolean(document.querySelector('input[aria-label=\"Invitation link\"]'))",'invitation link not shown');
+  const inviteLink=await evaluate("document.querySelector('input[aria-label=\"Invitation link\"]').value");
+  assert.ok(/^#[a-f0-9]{64}$/.test(new URL(inviteLink).hash));
+  await submit('/logout',{});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))",'owner logout before invite failed');
+  await send('Page.navigate',{url:inviteLink});
+  await waitDOM("document.querySelector('#invite-token')?.value.length===64 && location.hash===''",'fragment token not loaded/removed');
+  await delay(1100);
+  const invitedPassword='synthetic-invited-password-123';
+  await submit('/invite',{username:'independent-browser-user',password:invitedPassword,confirm:invitedPassword});
+  await waitDOM("location.pathname==='/' && document.body.textContent.includes('independent-browser-user') && document.body.textContent.includes('No cards in this view.')",'invited account not independent');
+  await send('Page.navigate',{url:base+path});
+  await waitDOM("Boolean(document.querySelector('[data-wall-error]')) && document.body.textContent.includes('404')",'foreign card did not return not found');
+  await send('Page.navigate',{url:base+'/agents'});
+  await waitDOM("document.body.textContent.includes('MCP endpoint:')",'tenant agents page missing');
+  assert.match(await evaluate("document.querySelector('main code').textContent"),/\/t\/[a-f0-9]{32}\/mcp$/);
+  await submit('/logout',{});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))",'invited logout failed');
+  await delay(1100);
+  await submit('/login',{username:'independent-browser-user',password:invitedPassword});
+  await waitDOM("location.pathname==='/' && document.body.textContent.includes('independent-browser-user')",'independent login failed');
+  console.log('Native invitation, independent account and foreign card denial passed');
+
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     await Promise.race([send('Browser.close').catch(() => {}), delay(1500)]);

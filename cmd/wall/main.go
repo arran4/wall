@@ -96,10 +96,11 @@ func run(args []string) error {
 			tok = strings.TrimSpace(string(b))
 		}
 	}
-	app, e := wall.NewApp(store, wall.Config{BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version, RememberDuration: *remember, Attachments: wall.AttachmentLimits{MaxFileBytes: *fileBytes, MaxTotalBytes: *totalBytes, MaxFiles: *maxFiles, Timeout: *timeout}})
+	app, e := wall.NewInstallation(store, wall.Config{BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version, RememberDuration: *remember, Attachments: wall.AttachmentLimits{MaxFileBytes: *fileBytes, MaxTotalBytes: *totalBytes, MaxFiles: *maxFiles, Timeout: *timeout}}, *data)
 	if e != nil {
 		return e
 	}
+	defer app.Close()
 	srv := &http.Server{Addr: *listen, Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	pruneDone := make(chan struct{})
@@ -112,7 +113,7 @@ func run(args []string) error {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				if e := store.PruneExpiredUploads(); e != nil {
+				if e := app.PruneExpiredUploads(); e != nil {
 					slog.Warn("Expired upload cleanup failed")
 				}
 			}

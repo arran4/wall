@@ -1,5 +1,5 @@
 <section class="panel auth">
-<h1>Account</h1>
+<h1>Account</h1>{{if .CanInvite}}<p><a href="/invitations">Invite users</a></p>{{end}}
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
 {{if .AccountName}}<p>Sign-in username: <strong>{{.AccountName}}</strong>. Change your credentials below.</p>{{else}}<p>Choose a username and a new password. Once saved, the existing password-only login stops working.</p>{{end}}
 <p>Saving signs out all other browser sessions. Agent grants are unchanged. Save your new credentials in your password manager first.</p>

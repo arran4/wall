@@ -46,6 +46,8 @@ type RelationView struct {
 	Relation
 	SourceTitle   string          `json:"source_title"`
 	CreatorName   string          `json:"creator_name,omitempty"`
+	SourceStatus  string          `json:"source_status"`
+	TargetStatus  string          `json:"target_status"`
 	TargetTitle   string          `json:"target_title"`
 	SourceMatches bool            `json:"source_matches"`
 	TargetMatches bool            `json:"target_matches"`
@@ -393,7 +395,7 @@ func (s *Store) ListRelations(p Principal, cardID string) (RelationList, error) 
 		if !p.Owner && !r.Enabled {
 			continue
 		}
-		v := RelationView{Relation: r, SourceTitle: source.Title, TargetTitle: target.Title, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target), RuleText: formatRuleDSL(r.Condition, r.TargetCondition, r.Action)}
+		v := RelationView{Relation: r, SourceTitle: source.Title, TargetTitle: target.Title, SourceStatus: source.Status, TargetStatus: target.Status, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target), RuleText: formatRuleDSL(r.Condition, r.TargetCondition, r.Action)}
 		if !p.Owner && r.CreatorID != p.ID {
 			v.ID = 0
 			v.CreatorID = ""
