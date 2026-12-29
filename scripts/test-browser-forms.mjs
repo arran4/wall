@@ -273,7 +273,9 @@ try {
   assert.deepEqual(pagedPosts.slice(0,-1),priorPosts.slice(1),'paged reply reset the current cursor');
   assert.equal(await evaluate("new URL(location.href).searchParams.get('after')"),String(firstHistoryPost));
   await submit(path+'/posts/'+lastHistoryPost+'/kind',{kind:'information'});
-  await waitDOM('document.querySelector("#post-'+lastHistoryPost+' select[name=kind]")?.value==="information"','classification did not apply');
+  // submit() changes the select immediately; wait for the server-rendered
+  // selection and revision guard in a complete document, not the old input.
+  await waitDOM('document.readyState==="complete" && document.querySelector("#post-'+lastHistoryPost+' select[name=kind] option[selected]")?.value==="information" && document.querySelector("#post-'+lastHistoryPost+' input[name=expected_kind]")?.value==="information"','classification did not apply');
   assert.deepEqual(await visiblePosts(),pagedPosts,'classifying a comment truncated earlier history');
   // Keep deliberate per-post links working, then reload the full discussion.
   await send('Page.navigate',{url:base+path+'?after='+(lastHistoryPost-1)+'#post-'+lastHistoryPost});
