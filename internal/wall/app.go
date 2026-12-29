@@ -169,7 +169,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
 		if t == 0 {
 			return ""
 		}
@@ -243,6 +243,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
 	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
+	m.HandleFunc("POST /cards/{id}/pill", a.action(a.editPill))
 	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
@@ -563,7 +564,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	if tab == "" {
 		tab = "discussion"
 	}
-	if tab != "discussion" && tab != "links" && tab != "rules" && tab != "external" {
+	if tab != "discussion" && tab != "links" && tab != "rules" && tab != "external" && tab != "relationships" {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
@@ -719,7 +720,7 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed("")
-	http.Redirect(w, r, c.URL, 303)
+	http.Redirect(w, r, cardActionDestination(r, c.ID), 303)
 }
 func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
@@ -777,7 +778,7 @@ func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed(id)
-	http.Redirect(w, r, "/cards/"+id, 303)
+	http.Redirect(w, r, cardActionDestination(r, id), 303)
 }
 func (a *App) done(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")

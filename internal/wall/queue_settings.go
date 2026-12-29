@@ -35,7 +35,7 @@ type queueButton struct {
 	Current   bool
 }
 
-var queueViews = []string{"inbox", "unread", "blocked", "scheduled", "deferred", "done", "all", "triage"}
+var queueViews = []string{"inbox", "unread", "blocked", "scheduled", "deferred", "done", "all", "triage", "completed-unread"}
 
 // Legacy views are translated into the same editable formula as every saved
 // button. The store receives Status=all; authorization remains independent.
@@ -51,6 +51,12 @@ func queueViewSearch(view, search string) (string, error) {
 		return addCardSearchTerm(q, "deferred", "", true)
 	case "unread":
 		return addCardSearchTerm(search, "new", "", false)
+	case "completed-unread":
+		q, e := addCardSearchTerm(search, "status", "done", false)
+		if e != nil {
+			return "", e
+		}
+		return addCardSearchTerm(q, "new", "", false)
 	case "deferred":
 		return addCardSearchTerm(search, "deferred", "", false)
 	case "triage":
@@ -77,6 +83,8 @@ func defaultQueueShortcuts() []QueueShortcut {
 		name := strings.ToUpper(view[:1]) + view[1:]
 		if view == "unread" {
 			name = "New"
+		} else if view == "completed-unread" {
+			name = "Completed unread"
 		}
 		q, _ := queueViewSearch(view, "")
 		shortcuts = append(shortcuts, QueueShortcut{Name: name, View: "all", Search: q})

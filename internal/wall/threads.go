@@ -78,6 +78,7 @@ type Fork struct {
 type ForkLink struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
+	Status string `json:"status"`
 	URL    string `json:"url"`
 	PostID int64  `json:"post_id,omitempty"`
 }
@@ -209,7 +210,7 @@ func (s *Store) forkLinks(p Principal, id string) (*ForkLink, []ForkLink, error)
 			_, err = s.visiblePost(p, parentID, postID)
 		}
 		if err == nil {
-			parent = &ForkLink{ID: c.ID, Title: c.Title, URL: postURL(c.ID, postID), PostID: postID}
+			parent = &ForkLink{ID: c.ID, Title: c.Title, Status: c.Status, URL: postURL(c.ID, postID), PostID: postID}
 		} else if !errors.Is(err, ErrNotFound) {
 			return nil, nil, err
 		}
@@ -246,6 +247,7 @@ func (s *Store) forkLinks(p Principal, id string) (*ForkLink, []ForkLink, error)
 			return nil, nil, err
 		}
 		l.Title = c.Title
+		l.Status = c.Status
 		l.URL = "/cards/" + l.ID
 		children = append(children, l)
 	}

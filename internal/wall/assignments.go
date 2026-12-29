@@ -255,5 +255,5 @@ func (a *App) editAssignment(w http.ResponseWriter, r *http.Request, s Session) 
 		return
 	}
 	a.changed(id)
-	http.Redirect(w, r, "/cards/"+id, 303)
+	http.Redirect(w, r, cardActionDestination(r, id), 303)
 }

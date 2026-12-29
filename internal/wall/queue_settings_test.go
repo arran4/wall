@@ -47,7 +47,7 @@ func TestQueueSettingsAndTagCatalog(t *testing.T) {
 		t.Fatalf("unauthed settings %d", w.Code)
 	}
 	defaults, e := s.queueShortcuts(owner)
-	if e != nil || len(defaults) != 8 {
+	if e != nil || len(defaults) != 9 {
 		t.Fatal(defaults, e)
 	}
 	form := url.Values{
@@ -113,7 +113,7 @@ func TestQueueSettingsAndTagCatalog(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	defaults, e = s.queueShortcuts(owner)
-	if e != nil || len(defaults) != 8 {
+	if e != nil || len(defaults) != 9 {
 		t.Fatal(defaults, e)
 	}
 }
