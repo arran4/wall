@@ -22,7 +22,7 @@ export async function testCardReferenceBrowser({path,evaluate,waitDOM,submit}) {
   await waitDOM("document.querySelector('.wall-editor-dialog:modal') && document.body.textContent.includes('reference revision changed')",'stale reference did not preserve editor and report conflict');
   await evaluate("document.querySelector('.wall-editor-dialog [data-close-card-menu]').click()");
   await waitDOM("!document.querySelector('.wall-editor-dialog')",'reference close failed');
-  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
   await waitDOM("!location.search.includes('tab=reference') && document.querySelector('#reply') && document.querySelector('[data-wall-frame=description]').textContent.includes('Synthetic reference short description')",'reference description not visible from discussion');
   console.log('Native shared card reference and revision conflict passed');
 }
