@@ -53,3 +53,5 @@ test("delegated copy handles new server-rendered fragments", async () => {
   }
   assert.deepEqual(copied, ["first\n", "\tsecond  \n"]);
 });
+
+import "./attachment_editor.test.mjs";
