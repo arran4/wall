@@ -51,11 +51,25 @@ secrets:
     file: ./secrets/bootstrap-token
 ```
 
-Generate the secret locally with `openssl rand -hex 32`, store it in the named file, and make it readable to container UID 10001 only as appropriate for your Compose secret implementation. The container runs as 10001:10001, stores its SQLite database at `/data/wall.sqlite` (including attached image bytes), and reads `/run/secrets/wall_bootstrap` or the non-logged `WALL_BOOTSTRAP_TOKEN` environment variable. Keep this file out of Git.
+Generate the secret locally with `openssl rand -hex 32`, store it in the named file, and make it readable to container UID 10001 only as appropriate for your Compose secret implementation. The container runs as 10001:10001, stores its SQLite database at `/data/wall.sqlite` (including attachment and image bytes), and reads `/run/secrets/wall_bootstrap` or the non-logged `WALL_BOOTSTRAP_TOKEN` environment variable. Keep this file out of Git.
 
 For remote use behind an HTTPS reverse proxy, set `WALL_BASE_URL=https://wall.example.com` and `WALL_COOKIE_SECURE=true`; expose port 8080 only to the proxy, forward WebSocket Upgrade and Authorization unmodified, and use the same origin throughout. Do not strip paths. The health endpoint is `/healthz`. Wall does not trust forwarded headers to establish its public origin.
 
 Back up the SQLite data using a SQLite-consistent online backup or stop the service and copy its data directory. Keep an independent protected backup. Database schema version is checked at startup.
+
+### Browser attachments
+
+The web reply form accepts files including logs, documents, archives and images. It defaults to 12 files per reply, 64 MiB per file, 128 MiB total, and a five-minute transfer deadline. Configure these independently of MCP:
+
+| Environment | CLI option | Default |
+| --- | --- | --- |
+| `WALL_ATTACHMENT_MAX_FILE_BYTES` | `-attachment-max-file-bytes` | 67108864 |
+| `WALL_ATTACHMENT_MAX_TOTAL_BYTES` | `-attachment-max-total-bytes` | 134217728 |
+| `WALL_ATTACHMENT_MAX_FILES` | `-attachment-max-files` | 12 |
+| `WALL_ATTACHMENT_TIMEOUT` | `-attachment-timeout` | 5m |
+
+Use bytes for size limits; per-file size cannot exceed total, total is capped at 1 GiB, maximum files at 100, and transfer timeout at one hour. Allow capacity for temporary multipart staging and downloads (in the process's `TMPDIR`, typically `/tmp`) as well as persistent SQLite storage and backup growth. Configure any reverse-proxy request-body and timeout limits for this route to permit the desired size and multipart headers; Wall reserves up to 1 MiB for form overhead. Wall stores attachment contents in bounded chunks in the existing SQLite database, atomically with the reply. Only recognized PNG/JPEG/GIF images display inline; all other formats download as attachments. The same card and private-post access rules apply to each retrieval.
+
 
 
 When the owner is signed in, Wall subscribes to the current queue, discussion or guidance view over WebSocket. The server sends rendered HTML directly for live updates; unsaved form edits remain untouched until the owner chooses Apply update. Normal navigation remains HTTP. Account and OAuth consent pages do not subscribe.

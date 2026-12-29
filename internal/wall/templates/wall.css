@@ -15,3 +15,7 @@
 .status-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-bottom:10px}.status-options button+button{margin-left:0}.status-options button[aria-current]{background:#365b83;color:white;cursor:default}
 
 .queue-pills{display:flex;flex-wrap:wrap;gap:4px;align-items:start}.queue-pills a.pill{text-decoration:none}.queue-pills a.pill:hover,.queue-label>summary:hover{outline:1px solid #769bc2}.queue-pills .pill{padding:2px 7px;font-size:12px}.queue-label{position:relative;max-width:100%}.queue-label>summary.pill{display:list-item;list-style-position:inside}.queue-label-options{display:flex;flex-direction:column;background:#fff;border:1px solid var(--border);padding:4px;min-width:120px}.queue-label-options a{padding:4px}.queue-pills.access-pills:not(:empty){margin-top:5px}.queue td:first-child{width:40%}@media(max-width:640px){.queue th:nth-child(3),.queue td:nth-child(3){display:none}}
+
+dialog#fork-dialog{width:min(440px,calc(100% - 24px));border:1px solid var(--border);border-radius:4px;padding:20px;background:#fff;color:var(--ink);box-shadow:0 4px 24px #15365a55}dialog#fork-dialog::backdrop{background:#27374d80}dialog#fork-dialog h2{margin-top:0}.fork-buttons{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.post-actions>a[data-fork-trigger]{padding:7px 0}
+
+input[type=checkbox][name=post_done]{width:auto}

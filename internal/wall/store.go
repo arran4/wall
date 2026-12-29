@@ -59,6 +59,9 @@ var schemaV11 string
 
 //go:embed schema-v12.sql
 var schemaV12 string
+
+//go:embed schema-v13.sql
+var schemaV13 string
 var ErrNotFound = errors.New("card or attachment not found")
 var ErrInvalid = errors.New("invalid request")
 var ErrScope = errors.New("outside allowed scope")
@@ -87,7 +90,7 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if e := db.QueryRow("PRAGMA user_version").Scan(&v); e != nil {
 		return nil, e
 	}
-	if v > 12 {
+	if v > 13 {
 		return nil, fmt.Errorf("unsupported schema %d", v)
 	}
 	if _, e := db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"); e != nil {
@@ -168,6 +171,11 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 			return nil, e
 		}
 	}
+	if v < 13 {
+		if _, e = tx.Exec(schemaV13); e != nil {
+			return nil, e
+		}
+	}
 	if e = tx.Commit(); e != nil {
 		return nil, e
 	}
@@ -201,14 +209,15 @@ type Card struct {
 	URL        string   `json:"url"`
 }
 type Post struct {
-	ID      int64      `json:"id"`
-	Actor   string     `json:"actor"`
-	Author  string     `json:"author"`
-	Body    string     `json:"body"`
-	Private bool       `json:"agent_note"`
-	Created int64      `json:"created_ms"`
-	Done    bool       `json:"done"`
-	Images  []ImageRef `json:"images"`
+	ID          int64           `json:"id"`
+	Actor       string          `json:"actor"`
+	Author      string          `json:"author"`
+	Body        string          `json:"body"`
+	Private     bool            `json:"agent_note"`
+	Created     int64           `json:"created_ms"`
+	Done        bool            `json:"done"`
+	Images      []ImageRef      `json:"images"`
+	Attachments []AttachmentRef `json:"attachments,omitempty"`
 }
 type ImageRef struct {
 	ID   string `json:"id"`
@@ -570,6 +579,10 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		if e != nil {
 			return out, e
 		}
+		out.Posts[i].Attachments, e = s.postAttachments(out.Posts[i].ID)
+		if e != nil {
+			return out, e
+		}
 	}
 	return out, nil
 }
@@ -880,6 +893,12 @@ func (s *Store) Append(p Principal, id, body string, private bool, images []Imag
 
 // AppendEvent appends once for an optional source event ID, including images.
 func (s *Store) AppendEvent(p Principal, id, body string, private bool, images []ImageInput, eventID string) (Post, error) {
+	return s.AppendEventWithDone(p, id, body, private, images, eventID, false)
+}
+
+// AppendEventWithDone sets the initial resolution in the same transaction as
+// the new post. A retry cannot change a subsequent owner resolution.
+func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Post
@@ -902,7 +921,8 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 		Body    string
 		Private bool
 		Images  []ImageInput
-	}{body, private, images})
+		Done    bool `json:",omitempty"` // Preserve the digest for legacy unresolved events.
+	}{body, private, images, done})
 	if e != nil {
 		return out, e
 	}
@@ -923,7 +943,7 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 	if e != nil {
 		return out, e
 	}
-	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Images: []ImageRef{}}
+	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Done: done, Images: []ImageRef{}}
 	for _, im := range images {
 		mime, name, e := validImage(im)
 		if e != nil {
@@ -950,6 +970,14 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 	}
 	if e = recordChange(tx, id, "post_appended", pid, actor, ""); e != nil {
 		return out, e
+	}
+	if done {
+		if _, e = tx.Exec("INSERT INTO post_done(post_id) VALUES(?)", pid); e != nil {
+			return out, e
+		}
+		if e = recordChange(tx, id, "post_resolved", pid, actor, ""); e != nil {
+			return out, e
+		}
 	}
 	if e = recordMutation(tx, p, id, "append", eventID, digest, out); e != nil {
 		return out, e
@@ -1013,7 +1041,7 @@ func (s *Store) Image(p Principal, id string) (ImageRef, []byte, error) {
 	a = append([]any{id, p.Owner, p.ID}, a...)
 	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.data FROM images i JOIN posts p ON p.id=i.post_id JOIN cards c ON c.id=p.card_id WHERE i.id=? AND (? OR p.private=0 OR p.actor=?) AND "+q, a...).Scan(&im.ID, &im.Name, &im.MIME, &data)
 	if errors.Is(e, sql.ErrNoRows) {
-		e = ErrNotFound
+		return s.smallAttachmentImage(p, id)
 	}
 	if e != nil {
 		return im, nil, e

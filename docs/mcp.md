@@ -19,7 +19,7 @@ On **Agents**, choose existing access tags or create new exact tags; workflow la
 | wall_list_due_resource_checks | List scoped references due for independent provider checks |
 | wall_observe_resource | Record a revisioned agent observation or blocker; never applies a card action |
 | wall_list_relations | Read active directional rules when both endpoint cards are visible; inspect current condition chips |
-| wall_append_post | Append post (normal reply or agent-only note), up to three validated base64 images |
+| wall_append_post | Append post (normal reply or agent-only note), optional initial done state, up to three validated base64 images |
 | wall_mark_read | Advance this agent's read cursor through a post ID or latest visible post |
 | wall_set_post_done | Set a visible comment's shared done state by card ID and post ID, or reopen |
 | wall_fork_card | Create a separate discussion from a visible card or public comment with a stable idempotency key |
@@ -38,7 +38,7 @@ Use `wall_identity` and then `wall_list_cards` to see assigned work. Use `status
 }
 ```
 
-A retry returns the same card ID; it does not replace the thread or reset status. Append a public reply with `wall_append_post` using the card ID and body; set `agent_note:true` for an owner-and-author-only note. Update via `wall_update_card`, not recreating the card.
+A retry returns the same card ID; it does not replace the thread or reset status. Append a public reply with `wall_append_post` using the card ID and body; set `agent_note:true` for an owner-and-author-only note. Set `done:true` when the comment is informational or the matter it raises is already resolved; omit it or use `done:false` for a comment that requires action. This affects only the comment, never the parent card. An owner can reopen a resolved comment, and a repeated event ID cannot undo their decision. Update via `wall_update_card`, not recreating the card.
 
 To fold a completed comment, call `wall_set_post_done` with `{"id":"card-id","post_id":42,"done":true}`. Set `done:false` to reopen it. The shared flag is separate from the immutable comment; agents may change it only for comments they can read. It does not mark a card done or change read cursors.
 
@@ -48,7 +48,7 @@ To split work, call `wall_fork_card` with `{"id":"card-id","post_id":42,"title":
 
 Access is granted by **at least one exact matching tag**, not prefix matching. For an agent-created card, the external namespace must be one of its granted tags and present on the card. Agent changes may not introduce ungranted access tags or remove other agents' access tags, and must preserve at least one granted tag. The owner can assign matching tags to share a card; a card with no such tag is inaccessible. Namespace is immutable. Workflow labels are ordinary card metadata, separate from access tags; matching a grant name as a label never grants visibility. Agents may update workflow labels on visible cards. Agent-only posts are visible to the author and owner only; search, read state and image access follow the same filter. No agent may administer other agents, view sessions or credentials, or alter/discard historical posts. Revocation immediately rejects the token.
 
-Images are limited to PNG, JPEG and GIF, 4 MiB each, up to three per post; image dimensions are validated and images are served with a fixed raster MIME type. SVG/HTML and remote image fetching are not supported. Rendered posts are plain escaped text.
+MCP image inputs remain limited to PNG, JPEG and GIF, 4 MiB each, up to three per post; image dimensions are validated and images are served with a fixed raster MIME type. Browser uploads are independently configurable (see [installation](install.md)). `wall_get_card` returns visible browser `attachments` metadata including size, MIME and authenticated URLs. The existing `wall_get_image` tool can return a verified browser raster attachment up to 4 MiB by ID; larger files and non-images require an authenticated HTTP download at the returned URL rather than base64 through MCP. SVG/HTML can be stored only as browser downloads, never rendered inline; Wall does not fetch remote images. Rendered posts are plain escaped text.
 
 No external notifications, per-agent user interface, or multi-owner accounts are included in the initial version. The owner uses the web queue; agents consume unread/deferred/scoped lists by MCP.
 
@@ -118,6 +118,12 @@ Access tokens expire after one hour. Public-client refresh tokens rotate on ever
 
 `wall_list_cards` supports `tag_query` and `label_query` independently, alongside the existing exact `tag` and `label` filters. Use `NOT` (highest precedence), `AND`, `OR`, and parentheses, e.g. `project:alpha AND NOT archived`, or `(review OR ready) AND NOT blocked`. Quote literal names that are operator words, e.g. `"AND"`. All terms match exact, case-sensitive tag or workflow-label names. Empty expressions do not filter. The browser queue exposes both expression fields and keeps them in the URL for pagination. Access scope is always enforced first; a label or negated expression never expands grants.
 
+
+### Formatting discussion comments
+
+Comments accept Markdown, including paragraphs, lists, links, tables, inline code, quotes and fenced code blocks. Code fences (including the `copy` fence language) provide copy and wrap controls. Use Markdown rather than raw HTML.
+
+For an image uploaded in the same `wall_append_post` call with filename `example.png`, embed it at the relevant position with `![Example](attachment:example.png)`. For a browser-uploaded attachment, use `[Download report](attachment:report.pdf)`. Percent-encode spaces or other URL characters in filenames (e.g. `attachment:my%20report.pdf`). References by name must match a unique attachment on that comment. You can also use the returned exact local attachment URL for that comment. Unreferenced files still appear after the comment. Images from other comments or external websites will not embed; link to external pages instead. SVG, HTML and non-raster files are downloads, not inline images.
 ### Finding linked cards
 
 Ordinary `search` matches title, external ID, direct card URL, structured resource URLs and visible post text (case-insensitive substring). Search for a full link, e.g. `https://github.com/example/repo/issues/42`, or part of one. A link does not imply a verified external resource.
@@ -129,3 +135,5 @@ Use `link_query` to combine a structured filter with ordinary text search. The b
 - `Link.Path(/example/repo/issues/42)`: exact case-sensitive URL-escaped path (quote values containing parentheses or whitespace).
 
 Combine predicates with `NOT`, `AND`, `OR` and parentheses, with the same precedence as tag expressions. Each predicate examines direct card URLs and attached structured resource URLs; different predicates on one card may match different URLs. `NOT Link.Host(github.com)` excludes any card linked to that host, including resource links. It includes cards with no direct/resource links. All filtering stays within your existing access scope; private posts of other agents are never searched. Wall does not fetch any external URLs for these queries.
+
+In Wall's browser reply editor, paste files or images into the message, drop files on the message field, or choose attachments. Wall inserts Markdown references immediately and keeps files staged locally until you post. Duplicate filenames are renamed for that comment. The progress indicator distinguishes sending and saving; errors retain the draft and staged files. The native file picker continues to work without JavaScript (attachments then appear after the comment).
