@@ -14,20 +14,11 @@
 <a href="#post-{{.ID}}">#{{.ID}}</a>
 </aside>
 <div>
+<div class="comment-actions-top">{{template "comment-actions.gohtml" $}}</div>
 {{$rendered := postMarkdown .}}<div class="post-body markdown-body">{{$rendered.HTML}}</div>
 {{if eq .ResolutionOutcome "superseded"}}<p class="meta">Superseded by <a data-nav href="{{$.OriginURL .FollowUpPostURL}}">comment #{{.FollowUpPostID}}</a> (not completed).</p>{{else if eq .ResolutionOutcome "skipped"}}<p class="meta">Skipped by owner (not completed).</p>{{end}}{{if .ResolvedEvidence}}<p class="meta">Resolution evidence/reason: {{.ResolvedEvidence}}</p>{{end}}
 {{if .SourceRefs}}<p class="meta">Summary sources:</p><ul>{{range .SourceRefs}}<li>{{if summaryRefURL .}}<a href="{{.}}" target="_blank" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}
 {{template "post-attachments.gohtml" $rendered}}
-<div class="post-actions">
-{{if or (eq .Kind "legacy") (eq .Kind "action")}}
-<form method="post" action="/cards/{{$.CardID}}/posts/{{.ID}}/done"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="discussion_after" value="{{$.DiscussionAfter}}"><input type="hidden" name="done" value="{{if .Done}}0{{else}}1{{end}}"><button>{{if .Done}}Reopen comment{{else}}Mark comment done{{end}}</button></form>
-{{if and (not .Done) (not .Private)}}<details><summary>Skip optional step</summary><form method="post" action="/cards/{{$.CardID}}/posts/{{.ID}}/done"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="discussion_after" value="{{$.DiscussionAfter}}"><input type="hidden" name="done" value="1"><input type="hidden" name="resolution_outcome" value="skipped"><label>Reason for skipping<input name="resolution_evidence" maxlength="2000" required></label><button>Skip step (not completed)</button></form></details><details><summary>Supersede with replacement</summary><form method="post" action="/cards/{{$.CardID}}/posts/{{.ID}}/done"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="discussion_after" value="{{$.DiscussionAfter}}"><input type="hidden" name="done" value="1"><input type="hidden" name="resolution_outcome" value="superseded"><label>Newer actionable comment ID<input type="number" name="follow_up_post_id" min="1" required></label><label>Reason for replacement<input name="resolution_evidence" maxlength="2000" required></label><button>Mark superseded</button></form></details>{{end}}
-{{end}}
-{{if ne .Kind "summary"}}
-<form method="post" action="/cards/{{$.CardID}}/posts/{{.ID}}/kind"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="discussion_after" value="{{$.DiscussionAfter}}"><input type="hidden" name="expected_kind" value="{{.Kind}}"><label>Type<select name="kind"><option value="legacy" {{if eq .Kind "legacy"}}selected{{end}}>Unclassified</option>{{if not .Private}}<option value="action" {{if eq .Kind "action"}}selected{{end}}>Actionable</option>{{end}}<option value="information" {{if eq .Kind "information"}}selected{{end}}>Information</option></select></label><button>Apply type</button></form>
-{{end}}
-<details><summary>Edit comment labels</summary><form method="post" action="/cards/{{$.CardID}}/posts/{{.ID}}/labels"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="discussion_after" value="{{$.DiscussionAfter}}"><input type="hidden" name="expected_post_labels" value="{{tags .Labels}}"><label>Comment labels<input name="post_labels" data-chip-editor="workflow" list="post-label-catalog" value="{{tags .Labels}}" placeholder="question, review"></label><button>Save labels</button></form></details>
-<a href="{{$.OriginURL (printf "/cards/%s/fork?post_id=%d" $.CardID .ID)}}" data-fork-trigger data-post-id="{{.ID}}" {{if .Private}}data-private{{end}}>Fork from comment</a>
-</div></div></article>
+{{template "comment-actions.gohtml" $}}</div></article>
 {{if .Folded}}</details>{{end}}
 {{end}}

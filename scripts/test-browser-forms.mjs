@@ -436,20 +436,48 @@ try {
   await waitDOM("!document.querySelector('#wall-image-viewer').open && document.activeElement===window.viewerTrigger",'viewer Escape did not restore focus');
   console.log('Native image viewer, zoom, original/download and focus passed');
 
+  // Both ends of an expanded comment expose the same compact options.
+  // Only the selected menu becomes a modal, not the reply draft or other post.
+  const actionPost=await evaluate("Array.from(document.querySelectorAll('.thread .post')).find(p=>p.textContent.includes('Synthetic browser reply')).closest('[id^=post-]').id");
+  const actionMenu='[id="'+actionPost+'"] [data-comment-menu]';
+  await evaluate(`(()=>{const post=document.getElementById(${JSON.stringify(actionPost)});if(post.matches("details"))post.open=true;return true})()`);
+  assert.ok(await evaluate(`(()=>{const menus=document.querySelectorAll(${JSON.stringify(actionMenu)});return menus.length===2&&!menus[0].open&&!menus[1].open&&JSON.stringify([...menus[0].querySelectorAll('form')].map(f=>[f.action,f.querySelector('button:last-child')?.textContent]))===JSON.stringify([...menus[1].querySelectorAll('form')].map(f=>[f.action,f.querySelector('button:last-child')?.textContent]))})()`),'comment menu options differ or are expanded by default');
+  // Native focus and layout at a narrow viewport. No full-width forms until requested.
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:780,deviceScaleFactor:1,mobile:false});
+  await evaluate(`(()=>{const menus=document.querySelectorAll(${JSON.stringify(actionMenu)});const parent=menus[1].closest('.post').closest('[id^=post-]');if(parent.matches('details'))parent.open=true;window.commentActionTrigger=menus[1].querySelector('summary');window.commentActionTrigger.scrollIntoView({block:'center'});window.commentActionTrigger.focus();return true})()`);
+  await waitDOM('document.activeElement===window.commentActionTrigger','bottom comment trigger not focused');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal .comment-action-options')",'bottom action keyboard modal missing');
+  assert.ok(await evaluate("document.querySelector('.wall-editor-dialog').getBoundingClientRect().width<=innerWidth&&document.querySelectorAll('.wall-editor-dialog').length===1"));
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('.wall-editor-dialog')&&document.activeElement===window.commentActionTrigger",'comment modal Escape did not restore bottom trigger');
+  await send('Emulation.clearDeviceMetricsOverride');
+  assert.ok(await evaluate("(()=>{const ids=[...document.querySelectorAll('[id]')].map(n=>n.id);return ids.length===new Set(ids).size})()"),'duplicate DOM IDs in repeated comment controls');
+  await evaluate(`(()=>{const menus=document.querySelectorAll(${JSON.stringify(actionMenu)});window.commentTopTrigger=menus[0].querySelector('summary');window.commentTopTrigger.click();return true})()`);
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal .comment-action-options')",'top comment actions missing');
+  await evaluate(`(()=>{const dialog=document.querySelector('.wall-editor-dialog');const input=dialog.querySelector('input[name=post_labels]');input.closest('details').open=true;input.value='action-menu-draft';input.dispatchEvent(new Event('input',{bubbles:true}));const reply=document.querySelector('#reply form');void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Synthetic live comment during action menu'})});return true})()`);
+  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('.wall-editor-dialog:modal input[name=post_labels]')?.value==='action-menu-draft'",'WSS disturbed open comment action draft');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('.wall-editor-dialog')&&document.activeElement===window.commentTopTrigger",'comment modal Escape did not restore top trigger');
+  console.log('Native top and bottom comment actions, narrow viewport, keyboard focus and WSS draft protection passed');
+
   // The comment fork uses a single dialog, including after live fragments.
   const commentID = await evaluate("Array.from(document.querySelectorAll('.thread .post')).find(p=>p.textContent.includes('Synthetic browser reply')).querySelector('a[data-fork-trigger][data-post-id]').dataset.postId");
   const commentFork = 'a[data-fork-trigger][data-post-id="'+commentID+'"]';
-  await evaluate("document.querySelector('"+commentFork+"').click()");
+  const openCommentFork=async()=>{await evaluate("(()=>{const trigger=document.querySelector('"+commentFork+"');const post=trigger.closest('.post').closest('[id^=post-]');if(post.matches('details'))post.open=true;window.forkMenuTrigger=trigger.closest('[data-comment-menu]').querySelector('summary');window.forkMenuTrigger.click();return true})()");await waitDOM("document.querySelector('.wall-editor-dialog:modal a[data-fork-trigger]')",'comment actions modal missing');await evaluate("document.querySelector('.wall-editor-dialog a[data-fork-trigger]').click()")};
+  await openCommentFork();
   await waitDOM("document.querySelector('#fork-dialog').matches(':modal') && document.activeElement.name==='title'", 'fork dialog not modal or focused');
   assert.equal(await evaluate("document.querySelector('#fork-dialog form').elements.post_id.value"), commentID);
   assert.equal(await evaluate("document.querySelectorAll('form[data-fork-form]').length"),1);
   await evaluate("document.querySelector('[data-fork-cancel]').click()");
-  await waitDOM("!document.querySelector('#fork-dialog').open && document.activeElement.matches('"+commentFork+"')", 'cancel did not restore comment focus');
-  await evaluate("document.querySelector('"+commentFork+"').click()");
+  await waitDOM("!document.querySelector('#fork-dialog').open && document.activeElement===window.forkMenuTrigger", 'cancel did not restore comment focus');
+  await openCommentFork();
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await waitDOM("!document.querySelector('#fork-dialog').open && document.activeElement.matches('"+commentFork+"')", 'Escape did not restore comment focus');
-  await evaluate("document.querySelector('"+commentFork+"').click()");
+  await waitDOM("!document.querySelector('#fork-dialog').open && document.activeElement===window.forkMenuTrigger", 'Escape did not restore comment focus');
+  await openCommentFork();
   await evaluate(`(() => {
     const form=document.querySelector('#fork-dialog form');form.elements.title.value='   ';form.requestSubmit();
     return true;

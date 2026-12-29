@@ -42,3 +42,6 @@ input[type=checkbox][name=post_done]{width:auto}
 .parent-context-dialog > .parent-context { margin:0; border:0; padding:0; }
 .parent-context-dialog > button { position:sticky; top:0; float:right; z-index:1; }
 .parent-context-post { margin-block:0.8rem; }
+
+/* Identical compact controls at both ends of each expanded comment. */
+.comment-actions-top{display:flex;justify-content:flex-end;margin-bottom:4px}.comment-actions{display:inline-block;max-width:100%;margin:4px 0}.comment-actions>summary{cursor:pointer;white-space:normal}.comment-action-options{display:grid;gap:8px;min-width:0}.comment-action-options>details{min-width:0}.comment-action-options>details>summary{cursor:pointer;padding:5px 0}.comment-action-options form{margin:4px 0;min-width:0}.comment-action-options input,.comment-action-options select{max-width:100%}.comment-action-options>a{display:block;padding:5px 0}.comment-actions[open]:not(:has(dialog))>.comment-action-options{padding:8px;border:1px solid var(--border);background:white;width:min(28rem,100%)}
