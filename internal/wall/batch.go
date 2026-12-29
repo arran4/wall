@@ -204,7 +204,7 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 		if !nextActorValid(c.NextActor) {
 			return out, ErrInvalid
 		}
-		body, e := cleanInitialPost(c.InitialPost)
+		body, e := s.cleanInitialPost(c.InitialPost)
 		if e != nil {
 			return out, e
 		}

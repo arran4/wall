@@ -130,7 +130,10 @@ func (s *Store) AppendAttachmentsWithMetadata(p Principal, id, body string, file
 		return out, e
 	}
 	body = strings.TrimSpace(body)
-	if len(body) > 24000 || len(body) == 0 && len(files) == 0 {
+	if e = s.validatePostText(body); e != nil {
+		return out, e
+	}
+	if len(body) == 0 && len(files) == 0 {
 		return out, ErrInvalid
 	}
 	if e := validateAttachmentFiles(files, limits); e != nil {

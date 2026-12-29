@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/arran4/wall/internal/db/sqlc"
@@ -88,10 +89,11 @@ type Principal struct {
 var owner = Principal{"owner", "Owner", true}
 
 type Store struct {
-	db      *sql.DB
-	queries *sqlc.Queries
-	mu      sync.Mutex
-	now     func() time.Time
+	maxPostBytes atomic.Int64
+	db           *sql.DB
+	queries      *sqlc.Queries
+	mu           sync.Mutex
+	now          func() time.Time
 }
 
 func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
@@ -558,6 +560,7 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	if e != nil {
 		return out, e
 	}
+	pageBytes := 0
 	for rows.Next() {
 		var v Post
 		var refs string
@@ -566,6 +569,11 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 			rows.Close()
 			return out, e
 		}
+		if len(out.Posts) >= limit || (len(out.Posts) > 0 && pageBytes+len(v.Body) > maxPostPageBytes) {
+			out.NextAfter = out.Posts[len(out.Posts)-1].ID
+			break
+		}
+		pageBytes += len(v.Body)
 		v.SourceRefs, e = parseSummaryRefs(refs)
 		if e != nil {
 			rows.Close()
@@ -580,10 +588,7 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	if e != nil {
 		return out, e
 	}
-	if len(out.Posts) > limit {
-		out.Posts = out.Posts[:limit]
-		out.NextAfter = out.Posts[len(out.Posts)-1].ID
-	}
+
 	for i := range out.Posts {
 		post := &out.Posts[i]
 		post.Labels, e = s.queries.ListPostLabels(context.Background(), post.ID)
@@ -780,6 +785,9 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 		}
 	}
 	if body != "" || len(files) > 0 {
+		if e = s.validatePostText(body); e != nil {
+			return c, e
+		}
 		meta, refs, done, e := normalizePostMetadata(p, false, "", meta)
 		if e != nil {
 			return c, e
@@ -1191,7 +1199,10 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		return out, e
 	}
 	body = strings.TrimSpace(body)
-	if len(body) > 24000 || (body == "" && len(images) == 0 && len(files) == 0 && len(uploadIDs) == 0) || len(images) > 3 || p.Owner && private {
+	if e = s.validatePostText(body); e != nil {
+		return out, e
+	}
+	if (body == "" && len(images) == 0 && len(files) == 0 && len(uploadIDs) == 0) || len(images) > 3 || p.Owner && private {
 		return out, ErrInvalid
 	}
 	for _, im := range images {

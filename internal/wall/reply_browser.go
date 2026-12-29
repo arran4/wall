@@ -2,6 +2,7 @@ package wall
 
 import (
 	"errors"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"strconv"
@@ -48,6 +49,10 @@ func (a *App) replyFail(w http.ResponseWriter, r *http.Request, s Session, after
 	if errors.Is(err, ErrOpenActions) {
 		status = http.StatusConflict
 		message = "Resolve the remaining actionable comments before completing this card."
+	}
+	if errors.Is(err, ErrPostBodyLimit) {
+		status = http.StatusRequestEntityTooLarge
+		message = fmt.Sprintf("Comment text exceeds the configured maximum of %d UTF-8 bytes. Your draft is retained.", a.cfg.MaxPostBytes)
 	}
 	if errors.Is(err, errAttachmentLimit) {
 		status = http.StatusRequestEntityTooLarge

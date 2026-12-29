@@ -23,6 +23,7 @@ import (
 var assets embed.FS
 
 type Config struct {
+	MaxPostBytes     int
 	BaseURL          string
 	TenantID         string
 	CookieSecure     bool
@@ -42,6 +43,7 @@ type App struct {
 	nextLogin    time.Time
 }
 type pageData struct {
+	MaxPostBytes                                                      int
 	Timezone                                                          *time.Location
 	TimezoneSet                                                       bool
 	TimezoneNames                                                     []string
@@ -199,6 +201,13 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if cfg.RememberDuration < sessionLifetime || cfg.RememberDuration > 90*24*time.Hour || cfg.RememberDuration%time.Second != 0 {
 		return nil, fmt.Errorf("remember duration must be between 12h and 90 days, in whole seconds")
 	}
+	if cfg.MaxPostBytes == 0 {
+		cfg.MaxPostBytes = DefaultPostMaxBytes
+	}
+	if cfg.MaxPostBytes < 24000 || cfg.MaxPostBytes > maxPostMaxBytes {
+		return nil, fmt.Errorf("WALL_MAX_POST_BYTES must be between 24000 and %d", maxPostMaxBytes)
+	}
+	s.maxPostBytes.Store(int64(cfg.MaxPostBytes))
 	cfg.Attachments, e = cfg.Attachments.normalized()
 	if e != nil {
 		return nil, e
@@ -376,6 +385,7 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 	d.Version = a.cfg.Version
 	d.Now = a.store.stamp()
 	d.AttachmentLimits = a.cfg.Attachments
+	d.MaxPostBytes = a.cfg.MaxPostBytes
 	d.Timezone = time.UTC
 	name := "page.gohtml"
 	if d.CSRF != "" {

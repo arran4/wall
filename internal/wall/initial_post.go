@@ -27,16 +27,19 @@ type forkWithInitialPostArgs struct {
 
 // The server requires actual content, not whitespace or invisible-only text.
 // It does not judge whether a valid message is substantively useful.
-func cleanInitialPost(body string) (string, error) {
+func (s *Store) cleanInitialPost(body string) (string, error) {
 	body = strings.TrimSpace(body)
-	if len(body) <= 24000 && utf8.ValidString(body) {
+	if e := s.validatePostText(body); e != nil {
+		return "", e
+	}
+	if utf8.ValidString(body) {
 		for _, r := range body {
 			if unicode.IsGraphic(r) && !unicode.IsSpace(r) {
 				return body, nil
 			}
 		}
 	}
-	return "", fmt.Errorf("%w: initial_post must contain nonblank text (max 24000 bytes)", ErrInvalid)
+	return "", fmt.Errorf("%w: initial_post must contain nonblank text", ErrInvalid)
 }
 
 // PutWithInitialPost creates a discussion and first open comment in the same
@@ -49,7 +52,7 @@ func (s *Store) PutWithInitialPostKind(p Principal, v Put, body, kind string) (C
 	return s.putWithInitialMetadata(p, v, body, PostMetadata{Kind: kind})
 }
 func (s *Store) putWithInitialMetadata(p Principal, v Put, body string, meta PostMetadata) (Card, error) {
-	body, e := cleanInitialPost(body)
+	body, e := s.cleanInitialPost(body)
 	if e != nil {
 		return Card{}, e
 	}
@@ -69,7 +72,7 @@ func (s *Store) ForkWithInitialPostKind(p Principal, v Fork, body, kind string) 
 	return s.forkWithInitialMetadata(p, v, body, PostMetadata{Kind: kind})
 }
 func (s *Store) forkWithInitialMetadata(p Principal, v Fork, body string, meta PostMetadata) (Card, error) {
-	body, e := cleanInitialPost(body)
+	body, e := s.cleanInitialPost(body)
 	if e != nil {
 		return Card{}, e
 	}

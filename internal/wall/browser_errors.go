@@ -49,6 +49,10 @@ func (a *App) browserError(w http.ResponseWriter, r *http.Request, status int, m
 }
 
 func (a *App) browserFail(w http.ResponseWriter, r *http.Request, e error) {
+	if errors.Is(e, ErrPostBodyLimit) {
+		a.browserError(w, r, http.StatusRequestEntityTooLarge, fmt.Sprintf("Comment text exceeds the configured maximum of %d UTF-8 bytes.", a.cfg.MaxPostBytes))
+		return
+	}
 	if errors.Is(e, ErrOpenActions) {
 		a.browserError(w, r, http.StatusConflict, "Resolve the remaining actionable comments before completing the card.")
 		return

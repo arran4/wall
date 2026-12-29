@@ -1,7 +1,7 @@
 <section class="panel" data-wall-frame="capture"><details {{if eq .View "compose"}}open{{end}}><summary>New card</summary>
 <form method="post" enctype="multipart/form-data" action="/cards" data-async data-attachment-editor data-max-files="{{.AttachmentLimits.MaxFiles}}" data-max-file-bytes="{{.AttachmentLimits.MaxFileBytes}}" data-max-total-bytes="{{.AttachmentLimits.MaxTotalBytes}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">{{if eq .View "compose"}}<input type="hidden" name="compose_context" value="{{.ComposeContext}}">{{end}}
-<label>Initial post<textarea rows="6" name="body" maxlength="24000" placeholder="Capture the thought, task or issue here."></textarea></label>
+<label>Initial comment (max {{.MaxPostBytes}} UTF-8 bytes)<textarea rows="6" name="body" maxlength="{{.MaxPostBytes}}" placeholder="Capture the thought, task or issue here."></textarea></label>
 {{template "attachment-fields.gohtml" .}}
 <label>Comment type<select name="post_kind"><option value="legacy">Unclassified (manual)</option><option value="action">Actionable step</option><option value="information">Information / progress</option></select></label><label>Disposition reason (required for abandoned or failed)<input name="status_reason" maxlength="2000"></label><label><input type="checkbox" name="post_done" value="1"> Initial actionable or unclassified comment is done</label>
 <label>Title (optional)<input name="title" maxlength="200" placeholder="Defaults to the first line of your post"></label>

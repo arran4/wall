@@ -65,6 +65,7 @@ The web capture and reply forms accept files including logs, documents, archives
 
 | Environment | CLI option | Default |
 | --- | --- | --- |
+| `WALL_MAX_POST_BYTES` | `-max-post-bytes` | 98304 (24000–262144 UTF-8 bytes per comment) |
 | `WALL_ATTACHMENT_MAX_FILE_BYTES` | `-attachment-max-file-bytes` | 268435456 |
 | `WALL_ATTACHMENT_MAX_TOTAL_BYTES` | `-attachment-max-total-bytes` | 536870912 |
 | `WALL_ATTACHMENT_MAX_FILES` | `-attachment-max-files` | 12 |
