@@ -62,10 +62,17 @@ type ScheduleReceipt struct {
 	Card    Card   `json:"card"`
 }
 type TimerAudit struct {
-	CardID  string `json:"card_id"`
-	TimerID string `json:"timer_id,omitempty"`
-	DueMS   int64  `json:"due_ms,omitempty"`
-	Issue   string `json:"issue"`
+	CardID       string `json:"card_id"`
+	CardTitle    string `json:"card_title,omitempty"`
+	CardStatus   string `json:"card_status,omitempty"`
+	CardExists   bool   `json:"-"`
+	TimerID      string `json:"timer_id,omitempty"`
+	DueMS        int64  `json:"due_ms,omitempty"`
+	State        string `json:"state"`
+	Outcome      string `json:"outcome,omitempty"`
+	ReturnStatus string `json:"return_status,omitempty"`
+	ReturnActor  string `json:"return_actor,omitempty"`
+	Issue        string `json:"issue"`
 }
 
 const timedCols = "id,card_id,actor,due_ms,condition_json,action_json,state,outcome,created,finished"
@@ -499,8 +506,10 @@ func (s *Store) TimerAudit(p Principal, limit int) ([]TimerAudit, error) {
 	if limit < 1 || limit > 100 {
 		return nil, ErrInvalid
 	}
-	rows, e := s.db.Query(`SELECT c.id,'',0,'scheduled without pending timer' FROM cards c WHERE c.status='scheduled' AND NOT EXISTS(SELECT 1 FROM timed_actions t WHERE t.card_id=c.id AND t.state IN ('pending','needs_review'))
-    UNION ALL SELECT t.card_id,t.id,t.due_ms,CASE WHEN t.state='needs_review' THEN t.outcome ELSE 'pending timer on non-scheduled card' END FROM timed_actions t LEFT JOIN cards c ON c.id=t.card_id WHERE t.state='needs_review' OR (t.state='pending' AND (c.id IS NULL OR c.status!='scheduled')) ORDER BY 1,2 LIMIT ?`, limit)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, e := s.db.Query(`SELECT c.id,c.title,c.status,1,'',0,'missing_timer','','','scheduled without pending timer' FROM cards c WHERE c.status='scheduled' AND NOT EXISTS(SELECT 1 FROM timed_actions t WHERE t.card_id=c.id AND t.state IN ('pending','needs_review'))
+ UNION ALL SELECT t.card_id,COALESCE(c.title,''),COALESCE(c.status,''),c.id IS NOT NULL,t.id,t.due_ms,t.state,t.outcome,t.action_json,CASE WHEN t.state='needs_review' THEN t.outcome WHEN c.id IS NULL THEN 'pending timer without card' ELSE 'pending timer on non-scheduled card' END FROM timed_actions t LEFT JOIN cards c ON c.id=t.card_id WHERE t.state='needs_review' OR (t.state='pending' AND (c.id IS NULL OR c.status!='scheduled')) ORDER BY 1,5 LIMIT ?`, limit)
 	if e != nil {
 		return nil, e
 	}
@@ -508,8 +517,22 @@ func (s *Store) TimerAudit(p Principal, limit int) ([]TimerAudit, error) {
 	out := []TimerAudit{}
 	for rows.Next() {
 		var a TimerAudit
-		if e = rows.Scan(&a.CardID, &a.TimerID, &a.DueMS, &a.Issue); e != nil {
+		var actionJSON string
+		if e = rows.Scan(&a.CardID, &a.CardTitle, &a.CardStatus, &a.CardExists, &a.TimerID, &a.DueMS, &a.State, &a.Outcome, &actionJSON, &a.Issue); e != nil {
 			return nil, e
+		}
+		if a.TimerID != "" {
+			var action RelationAction
+			if e = json.Unmarshal([]byte(actionJSON), &action); e != nil {
+				a.Issue += "; stored return action is invalid"
+			} else {
+				a.ReturnStatus, a.ReturnActor = action.Status, action.NextActor
+				if a.Outcome == "legacy destination unknown" {
+					a.Issue = "Legacy scheduled timestamp preserved; return status and next actor were not recorded"
+				} else if a.ReturnStatus == "" || a.ReturnActor == "" {
+					a.Issue += "; return " + a.missingDestination() + " not recorded"
+				}
+			}
 		}
 		out = append(out, a)
 	}

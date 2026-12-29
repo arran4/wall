@@ -946,9 +946,9 @@ try {
 
 
   await evaluate("document.querySelector('.account-menu').open=true");
-  await waitDOM("document.querySelector('.account-menu').open && document.querySelector('.account-options a[href=\\\"/agents\\\"]') && document.querySelector('.account-options form[action=\\\"/logout\\\"]')",'account menu missing controls');
-  await evaluate("document.querySelector('.account-options a[href=\\\"/agents\\\"]').click()");
-  await waitDOM("location.pathname==='/agents' && !document.querySelector('.account-menu').open && document.body.textContent.includes('Agent access')",'account navigation failed');
+  await waitDOM("document.querySelector('.account-menu').open && document.querySelector('.account-options a[href=\\\"/settings/agents\\\"]') && document.querySelector('.account-options form[action=\\\"/logout\\\"]')",'account menu missing controls');
+  await evaluate("document.querySelector('.account-options a[href=\\\"/settings/agents\\\"]').click()");
+  await waitDOM("location.pathname==='/settings/agents' && !document.querySelector('.account-menu').open && document.body.textContent.includes('Agent access')",'account navigation failed');
   await submit('/agents',{name:'Browser original',tags:'agent:browser-rename',permission:'read'});
   await waitDOM("document.body.textContent.includes('Browser original') && document.body.textContent.includes('agent:browser-rename')",'direct agent registration missing');
   const renameAgentPath=await evaluate("Array.from(document.querySelectorAll('tr')).find(r=>r.textContent.includes('Browser original')).querySelector('form[action$=\"/rename\"]').getAttribute('action')");
@@ -960,10 +960,21 @@ try {
   await waitDOM("Boolean(document.querySelector('form[action=\"/tags/rename/confirm\"]')) && document.body.textContent.includes('agent:browser-renamed-tag')",'tag rename preview missing');
   await evaluate("document.querySelector('form[action=\"/tags/rename/confirm\"] input[name=\"confirm\"]').checked=true");
   await submit('/tags/rename/confirm',{});
-  await waitDOM("location.pathname==='/tags' && !document.querySelector('form[action=\"/tags/rename/confirm\"]') && Array.from(document.querySelectorAll('td a')).some(a=>a.textContent==='agent:browser-renamed-tag')",'tag rename confirm did not change catalogue');
+  await waitDOM("location.pathname==='/settings/tags' && !document.querySelector('form[action=\"/tags/rename/confirm\"]') && Array.from(document.querySelectorAll('td a')).some(a=>a.textContent==='agent:browser-renamed-tag')",'tag rename confirm did not change catalogue');
   await send('Page.navigate',{url:base+'/agents'});
   await waitDOM("Array.from(document.querySelectorAll('tr')).some(r=>r.textContent.includes('Browser Renamed') && r.textContent.includes('agent:browser-renamed-tag') && r.textContent.includes('Read only'))",'tag rename changed display name or permission');
   console.log('Native whole-account tag rename preview and confirm passed');
+  await send('Page.navigate',{url:base+'/settings'});
+  await waitDOM("document.querySelector('h1')?.textContent==='Settings'&&document.querySelector('a[href=\"/settings/schedules\"]')",'settings site map missing audit');
+  await evaluate("document.querySelector('main a[href=\"/settings/schedules\"]').click()");
+  await waitDOM("location.pathname==='/settings/schedules'&&document.querySelector('[aria-label=\"Settings breadcrumb\"]')&&document.querySelector('h1')?.textContent==='Schedule integrity'",'schedule audit route or breadcrumb missing');
+  await send('Page.navigate',{url:base+'/guidance'});
+  await waitDOM("document.querySelector('[aria-label=\"Settings breadcrumb\"]')",'legacy guidance path inaccessible');
+  await send('Page.navigate',{url:base+'/settings/guidance'});
+  await waitDOM("location.pathname==='/settings/guidance'&&document.querySelector('[aria-label=\"Settings breadcrumb\"]')&&window.wallFragments?.some(f=>f.path===location.pathname+location.search)",'canonical guidance path did not subscribe to live fragments');
+  await send('Page.navigate',{url:base+'/'});
+  await waitDOM("location.pathname==='/'&&document.querySelector('.queue-nav')",'site map return to queue failed');
+  console.log('Native canonical settings, legacy guidance, schedule breadcrumb and live subscription passed');
   console.log('Native queue status filter context and account menu passed');
   // The preceding Group probe intentionally changed this tab's remembered
   // queue. Enter the global Queue explicitly before testing its settings.
@@ -973,6 +984,8 @@ try {
   await waitDOM("document.readyState==='complete' && location.pathname==='/settings' && document.querySelector('a[href=\"/settings/queue\"]')",'settings navigation failed');
   await evaluate("document.querySelector('a[href=\"/settings/queue\"]').click()");
   await waitDOM("document.readyState==='complete' && location.pathname==='/settings/queue' && document.querySelector('form.queue-shortcuts')",'dedicated queue settings missing');
+  assert.ok(await evaluate("document.querySelector('[aria-label=\"Settings breadcrumb\"] a[href=\"/settings\"]')"),'queue settings breadcrumb missing');
+
   await evaluate(`(() => {
     const form=document.querySelectorAll('form.queue-shortcuts')[8];
     form.elements.name.value='Browser pilot filter';
@@ -984,8 +997,8 @@ try {
   await waitDOM("Array.from(document.querySelectorAll('.queue-nav a')).some(a=>a.dataset.filterName==='Browser pilot filter')",'saved queue button missing');
   await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.dataset.filterName==='Browser pilot filter').click()");
   await waitDOM("new URL(location.href).searchParams.get('q')==='=Tag(pilot:browser)' && document.body.textContent.includes('Synthetic browser discussion')",'saved queue filter failed');
-  await evaluate("document.querySelector('.queue-nav a[href=\"/tags\"]').click()");
-  await waitDOM("location.pathname==='/tags' && document.body.textContent.includes('pilot:browser') && document.body.textContent.includes('Workflow labels')",'tag catalog missing');
+  await evaluate("document.querySelector('.queue-nav a[href=\"/settings/tags\"]').click()");
+  await waitDOM("location.pathname==='/settings/tags' && document.body.textContent.includes('pilot:browser') && document.body.textContent.includes('Workflow labels')",'tag catalog missing');
   console.log('Native configurable formula quick-fills, tag catalog, and Queue navigation passed');
   await testShortcutEditorBrowser({base,send,evaluate,waitDOM});
 
@@ -1201,7 +1214,7 @@ try {
   const newPassword='synthetic-browser-replacement-password';
   await delay(1100);
   await submit('/account',{current:password,username:'fixture',password:newPassword,confirm:newPassword});
-  await waitDOM("location.pathname==='/account' && document.body.textContent.includes('Sign-in username: fixture')",'Credential enrollment failed');
+  await waitDOM("location.pathname==='/settings/account' && document.body.textContent.includes('Sign-in username: fixture')",'Credential enrollment failed');
   await submit('/logout',{});
   await waitDOM("Boolean(document.querySelector('form[action=\"/login\"] input[name=\"username\"]'))",'Named login missing');
   await delay(1100);
@@ -1214,7 +1227,7 @@ try {
   await waitDOM("document.querySelector('form[data-passkey-register]') && !document.querySelector('form[data-passkey-register]').hidden",'passkey registration UI missing');
   await delay(1100);
   await evaluate(`(() => {const f=document.querySelector('form[data-passkey-register]');f.elements.name.value='Browser fixture key';f.elements.current.value=${JSON.stringify(newPassword)};f.requestSubmit();return true;})()`);
-  await waitDOM("location.pathname==='/account' && document.body.textContent.includes('Browser fixture key')",'native passkey registration failed').catch(async e=>{throw Error(e.message+': '+await evaluate("document.querySelector('[data-passkey-status]')?.textContent"))});
+  await waitDOM("location.pathname==='/settings/account' && document.body.textContent.includes('Browser fixture key')",'native passkey registration failed').catch(async e=>{throw Error(e.message+': '+await evaluate("document.querySelector('[data-passkey-status]')?.textContent"))});
   await submit('/logout',{});
   await waitDOM("document.querySelector('[data-passkey-login]') && !document.querySelector('[data-passkey-login]').hidden",'passkey login UI missing');
   await delay(1100);
@@ -1283,7 +1296,7 @@ try {
   await waitDOM("document.querySelector('form[data-passkey-register]') && !document.querySelector('form[data-passkey-register]').hidden",'second tenant passkey registration UI missing');
   await delay(1100);
   await evaluate(`(() => {const f=document.querySelector('form[data-passkey-register]');f.elements.name.value='Second tenant key';f.elements.current.value=${JSON.stringify(invitedPassword)};f.requestSubmit();return true;})()`);
-  await waitDOM("location.pathname==='/account' && document.body.textContent.includes('Second tenant key') && !document.body.textContent.includes('Browser fixture key')",'second tenant passkey registration failed or leaked first key');
+  await waitDOM("location.pathname==='/settings/account' && document.body.textContent.includes('Second tenant key') && !document.body.textContent.includes('Browser fixture key')",'second tenant passkey registration failed or leaked first key');
   await submit('/logout',{});
   await waitDOM("document.querySelector('[data-passkey-login]') && !document.querySelector('[data-passkey-login]').hidden",'second tenant sign in missing');
   await delay(1100);
@@ -1293,7 +1306,7 @@ try {
   await waitDOM("document.querySelector('form[action=\"/account/passkeys/revoke\"]')",'passkey revoke form missing');
   await delay(1100);
   await submit('/account/passkeys/revoke',{current:invitedPassword});
-  await waitDOM("location.pathname==='/account' && !document.body.textContent.includes('Second tenant key')",'passkey revoke failed');
+  await waitDOM("location.pathname==='/settings/account' && !document.body.textContent.includes('Second tenant key')",'passkey revoke failed');
   await send('WebAuthn.removeVirtualAuthenticator',{authenticatorId:virtual.authenticatorId});
   console.log('Native two-tenant passkey isolation and revocation passed');
 

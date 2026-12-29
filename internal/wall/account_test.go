@@ -133,7 +133,7 @@ func TestAccountHTTP(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	form.Set("csrf", session.CSRF)
-	if w := call("POST", "/account", origin, token, form); w.Code != 303 || w.Header().Get("Location") != "/account" {
+	if w := call("POST", "/account", origin, token, form); w.Code != 303 || w.Header().Get("Location") != settingsAccountPath {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if w := call("GET", "/login", origin, "", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "name=\"username\"") || strings.Contains(w.Body.String(), "fixture") {

@@ -1,4 +1,3 @@
-<p><a data-nav href="/settings">Settings</a> › {{.Title}}</p>
 <h1>{{.Title}}</h1>
 <p>{{if .GroupSettings}}These filters apply within a group, independently of the global Queue. A blank query shows all current group members.{{else}}Each button fills the global Queue search with its saved text or expression. Group views have separate filters. A blank query shows all cards.{{end}} No filter changes access permissions.</p>
 {{if .GroupSettings}}<label>Group for search previews<select id="shortcut-group-context"><option value="">Choose a group</option>{{range .ShortcutContextChoices}}<option value="{{.Path}}" {{if eq .Path $.ShortcutContext}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}

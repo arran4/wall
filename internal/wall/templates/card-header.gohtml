@@ -1,4 +1,4 @@
-<p data-wall-frame="breadcrumb"><a data-nav href="{{.OriginBack}}">Back to {{.OriginName}}</a> › Card</p>
+<nav class="site-breadcrumb" data-wall-frame="breadcrumb" aria-label="Card breadcrumb"><a data-nav href="{{.OriginBack}}">Back to {{.OriginName}}</a> <span aria-hidden="true">›</span> <span aria-current="page">{{.Card.Title}}</span></nav>
 <section class="panel card-header" data-wall-frame="header" data-read-through="{{.ReadThrough}}" data-attention-posts="{{.AttentionPostIDs}}" data-unread="{{.Card.Unread}}" data-read-recorded="{{if .Card.FirstRecordedOpen}}true{{else}}false{{end}}" data-read-csrf="{{.CSRF}}">
 <div class="card-heading" data-wall-frame="heading">
 <h1 data-wall-frame="title">{{.Card.Title}}</h1>

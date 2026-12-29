@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -161,6 +162,10 @@ func TestTimedActionMigratesLegacyDatesWithoutGuessing(t *testing.T) {
 		if state != want {
 			t.Fatal(status, state)
 		}
+	}
+	audit, e := s.TimerAudit(owner, 100)
+	if e != nil || len(audit) != 1 || audit[0].TimerID != "legacy-scheduled" || audit[0].DueMS != now.Add(time.Hour).UnixMilli() || !strings.Contains(audit[0].Issue, "timestamp preserved") || audit[0].ReturnStatus != "" || audit[0].ReturnActor != "" {
+		t.Fatal("legacy audit lost parsed time or missing destination", audit, e)
 	}
 	now = now.Add(time.Hour)
 	ids, e := s.ProcessDueTimers(100)

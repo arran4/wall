@@ -1,4 +1,4 @@
-<section data-wall-frame="group-heading"><p><a data-nav href="/groups">Groups</a> › {{.Group.Name}}</p>
+<section data-wall-frame="group-heading"><nav class="site-breadcrumb" aria-label="Group breadcrumb"><a data-nav href="/groups">Groups</a> <span aria-hidden="true">›</span> <span aria-current="page">{{.Group.Name}}</span></nav>
 <h1>{{.Group.Name}}</h1>{{if .Group.Kind}}<p>Kind: {{.Group.Kind}}</p>{{end}}
 <p>{{.Group.Count}} matching cards (distinct). <a data-nav href="{{.Group.QueueURL}}">Open filtered queue</a></p>
 <p><code>{{.Group.EffectiveQuery}}</code></p>

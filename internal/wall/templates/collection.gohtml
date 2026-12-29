@@ -1,4 +1,4 @@
-<section data-wall-frame="collection-heading"><p><a data-nav href="/groups">Groups</a> › Label group</p>
+<section data-wall-frame="collection-heading"><nav class="site-breadcrumb" aria-label="Group breadcrumb"><a data-nav href="/groups">Groups</a> <span aria-hidden="true">›</span> <span aria-current="page">{{.Collection.Label}}</span></nav>
 <h1>{{.Collection.Label}}</h1>
 <p>{{.Collection.CardCount}} cards carrying this exact workflow label. The label does not grant access.</p></section>
 {{template "queue-controls.gohtml" .}}

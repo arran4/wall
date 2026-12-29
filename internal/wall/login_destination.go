@@ -34,10 +34,12 @@ func loginDestination(raw string) string {
 		keys = []string{"context"}
 	case "/groups":
 		keys = []string{"q", "prefix", "offset"}
-	case "/account", "/agents", "/guidance", "/tags", "/settings", "/settings/queue":
-	case "/settings/groups":
+	case settingsGroupsPath:
 		keys = []string{"group"}
 	default:
+		if _, ok := settingForPath(u.Path); ok {
+			break
+		}
 		if collection {
 			keys = []string{"q", "offset", "view"}
 			break
@@ -66,6 +68,12 @@ func loginDestination(raw string) string {
 	filtered := url.Values{}
 	for _, key := range keys {
 		for _, v := range params[key] {
+			if key == "group" {
+				ctx, err := url.ParseRequestURI(v)
+				if err != nil || ctx.RawQuery != "" || ctx.IsAbs() || ctx.Host != "" || !queueReturnPath(ctx) || ctx.Path == "/" {
+					continue
+				}
+			}
 			if key == "context" {
 				if _, e := parseQueueContext(v, true); e != nil {
 					continue

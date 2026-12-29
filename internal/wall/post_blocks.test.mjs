@@ -53,14 +53,15 @@ test("delegated copy uses stable button feedback and restores after one minute",
     const status = {textContent:""};
     const block = {querySelector: selector => selector === "[data-post-status]" ? status : {textContent:text}};
     let name = "Copy code block";
-    const button = {textContent:"Copy",closest:()=>block,hasAttribute:()=>false,getAttribute:()=>name,setAttribute:(_,value)=>{name=value}};
+    const initial=text.startsWith("first")?"Copy":"Copy all";
+    const button = {textContent:initial,dataset:{copyLabel:initial},closest:()=>block,hasAttribute:()=>false,getAttribute:()=>name,setAttribute:(_,value)=>{name=value}};
     await listener({target:{closest:()=>button}});
     assert.equal(button.textContent,"Copied");
     assert.equal(name,"Copied");
     assert.equal(status.textContent,"Copied.");
     assert.equal(delay,60_000);
     callback();
-    assert.equal(button.textContent,"Copy");
+    assert.equal(button.textContent,initial);
     assert.equal(name,"Copy code block");
     assert.equal(status.textContent,"");
   }

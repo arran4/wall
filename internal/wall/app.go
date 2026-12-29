@@ -343,7 +343,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /new", a.view(a.composePage))
 	m.HandleFunc("GET /cards/{id}", a.view(a.card))
 	m.HandleFunc("GET /cards/{id}/posts/{post}/replacement", a.view(a.replacementPage))
-	m.HandleFunc("GET /account", a.view(a.accountPage))
+	a.settingsPageRoutes(m)
 	m.HandleFunc("POST /account", a.action(a.updateAccount))
 	m.HandleFunc("POST /account/passkeys/begin", a.passkeyRegistrationBegin)
 	m.HandleFunc("POST /account/passkeys/finish", a.passkeyRegistrationFinish)
@@ -351,14 +351,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /account/totp/begin", a.action(a.beginTOTPForm))
 	m.HandleFunc("POST /account/totp/activate", a.action(a.activateTOTPForm))
 	m.HandleFunc("POST /account/totp/disable", a.action(a.disableTOTPForm))
-	m.HandleFunc("GET /agents", a.view(a.agents))
-	m.HandleFunc("GET /guidance", a.view(a.guidance))
-	m.HandleFunc("GET /tags", a.view(a.tagsPage))
 	m.HandleFunc("POST /tags/rename/preview", a.action(a.previewTagRename))
 	m.HandleFunc("POST /tags/rename/confirm", a.action(a.confirmTagRename))
-	m.HandleFunc("GET /settings", a.view(a.settings))
-	m.HandleFunc("GET /settings/queue", a.view(a.queueSettings))
-	m.HandleFunc("GET /settings/groups", a.view(a.queueSettings))
 	m.HandleFunc("POST /collections/{label}/notes", a.action(a.editCollectionNote))
 	m.HandleFunc("GET /collections/{label}", a.view(a.collection))
 	m.HandleFunc("GET /projects", a.view(a.projects))
@@ -382,10 +376,7 @@ func (a *App) Handler() http.Handler {
 	}
 
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
-	m.HandleFunc("GET /settings/schedule-shortcuts", a.view(a.scheduleSettingsPage))
 	m.HandleFunc("POST /settings/schedule-shortcuts", a.action(a.saveScheduleSettings))
-	m.HandleFunc("GET /settings/schedules", a.view(a.scheduleAuditPage))
-	m.HandleFunc("GET /settings/timezone", a.view(a.timezonePage))
 	m.HandleFunc("POST /settings/timezone", a.action(a.saveTimezone))
 	m.HandleFunc("POST /settings/timezone/auto", a.action(a.detectTimezone))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
@@ -1243,7 +1234,7 @@ func (a *App) renameAgent(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed("")
-	http.Redirect(w, r, "/agents", 303)
+	http.Redirect(w, r, settingsAgentsPath, 303)
 }
 func (a *App) editAgent(w http.ResponseWriter, r *http.Request, s Session) {
 	revision, e := strconv.ParseInt(r.PostForm.Get("revision"), 10, 64)
@@ -1265,7 +1256,7 @@ func (a *App) editAgent(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	http.Redirect(w, r, "/agents", 303)
+	http.Redirect(w, r, settingsAgentsPath, 303)
 }
 func (a *App) purgeAgent(w http.ResponseWriter, r *http.Request, s Session) {
 	revision, e := strconv.ParseInt(r.PostForm.Get("revision"), 10, 64)
@@ -1281,14 +1272,14 @@ func (a *App) purgeAgent(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	http.Redirect(w, r, "/agents", 303)
+	http.Redirect(w, r, settingsAgentsPath, 303)
 }
 func (a *App) revoke(w http.ResponseWriter, r *http.Request, s Session) {
 	if e := a.store.Revoke(r.PathValue("id")); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
-	http.Redirect(w, r, "/agents", 303)
+	http.Redirect(w, r, settingsAgentsPath, 303)
 }
 func (a *App) image(w http.ResponseWriter, r *http.Request) {
 	p := owner
