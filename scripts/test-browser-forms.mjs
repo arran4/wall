@@ -219,9 +219,27 @@ try {
   callback=createServer((req,res)=>{
     const observed=new URL(req.url,'http://localhost');
     if(observed.pathname==='/callback')callbackURL=observed;
+    if(observed.pathname==='/link'){
+      res.writeHead(200,{'Content-Type':'text/html'});res.end('<a id="card-link" href="'+base+path+'">Open card</a>');return;
+    }
     res.writeHead(200,{'Content-Type':'text/plain'});res.end('Synthetic callback');
   });
   await new Promise(resolve=>callback.listen(0,'127.0.0.1',resolve));
+  // A different site (localhost rather than 127.0.0.1) opens a real
+  // top-level link. Lax sends the existing owner cookie on that GET.
+  await send('Page.navigate',{url:'http://localhost:'+callback.address().port+'/link'});
+  await waitDOM("Boolean(document.querySelector('#card-link'))",'cross-site link missing');
+  await evaluate("document.querySelector('#card-link').click()").catch(error=>{if(!String(error).includes('context')&&!String(error).includes('target'))throw error;});
+  await waitDOM("location.pathname==="+JSON.stringify(path)+" && Boolean(document.querySelector('form[action=\"/logout\"]'))",'cross-site card link lost session');
+  await submit('/logout',{});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))",'logout before deep link rejected');
+  await send('Page.navigate',{url:base+path+'?after=0'});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/login\"] input[name=\"next\"]'))",'deep-link login destination missing');
+  await delay(1100);
+  await evaluate("document.querySelector('input[name=remember]').checked=true");
+  await submit('/login',{username:'initial-fixture',password});
+  await waitDOM("location.pathname==="+JSON.stringify(path)+" && location.search==='?after=0' && Boolean(document.querySelector('form[action=\"/logout\"]'))",'remembered sign-in lost the card destination');
+  console.log('Native cross-site card navigation and remembered deep-link sign-in passed');
   const redirect='http://127.0.0.1:'+callback.address().port+'/callback';
   const registration=await fetch(base+'/oauth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:'Synthetic browser OAuth',redirect_uris:[redirect],token_endpoint_auth_method:'none'})});
   assert.equal(registration.status,201);
