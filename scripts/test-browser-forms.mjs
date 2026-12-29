@@ -174,10 +174,20 @@ try {
   await waitDOM("document.querySelector('form[data-fork-form]') && !document.querySelector('#fork-dialog')",'native fallback fork form missing');
   await submit(path+'/fork',{title:'Synthetic fallback fork'});
   await waitDOM("document.querySelector('h1').textContent==='Synthetic fallback fork' && document.body.textContent.includes('Forked from')",'native fallback fork failed');
-  await send('Page.navigate',{url:base+path});
-  await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.body.textContent.includes('Synthetic fallback fork')",'parent fork links missing');
+  await send('Page.navigate',{url:base+path+'?tab=links'});
+  await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.body.textContent.includes('Synthetic fallback fork')",'parent fork links missing from Links tab');
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
+  await waitDOM("document.querySelector('#reply')",'return to parent discussion failed');
   console.log('Native fork dialog, focus, error, live update, backlink and fallback passed');
 
+  await waitDOM("document.querySelector('.card-tabs [aria-current=page]').textContent==='Discussion' && !document.querySelector('[data-wall-frame=rules]') && !document.querySelector('[data-wall-frame=external]')",'secondary panels crowd discussion');
+  await evaluate("document.querySelector('.card-tabs a[href$=\"?tab=rules\"]').click()");
+  await waitDOM("new URL(location.href).searchParams.get('tab')==='rules' && document.querySelector('[data-wall-frame=rules]') && !document.querySelector('#reply')",'rules tab did not replace discussion view');
+  await evaluate("document.querySelector('.card-tabs a[href$=\"?tab=external\"]').click()");
+  await waitDOM("new URL(location.href).searchParams.get('tab')==='external' && document.querySelector('[data-wall-frame=external]')",'external tab did not render');
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
+  await waitDOM("document.querySelector('#reply') && document.querySelector('[data-post-wrap]')",'return to discussion failed');
+  await evaluate("window.keptPost=document.querySelector('.thread>article,.thread>details');window.keptWrap=document.querySelector('[data-post-wrap]');window.keptWrap.click();window.keptWrap.focus();window.keptCopy=document.querySelector('[data-post-copy]');window.keptCopy.textContent='Copied'");
   // An independent mutation must arrive as server HTML over WSS, not a
   // browser invalidation followed by another fragment GET.
   await evaluate(`(() => {
@@ -189,6 +199,8 @@ try {
   })()`);
   await waitDOM("document.body.textContent.includes('Synthetic pushed post')", 'direct HTML push did not arrive');
   assert.equal(await evaluate('window.fragmentGets'),0,'live update performed a fragment GET');
+  assert.ok(await evaluate("window.keptPost===document.querySelector('.thread>article,.thread>details') && window.keptWrap.getAttribute('aria-pressed')==='true' && document.activeElement===window.keptWrap && window.keptCopy.textContent==='Copied'"),'live append replaced an unchanged post or lost local interaction state');
+
   await evaluate(`(() => {
     const form=document.querySelector('form[action="'+location.pathname+'/posts"]');
     form.elements.body.value='Unsaved synthetic reply';

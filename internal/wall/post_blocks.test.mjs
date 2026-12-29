@@ -68,3 +68,5 @@ test("delegated copy uses stable button feedback and restores after one minute",
 });
 
 import "./attachment_editor.test.mjs";
+
+import "./discussion_fragments.test.mjs";

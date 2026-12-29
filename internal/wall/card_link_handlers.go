@@ -17,7 +17,7 @@ func (a *App) saveCardLink(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed(in.CardID)
-	http.Redirect(w, r, "/cards/"+in.CardID, http.StatusSeeOther)
+	http.Redirect(w, r, "/cards/"+in.CardID+"?tab=links", http.StatusSeeOther)
 }
 
 func (a *App) removeCardLink(w http.ResponseWriter, r *http.Request, s Session) {
@@ -32,5 +32,5 @@ func (a *App) removeCardLink(w http.ResponseWriter, r *http.Request, s Session) 
 		return
 	}
 	a.changed(in.CardID)
-	http.Redirect(w, r, "/cards/"+in.CardID, http.StatusSeeOther)
+	http.Redirect(w, r, "/cards/"+in.CardID+"?tab=links", http.StatusSeeOther)
 }

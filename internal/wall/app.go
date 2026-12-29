@@ -74,6 +74,8 @@ type pageData struct {
 	ReturnTo                                                  string
 	Remember                                                  bool
 	AttachmentLimits                                          AttachmentLimits
+	CardTab                                                   string
+	LinksCount                                                int
 	AssignmentChoices                                         []assignmentChoice
 }
 
@@ -182,7 +184,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"wall.css", "wall.js", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs"} {
+	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -540,6 +542,14 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: search, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
+	tab := r.URL.Query().Get("tab")
+	if tab == "" {
+		tab = "discussion"
+	}
+	if tab != "discussion" && tab != "links" && tab != "rules" && tab != "external" {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	x, e := a.store.Get(owner, r.PathValue("id"), after, 100)
 	if e != nil {
@@ -556,12 +566,19 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
+	linksCount := len(x.Children) + len(x.Links)
+	if x.Parent != nil {
+		linksCount++
+	}
+	if x.Card.Link != "" {
+		linksCount++
+	}
 	choices, e := a.store.assignmentChoices()
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices})
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
