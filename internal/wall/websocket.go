@@ -58,11 +58,17 @@ func validFragmentPath(path string) (*url.URL, string, error) {
 		return nil, "", nil
 	}
 	u, e := url.ParseRequestURI(path)
-	if e != nil || u.IsAbs() || u.Host != "" || u.RawPath != "" || u.Fragment != "" || len(path) > 30000 {
+	if e != nil || u.IsAbs() || u.Host != "" || u.Fragment != "" || len(path) > 30000 {
+		return nil, "", ErrInvalid
+	}
+	if _, ok := collectionPathLabel(u); ok {
+		return u, "", nil
+	}
+	if u.RawPath != "" {
 		return nil, "", ErrInvalid
 	}
 	switch u.Path {
-	case "/", "/guidance":
+	case "/", "/guidance", "/projects":
 		return u, "", nil
 	}
 	if m := cardFragmentPath.FindStringSubmatch(u.Path); len(m) == 2 {
@@ -88,7 +94,14 @@ func (a *App) renderWallFragment(r *http.Request, s Session, sub fragmentSubscri
 		a.list(w, request, s)
 	case "/guidance":
 		a.guidance(w, request, s)
+	case "/projects":
+		a.projects(w, request, s)
 	default:
+		if label, ok := collectionPathLabel(u); ok {
+			request.SetPathValue("label", label)
+			a.collection(w, request, s)
+			break
+		}
 		request.SetPathValue("id", id)
 		a.card(w, request, s)
 	}

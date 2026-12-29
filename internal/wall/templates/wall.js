@@ -51,7 +51,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  const note=t=>status().textContent=t, route=()=>location.pathname+location.search;
  const uploading=()=>Boolean(main()?.querySelector("[data-uploading=true]"));
  function subscription(){
-  const path=location.pathname==="/"||location.pathname==="/guidance"||/^\/cards\/[a-f0-9]{32}$/.test(location.pathname)?route():"";
+  const path=location.pathname==="/"||location.pathname==="/guidance"||location.pathname==="/projects"||location.pathname.startsWith("/collections/")||/^\/cards\/[a-f0-9]{32}$/.test(location.pathname)?route():"";
   subscribed={path,generation};
   if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"subscribe",...subscribed}));
  }

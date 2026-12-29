@@ -53,6 +53,14 @@ func (a *App) queueLabels(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
+	returnPath := "/"
+	if label := r.PostForm.Get("return_collection"); label != "" {
+		if len(r.PostForm["return_collection"]) != 1 || !validCollectionLabel(label) {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		returnPath = collectionURL(label)
+	}
 	labels := splitTags(r.PostForm.Get("labels"))
 	c, e := a.store.Update(owner, Update{ID: r.PathValue("id"), ExpectedRevision: &revision, Labels: &labels})
 	if e != nil {
@@ -64,5 +72,5 @@ func (a *App) queueLabels(w http.ResponseWriter, r *http.Request, s Session) {
 	if offset != 0 {
 		q.Set("offset", strconv.Itoa(offset))
 	}
-	http.Redirect(w, r, "/?"+q.Encode(), http.StatusSeeOther)
+	http.Redirect(w, r, returnPath+"?"+q.Encode(), http.StatusSeeOther)
 }

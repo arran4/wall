@@ -3,7 +3,7 @@
 <div class="card-popover">
 <div class="queue-label-options"><a data-nav href="{{.QueuePredicateURL "status" .Card.Status false}}">Include status in query</a><a data-nav href="{{.QueuePredicateURL "status" .Card.Status true}}">Exclude status from query</a></div>
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
-{{template "card-revision.gohtml" .}}{{if eq .View "queue"}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
+{{template "card-revision.gohtml" .}}{{if or (eq .View "queue") (eq .View "collection")}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
 <p class="meta">Move to</p>{{if .Card.StatusReason}}<p class="meta">Current reason: {{.Card.StatusReason}}</p>{{end}}<label>Reason (required to abandon or fail)<input name="status_reason" maxlength="2000"></label>
 <div class="status-options">
 <button name="status" value="inbox" {{if eq .Card.Status "inbox"}}disabled aria-current="true"{{end}}>Inbox</button>

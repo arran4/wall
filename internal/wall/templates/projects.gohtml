@@ -1,0 +1,9 @@
+<h1>Projects</h1>
+<p>Projects are a convenient convention for labels beginning with <code>project:</code>. They group work without changing access permissions. Open any workflow label as a collection from its chip menu.</p>
+<form method="get" action="/projects"><label>Search project labels or notes<input type="search" name="q" maxlength="512" value="{{.Search}}"></label><button>Find</button></form>
+<section class="panel">
+<table><thead><tr><th>Project label</th><th>Cards</th></tr></thead><tbody>
+{{range .Collections}}<tr><td><a data-nav href="{{.URL}}">{{.Label}}</a></td><td>{{.CardCount}}</td></tr>{{else}}<tr><td colspan="2">No project labels yet. Add a label such as project:chemistry-edition to a card.</td></tr>{{end}}
+</tbody></table>
+{{if .NextOffset}}<p><a data-nav href="/projects?q={{.Search}}&amp;offset={{.NextOffset}}">Next page →</a></p>{{end}}
+</section>

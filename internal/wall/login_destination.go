@@ -14,15 +14,25 @@ func loginDestination(raw string) string {
 		return "/"
 	}
 	u, e := url.ParseRequestURI(raw)
-	if e != nil || u.IsAbs() || u.Host != "" || u.User != nil || u.RawPath != "" || strings.Contains(u.EscapedPath(), "%") {
+	if e != nil || u.IsAbs() || u.Host != "" || u.User != nil {
 		return "/"
 	}
 	var keys []string
+	_, collection := collectionPathLabel(u)
+	if !collection && (u.RawPath != "" || strings.Contains(u.EscapedPath(), "%")) {
+		return "/"
+	}
 	switch u.Path {
 	case "/":
 		keys = []string{"view", "q", "tags", "labels", "offset", "link_query"}
+	case "/projects":
+		keys = []string{"offset", "q"}
 	case "/account", "/agents", "/guidance", "/tags", "/settings", "/settings/queue":
 	default:
+		if collection {
+			keys = []string{"q", "offset", "view"}
+			break
+		}
 		if !loginCardPath.MatchString(u.Path) {
 			return "/"
 		}

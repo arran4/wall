@@ -255,3 +255,7 @@ destination. Inspect `wall_list_timed_actions` for history and error outcomes.
 Use indefinite Hold for work the owner will manually awaken. Do not invent a
 date, repeatedly poll cards waiting for a timer, or route them to a user
 before the action is ready. External agent wake webhooks are not implemented.
+
+### Label collections
+
+Use `wall_list_collections` with optional literal `prefix`, `search` (label or current authorized note text/source URL), `limit` and `offset` to discover exact workflow-label collections with counts of accessible cards. The default prefix is `project:`; `repo:` or any other label convention uses the same mechanism. The resulting label is usable directly in `=Label(project:example)` or the equivalent query. No hierarchy or new card type is created, and the label never extends an agent's access scope. The owner can keep versioned working notes per exact label. The current note can be explicitly shared by an existing access tag; agents must also see at least one card in the collection. Earlier private revisions are never exposed. Use `wall_get_collection_note` with a label, and `wall_update_collection_note` with label, body, expected_revision and stable event_id to edit a currently shared note. The owner alone changes sharing or optional source URL/revision provenance. No automatic fetching or catalogue write-back.

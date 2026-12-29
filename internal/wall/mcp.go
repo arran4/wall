@@ -138,6 +138,13 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_collections", Annotations: readToolHints(), Description: "List exact workflow-label collections and counts of currently visible cards; prefix defaults to project: (use repo: or another literal prefix for alternative groupings). Grouping alone grants no access to cards or notes."}, func(_ context.Context, _ *mcp.CallToolRequest, v CollectionFilter) (*mcp.CallToolResult, CollectionPage, error) {
+		x, e := a.store.ListCollections(p, v)
+		for i := range x.Collections {
+			x.Collections[i].URL = a.cfg.BaseURL + x.Collections[i].URL
+		}
+		return nil, x, safeError(e)
+	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_changes", Annotations: readToolHints(), Description: "List scoped activity in durable cursor order; omit cursor for a baseline. Use next_cursor, has_more and resync_required; get referenced cards for current authorized content."}, func(_ context.Context, _ *mcp.CallToolRequest, v ChangeFilter) (*mcp.CallToolResult, ChangePage, error) {
 		x, e := a.store.ListChanges(p, v)
 		if e == nil {
@@ -153,6 +160,26 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		x, e := a.store.ListResources(p, v)
 		if e == nil {
 			a.resourceURLs(&x)
+		}
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_collection_note", Annotations: readToolHints(), Description: "Read the current note for an exact workflow-label collection only if its owner explicitly shares it using a current access tag and this agent also sees the collection. Older private revisions are never disclosed."}, func(_ context.Context, _ *mcp.CallToolRequest, v struct {
+		Label string `json:"label"`
+	}) (*mcp.CallToolResult, CollectionNote, error) {
+		notes, e := a.store.collectionNotes(p, v.Label)
+		if e != nil {
+			return nil, CollectionNote{}, safeError(e)
+		}
+		if len(notes) == 0 {
+			return nil, CollectionNote{}, safeError(ErrNotFound)
+		}
+		return nil, notes[0], nil
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_update_collection_note", Annotations: mutableToolHints(true), Description: "Revise a currently shared collection note. Supply the exact label, current expected_revision, stable event_id and full new Markdown body. This never changes sharing, source provenance, cards or guidance."}, func(_ context.Context, _ *mcp.CallToolRequest, v CollectionNoteInput) (*mcp.CallToolResult, CollectionNoteReceipt, error) {
+		x, e := a.store.updateCollectionNote(p, v, "", "", "")
+		if e == nil {
+			x.URL = a.cfg.BaseURL + x.URL
+			a.changed("")
 		}
 		return nil, x, safeError(e)
 	})
@@ -448,7 +475,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
+		srv.RemoveTools("wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
 	}
 	return srv
 }
