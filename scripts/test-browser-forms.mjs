@@ -153,8 +153,10 @@ try {
   await waitDOM("document.querySelector('form[data-fork-form]') && !document.querySelector('#fork-dialog')",'native fallback fork form missing');
   await submit(path+'/fork',{title:'Synthetic fallback fork'});
   await waitDOM("document.querySelector('h1').textContent==='Synthetic fallback fork' && document.body.textContent.includes('Forked from')",'native fallback fork failed');
-  await send('Page.navigate',{url:base+path});
-  await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.body.textContent.includes('Synthetic fallback fork')",'parent fork links missing');
+  await send('Page.navigate',{url:base+path+'?tab=links'});
+  await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.body.textContent.includes('Synthetic fallback fork')",'parent fork links missing from Links tab');
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
+  await waitDOM("document.querySelector('#reply')",'return to parent discussion failed');
   console.log('Native fork dialog, focus, error, live update, backlink and fallback passed');
 
   await waitDOM("document.querySelector('.card-tabs [aria-current=page]').textContent==='Discussion' && !document.querySelector('[data-wall-frame=rules]') && !document.querySelector('[data-wall-frame=external]')",'secondary panels crowd discussion');
