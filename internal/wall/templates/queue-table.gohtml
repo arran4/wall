@@ -4,10 +4,7 @@
 {{template "status-pill.gohtml" ($.WithCard .)}}
 {{if .SkippedActions}}<a data-nav class="pill" href="{{$.QueuePredicateURL "postoutcome" "skipped" false}}">Skipped actions: {{.SkippedActions}}</a>{{end}}
 {{if .Assignment}}{{template "assignment.gohtml" ($.WithCard .)}}{{end}}
-{{if .OwnerAttention}}<a class="pill" data-nav href="{{$.QueueNoticeURL .}}" title="Directed unread owner notice">Notice</a>{{end}}{{if .Unread}}<details class="queue-label"><summary class="pill unread-pill" title="New replies">New</summary><div class="queue-label-options">
-<form method="post" action="/cards/{{.ID}}/read" data-async><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="read_state" value="dismiss"><input type="hidden" name="through" value="{{index $.QueueReadThrough .ID}}"><input type="hidden" name="return_to" value="{{$.QueueCurrentURL}}"><button>Dismiss New</button></form>
-<a data-nav href="{{$.QueueNewURL false false}}">Add New to query</a><a data-nav href="{{$.QueueNewURL true false}}">Add NOT New to query</a><a data-nav href="{{$.QueueNewURL false true}}">Search all New</a>
-</div></details>{{else}}<details class="queue-label"><summary class="pill">Read</summary><div class="queue-label-options"><form method="post" action="/cards/{{.ID}}/read" data-async><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="read_state" value="unread"><input type="hidden" name="return_to" value="{{$.QueueCurrentURL}}"><button>Mark unread</button></form><a data-nav href="{{$.QueuePredicateURL "read" "" false}}">Include Read in query</a><a data-nav href="{{$.QueuePredicateURL "read" "" true}}">Exclude Read from query</a></div></details>{{end}}
+{{if .OwnerAttention}}<a class="pill" data-nav href="{{$.QueueNoticeURL .}}" title="Directed unread owner notice">Notice</a>{{end}}{{template "read-state.gohtml" ($.WithCard .)}}
 {{template "schedule.gohtml" ($.WithCard .)}}
 {{template "queue-label-editor.gohtml" (queueLabelEditor $ .)}}
 {{range .Labels}}{{template "individual-pill.gohtml" (pillEditor $ $card . false)}}{{end}}

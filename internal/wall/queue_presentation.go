@@ -28,10 +28,11 @@ func (s *Store) queueCountLocked(p Principal, search string) (queueCount, error)
 		scopeArgs = append(scopeArgs, args...)
 	}
 	unread, unreadArgs := cardUnreadPredicate(p)
+	fresh, freshArgs := cardFreshPredicate(p)
 	// Authorization and the complete formula are applied before aggregation;
 	// unlike List these queries have no limit, offset or sort window.
-	q := "SELECT COALESCE(SUM(CASE WHEN fresh AND unread THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN unread THEN 1 ELSE 0 END),0) FROM (SELECT NOT EXISTS(SELECT 1 FROM reads WHERE card_id=c.id AND actor=?) AND NOT EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND x.actor=?) AS fresh," + unread + " AS unread FROM cards c WHERE " + visible + ")"
-	all := append([]any{p.ID, p.ID}, unreadArgs...)
+	q := "SELECT COALESCE(SUM(CASE WHEN fresh AND unread THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN unread THEN 1 ELSE 0 END),0) FROM (SELECT " + fresh + " AS fresh," + unread + " AS unread FROM cards c WHERE " + visible + ")"
+	all := append(freshArgs, unreadArgs...)
 	all = append(all, scopeArgs...)
 	e = s.db.QueryRow(q, all...).Scan(&result.New, &result.Unread)
 	return result, e

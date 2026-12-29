@@ -9,8 +9,14 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
         await waitDOM('location.pathname==='+JSON.stringify(p)+' && document.readyState===\'complete\'','timed page navigation failed');
     };
     const open=async()=>{
-        await waitDOM("Boolean(document.querySelector('[data-wall-frame=schedule] summary'))", "schedule control missing");
-        await evaluate("document.querySelector('[data-wall-frame=schedule] summary').click()");
+        await waitDOM("Boolean(document.querySelector('[data-wall-frame=status] summary'))", "status control missing");
+        const scheduled=await evaluate("Boolean(document.querySelector('[data-wall-frame=schedule] summary'))");
+        if(scheduled)await evaluate("document.querySelector('[data-wall-frame=schedule] summary').click()");
+        else{
+            await evaluate("document.querySelector('[data-wall-frame=status] summary').click()");
+            await waitDOM("document.querySelector('.wall-editor-dialog:modal .schedule-action > summary')",'unscheduled action absent from status dialog');
+            await evaluate("document.querySelector('.wall-editor-dialog .schedule-action > summary').click()");
+        }
         await waitDOM("document.querySelector('.wall-editor-dialog:modal form[action$=\"/schedule\"]')",'schedule not modal');
     };
     const status=async value=>waitDOM("document.querySelector('.state-pill')?.classList.contains("+JSON.stringify(value)+")",'timed status did not become '+value);
