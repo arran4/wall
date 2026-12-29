@@ -31,17 +31,19 @@ type CardBatchItem struct {
 }
 
 type BatchCreate struct {
-	Prerequisites *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
-	StatusReason  string                   `json:"status_reason,omitempty"`
-	NextActor     string                   `json:"next_actor"`
-	Title         string                   `json:"title"`
-	InitialPost   string                   `json:"initial_post"`
-	InitialKind   string                   `json:"initial_kind,omitempty"`
-	Status        string                   `json:"status,omitempty"`
-	Link          string                   `json:"link,omitempty"`
-	Tags          []string                 `json:"tags"`
-	Labels        []string                 `json:"labels,omitempty"`
-	DeferUntil    int64                    `json:"defer_until_ms,omitempty"`
+	Prerequisites         *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
+	StatusReason          string                   `json:"status_reason,omitempty"`
+	NextActor             string                   `json:"next_actor"`
+	Title                 string                   `json:"title"`
+	InitialPost           string                   `json:"initial_post"`
+	InitialKind           string                   `json:"initial_kind,omitempty"`
+	Status                string                   `json:"status,omitempty"`
+	Link                  string                   `json:"link,omitempty"`
+	Tags                  []string                 `json:"tags"`
+	Labels                []string                 `json:"labels,omitempty"`
+	DeferUntil            int64                    `json:"defer_until_ms,omitempty"`
+	InitialPostLabels     []string                 `json:"initial_post_labels,omitempty"`
+	InitialOwnerAttention bool                     `json:"initial_owner_attention,omitempty"`
 }
 
 type BatchUpdate struct {
@@ -58,6 +60,8 @@ type BatchUpdate struct {
 }
 
 type BatchPost struct {
+	Labels                []string `json:"labels,omitempty"`
+	OwnerAttention        bool     `json:"owner_attention,omitempty"`
 	NextActor             string   `json:"next_actor,omitempty"`
 	ExpectedRevision      *int64   `json:"expected_revision,omitempty"`
 	Body                  string   `json:"body"`
@@ -71,8 +75,10 @@ type BatchPost struct {
 }
 
 type BatchPostReceipt struct {
-	ID  int64  `json:"id"`
-	URL string `json:"post_url,omitempty"`
+	Labels         []string `json:"labels,omitempty"`
+	OwnerAttention bool     `json:"owner_attention,omitempty"`
+	ID             int64    `json:"id"`
+	URL            string   `json:"post_url,omitempty"`
 }
 type CardBatchResult struct {
 	EventID   string             `json:"event_id"`
@@ -207,11 +213,11 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 		if !nextActorValid(c.NextActor) {
 			return out, ErrInvalid
 		}
-		body, e := cleanInitialPost(c.InitialPost)
+		body, e := s.cleanInitialPost(c.InitialPost)
 		if e != nil {
 			return out, e
 		}
-		meta, _, _, e := normalizePostMetadata(p, false, "", PostMetadata{Kind: c.InitialKind})
+		meta, _, _, e := normalizePostMetadata(p, false, "", PostMetadata{Kind: c.InitialKind, OwnerAttention: c.InitialOwnerAttention, Labels: c.InitialPostLabels})
 		if e != nil {
 			return out, e
 		}
@@ -226,7 +232,7 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 			if e = tx.QueryRow("SELECT id FROM posts WHERE card_id=? ORDER BY id LIMIT 1", id).Scan(&postID); e != nil {
 				return out, e
 			}
-			out.Posts = append(out.Posts, BatchPostReceipt{ID: postID})
+			out.Posts = append(out.Posts, BatchPostReceipt{ID: postID, Labels: meta.Labels, OwnerAttention: meta.OwnerAttention})
 		}
 	} else {
 		if !exists {
@@ -252,11 +258,11 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 		// authoritative, avoiding separate nested receipt collisions;
 		// never generate a new event identity on retry.
 		eventID := "batch-post:" + hash(fmt.Sprintf("%s\x00%s\x00%d", p.ID, item.EventID, i))
-		post, e := s.appendEventMetadataFilesTx(tx, p, id, v.Body, v.AgentNote, nil, nil, eventID, nil, DefaultAttachmentLimits(), PostMetadata{Kind: v.Kind, Done: v.Done, NextActor: v.NextActor, ExpectedRevision: v.ExpectedRevision, SourceRefs: v.SourceRefs, ResolutionEvidence: v.ResolutionEvidence, Acknowledgement: AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost}}, false)
+		post, e := s.appendEventMetadataFilesTx(tx, p, id, v.Body, v.AgentNote, nil, nil, eventID, nil, DefaultAttachmentLimits(), PostMetadata{Kind: v.Kind, OwnerAttention: v.OwnerAttention, Labels: v.Labels, Done: v.Done, NextActor: v.NextActor, ExpectedRevision: v.ExpectedRevision, SourceRefs: v.SourceRefs, ResolutionEvidence: v.ResolutionEvidence, Acknowledgement: AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost}}, false)
 		if e != nil {
 			return out, e
 		}
-		out.Posts = append(out.Posts, BatchPostReceipt{ID: post.ID})
+		out.Posts = append(out.Posts, BatchPostReceipt{ID: post.ID, Labels: post.Labels, OwnerAttention: post.OwnerAttention})
 		changed = true
 	}
 	card, e = getCard(tx, p, id)

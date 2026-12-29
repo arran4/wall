@@ -23,6 +23,7 @@ import (
 var assets embed.FS
 
 type Config struct {
+	MaxPostBytes     int
 	BaseURL          string
 	TenantID         string
 	CookieSecure     bool
@@ -42,77 +43,84 @@ type App struct {
 	nextLogin    time.Time
 }
 type pageData struct {
-	EvidencePage                                                CardEvidencePage
-	EvidenceSearch                                              string
-	ReferencePost                                               Post
-	CardReference                                               CardReference
-	CardReferenceHistory                                        CardReferenceHistory
-	Timezone                                                    *time.Location
-	TimezoneSet                                                 bool
-	TimezoneNames                                               []string
-	TimerIssues                                                 []TimerAudit
-	CollectionHistory                                           []CollectionNote
-	CollectionNote                                              CollectionNote
-	CollectionView, CollectionSearch                            string
-	Collection                                                  *LabelCollection
-	Collections                                                 []LabelCollection
-	Groups                                                      []GroupView
-	Group                                                       *GroupView
-	Title, View, CSRF, Error, Token, BaseURL, Version, Search   string
-	ProtocolPrefix                                              string
-	CanInvite                                                   bool
-	Invites                                                     []tenantInvite
-	InviteLink, InviteCSRF                                      string
-	TOTPEnabled                                                 bool
-	PasskeyAvailable                                            bool
-	Passkeys                                                    []passkeyInfo
-	TOTPSecret                                                  string
-	RecoveryCodes                                               []string
-	Cards                                                       []Card
-	Card                                                        Card
-	Posts                                                       []Post
-	NextAfter                                                   int64
-	DiscussionAfter                                             int64
-	Parent                                                      *ForkLink
-	Children                                                    []ForkLink
-	ForkPostID                                                  int64
-	ForkPrivate                                                 bool
-	ForkCancelURL, ForkTitle                                    string
-	Agents                                                      []Agent
-	HasOwner                                                    bool
-	NextOffset                                                  *int
-	QueueOffset                                                 int
-	Prerequisites                                               []PrerequisiteGroup
-	Relations                                                   []RelationView
-	Guidance                                                    Guidance
-	GuidanceProposals                                           []GuidanceProposal
-	ErrorStatus                                                 int
-	Resources                                                   []ResourceView
-	CardLinks                                                   []CardLink
-	TagQuery, LabelQuery, FilterError                           string
-	OAuth                                                       oauthRequest
-	OAuthTags                                                   []string
-	OAuthLogin                                                  string
-	QueueShortcuts                                              []queueShortcutRow
-	QueueViews                                                  []string
-	QueueButtons                                                []queueButton
-	AgentQueues                                                 []queueButton
-	AccessTagCatalog, LabelCatalog                              []tagCatalogEntry
-	TagRename                                                   *TagRenamePreview
-	AccountName                                                 string
-	NamedAccount                                                bool
-	Deferred                                                    bool
-	Now                                                         int64
-	ReadThrough                                                 int64
-	QueueReadThrough                                            map[string]int64
-	ReturnTo                                                    string
-	Remember                                                    bool
-	AttachmentLimits                                            AttachmentLimits
-	OriginToken, OriginName, OriginBack, OriginPrev, OriginNext string
-	ComposeContext                                              string
-	CardTab                                                     string
-	LinksCount                                                  int
-	AssignmentChoices                                           []assignmentChoice
+	EvidencePage                                                      CardEvidencePage
+	EvidenceSearch                                                    string
+	ReferencePost                                                     Post
+	CardReference                                                     CardReference
+	CardReferenceHistory                                              CardReferenceHistory
+	Timezone                                                          *time.Location
+	TimezoneSet                                                       bool
+	TimezoneNames                                                     []string
+	TimerIssues                                                       []TimerAudit
+	CollectionHistory                                                 []CollectionNote
+	CollectionNote                                                    CollectionNote
+	CollectionView, CollectionSearch                                  string
+	Collection                                                        *LabelCollection
+	Collections                                                       []LabelCollection
+	Groups                                                            []GroupView
+	Group                                                             *GroupView
+	Title, View, CSRF, Error, Token, BaseURL, Version, Search         string
+	ProtocolPrefix                                                    string
+	CanInvite                                                         bool
+	Invites                                                           []tenantInvite
+	InviteLink, InviteCSRF                                            string
+	TOTPEnabled                                                       bool
+	PasskeyAvailable                                                  bool
+	Passkeys                                                          []passkeyInfo
+	TOTPSecret                                                        string
+	RecoveryCodes                                                     []string
+	Cards                                                             []Card
+	Card                                                              Card
+	Posts                                                             []Post
+	NextAfter                                                         int64
+	DiscussionAfter                                                   int64
+	Parent                                                            *ForkLink
+	ParentContext                                                     *ParentContext
+	Children                                                          []ForkLink
+	ForkPostID                                                        int64
+	ForkPrivate                                                       bool
+	ForkCancelURL, ForkTitle                                          string
+	Agents                                                            []Agent
+	HasOwner                                                          bool
+	NextOffset                                                        *int
+	QueueOffset                                                       int
+	Prerequisites                                                     []PrerequisiteGroup
+	Relations                                                         []RelationView
+	Guidance                                                          Guidance
+	GuidanceProposals                                                 []GuidanceProposal
+	ErrorStatus                                                       int
+	Resources                                                         []ResourceView
+	CardLinks                                                         []CardLink
+	TagQuery, LabelQuery, FilterError                                 string
+	OAuth                                                             oauthRequest
+	OAuthTags                                                         []string
+	OAuthLogin                                                        string
+	QueueShortcuts                                                    []queueShortcutRow
+	QueueViews                                                        []string
+	QueueButtons                                                      []queueButton
+	AgentQueues                                                       []queueButton
+	AccessTagCatalog, LabelCatalog                                    []tagCatalogEntry
+	TagRename                                                         *TagRenamePreview
+	AccountName                                                       string
+	NamedAccount                                                      bool
+	Deferred                                                          bool
+	Now                                                               int64
+	ReadThrough                                                       int64
+	QueueReadThrough                                                  map[string]int64
+	ReturnTo                                                          string
+	Remember                                                          bool
+	AttachmentLimits                                                  AttachmentLimits
+	OriginToken, OriginName, OriginBack, OriginPrev, OriginNext       string
+	ComposeContext                                                    string
+	CardTab                                                           string
+	LinksCount                                                        int
+	AssignmentChoices                                                 []assignmentChoice
+	MaxPostBytes                                                      int
+	PostLabelCatalog                                                  []string
+	AttentionPostIDs                                                  string
+	ReplyEventID, ReplyBody, ReplyKind, ReplyDisposition, ReplyLabels string
+	ReplyRetryURL, ReplyFileNotice                                    string
+	ReplyExpectedRevision                                             int64
 }
 
 const wallRepositoryURL = "https://github.com/arran4/wall"
@@ -203,6 +211,13 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if cfg.RememberDuration < sessionLifetime || cfg.RememberDuration > 90*24*time.Hour || cfg.RememberDuration%time.Second != 0 {
 		return nil, fmt.Errorf("remember duration must be between 12h and 90 days, in whole seconds")
 	}
+	if cfg.MaxPostBytes == 0 {
+		cfg.MaxPostBytes = DefaultPostMaxBytes
+	}
+	if cfg.MaxPostBytes < 24000 || cfg.MaxPostBytes > maxPostMaxBytes {
+		return nil, fmt.Errorf("WALL_MAX_POST_BYTES must be between 24000 and %d", maxPostMaxBytes)
+	}
+	s.maxPostBytes.Store(int64(cfg.MaxPostBytes))
 	cfg.Attachments, e = cfg.Attachments.normalized()
 	if e != nil {
 		return nil, e
@@ -220,7 +235,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postURL": postURL, "collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
 		var out []string
 		for _, t := range ts {
 			if !strings.HasPrefix(t, "defer:") {
@@ -327,7 +342,9 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
 	m.HandleFunc("POST /cards/{id}/posts/{post}/kind", a.action(a.postKind))
+	m.HandleFunc("POST /cards/{id}/posts/{post}/labels", a.action(a.postLabels))
 	m.HandleFunc("GET /cards/{id}/fork", a.view(a.forkPage))
+	m.HandleFunc("GET /cards/{id}/parent-context", a.view(a.parentContext))
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
 	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
 	m.HandleFunc("POST /cards/{id}/relations", a.action(a.createRelation))
@@ -390,6 +407,7 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 	d.Version = a.cfg.Version
 	d.Now = a.store.stamp()
 	d.AttachmentLimits = a.cfg.Attachments
+	d.MaxPostBytes = a.cfg.MaxPostBytes
 	d.Timezone = time.UTC
 	name := "page.gohtml"
 	if d.CSRF != "" {
@@ -764,7 +782,28 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	if next.ID != "" {
 		nextURL = originCardURL(next, o)
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	replyEvent, e := randomID(16)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	replyDisposition, e := a.store.defaultReplyDisposition(x.Card)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	var attentionIDs []string
+	if tab == "discussion" {
+		for _, n := range x.AttentionPosts {
+			attentionIDs = append(attentionIDs, strconv.FormatInt(n, 10))
+		}
+	}
+	postLabels, e := a.store.postLabelCatalog()
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{PostLabelCatalog: postLabels, AttentionPostIDs: strings.Join(attentionIDs, ","), ReplyEventID: replyEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -926,6 +965,43 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
+	if r.PostForm.Has("reply_disposition") || r.PostForm.Has("reply_event") || r.PostForm.Has("reply_revision") {
+		var files []*multipart.FileHeader
+		if r.MultipartForm != nil {
+			files = append(r.MultipartForm.File["attachment"], r.MultipartForm.File["image"]...)
+		}
+		meta := formPostMetadata(r)
+		meta.ReplyDisposition = r.FormValue("reply_disposition")
+		revision, err := strconv.ParseInt(r.FormValue("reply_revision"), 10, 64)
+		if err != nil || revision < 1 || meta.ReplyDisposition == "" || r.FormValue("reply_event") == "" {
+			a.replyFail(w, r, s, after, ErrInvalid, files)
+			return
+		}
+		meta.ExpectedRevision = &revision
+		post, err := a.store.appendBrowserReply(id, r.FormValue("body"), r.FormValue("reply_event"), meta, files, a.cfg.Attachments)
+		if err != nil {
+			a.replyFail(w, r, s, after, err, files)
+			return
+		}
+		a.changed(id)
+		dest := discussionPageURL(id, after, "reply")
+		if r.Header.Get("X-Wall-Reply") == "1" {
+			if token := r.PostForm.Get("origin"); token != "" {
+				if _, err := parseQueueOrigin(token); err == nil {
+					dest = originURL(dest, token)
+				}
+			}
+			w.Header().Set("X-Wall-Reply-Location", dest)
+			w.Header().Set("X-Wall-Reply-Post", strconv.FormatInt(post.ID, 10))
+			w.Header().Set("X-Wall-Reply-Status", post.CardStatus)
+			w.Header().Set("X-Wall-Reply-Next-Actor", post.NextActor)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.Redirect(w, r, dest, http.StatusSeeOther)
+		return
+	}
+
 	if r.MultipartForm != nil {
 		files := append(r.MultipartForm.File["attachment"], r.MultipartForm.File["image"]...)
 		if _, e := a.store.AppendAttachmentsWithMetadata(owner, id, r.FormValue("body"), files, a.cfg.Attachments, formPostMetadata(r)); e != nil {
@@ -957,7 +1033,21 @@ func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
 			a.browserFail(w, r, ErrInvalid)
 			return
 		}
-		if e = a.store.MarkReadThrough(owner, id, through); e != nil {
+		if r.PostForm.Get("read_state") == "opened" {
+			var notices []int64
+			for _, raw := range r.PostForm["attention_post"] {
+				pid, err := strconv.ParseInt(raw, 10, 64)
+				if err != nil || pid < 1 {
+					a.browserFail(w, r, ErrInvalid)
+					return
+				}
+				notices = append(notices, pid)
+			}
+			e = a.store.MarkOpened(owner, id, through, notices)
+		} else {
+			e = a.store.MarkReadThrough(owner, id, through)
+		}
+		if e != nil {
 			a.browserFail(w, r, e)
 			return
 		}

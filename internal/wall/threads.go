@@ -315,12 +315,15 @@ func (s *Store) fork(p Principal, v Fork, body string, meta PostMetadata) (Card,
 		if meta.Kind == CommentAction && v.NextActor != "" && next != NextNone {
 			intent = next
 		}
-		res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs,intended_actor) VALUES(?,?,?,?,0,?,?,?,NULLIF(?,''))", id, p.ID, p.Name, body, now, meta.Kind, refs, intent)
+		res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs,intended_actor,owner_attention) VALUES(?,?,?,?,0,?,?,?,NULLIF(?,''),?)", id, p.ID, p.Name, body, now, meta.Kind, refs, intent, meta.OwnerAttention)
 		if e != nil {
 			return out, e
 		}
 		post, e := res.LastInsertId()
 		if e != nil {
+			return out, e
+		}
+		if e = putPostLabels(s.queries.WithTx(tx), post, meta.Labels); e != nil {
 			return out, e
 		}
 		if e = recordChange(tx, id, "post_appended", post, "", ""); e != nil {

@@ -130,7 +130,10 @@ func (s *Store) AppendAttachmentsWithMetadata(p Principal, id, body string, file
 		return out, e
 	}
 	body = strings.TrimSpace(body)
-	if len(body) > 24000 || len(body) == 0 && len(files) == 0 {
+	if e = s.validatePostText(body); e != nil {
+		return out, e
+	}
+	if len(body) == 0 && len(files) == 0 {
 		return out, ErrInvalid
 	}
 	if e := validateAttachmentFiles(files, limits); e != nil {
@@ -167,7 +170,10 @@ func (s *Store) AppendAttachmentsWithMetadata(p Principal, id, body string, file
 	if e != nil {
 		return out, e
 	}
-	out = Post{ID: pid, Actor: p.ID, Author: p.Name, Body: body, Created: now, Done: done, Kind: meta.Kind, SourceRefs: meta.SourceRefs, IntendedActor: intent, Images: []ImageRef{}}
+	if e = putPostLabels(s.queries.WithTx(tx), pid, meta.Labels); e != nil {
+		return out, e
+	}
+	out = Post{ID: pid, Actor: p.ID, Author: p.Name, Body: body, Created: now, Done: done, Kind: meta.Kind, SourceRefs: meta.SourceRefs, IntendedActor: intent, Labels: meta.Labels, Images: []ImageRef{}}
 	buf := make([]byte, attachmentChunkBytes)
 	for _, fh := range files {
 		a, e := insertAttachment(tx, pid, fh, buf)

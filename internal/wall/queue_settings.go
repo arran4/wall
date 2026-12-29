@@ -44,7 +44,11 @@ func queueViewSearch(view, search string) (string, error) {
 	case "all", "queue":
 		return search, nil
 	case "inbox":
-		return addCardSearchTerm(search, "actionfor", NextOwner, false)
+		q, order, e := canonicalCardSearch(search)
+		if e != nil {
+			return "", e
+		}
+		return withCardSort(combineSearchParts(q, `OR(actionfor("owner") attentionfor("owner"))`), order), nil
 	case "agent-queues":
 		return addCardSearchTerm(search, "actionfor", NextAssignedAgent, false)
 	case "unread":

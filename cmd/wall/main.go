@@ -48,6 +48,11 @@ func run(args []string) error {
 		return fmt.Errorf("invalid WALL_REMEMBER_DURATION: %w", e)
 	}
 	remember := fs.Duration("remember-duration", rememberDuration, "persistent sign-in lifetime (opt-in)")
+	postLimit, e := strconv.Atoi(env("WALL_MAX_POST_BYTES", strconv.Itoa(wall.DefaultPostMaxBytes)))
+	if e != nil {
+		return fmt.Errorf("invalid WALL_MAX_POST_BYTES: %w", e)
+	}
+	maxPostBytes := fs.Int("max-post-bytes", postLimit, "maximum UTF-8 bytes per comment")
 	limits := wall.DefaultAttachmentLimits()
 	fileLimit, e := strconv.ParseInt(env("WALL_ATTACHMENT_MAX_FILE_BYTES", strconv.FormatInt(limits.MaxFileBytes, 10)), 10, 64)
 	if e != nil {
@@ -96,7 +101,7 @@ func run(args []string) error {
 			tok = strings.TrimSpace(string(b))
 		}
 	}
-	app, e := wall.NewInstallation(store, wall.Config{BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version, RememberDuration: *remember, Attachments: wall.AttachmentLimits{MaxFileBytes: *fileBytes, MaxTotalBytes: *totalBytes, MaxFiles: *maxFiles, Timeout: *timeout}}, *data)
+	app, e := wall.NewInstallation(store, wall.Config{MaxPostBytes: *maxPostBytes, BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version, RememberDuration: *remember, Attachments: wall.AttachmentLimits{MaxFileBytes: *fileBytes, MaxTotalBytes: *totalBytes, MaxFiles: *maxFiles, Timeout: *timeout}}, *data)
 	if e != nil {
 		return e
 	}

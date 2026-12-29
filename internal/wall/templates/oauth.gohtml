@@ -1,6 +1,6 @@
 <section class="panel auth oauth-consent">
 <h1>Authorize {{.OAuth.DisplayName}}</h1>
-<p>Read cards and visible discussions with the chosen access tags. This does not grant owner permissions or access to other agents' private notes.</p>
+<p>Read cards and their visible comments with the chosen access tags. This does not grant owner permissions or access to other agents' private notes.</p>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
 <form method="post" action="{{.ProtocolPrefix}}/oauth/consent">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request" value="{{.OAuth.ID}}">

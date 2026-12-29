@@ -119,8 +119,8 @@ func (s *Store) CaptureAttachmentsWithMetadata(v Put, body string, assignment *C
 			v.Title = "New attachment"
 		}
 	}
-	if len(body) > 24000 {
-		return Card{}, ErrInvalid
+	if e := s.validatePostText(body); e != nil {
+		return Card{}, e
 	}
 	if strings.TrimSpace(v.Title) == "" {
 		for _, line := range strings.Split(body, "\n") {

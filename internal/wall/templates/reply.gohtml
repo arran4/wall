@@ -1,0 +1,21 @@
+<section class="panel" id="reply"><h2>Reply</h2>
+{{if .ReplyRetryURL}}
+<p>Review the current <a href="{{.ReplyRetryURL}}" target="_blank" rel="noopener">card in a separate tab</a> before retrying. Your draft is below.{{if ne .ReplyExpectedRevision .Card.Revision}} The card changed. Copy your draft into the current card after confirming that the previous reply was not already saved.{{end}}</p>
+{{if .ReplyFileNotice}}<p role="status">{{.ReplyFileNotice}}</p>{{end}}{{end}}
+<form id="reply-form" method="post" enctype="multipart/form-data" action="/cards/{{.Card.ID}}/posts" data-async data-reply data-attachment-editor data-max-files="{{.AttachmentLimits.MaxFiles}}" data-max-file-bytes="{{.AttachmentLimits.MaxFileBytes}}" data-max-total-bytes="{{.AttachmentLimits.MaxTotalBytes}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
+<input type="hidden" name="discussion_after" value="{{.DiscussionAfter}}">
+<input type="hidden" name="reply_event" value="{{.ReplyEventID}}">
+<input type="hidden" name="reply_revision" value="{{.ReplyExpectedRevision}}">
+<label>Message (max {{.MaxPostBytes}} UTF-8 bytes)<textarea name="body" rows="6" maxlength="{{.MaxPostBytes}}">{{.ReplyBody}}</textarea></label>
+{{template "attachment-fields.gohtml" .}}
+<datalist id="post-label-catalog">{{range .PostLabelCatalog}}<option value="{{.}}"></option>{{end}}</datalist>
+<label>Comment labels (optional)<input name="post_labels" data-chip-editor="workflow" list="post-label-catalog" value="{{.ReplyLabels}}" placeholder="question, review, report"></label>
+<label>Comment type<select name="post_kind"><option value="information" {{if eq .ReplyKind "information"}}selected{{end}}>Information / progress</option><option value="action" {{if eq .ReplyKind "action"}}selected{{end}}>Actionable step</option><option value="legacy" {{if eq .ReplyKind "legacy"}}selected{{end}}>Unclassified (manual)</option></select></label>
+<label>Card disposition<select name="reply_disposition">
+<option value="queue_agent" {{if eq .SelectedReplyDisposition "queue_agent"}}selected{{end}} {{if .ReplyQueueReason}}disabled{{end}}>Reply and queue for assigned agent{{if .ReplyQueueReason}} ({{.ReplyQueueReason}}){{end}}</option>
+<option value="complete" {{if eq .SelectedReplyDisposition "complete"}}selected{{end}} {{if .ReplyCompleteReason}}disabled{{end}}>Reply and complete card{{if .ReplyCompleteReason}} ({{.ReplyCompleteReason}}){{end}}</option>
+<option value="unchanged" {{if eq .SelectedReplyDisposition "unchanged"}}selected{{end}}>Reply without changing queue</option>
+</select></label>
+<p role="alert" data-reply-error hidden></p>
+<div data-reply-recovery hidden><a href="{{.OriginURL (printf "/cards/%s" .Card.ID)}}" target="_blank" rel="noopener">Review current card or sign in separately</a> <button type="button" data-reply-refresh>Refresh security token (keep draft)</button></div><div class="reply-actions"><button>Post reply</button></div></form></section>

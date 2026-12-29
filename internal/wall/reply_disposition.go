@@ -1,0 +1,123 @@
+package wall
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"mime/multipart"
+)
+
+const (
+	ReplyQueueAgent = "queue_agent"
+	ReplyComplete   = "complete"
+	ReplyUnchanged  = "unchanged"
+)
+
+// Default to the explicit agent handoff only where the existing conservative
+// owner-reply rule would allow it. The owner can still deliberately choose
+// another enabled disposition.
+func (s *Store) defaultReplyDisposition(card Card) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current, e := getCard(s.db, owner, card.ID)
+	if e != nil {
+		return "", e
+	}
+	if current.Revision != card.Revision {
+		return ReplyUnchanged, nil
+	}
+	destination, e := defaultOwnerReplyDestination(s.db, owner, current, PostMetadata{Kind: CommentLegacy})
+	if e != nil {
+		return "", e
+	}
+	if destination == NextAssignedAgent {
+		return ReplyQueueAgent, nil
+	}
+	return ReplyUnchanged, nil
+}
+
+func validateReplyDisposition(q cardQueryer, p Principal, card Card, meta PostMetadata) error {
+	switch meta.ReplyDisposition {
+	case ReplyQueueAgent:
+		if card.Status != "inbox" {
+			return fmt.Errorf("%w: explicitly return this card to the inbox first", ErrConflict)
+		}
+		return validateNextActor(q, p, card, NextAssignedAgent)
+	case ReplyComplete:
+		_, open, _, skipped, e := countComments(q, card.ID)
+		if e != nil {
+			return e
+		}
+		if meta.Kind == CommentAction || open > 0 {
+			return ErrOpenActions
+		}
+		if skipped > 0 {
+			return fmt.Errorf("%w: skipped steps require explicit card completion reason via status update", ErrConflict)
+		}
+		if card.Status == "hold" || ownerTerminalStatus(card.Status) {
+			return ErrConflict
+		}
+		return nil
+	case ReplyUnchanged:
+		if terminalStatus(card.Status) && meta.Kind == CommentAction {
+			return fmt.Errorf("%w: explicitly reopen before adding an actionable reply", ErrConflict)
+		}
+		return nil
+	default:
+		return ErrInvalid
+	}
+}
+
+func (s *Store) applyReplyDisposition(tx *sql.Tx, p Principal, id, disposition string) error {
+	if disposition == ReplyUnchanged {
+		return nil
+	}
+	before, e := getCard(tx, p, id)
+	if e != nil {
+		return e
+	}
+	if e = enrichCard(tx, p, &before); e != nil {
+		return e
+	}
+	action := RelationAction{NextActor: NextAssignedAgent}
+	if disposition == ReplyComplete {
+		action = RelationAction{Status: "done", NextActor: NextNone}
+	}
+	after, changed, e := s.applyWorkflowAction(tx, before, action, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: true})
+	if e == nil && changed {
+		e = s.applyRelations(tx, p, before, after)
+	}
+	return e
+}
+
+// Browser multipart files are already bounded and spooled by net/http. Hash
+// their actual content in a streaming pass for exact retry receipts, then use
+// the same append transaction as MCP rather than a second mutation path.
+func (s *Store) appendBrowserReply(id, body, event string, meta PostMetadata, headers []*multipart.FileHeader, limits AttachmentLimits) (Post, error) {
+	if meta.ReplyDisposition == "" {
+		return Post{}, ErrInvalid
+	}
+	if e := validateAttachmentFiles(headers, limits); e != nil {
+		return Post{}, e
+	}
+	files := make([]FileInput, 0, len(headers))
+	for _, fh := range headers {
+		f, e := fh.Open()
+		if e != nil {
+			return Post{}, e
+		}
+		defer f.Close()
+		h := sha256.New()
+		n, e := io.Copy(h, f)
+		if e != nil || n != fh.Size {
+			return Post{}, ErrInvalid
+		}
+		if _, e = f.Seek(0, io.SeekStart); e != nil {
+			return Post{}, e
+		}
+		files = append(files, FileInput{Name: fh.Filename, Size: fh.Size, SHA256: hex.EncodeToString(h.Sum(nil)), Reader: f})
+	}
+	return s.appendEventMetadataFiles(owner, id, body, false, nil, files, event, nil, limits, meta)
+}

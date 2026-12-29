@@ -1,12 +1,14 @@
 {{with .Post}}
 {{if .Folded}}
-<details class="{{if .Done}}resolved-post{{else}}informational-post resolved-post{{end}}" id="post-{{.ID}}">
-<summary>{{if .Done}}{{if eq .ResolutionOutcome "superseded"}}Superseded{{else if eq .ResolutionOutcome "skipped"}}Skipped{{else}}Done{{end}}{{else if eq .Kind "summary"}}User summary{{else}}Information{{end}} · {{.DisplayAuthor}} · #{{.ID}}{{if .Done}} · {{if .ResolvedAt}}Resolved {{time .ResolvedAt}}{{else}}Resolution time unknown{{end}}{{else}} · {{time .Created}}{{end}}</summary>
+<details class="{{if .Done}}resolved-post{{else if .HistoryFold}}history-post resolved-post{{else}}informational-post resolved-post{{end}}" id="post-{{.ID}}">
+<summary>{{if .Done}}{{if eq .ResolutionOutcome "superseded"}}Superseded{{else if eq .ResolutionOutcome "skipped"}}Skipped{{else}}Done{{end}}{{else if .HistoryFold}}History · {{if eq .Kind "summary"}}User summary{{else}}User comment{{end}}{{else if eq .Kind "summary"}}User summary{{else}}Information{{end}} · {{.DisplayAuthor}} · #{{.ID}}{{if .OwnerAttention}} · Owner notice{{end}}{{if .Done}} · {{if .ResolvedAt}}Resolved {{time .ResolvedAt}}{{else}}Resolution time unknown{{end}}{{else}} · {{time .Created}}{{end}}</summary>
 {{end}}
-<article class="post{{if .Private}} private{{end}}" {{if not .Folded}}id="post-{{.ID}}"{{end}}>
+<article class="post{{if .Private}} private{{end}}" {{if .OwnerAttention}}data-owner-attention{{end}} {{if not .Folded}}id="post-{{.ID}}"{{end}}>
 <aside><strong title="{{.Author}} ({{.Actor}})">{{if eq .Kind "summary"}}User summary by {{end}}{{.DisplayAuthor}}</strong>
-{{if .Private}}<span class="tag">Agent note</span>{{end}}
+{{if .Private}}<span class="tag">Agent note</span>{{end}}{{if .OwnerAttention}}<span class="tag">Owner notice</span>{{end}}
 {{if eq .Kind "action"}}<span class="tag">Actionable</span>{{else if eq .Kind "information"}}<span class="tag">Information</span>{{end}}
+{{if eq .IntendedActor "owner"}}<span class="tag">For: owner</span>{{else if eq .IntendedActor "assigned_agent"}}<span class="tag">For: assigned agent</span>{{end}}
+{{range .Labels}}<span class="pill workflow-pill {{labelCategory .}}" title="Descriptive comment label">{{.}}</span>{{end}}
 <small>Created {{time .Created}}</small>
 {{if .Done}}<small>{{if .ResolvedAt}}Resolved {{time .ResolvedAt}}{{if .ResolvedDisplayAuthor}} by {{.ResolvedDisplayAuthor}}{{end}}{{else}}Resolved earlier (time unknown){{end}}</small>{{end}}
 <a href="#post-{{.ID}}">#{{.ID}}</a>
@@ -15,8 +17,7 @@
 {{$rendered := postMarkdown .}}<div class="post-body markdown-body">{{$rendered.HTML}}</div>
 {{if eq .ResolutionOutcome "superseded"}}<p class="meta">Superseded by <a data-nav href="{{$.OriginURL .FollowUpPostURL}}">comment #{{.FollowUpPostID}}</a> (not completed).</p>{{else if eq .ResolutionOutcome "skipped"}}<p class="meta">Skipped by owner (not completed).</p>{{end}}{{if .ResolvedEvidence}}<p class="meta">Resolution evidence/reason: {{.ResolvedEvidence}}</p>{{end}}
 {{if .SourceRefs}}<p class="meta">Summary sources:</p><ul>{{range .SourceRefs}}<li>{{if summaryRefURL .}}<a href="{{.}}" target="_blank" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}
-{{range $rendered.Images}}<a href="{{.URL}}" target="_blank" rel="noreferrer"><img src="{{.URL}}" alt="{{.Name}}" loading="lazy"></a>{{end}}
-{{range $rendered.Attachments}}{{if .InlineImage}}<a href="{{.URL}}" target="_blank" rel="noreferrer"><img src="{{.URL}}" alt="{{.Name}}" loading="lazy"></a> {{end}}<p><a href="{{.URL}}?download=1">{{.Name}}</a> <small>{{.Size}} bytes</small></p>{{end}}
+{{template "post-attachments.gohtml" $rendered}}
 <div class="post-actions">
 {{if or (eq .Kind "legacy") (eq .Kind "action")}}
 <form method="post" action="/cards/{{$.CardID}}/posts/{{.ID}}/done"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="discussion_after" value="{{$.DiscussionAfter}}"><input type="hidden" name="done" value="{{if .Done}}0{{else}}1{{end}}"><button>{{if .Done}}Reopen comment{{else}}Mark comment done{{end}}</button></form>
@@ -25,6 +26,7 @@
 {{if ne .Kind "summary"}}
 <form method="post" action="/cards/{{$.CardID}}/posts/{{.ID}}/kind"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="discussion_after" value="{{$.DiscussionAfter}}"><input type="hidden" name="expected_kind" value="{{.Kind}}"><label>Type<select name="kind"><option value="legacy" {{if eq .Kind "legacy"}}selected{{end}}>Unclassified</option>{{if not .Private}}<option value="action" {{if eq .Kind "action"}}selected{{end}}>Actionable</option>{{end}}<option value="information" {{if eq .Kind "information"}}selected{{end}}>Information</option></select></label><button>Apply type</button></form>
 {{end}}
+<details><summary>Edit comment labels</summary><form method="post" action="/cards/{{$.CardID}}/posts/{{.ID}}/labels"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="discussion_after" value="{{$.DiscussionAfter}}"><input type="hidden" name="expected_post_labels" value="{{tags .Labels}}"><label>Comment labels<input name="post_labels" data-chip-editor="workflow" list="post-label-catalog" value="{{tags .Labels}}" placeholder="question, review"></label><button>Save labels</button></form></details>
 <a href="{{$.OriginURL (printf "/cards/%s/fork?post_id=%d" $.CardID .ID)}}" data-fork-trigger data-post-id="{{.ID}}" {{if .Private}}data-private{{end}}>Fork from comment</a>
 </div></div></article>
 {{if .Folded}}</details>{{end}}
