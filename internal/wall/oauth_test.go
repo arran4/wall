@@ -97,10 +97,12 @@ func TestOAuthProtocol(t *testing.T) {
 			t.Fatal(w.Code, w.Header())
 		}
 		w = request("GET", u.String(), "", "", true, "")
-		if w.Code != 200 || !strings.Contains(w.Body.String(), "Authorize Synthetic connector") {
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "Authorize ChatGPT") ||
+			!strings.Contains(w.Body.String(), `value="default_new" checked`) ||
+			!strings.Contains(w.Body.String(), "agent:chatgpt (recommended)") {
 			t.Fatal(w.Code, w.Body)
 		}
-		values := url.Values{"csrf": {session.CSRF}, "request": {id}, "decision": {"allow"}, "tag": {"pilot:yes"}}
+		values := url.Values{"csrf": {session.CSRF}, "request": {id}, "decision": {"authorize"}, "access": {"existing"}, "tag": {"pilot:yes"}}
 		if write {
 			values.Set("write", "1")
 		}
