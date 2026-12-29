@@ -134,7 +134,7 @@ func parseRuleDSL(text string) (Condition, Condition, RelationAction, error) {
 func parseTargetAction(bullet string, action *RelationAction) error {
 	tokens, e := tokenizeQuery(bullet, 8192, 256)
 	if e != nil || len(tokens) != 4 || tokens[0].quoted || tokens[1].quoted || tokens[1].text != "(" || tokens[3].quoted || tokens[3].text != ")" {
-		return fmt.Errorf("%w: %s", ErrInvalid, "expected Target.SetStatus(...), Target.AddLabel(...) or Target.RemoveLabel(...)")
+		return fmt.Errorf("%w: %s", ErrInvalid, "expected Target.SetStatus(...), Target.SetNextActor(...), Target.StatusReason(...), Target.AddLabel(...) or Target.RemoveLabel(...)")
 	}
 	value := tokens[2].text
 	switch strings.ToLower(tokens[0].text) {
