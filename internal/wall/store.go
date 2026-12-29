@@ -533,7 +533,7 @@ func (s *Store) listLocked(p Principal, f Filter) (Page, error) {
 		if e = s.enrich(p, &out.Cards[i]); e != nil {
 			return out, e
 		}
-		if p.Owner && out.Cards[i].Unread {
+		if p.Owner {
 			// This read watermark belongs to the list snapshot, not the durable
 			// Card representation or idempotent mutation result.
 			var through int64
@@ -1612,25 +1612,31 @@ func (s *Store) markRead(p Principal, id string, through int64, all bool, notice
 	if e := s.requireWrite(p); e != nil {
 		return e
 	}
-	if _, e := s.get(p, id); e != nil {
-		return e
-	}
-	var last int64
-	if e := s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (? OR id<=?)", id, p.Owner, p.ID, all, through).Scan(&last); e != nil {
-		return e
-	}
 	tx, e := s.db.Begin()
 	if e != nil {
 		return e
 	}
 	defer tx.Rollback()
-	if e = acknowledgeOwnerNotices(tx, p, id, notices); e != nil {
-		return e
-	}
-	if _, e = tx.Exec(acknowledgeReadSQL, id, p.ID, last, s.stamp(), openedTimestamp(opened, s.stamp())); e != nil {
+	if e = markReadTx(tx, p, id, through, all, notices, opened, s.stamp()); e != nil {
 		return e
 	}
 	return tx.Commit()
+}
+
+// Shared by single and explicit bounded bulk acknowledgment.
+func markReadTx(tx *sql.Tx, p Principal, id string, through int64, all bool, notices []int64, opened bool, stamp int64) error {
+	if _, e := getCard(tx, p, id); e != nil {
+		return e
+	}
+	var last int64
+	if e := tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (? OR id<=?)", id, p.Owner, p.ID, all, through).Scan(&last); e != nil {
+		return e
+	}
+	if e := acknowledgeOwnerNotices(tx, p, id, notices); e != nil {
+		return e
+	}
+	_, e := tx.Exec(acknowledgeReadSQL, id, p.ID, last, stamp, openedTimestamp(opened, stamp))
+	return e
 }
 
 // MarkUnread explicitly marks a card unread for this actor, even when there
@@ -1641,10 +1647,13 @@ func (s *Store) MarkUnread(p Principal, id string) error {
 	if e := s.requireWrite(p); e != nil {
 		return e
 	}
-	if _, e := s.get(p, id); e != nil {
+	return markUnreadDB(s.db, p, id, s.stamp())
+}
+func markUnreadDB(q cardQueryer, p Principal, id string, stamp int64) error {
+	if _, e := getCard(q, p, id); e != nil {
 		return e
 	}
-	_, e := s.db.Exec("INSERT INTO reads(card_id,actor,last_post,marked_unread_ms) VALUES(?,?,-1,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=-1,marked_unread_ms=excluded.marked_unread_ms", id, p.ID, s.stamp())
+	_, e := q.ExecContext(context.Background(), "INSERT INTO reads(card_id,actor,last_post,marked_unread_ms) VALUES(?,?,-1,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=-1,marked_unread_ms=excluded.marked_unread_ms", id, p.ID, stamp)
 	return e
 }
 

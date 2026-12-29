@@ -57,3 +57,9 @@ input[type=checkbox][name=post_done]{width:auto}
 [data-query-date]:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
 [data-query-fields] [hidden]{display:none!important}
 [data-query-status]{font-size:.85rem;min-height:1em}
+.bulk-read-controls:not([hidden]){display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}
+[data-bulk-actions]:not([hidden]){display:inline-flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+.bulk-card-check:not([hidden]){display:inline-flex;align-items:center;margin:0 .3rem 0 0;vertical-align:middle}
+.bulk-card-check input{width:auto;margin:0}
+[data-bulk-status]{font-size:.83rem}
+.bulk-card-check[hidden],[data-bulk-controls][hidden],[data-bulk-actions][hidden],[data-bulk-toggle][hidden]{display:none!important}

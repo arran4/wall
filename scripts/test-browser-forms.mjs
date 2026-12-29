@@ -4,6 +4,7 @@ import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 import {testGroupBrowser} from './test-group-browser.mjs';
 import {testShortcutEditorBrowser} from './test-shortcut-editor-browser.mjs';
+import {testBulkReadBrowser} from "./test-bulk-read-browser.mjs";
 
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
 import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
@@ -838,12 +839,14 @@ try {
   await waitDOM("Array.from(document.querySelectorAll('tr')).some(r=>r.textContent.includes('Browser Renamed') && r.textContent.includes('agent:browser-renamed-tag') && r.textContent.includes('Read only'))",'tag rename changed display name or permission');
   console.log('Native whole-account tag rename preview and confirm passed');
   console.log('Native queue status filter context and account menu passed');
-  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[data-queue-return-link]').click()");
-  await waitDOM("location.pathname==='/' && document.querySelector('.queue-nav [aria-current=page]').dataset.filterName==='Inbox'",'explicit Queue navigation failed');
+  // The preceding Group probe intentionally changed this tab's remembered
+  // queue. Enter the global Queue explicitly before testing its settings.
+  await send('Page.navigate',{url:base+'/'});
+  await waitDOM("document.readyState==='complete' && location.pathname==='/' && document.querySelector('.queue-nav [aria-current=page]').dataset.filterName==='Inbox' && new URL(document.querySelector('.account-options a[data-queue-return-link]').href).pathname==='/'",'explicit global Queue navigation failed');
   await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/settings\"]').click()");
-  await waitDOM("location.pathname==='/settings' && document.querySelector('a[href=\"/settings/queue\"]')",'settings navigation failed');
+  await waitDOM("document.readyState==='complete' && location.pathname==='/settings' && document.querySelector('a[href=\"/settings/queue\"]')",'settings navigation failed');
   await evaluate("document.querySelector('a[href=\"/settings/queue\"]').click()");
-  await waitDOM("location.pathname==='/settings/queue' && document.querySelector('form.queue-shortcuts')",'dedicated queue settings missing');
+  await waitDOM("document.readyState==='complete' && location.pathname==='/settings/queue' && document.querySelector('form.queue-shortcuts')",'dedicated queue settings missing');
   await evaluate(`(() => {
     const form=document.querySelectorAll('form.queue-shortcuts')[8];
     form.elements.name.value='Browser pilot filter';
@@ -866,7 +869,7 @@ try {
   await waitDOM("document.body.textContent.includes('Access tag expression is invalid')",'malformed query feedback missing');
   console.log('Native exact tag/label filter and malformed query feedback passed');
   await send('Page.navigate',{url:base+'/?view=all'});
-  await waitDOM("document.querySelector('.queue-query-picker') && document.querySelector('[data-wall-frame=queue-search] h1.sr-only')",'unified picker or accessible hidden heading missing');
+  await waitDOM("document.readyState==='complete' && document.querySelector('.queue-query-picker') && document.querySelector('[data-wall-frame=queue-search] h1.sr-only')",'unified picker or accessible hidden heading missing');
   await evaluate("document.querySelector('.queue-query-picker').open=true;document.querySelector('.queue-query-picker input[name=value]').value='pilot:browser';document.querySelector('.queue-query-picker button[value=include]').click()");
   await waitDOM("document.querySelector('input[name=q]').value.includes('tag(\"pilot:browser\")') && new URL(location.href).searchParams.get('q')===null",'unified picker navigated instead of editing formula');
   await evaluate("const f=document.querySelector('form[data-query-compose]');f.elements.field.value='created.before';f.elements.field.dispatchEvent(new Event('change',{bubbles:true}));f.querySelector('[data-query-day]').value='2099-12-31';f.querySelector('button[value=include]').click()");
@@ -1034,6 +1037,7 @@ try {
   await waitDOM("document.querySelector('.card-header .blocker-summary a')?.textContent==='Queue count new fixture'",'real linked blocker absent on primary Card tab');
   assert.ok(await evaluate(`new URL(document.querySelector('.card-header .blocker-summary a').href).pathname==='/cards/${counted.id}'`),'blocker link wrong card');
   console.log('Native actual prerequisite blocker summary and canonical link passed');
+  await testBulkReadBrowser({base,send,evaluate,waitDOM,mcpCall});
 
 
 

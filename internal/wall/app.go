@@ -114,6 +114,7 @@ type pageData struct {
 	Now                                                               int64
 	ReadThrough                                                       int64
 	QueueReadThrough                                                  map[string]int64
+	BulkReadTokens                                                    map[string]string
 	ReturnTo                                                          string
 	Remember                                                          bool
 	AttachmentLimits                                                  AttachmentLimits
@@ -296,7 +297,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "passkey.mjs", "shortcut-editor.mjs"} {
+	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "passkey.mjs", "shortcut-editor.mjs", "bulk-read.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -361,6 +362,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /groups/{id}", a.action(a.saveGroup))
 	m.HandleFunc("POST /groups/{id}/edges", a.action(a.saveGroupEdge))
 	m.HandleFunc("POST /groups/{id}/delete", a.action(a.deleteGroup))
+	m.HandleFunc("POST /queue/read-batch", a.action(a.bulkReadHandler))
 	m.HandleFunc("POST /settings/queue", a.action(a.saveSettings))
 	m.HandleFunc("POST /settings/groups", a.action(a.saveSettings))
 	for _, path := range []string{"/settings/queue", "/settings/groups"} {
@@ -468,6 +470,9 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 		d.Timezone, d.TimezoneSet = loc, set
 		if d.View == "queue" || d.View == "group" || d.View == "collection" || d.View == "queue-settings" {
 			a.queryCatalog(&d)
+			if d.View != "queue-settings" {
+				d.BulkReadTokens, _ = a.store.bulkReadTokens(owner, d.QueueReadThrough)
+			}
 		}
 
 	}

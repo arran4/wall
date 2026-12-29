@@ -2,4 +2,4 @@
 <button>Find</button><details class="queue-query-picker"><summary>Add +</summary><div class="queue-query-options">
 {{template "query-fields" .}}
 <button name="add" value="include">Include</button><button name="add" value="exclude">Exclude</button>
-<p data-query-status role="status"></p></div></details>{{template "query-catalog" .}}</form></div>{{if .FilterError}}<p role="alert" data-wall-frame="queue-error">{{.FilterError}}</p>{{end}}
+<p data-query-status role="status"></p></div></details>{{template "query-catalog" .}}</form><div class="bulk-read-controls" data-bulk-controls data-csrf="{{.CSRF}}" hidden><button type="button" data-bulk-toggle aria-pressed="false">Select</button><span data-bulk-actions hidden><button type="button" data-bulk-page>Select current page</button><span data-bulk-count aria-live="polite"></span><button type="button" data-bulk-apply="read" disabled>Mark read</button><button type="button" data-bulk-apply="unread" disabled>Mark unread</button></span><span data-bulk-status role="status"></span></div></div>{{if .FilterError}}<p role="alert" data-wall-frame="queue-error">{{.FilterError}}</p>{{end}}
