@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/arran4/wall/internal/db/sqlc"
 )
 
 //go:embed schema.sql
@@ -75,14 +77,15 @@ type Principal struct {
 var owner = Principal{"owner", "Owner", true}
 
 type Store struct {
-	db  *sql.DB
-	mu  sync.Mutex
-	now func() time.Time
+	db      *sql.DB
+	queries *sqlc.Queries
+	mu      sync.Mutex
+	now     func() time.Time
 }
 
 func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, now: time.Now}
+	s := &Store{db: db, queries: sqlc.New(db), now: time.Now}
 	if len(clocks) > 0 {
 		s.now = clocks[0]
 	}

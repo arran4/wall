@@ -1,6 +1,7 @@
 package wall
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -15,35 +16,33 @@ func (s *Store) tagCatalog(p Principal, labels bool) ([]tagCatalogEntry, error) 
 	if !p.Owner {
 		return nil, ErrScope
 	}
-	query := `WITH names AS (SELECT tag FROM tags UNION SELECT tag FROM agent_tags)
-SELECT tag,
-       (SELECT COUNT(*) FROM tags WHERE tags.tag=names.tag),
-       (SELECT COUNT(*) FROM agent_tags WHERE agent_tags.tag=names.tag),
-       (SELECT COUNT(*) FROM agent_tags JOIN agents ON agents.id=agent_tags.agent_id WHERE agent_tags.tag=names.tag AND agents.revoked=0)
-FROM names ORDER BY tag`
-	if labels {
-		query = "SELECT label,COUNT(*),0,0 FROM card_labels GROUP BY label ORDER BY label"
-	}
-	rows, err := s.db.Query(query)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var entries []tagCatalogEntry
-	for rows.Next() {
-		var entry tagCatalogEntry
-		if err = rows.Scan(&entry.Name, &entry.Cards, &entry.Agents, &entry.ActiveAgents); err != nil {
+	if labels {
+		rows, err := s.queries.GetLabelCatalog(context.Background())
+		if err != nil {
 			return nil, err
 		}
-		field := "tags"
-		if labels {
-			field = "labels"
+		for _, row := range rows {
+			entries = append(entries, tagCatalogEntry{Name: row.Label, Cards: int(row.Cards)})
 		}
-		values := url.Values{"view": {"all"}, field: {strconv.Quote(entry.Name)}}
-		entry.URL = "/?" + values.Encode()
-		entries = append(entries, entry)
+	} else {
+		rows, err := s.queries.GetTagCatalog(context.Background())
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			entries = append(entries, tagCatalogEntry{Name: row.Tag, Cards: int(row.Cards), Agents: int(row.Agents), ActiveAgents: int(row.ActiveAgents)})
+		}
 	}
-	return entries, rows.Err()
+	field := "tags"
+	if labels {
+		field = "labels"
+	}
+	for i := range entries {
+		values := url.Values{"view": {"all"}, field: {strconv.Quote(entries[i].Name)}}
+		entries[i].URL = "/?" + values.Encode()
+	}
+	return entries, nil
 }
 
 func (a *App) tagsPage(w http.ResponseWriter, r *http.Request, s Session) {
