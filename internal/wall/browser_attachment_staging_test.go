@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -166,4 +167,19 @@ func TestDiskGateRejectsConcurrentVolumeAdmission(t *testing.T) {
 		t.Fatal(e)
 	}
 	release()
+}
+
+func TestDiskAdmissionRejectsBeforeStage(t *testing.T) {
+	s, _ := newStore(t)
+	s.diskPath = "synthetic-database"
+	s.disk.probe = func(string) (string, int64, error) { return "simulated-volume", attachmentDiskHeadroom, nil }
+	p := browserUploadPrincipal(Session{CSRF: "synthetic"})
+	_, e := s.beginStage(p, stageBeginArgs{EventID: "low-space", Name: "fixture", Size: 1}, DefaultAttachmentLimits())
+	if !errors.Is(e, errAttachmentDisk) {
+		t.Fatal(e)
+	}
+	var count int
+	if e = s.db.QueryRow("SELECT count(*) FROM staged_attachments").Scan(&count); e != nil || count != 0 {
+		t.Fatal(count, e)
+	}
 }

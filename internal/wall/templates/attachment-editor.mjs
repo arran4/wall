@@ -93,6 +93,12 @@ export function installAttachmentEditor(root=document){
   if(form&&event.target===filesOf(form))addFiles(form,Array.from(event.target.files));
  });
  root.addEventListener("click",event=>{
+  const cancel=event.target.closest?.("[data-cancel-upload]"),cancelForm=cancel&&find(cancel);
+  if(cancelForm&&cancelForm.dataset.uploading!=="true"){
+   const batch=batches.get(cancelForm);
+   if(batch&&!batch.finalAttempted){event.preventDefault();discardBatch(cancelForm,batch).then(()=>{cancel.hidden=true;tell(cancelForm,"Upload cancelled; draft and selected files retained.")});}
+   return;
+  }
   const b=event.target.closest?.("[data-remove-staged]"),form=b&&find(b);
   if(!form||form.dataset.uploading==="true")return;
   const staged=state.get(form)||[],item=staged.find(item=>item.file.name===b.dataset.removeStaged);
@@ -212,7 +218,7 @@ async function submitStagedAttachmentEditor(form,files){
   if(cancelled&&!batch.finalAttempted){await discardBatch(form,batch);throw Error("Upload cancelled; draft and selected files retained.")}
   throw Error(e.message+" Draft and selected files retained; retry to resume.");
  }finally{
-  if(cancel){cancel.hidden=true;cancel.removeEventListener("click",onCancel);}
+  if(cancel){cancel.hidden=!batches.has(form)||batch.finalAttempted;cancel.removeEventListener("click",onCancel);}
   controls.forEach(v=>v.disabled=false);delete form.dataset.uploading;progress.hidden=true;
  }
 }

@@ -61,7 +61,7 @@ Back up the SQLite data using a SQLite-consistent online backup or stop the serv
 
 ### Browser attachments
 
-The web capture and reply forms accept files including logs, documents, archives and images. It defaults to 256 MiB per file and a five-minute transfer deadline. Per-comment file count and total byte quotas are optional and disabled by default. General MCP attachments share these quotas. Independent transport safeguards cap a single multipart browser transfer at 768 MiB of file bytes and a direct MCP transfer at 512 MiB; use resumable MCP uploads for larger aggregate transfers:
+The web capture and reply forms accept files including logs, documents, archives and images. It defaults to 256 MiB per file and a five-minute transfer deadline. Per-comment file count and total byte quotas are optional and disabled by default. General MCP attachments share these quotas. Independent transport safeguards cap a single multipart browser transfer at 768 MiB of file bytes and a direct MCP transfer at 512 MiB; larger browser batches and MCP uploads can use resumable staging:
 
 | Environment | CLI option | Default |
 | --- | --- | --- |
@@ -69,10 +69,12 @@ The web capture and reply forms accept files including logs, documents, archives
 | `WALL_ATTACHMENT_MAX_FILE_BYTES` | `-attachment-max-file-bytes` | 268435456 |
 | `WALL_ATTACHMENT_MAX_TOTAL_BYTES` | `-attachment-max-total-bytes` | 0 (disabled) |
 | `WALL_ATTACHMENT_MAX_FILES` | `-attachment-max-files` | 0 (disabled) |
-| `WALL_ATTACHMENT_MAX_STAGED_BYTES` | `-attachment-max-staged-bytes` | 4294967296 (4 GiB across active resumable uploads) |
+| `WALL_ATTACHMENT_MAX_STAGED_BYTES` | `-attachment-max-staged-bytes` | 4294967296 (4 GiB per tenant store) |
+| `WALL_ATTACHMENT_MAX_STAGED_UPLOADS` | `-attachment-max-staged-uploads` | 64 active reservations per tenant store |
+| `WALL_ATTACHMENT_BROWSER_TRANSFER_BYTES` | `-attachment-browser-transfer-bytes` | 805306368 (768 MiB direct multipart transport) |
 | `WALL_ATTACHMENT_TIMEOUT` | `-attachment-timeout` | 5m |
 
-Use bytes for size limits; a positive aggregate quota must be at least the per-file ceiling, each file is capped at 512 MiB, and transfer timeout at one hour. Resumable MCP uploads share a separate configurable reservation budget and a maximum of 64 active uploads. These are temporary storage safeguards, not per-comment quotas. A browser submission is a single bounded multipart request, not resumable. Allow capacity for temporary multipart staging and downloads (in the process's `TMPDIR`, typically `/tmp`) as well as persistent SQLite storage and backup growth. Configure any reverse-proxy request-body and timeout limits for this route to permit the desired size and multipart headers; Wall reserves up to 1 MiB for form overhead. Wall stores attachment contents in bounded chunks in the existing SQLite database, atomically with the initial post or reply. Only recognized PNG/JPEG/GIF images display inline; all other formats download as attachments. The same card and private-post access rules apply to each retrieval.
+Use bytes for size limits; a positive aggregate quota must be at least the per-file ceiling, each file is capped at 512 MiB, and transfer timeout at one hour. Browser and MCP resumable uploads share a configurable reservation budget and active reservation capacity per tenant store. These protect temporary storage, not per-comment quotas. Browsers use resumable 1 MiB checksummed chunks for larger batches, with progress, in-page retry and cancellation before final publication. Capture, reply and evidence finalize atomically. Reservations expire after 24 hours; a closed page cannot restore local File objects, and another session cannot resume them. Linux/macOS admission checks measure actual database and temporary volume free space, sharing active request estimates across tenant stores, and leave a 64 MiB safety floor. These are conservative checks, not guaranteed future capacity; external writes can still consume space. Allow capacity for temporary multipart staging and downloads (in the process's `TMPDIR`, typically `/tmp`) as well as persistent SQLite storage and backup growth. Configure any reverse-proxy request-body and timeout limits for this route to permit the desired size and multipart headers; Wall reserves up to 1 MiB for form overhead. Wall stores attachment contents in bounded chunks in the existing SQLite database, atomically with the initial post or reply. Only recognized PNG/JPEG/GIF images display inline; all other formats download as attachments. The same card and private-post access rules apply to each retrieval.
 
 
 
