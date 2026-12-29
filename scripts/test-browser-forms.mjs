@@ -223,9 +223,9 @@ try {
   await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[data-queue-return-link]').click()");
   await waitDOM("document.querySelector('.queue-pills .unread-pill')",'New menu missing');
   const menuQueries=await evaluate(`Array.from(document.querySelector('.queue-pills .unread-pill').parentElement.querySelectorAll('a')).map(a=>new URL(a.href).searchParams.get('q'))`);
-  assert.ok(menuQueries[0].includes('new()') && menuQueries[0].includes('actionfor("owner")'));
-  assert.ok(menuQueries[1].includes('NOT(new())') && menuQueries[1].includes('actionfor("owner")'));
-  assert.equal(menuQueries[2],'=new()');
+  assert.ok(menuQueries[0].includes('readstate("unread")') && menuQueries[0].includes('actionfor("owner")'));
+  assert.ok(menuQueries[1].includes('NOT(readstate("unread"))') && menuQueries[1].includes('actionfor("owner")'));
+  assert.equal(menuQueries[2],'=readstate("unread")');
   const currentQueueQuery=await evaluate("document.querySelector('input[name=q]').value");
   await evaluate("document.querySelector('.queue-pills .unread-pill').parentElement.open=true;document.querySelector('.queue-pills .unread-pill').parentElement.querySelector('button').click()");
   await waitDOM("!document.querySelector('.queue-pills .unread-pill')",'explicit queue New dismissal failed');
@@ -959,7 +959,7 @@ try {
   assert.ok(counted.id);
   await mcpCall('wall_update_card_reference',{id:counted.id,expected_revision:0,event_id:'queue-count-reference-116',description:'Actual card description for queue row'});
   const row=`document.querySelector('[data-wall-frame=row-${counted.id}]')`;
-  await waitDOM(`${row}?.querySelector('.queue-card-description')?.textContent==='Actual card description for queue row'`,'card description missing from queue row');
+  await waitDOM(`${row}?.querySelector('.unread-pill')?.textContent==='New' && !${row}.querySelector('[data-wall-frame=schedule]') && ${row}.querySelector('.queue-card-description')?.textContent==='Actual card description for queue row'`,'card description missing from queue row');
   await waitFor(async()=>JSON.stringify(await pilotCounts())===JSON.stringify(baseline.map(v=>v+1)),'new and unread count did not increase');
   assert.ok(await evaluate(`window.countFilterLink===${pilotLink} && document.activeElement===window.countFilterLink && document.querySelector('.queue-nav details.queue-label').open`),'count-only WSS replaced focused filter or closed chooser');
   assert.ok(await evaluate(`${row}.cells.length===2 && ${row}.cells[0].contains(${row}.querySelector('.queue-pills')) && ${row}.cells[0].contains(${row}.querySelector('.queue-card-title')) && Array.from(document.querySelectorAll('.queue tbody tr')).some(r=>r!==${row}&&!r.querySelector('.queue-card-description'))`),'queue title/description/chips layout invalid');
@@ -985,7 +985,7 @@ try {
   await waitFor(async()=>JSON.stringify(await pilotCounts())===JSON.stringify(baseline),'opening did not decrement both counts');
   await mcpCall('wall_append_post',{id:counted.id,body:'Later reply only',kind:'information',event_id:'queue-count-later'});
   await waitFor(async()=>JSON.stringify(await pilotCounts())===JSON.stringify([baseline[0],baseline[1]+1]),'later reply was counted as a new card');
-  await waitDOM(`${row}?.querySelector('.unread-pill')`,'later reply unread pill missing');
+  await waitDOM(`${row}?.querySelector('.unread-pill')?.textContent==='Unread'`,'later reply unread pill missing');
   await evaluate(`${row}.querySelector('.unread-pill').parentElement.open=true;${row}.querySelector('.unread-pill').parentElement.querySelector('button').click()`);
   await waitFor(async()=>JSON.stringify(await pilotCounts())===JSON.stringify(baseline),'explicit dismissal did not update full-query counts');
   // The agent menu distinguishes adding a filter from opening that queue.

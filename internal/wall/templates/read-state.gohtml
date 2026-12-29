@@ -1,0 +1,12 @@
+{{ $row := or (eq .View "queue") (eq .View "collection") }}
+<details class="{{if $row}}queue-label{{else}}card-menu{{end}}" {{if not $row}}data-dialog-editor{{end}} data-wall-frame="read-state">
+<summary class="pill {{if .Card.Unread}}unread-pill{{end}}" title="{{if .Card.ReadStateSince}}Since {{time .Card.ReadStateSince .Timezone}}{{else}}No recorded date{{end}}">{{if eq .Card.ReadState "new"}}New{{else if eq .Card.ReadState "unread"}}Unread{{else}}Read{{end}}</summary>
+<div class="{{if $row}}queue-label-options{{else}}card-popover{{end}}">
+{{if .Card.ReadStateSince}}<p class="meta">Since {{time .Card.ReadStateSince .Timezone}}</p>{{end}}
+{{if or $row (not .Card.Unread)}}<form method="post" action="/cards/{{.Card.ID}}/read" data-async><input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
+{{if $row}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
+{{if .Card.Unread}}<input type="hidden" name="read_state" value="dismiss"><input type="hidden" name="through" value="{{index .QueueReadThrough .Card.ID}}"><button>Dismiss {{if eq .Card.ReadState "new"}}New{{else}}Unread{{end}}</button>{{else}}<input type="hidden" name="read_state" value="unread"><button>Mark unread</button>{{end}}</form>{{end}}
+{{ $name := "Read" }}{{if eq .Card.ReadState "new"}}{{$name = "New"}}{{else if eq .Card.ReadState "unread"}}{{$name = "Unread"}}{{end}}
+<a data-nav href="{{.QueueReadStateURL .Card.ReadState false false}}">Add {{$name}} to query</a><a data-nav href="{{.QueueReadStateURL .Card.ReadState true false}}">Add NOT {{$name}} to query</a>{{if $row}}<a data-nav href="{{.QueueReadStateURL .Card.ReadState false true}}">Search all {{$name}}</a>{{end}}
+
+</div></details>
