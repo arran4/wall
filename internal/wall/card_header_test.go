@@ -61,7 +61,7 @@ func TestCardContextualControls(t *testing.T) {
 		}
 	}
 	w := request("GET", "", nil, true)
-	for _, want := range []string{"Status: ", "Labels +", "Access +", ">Edit</summary>", "data-dialog-editor", "Back to inbox", "Not deferred", "Mark unread"} {
+	for _, want := range []string{"Status: ", "Labels +", "Access +", ">Edit</summary>", "data-dialog-editor", "Back to Queue", "Not deferred", "Mark unread"} {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("missing %q: %d %s", want, w.Code, w.Body.String())
 		}
@@ -181,12 +181,12 @@ func TestQueuePillFilterLinksKeepNamespacesSeparate(t *testing.T) {
 			t.Fatal(e)
 		}
 		q := u.Query()
-		if q.Get("view") != "all" || q.Get("tags") != "" || q.Get("labels") != "" || q.Get("q") != want {
+		if q.Has("view") || q.Get("tags") != "" || q.Get("labels") != "" || q.Get("q") != want {
 			t.Fatal(q)
 		}
 	}
 	u, e := url.Parse(p.QueueViewURL("done"))
-	if e != nil || u.Query().Get("view") != "done" || u.Query().Get("tags") != p.TagQuery || u.Query().Get("labels") != p.LabelQuery || u.Query().Get("q") != p.Search {
+	if e != nil || u.Query().Has("view") || u.Query().Has("tags") || u.Query().Has("labels") || u.Query().Get("q") != `=status("done")` {
 		t.Fatal(u, e)
 	}
 }

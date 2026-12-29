@@ -1,0 +1,13 @@
+<details class="card-menu queue-label-editor" data-dialog-editor>
+<summary class="pill workflow-pill" title="Edit workflow labels">Labels +</summary>
+<div class="card-popover">
+<form method="post" action="/cards/{{.Card.ID}}/queue-labels" data-async>
+<input type="hidden" name="csrf" value="{{.Page.CSRF}}">
+<input type="hidden" name="expected_revision" value="{{.Card.Revision}}">
+<input type="hidden" name="return_q" value="{{.Page.Search}}">
+<input type="hidden" name="return_offset" value="{{.Page.QueueOffset}}">
+<label>Workflow labels<input name="labels" data-chip-editor="workflow" list="queue-label-catalog" value="{{tags .Card.Labels}}" placeholder="review, ready"></label>
+<p class="meta">Workflow labels organise work without changing agent access.</p>
+<button>Save labels</button><button type="reset" data-close-card-menu>Cancel</button>
+</form>
+</div></details>

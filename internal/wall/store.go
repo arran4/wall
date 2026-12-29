@@ -23,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/arran4/wall/internal/db/sqlc"
 )
 
 //go:embed schema.sql
@@ -82,14 +84,15 @@ type Principal struct {
 var owner = Principal{"owner", "Owner", true}
 
 type Store struct {
-	db  *sql.DB
-	mu  sync.Mutex
-	now func() time.Time
+	db      *sql.DB
+	queries *sqlc.Queries
+	mu      sync.Mutex
+	now     func() time.Time
 }
 
 func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, now: time.Now}
+	s := &Store{db: db, queries: sqlc.New(db), now: time.Now}
 	if len(clocks) > 0 {
 		s.now = clocks[0]
 	}
@@ -299,8 +302,9 @@ type Filter struct {
 	Offset        int    `json:"offset,omitempty"`
 }
 type Page struct {
-	Cards      []Card `json:"cards"`
-	NextOffset *int   `json:"next_offset,omitempty"`
+	ReadThrough map[string]int64 `json:"-"`
+	Cards       []Card           `json:"cards"`
+	NextOffset  *int             `json:"next_offset,omitempty"`
 }
 type Put struct {
 	Title      string   `json:"title"`
@@ -492,16 +496,8 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 		add("c.status=?", f.Status)
 	}
 	if f.Assigned || f.TriagePending {
-		filter := "EXISTS(SELECT 1 FROM card_assignments x WHERE x.card_id=c.id"
-		if f.TriagePending {
-			filter += " AND x.pending=1"
-		}
-		if !p.Owner {
-			filter += " AND x.agent_id=? AND EXISTS(SELECT 1 FROM agent_tags a JOIN agents g ON g.id=a.agent_id JOIN tags t ON t.tag=a.tag WHERE a.agent_id=x.agent_id AND a.tag=x.tag AND g.revoked=0 AND t.card_id=x.card_id)"
-			add(filter+")", p.ID)
-		} else {
-			add(filter + ")")
-		}
+		query, args := cardAssignmentPredicate(p, f.TriagePending)
+		add(query, args...)
 	}
 	if f.Label != "" {
 		add("EXISTS(SELECT 1 FROM card_labels WHERE card_id=c.id AND label=?)", f.Label)
@@ -533,7 +529,8 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	} else if query != "" {
 		add(query, args...)
 	}
-	if query, args, e := compileCardSearch(p, f.Search, s.stamp()); e != nil {
+	query, args, order, e := compileCardSearchOrder(p, f.Search, s.stamp())
+	if e != nil {
 		return out, e
 	} else if query != "" {
 		add(query, args...)
@@ -543,7 +540,7 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 		add(query, args...)
 	}
 	a = append(a, f.Limit+1, f.Offset)
-	rows, e := s.db.Query("SELECT "+cols+" FROM cards c WHERE "+strings.Join(where, " AND ")+" ORDER BY c.updated DESC,c.id LIMIT ? OFFSET ?", a...)
+	rows, e := s.db.Query("SELECT "+cols+" FROM cards c WHERE "+strings.Join(where, " AND ")+" ORDER BY "+order.sql()+" LIMIT ? OFFSET ?", a...)
 	if e != nil {
 		return out, e
 	}
@@ -568,6 +565,18 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	for i := range out.Cards {
 		if e = s.enrich(p, &out.Cards[i]); e != nil {
 			return out, e
+		}
+		if p.Owner && out.Cards[i].Unread {
+			// This read watermark belongs to the list snapshot, not the durable
+			// Card representation or idempotent mutation result.
+			var through int64
+			if e = s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=?", out.Cards[i].ID).Scan(&through); e != nil {
+				return out, e
+			}
+			if out.ReadThrough == nil {
+				out.ReadThrough = map[string]int64{}
+			}
+			out.ReadThrough[out.Cards[i].ID] = through
 		}
 	}
 	return out, nil

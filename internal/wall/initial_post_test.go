@@ -34,6 +34,23 @@ func TestMCPRequireInitialPostAtomic(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer sess.Close()
+	gr, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_get_guidance", Arguments: map[string]any{}})
+	if e != nil || gr.IsError {
+		t.Fatal(gr, e)
+	}
+	var guidance Guidance
+	raw, _ := json.Marshal(gr.StructuredContent)
+	if e = json.Unmarshal(raw, &guidance); e != nil {
+		t.Fatal(e)
+	}
+	if guidance.DefaultVersion != "wall-basics-v4-url-ack-v2" {
+		t.Fatal(guidance)
+	}
+	for _, text := range []string{"nonblank initial_post", "current verified state", "blockers", "who needs to act next only when", "durable context for another agent", "not be mistaken for owner tasks"} {
+		if !strings.Contains(guidance.Defaults, text) {
+			t.Fatalf("guidance missing %q", text)
+		}
+	}
 	call := func(name string, args map[string]any, wantErr bool) Card {
 		t.Helper()
 		r, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})

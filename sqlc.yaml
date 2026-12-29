@@ -1,0 +1,32 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema:
+      - internal/wall/schema.sql
+      - internal/wall/schema-v2.sql
+      - internal/wall/schema-v3.sql
+      - internal/wall/schema-v4.sql
+      - internal/wall/schema-v5.sql
+      - internal/wall/schema-v6.sql
+      - internal/wall/schema-v7.sql
+      - internal/wall/schema-v8.sql
+      - internal/wall/schema-v9.sql
+      - internal/wall/schema-v10.sql
+      - internal/wall/schema-queue-settings.sql
+      - internal/wall/schema-v11.sql
+      - internal/wall/schema-v12.sql
+      - internal/wall/schema-v13.sql
+      - internal/wall/schema-v14.sql
+      - internal/wall/schema-card-links.sql
+      - internal/wall/schema-v15.sql
+      - internal/wall/schema-card-assignments.sql
+      - internal/wall/schema-attachment-staging.sql
+      - internal/wall/schema-v16.sql
+    queries: internal/db/queries
+    gen:
+      go:
+        package: sqlc
+        out: internal/db/sqlc
+        sql_package: database/sql
+        emit_empty_slices: true
+        emit_interface: false

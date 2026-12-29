@@ -1,4 +1,4 @@
-<details class="card-menu" data-dialog-editor><summary class="pill">{{if .Card.Assignment}}{{if .Card.Assignment.Pending}}Triage:{{else}}Assigned:{{end}} {{.Card.Assignment.AgentName}}{{if not .Card.Assignment.Reachable}} (unavailable){{end}}{{else}}Assign for triage{{end}}</summary><div class="card-popover">
+<details class="card-menu" data-dialog-editor data-wall-frame="assignment"><summary class="pill">{{if .Card.Assignment}}{{if .Card.Assignment.Pending}}Triage:{{else}}Assigned:{{end}} {{.Card.Assignment.AgentName}}{{if not .Card.Assignment.Reachable}} (unavailable){{end}}{{else}}Assign for triage{{end}}</summary><div class="card-popover">
 {{if .Card.Assignment}}<p>{{if .Card.Assignment.Pending}}Awaiting triage by{{else}}Triaged by{{end}} <strong>{{.Card.Assignment.AgentName}}</strong> · <code>{{.Card.Assignment.Tag}}</code>{{if not .Card.Assignment.Reachable}} · <strong>Selected scope is no longer available</strong>{{end}}</p>{{else}}<p>No assigned agent.</p>{{end}}
 <form method="post" action="/cards/{{.Card.ID}}/assignment">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="expected_revision" value="{{.Card.Revision}}">

@@ -1,6 +1,7 @@
 package wall
 
 import (
+	"context"
 	"database/sql"
 	_ "embed"
 	"encoding/json"
@@ -10,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/arran4/wall/internal/db/sqlc"
 )
 
 //go:embed schema-queue-settings.sql
@@ -32,16 +35,54 @@ type queueButton struct {
 	Current   bool
 }
 
-var queueViews = []string{"inbox", "unread", "blocked", "scheduled", "deferred", "done", "all"}
+var queueViews = []string{"inbox", "unread", "blocked", "scheduled", "deferred", "done", "all", "triage"}
+
+// Legacy views are translated into the same editable formula as every saved
+// button. The store receives Status=all; authorization remains independent.
+func queueViewSearch(view, search string) (string, error) {
+	switch view {
+	case "all", "queue":
+		return search, nil
+	case "inbox":
+		q, e := addCardSearchTerm(search, "status", "inbox", false)
+		if e != nil {
+			return "", e
+		}
+		return addCardSearchTerm(q, "deferred", "", true)
+	case "unread":
+		return addCardSearchTerm(search, "new", "", false)
+	case "deferred":
+		return addCardSearchTerm(search, "deferred", "", false)
+	case "triage":
+		return addCardSearchTerm(search, "triagepending", "", false)
+	default:
+		if !statusValid(view) {
+			return "", ErrInvalid
+		}
+		return addCardSearchTerm(search, "status", view, false)
+	}
+}
+
+func effectiveShortcut(shortcut QueueShortcut) (string, error) {
+	q, e := combineLegacySearch(shortcut.Search, shortcut.Tags, shortcut.Labels)
+	if e != nil {
+		return "", e
+	}
+	return queueViewSearch(shortcut.View, q)
+}
 
 func defaultQueueShortcuts() []QueueShortcut {
 	shortcuts := make([]QueueShortcut, 0, len(queueViews))
 	for _, view := range queueViews {
-		shortcuts = append(shortcuts, QueueShortcut{Name: strings.ToUpper(view[:1]) + view[1:], View: view, CarrySearch: true})
+		name := strings.ToUpper(view[:1]) + view[1:]
+		if view == "unread" {
+			name = "New"
+		}
+		q, _ := queueViewSearch(view, "")
+		shortcuts = append(shortcuts, QueueShortcut{Name: name, View: "all", Search: q})
 	}
 	return shortcuts
 }
-
 func validateQueueShortcuts(v []QueueShortcut) error {
 	if len(v) > 24 {
 		return ErrInvalid
@@ -73,8 +114,7 @@ func (s *Store) queueShortcuts(p Principal) ([]QueueShortcut, error) {
 	if !p.Owner {
 		return nil, ErrScope
 	}
-	var raw string
-	err := s.db.QueryRow("SELECT shortcuts FROM queue_settings WHERE principal=?", p.ID).Scan(&raw)
+	raw, err := s.queries.GetQueueShortcuts(context.Background(), p.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return defaultQueueShortcuts(), nil
 	}
@@ -99,38 +139,40 @@ func (s *Store) saveQueueShortcuts(p Principal, shortcuts []QueueShortcut) error
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec("INSERT INTO queue_settings(principal,shortcuts) VALUES(?,?) ON CONFLICT(principal) DO UPDATE SET shortcuts=excluded.shortcuts", p.ID, string(raw))
-	return err
+	return s.queries.SaveQueueShortcuts(context.Background(), sqlc.SaveQueueShortcutsParams{Principal: p.ID, Shortcuts: string(raw)})
+}
+
+func queueSearchURL(search string) string {
+	return "/?" + (url.Values{"q": {search}}).Encode()
 }
 
 func queueButtons(shortcuts []QueueShortcut, view, search, tags, labels string) []queueButton {
 	if q, e := combineLegacySearch(search, tags, labels); e == nil {
-		search, tags, labels = q, "", ""
+		if combined, e := queueViewSearch(view, q); e == nil {
+			search = combined
+		}
 	}
+	current, currentOrder, currentErr := canonicalCardSearch(search)
 	buttons := make([]queueButton, 0, len(shortcuts))
-	active := -1
-	for i, shortcut := range shortcuts {
-		q, t, l := shortcut.Search, shortcut.Tags, shortcut.Labels
-		if combined, e := combineLegacySearch(q, t, l); e == nil {
-			q, t, l = combined, "", ""
+	active := false
+	for _, shortcut := range shortcuts {
+		q, e := effectiveShortcut(shortcut)
+		if e != nil {
+			continue
 		}
-		if shortcut.CarrySearch {
-			q, t, l = search, tags, labels
-		}
-		values := url.Values{"view": {shortcut.View}, "q": {q}, "tags": {t}, "labels": {l}}
-		buttons = append(buttons, queueButton{Name: shortcut.Name, URL: "/?" + values.Encode()})
-		if shortcut.View == view && q == search && t == tags && l == labels &&
-			(active < 0 || (shortcuts[active].CarrySearch && !shortcut.CarrySearch)) {
-			active = i
-		}
-	}
-	if active >= 0 {
-		buttons[active].Current = true
+		predicate, order, e := canonicalCardSearch(q)
+		selected := !active && currentErr == nil && e == nil && predicate == current && order == currentOrder
+		buttons = append(buttons, queueButton{Name: shortcut.Name, URL: queueSearchURL(q), Current: selected})
+		active = active || selected
 	}
 	return buttons
 }
 
 func (a *App) settings(w http.ResponseWriter, r *http.Request, s Session) {
+	a.draw(w, r, pageData{Title: "Settings", View: "settings", CSRF: s.CSRF})
+}
+
+func (a *App) queueSettings(w http.ResponseWriter, r *http.Request, s Session) {
 	shortcuts, err := a.store.queueShortcuts(owner)
 	if err != nil {
 		a.browserFail(w, r, err)
@@ -138,13 +180,15 @@ func (a *App) settings(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	rows := make([]queueShortcutRow, 0, len(shortcuts)+1)
 	for i, shortcut := range shortcuts {
-		if q, e := combineLegacySearch(shortcut.Search, shortcut.Tags, shortcut.Labels); e == nil {
-			shortcut.Search, shortcut.Tags, shortcut.Labels = q, "", ""
+		q, e := effectiveShortcut(shortcut)
+		if e != nil {
+			a.browserFail(w, r, e)
+			return
 		}
-		rows = append(rows, queueShortcutRow{QueueShortcut: shortcut, Position: i + 1})
+		rows = append(rows, queueShortcutRow{QueueShortcut: QueueShortcut{Name: shortcut.Name, View: "all", Search: q}, Position: i + 1})
 	}
 	rows = append(rows, queueShortcutRow{QueueShortcut: QueueShortcut{View: "all"}, Position: len(shortcuts) + 1, New: true})
-	a.draw(w, r, pageData{Title: "Settings", View: "settings", CSRF: s.CSRF, QueueShortcuts: rows, QueueViews: queueViews})
+	a.draw(w, r, pageData{Title: "Queue filter buttons", View: "queue-settings", CSRF: s.CSRF, QueueShortcuts: rows})
 }
 
 func (a *App) saveSettings(w http.ResponseWriter, r *http.Request, s Session) {
@@ -169,6 +213,9 @@ func (a *App) saveSettings(w http.ResponseWriter, r *http.Request, s Session) {
 				Search: r.FormValue(prefix + "search"), Tags: r.FormValue(prefix + "tags"), Labels: r.FormValue(prefix + "labels"),
 				CarrySearch: r.FormValue(prefix+"carry") == "1",
 			}
+			if shortcut.View == "" {
+				shortcut.View = "all"
+			}
 			// The final row is an optional new shortcut.
 			if i == count-1 && shortcut.Name == "" && shortcut.Search == "" && shortcut.Tags == "" && shortcut.Labels == "" {
 				continue
@@ -178,6 +225,16 @@ func (a *App) saveSettings(w http.ResponseWriter, r *http.Request, s Session) {
 				a.browserFail(w, r, ErrInvalid)
 				return
 			}
+			if e := validateQueueShortcuts([]QueueShortcut{shortcut}); e != nil {
+				a.browserFail(w, r, e)
+				return
+			}
+			q, e := effectiveShortcut(shortcut)
+			if e != nil {
+				a.browserFail(w, r, e)
+				return
+			}
+			shortcut = QueueShortcut{Name: shortcut.Name, View: "all", Search: q}
 			rows = append(rows, queueShortcutRow{QueueShortcut: shortcut, Position: position})
 		}
 		sort.SliceStable(rows, func(i, j int) bool { return rows[i].Position < rows[j].Position })
@@ -193,5 +250,5 @@ func (a *App) saveSettings(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed("")
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
 }
