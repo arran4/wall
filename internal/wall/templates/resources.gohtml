@@ -1,4 +1,4 @@
-<section class="panel">
+<section class="panel" data-wall-frame="external">
 <h2>External resource actions</h2>
 <p class="meta">Check the actual provider independently. Reports are evidence, not verified facts; only an owner confirmation after checking the provider can apply a configured action. No external requests are made by Wall.</p>
 {{range .Resources}}
@@ -9,7 +9,7 @@
 {{if .Latest}}<p>Most recent report: {{if .Latest.Blocker}}<strong>{{.Latest.Blocker}}</strong>{{else}}<strong>{{.Latest.State}}</strong>{{end}} · {{.Latest.Classification}} · {{time .Latest.CheckedMS}}{{if .Latest.ProviderUpdatedMS}} · Provider updated {{time .Latest.ProviderUpdatedMS}}{{end}}{{if .Latest.CommitSHA}} · Commit <code>{{.Latest.CommitSHA}}</code>{{end}}{{if .Latest.Branch}} · Branch <code>{{.Latest.Branch}}</code>{{end}}{{if .Latest.EvidenceURL}} · <a href="{{.Latest.EvidenceURL}}" target="_blank" rel="noopener noreferrer">Evidence</a>{{end}}</p>
 {{if .Pending}}{{if not .Latest.Blocker}}<form method="post" action="/cards/{{$.Card.ID}}/resources/{{.ID}}/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="expected_revision" value="{{.Revision}}"><input type="hidden" name="expected_card_revision" value="{{$.Card.Revision}}"><input type="hidden" name="observation_id" value="{{.Latest.ID}}"><label><input type="checkbox" name="confirm" value="1" required> I independently checked the provider and confirm this report</label><button>Confirm and apply matching action</button></form>{{end}}{{end}}
 {{end}}
-<details><summary>Record an observation</summary>
+<details data-dialog-editor><summary>Record an observation</summary>
 <form method="post" action="/cards/{{$.Card.ID}}/resources/{{.ID}}/observe"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="expected_revision" value="{{.Revision}}">
 <label>Observed state<select name="state"><option value="">Select state</option>{{range .States}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
 <label>Or check blocker<select name="blocker"><option value="">None</option><option>authentication_required</option><option>rate_limited</option><option>ambiguous</option><option>unavailable</option></select></label>
@@ -18,14 +18,14 @@
 <table><thead><tr><th>When verified state changes to</th><th>Only if card meets</th><th>Action</th><th>Remove</th></tr></thead><tbody>
 {{$resource := .}}{{range .Mappings}}<tr><td>{{.State}}</td><td>{{if .Condition.Status}}Status {{.Condition.Status}}{{end}}{{range .Condition.All}}<span class="tag">Has {{.}}</span>{{end}}{{range .Condition.None}}<span class="tag">Not {{.}}</span>{{end}}{{range .Condition.Any}}<span class="tag">Any {{.}}</span>{{end}}</td><td>{{if .Action.Status}}Set {{.Action.Status}}{{end}}{{range .Action.Add}}<span class="tag">Add {{.}}</span>{{end}}{{range .Action.Remove}}<span class="tag">Remove {{.}}</span>{{end}}</td><td><form method="post" action="/cards/{{$.Card.ID}}/resources/{{$resource.ID}}/mapping/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="expected_revision" value="{{$resource.Revision}}"><input type="hidden" name="state" value="{{.State}}"><button>Remove</button></form></td></tr>{{else}}<tr><td colspan="4">No state actions.</td></tr>{{end}}
 </tbody></table>
-<details><summary>Set or replace state action</summary><form method="post" action="/cards/{{$.Card.ID}}/resources/{{.ID}}/mapping"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="expected_revision" value="{{.Revision}}">
+<details data-dialog-editor><summary>Set or replace state action</summary><form method="post" action="/cards/{{$.Card.ID}}/resources/{{.ID}}/mapping"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="expected_revision" value="{{.Revision}}">
 <label>Verified state<select name="state">{{range .States}}<option>{{.}}</option>{{end}}</select></label>
 <label>Only if current status<select name="condition_status"><option value="">Any</option>{{template "options.gohtml"}}</select></label><label>All workflow labels<input name="all"></label><label>No workflow labels<input name="none"></label><label>Any workflow label<input name="any"></label>
 <label>Set status<select name="set_status"><option value="">Unchanged</option>{{template "options.gohtml"}}</select></label><label>Add workflow labels<input name="add"></label><label>Remove workflow labels<input name="remove"></label><button>Save action</button></form></details>
 <form method="post" action="/cards/{{$.Card.ID}}/resources/{{.ID}}/pause"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="expected_revision" value="{{.Revision}}"><input type="hidden" name="paused" value="{{if .Paused}}0{{else}}1{{end}}"><button>{{if .Paused}}Resume checks{{else}}Pause checks{{end}}</button></form>
 </details>
 {{else}}<p>No structured external resources linked.</p>{{end}}
-<details><summary>Add external resource</summary>
+<details data-dialog-editor><summary>Add external resource</summary>
 <form method="post" action="/cards/{{.Card.ID}}/resources"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Provider<select name="provider"><option value="github">GitHub</option><option value="gitlab">GitLab</option></select></label>
 <label>Origin (GitHub defaults to github.com; GitLab requires HTTPS origin)<input name="origin" placeholder="https://gitlab.example.com"></label><label>Repository or project path<input name="repository" required placeholder="namespace/project"></label>

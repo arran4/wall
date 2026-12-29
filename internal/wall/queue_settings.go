@@ -57,8 +57,8 @@ func validateQueueShortcuts(v []QueueShortcut) error {
 		if shortcut.CarrySearch && (shortcut.Search != "" || shortcut.Tags != "" || shortcut.Labels != "") {
 			return ErrInvalid
 		}
-		if isLinkQuery(shortcut.Search) {
-			if _, _, err := compileLinkQuery(shortcut.Search); err != nil {
+		if shortcut.Search != "" {
+			if _, _, err := compileCardSearch(owner, shortcut.Search, 0); err != nil {
 				return err
 			}
 		}
@@ -105,10 +105,16 @@ func (s *Store) saveQueueShortcuts(p Principal, shortcuts []QueueShortcut) error
 }
 
 func queueButtons(shortcuts []QueueShortcut, view, search, tags, labels string) []queueButton {
+	if q, e := combineLegacySearch(search, tags, labels); e == nil {
+		search, tags, labels = q, "", ""
+	}
 	buttons := make([]queueButton, 0, len(shortcuts))
 	active := -1
 	for i, shortcut := range shortcuts {
 		q, t, l := shortcut.Search, shortcut.Tags, shortcut.Labels
+		if combined, e := combineLegacySearch(q, t, l); e == nil {
+			q, t, l = combined, "", ""
+		}
 		if shortcut.CarrySearch {
 			q, t, l = search, tags, labels
 		}
@@ -133,6 +139,9 @@ func (a *App) settings(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	rows := make([]queueShortcutRow, 0, len(shortcuts)+1)
 	for i, shortcut := range shortcuts {
+		if q, e := combineLegacySearch(shortcut.Search, shortcut.Tags, shortcut.Labels); e == nil {
+			shortcut.Search, shortcut.Tags, shortcut.Labels = q, "", ""
+		}
 		rows = append(rows, queueShortcutRow{QueueShortcut: shortcut, Position: i + 1})
 	}
 	rows = append(rows, queueShortcutRow{QueueShortcut: QueueShortcut{View: "all"}, Position: len(shortcuts) + 1, New: true})

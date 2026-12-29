@@ -16,10 +16,12 @@ import (
 // numbers, other principals' events, or old private/out-of-scope payloads.
 // Read current authorized state using wall_get_card.
 type Change struct {
-	ID     string `json:"id"`
-	CardID string `json:"card_id"`
-	Kind   string `json:"kind"`
-	PostID int64  `json:"post_id,omitempty"`
+	CardURL string `json:"card_url,omitempty"`
+	PostURL string `json:"post_url,omitempty"`
+	ID      string `json:"id"`
+	CardID  string `json:"card_id"`
+	Kind    string `json:"kind"`
+	PostID  int64  `json:"post_id,omitempty"`
 }
 type ChangeFilter struct {
 	Cursor string `json:"cursor,omitempty"`

@@ -40,13 +40,19 @@ type Card struct {
 	ID         string
 	Title      string
 	Status     string
-	Link       string
 	Namespace  string
 	ExternalID string
 	Created    int64
 	Updated    int64
 	DeferUntil int64
 	Revision   int64
+}
+
+type CardAssignment struct {
+	CardID  string
+	AgentID string
+	Tag     string
+	Pending int64
 }
 
 type CardChange struct {
@@ -69,6 +75,15 @@ type CardFork struct {
 type CardLabel struct {
 	CardID string
 	Label  string
+}
+
+type CardLink struct {
+	ID           string
+	CardID       string
+	Relationship string
+	Url          string
+	Label        string
+	Revision     int64
 }
 
 type CardRelation struct {
@@ -280,6 +295,24 @@ type Session struct {
 	Hash    string
 	Csrf    string
 	Expires int64
+}
+
+type StagedAttachment struct {
+	ID       string
+	CardID   string
+	Actor    string
+	EventID  string
+	Name     string
+	Size     int64
+	Sha256   string
+	Received int64
+	Expires  int64
+}
+
+type StagedAttachmentChunk struct {
+	UploadID    string
+	OffsetBytes int64
+	Data        []byte
 }
 
 type Tag struct {
