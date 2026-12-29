@@ -21,7 +21,7 @@ browser.on('error', error => { launchError = error; });
 let socket;
 let callback;
 const pending = new Map();
-let seq = 0;
+let seq = 0, delayedPostBlockRequests = 0;
 async function waitFor(read, message) {
   const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {
@@ -77,6 +77,11 @@ try {
   await new Promise((resolve,reject) => { socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true}); });
   socket.addEventListener('message', event => {
     const msg=JSON.parse(event.data);
+    if(msg.method==="Fetch.requestPaused"){
+      delayedPostBlockRequests++;
+      setTimeout(()=>send("Fetch.continueRequest",{requestId:msg.params.requestId}).catch(()=>{}),750);
+      return;
+    }
     const item=pending.get(msg.id);
     if (!item) return;
     pending.delete(msg.id);clearTimeout(item.timer);
@@ -94,6 +99,52 @@ try {
   await submit('/login',{username:'initial-fixture',password});
   await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))", 'native login rejected');
   console.log('Native logout and login passed');
+  // New discussion shares the attachment editor and exact-tag chips.
+  await waitDOM("document.querySelector('form[action=\"/cards\"] .chip-editor')",'capture chips missing');
+  await evaluate(`(() => {
+    const form=document.querySelector('form[action="/cards"]');
+    form.closest('details').open=true;
+    const label=form.elements.labels.closest('label'), editor=label.nextElementSibling;
+    const input=editor.querySelector('input');
+    input.value='needs-triage';input.dispatchEvent(new Event('input',{bubbles:true}));
+    editor.querySelector('.chip-entry button').click();
+    input.value='extra';input.dispatchEvent(new Event('input',{bubbles:true}));
+    editor.querySelector('.chip-entry button').click();
+    editor.querySelector('[aria-label="Remove extra"]').click();
+    if(form.elements.labels.value!=='needs-triage')throw Error('chip submission mismatch');
+    const textarea=form.elements.body;
+    textarea.value='Initial capture file';textarea.setSelectionRange(textarea.value.length,textarea.value.length);
+    const transfer=new DataTransfer();transfer.items.add(new File(['capture contents'],'capture.log',{type:'text/plain'}));
+    textarea.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
+    form.requestSubmit();
+    return true;
+  })()`);
+  await waitDOM("location.pathname.startsWith('/cards/') && document.querySelector('h1').textContent==='Initial capture file' && document.querySelector('.markdown-body a[href^=\"/attachments/\"]') && Array.from(document.querySelectorAll('.workflow-pill')).some(e=>e.textContent==='needs-triage')",'capture attachment or label missing');
+  // The chip editor moves into the existing modal and resets on cancel.
+  await waitDOM("document.querySelector('.card-header input[data-chip-editor] ~ *') || document.querySelector('.card-header .chip-editor')",'card chip editor missing');
+  await evaluate("Array.from(document.querySelectorAll('.card-menu summary')).find(e=>e.textContent==='Labels +').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal .chip-editor')",'label editor not modal');
+  await evaluate(`(() => {
+    const dialog=document.querySelector('.wall-editor-dialog'),input=dialog.querySelector('.chip-entry input');
+    input.value='project:temporary';input.dispatchEvent(new Event('input',{bubbles:true}));
+    dialog.querySelector('.chip-entry button').click();
+    if(!dialog.querySelector('.chip-list .category-0'))throw Error('chip category mismatch');
+    dialog.querySelector('[data-close-card-menu]').click();
+    return true;
+  })()`);
+  await waitDOM("!document.querySelector('.wall-editor-dialog') && document.querySelector('.card-header input[name=labels]').value==='needs-triage'",'cancel did not restore labels');
+  await evaluate("Array.from(document.querySelectorAll('.card-menu summary')).find(e=>e.textContent==='Labels +').click()");
+  await evaluate(`(() => {
+    const dialog=document.querySelector('.wall-editor-dialog'),input=dialog.querySelector('.chip-entry input');
+    input.value='project:retained';input.dispatchEvent(new Event('input',{bubbles:true}));
+    dialog.querySelector('.chip-entry button').click();dialog.querySelector('form').requestSubmit();return true;
+  })()`);
+  await waitDOM("!document.querySelector('.wall-editor-dialog') && Array.from(document.querySelectorAll('.workflow-pill')).some(e=>e.textContent==='project:retained'&&e.classList.contains('category-0'))",'modal chip did not persist');
+  const captureFile=await send('Runtime.evaluate',{expression:`fetch(document.querySelector('.markdown-body a[href^="/attachments/"]').href).then(r=>r.text())`,awaitPromise:true,returnByValue:true});
+  assert.equal(captureFile.result.value,'capture contents');
+  await evaluate("document.querySelector('.header-inbox').click()");
+  await waitDOM("location.pathname==='/' && document.querySelector('form[action=\"/cards\"] .chip-editor')",'return to queue failed');
+  console.log('Native capture chips and initial attachment passed');
   await evaluate("document.querySelector('form[action=\"/cards\"]').closest('details').open=true");
   await submit('/cards',{title:'Synthetic browser discussion',tags:'pilot:browser',body:'```copy\necho synthetic\n```'});
   await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
@@ -165,6 +216,24 @@ try {
   const downloaded=await send('Runtime.evaluate',{expression:`Promise.all(Array.from(document.querySelectorAll('.markdown-body a[href^="/attachments/"]')).map(a=>fetch(a.href).then(r=>r.text())))`,awaitPromise:true,returnByValue:true});
   assert.deepEqual(downloaded.result.value.sort(),['first','second']);
   console.log('Native paste/drop, unique staged references and attachment upload passed');
+
+  await evaluate(`(() => {
+    const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'),c=>c.charCodeAt(0));
+    const form=document.querySelector('#reply form'),transfer=new DataTransfer();
+    transfer.items.add(new File([bytes],'preview.png',{type:'image/png'}));
+    form.elements.attachment.files=transfer.files;form.elements.attachment.dispatchEvent(new Event('change',{bubbles:true}));form.elements.body.value='Synthetic image preview';form.requestSubmit();
+  })()`);
+  await waitDOM("document.querySelector('.post [data-wall-view-image]')", 'authorized attachment not equipped for viewer');
+  await evaluate("window.viewerTrigger=document.querySelector('.post [data-wall-view-image]');window.viewerTrigger.click()");
+  await waitDOM("document.querySelector('#wall-image-viewer:modal') && document.querySelector('#wall-image-viewer img').naturalWidth>0", 'image viewer did not open');
+  assert.ok(await evaluate("new URL(document.querySelector('[data-image-download]').href).search==='?download=1'"));
+  await evaluate("document.querySelector('[data-image-action=actual]').click();document.querySelector('[data-image-action=in]').click()");
+  await waitDOM("document.querySelector('[data-image-status]').textContent.includes('125%')",'viewer zoom failed');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('#wall-image-viewer').open && document.activeElement===window.viewerTrigger",'viewer Escape did not restore focus');
+  console.log('Native image viewer, zoom, original/download and focus passed');
+
   // The comment fork uses a single dialog, including after live fragments.
   const commentFork = 'a[data-fork-trigger][data-post-id]';
   const commentID = await evaluate('document.querySelector('+JSON.stringify(commentFork)+').dataset.postId');
@@ -199,8 +268,32 @@ try {
   await waitDOM("document.querySelector('form[data-fork-form]') && !document.querySelector('#fork-dialog')",'native fallback fork form missing');
   await submit(path+'/fork',{title:'Synthetic fallback fork'});
   await waitDOM("document.querySelector('h1').textContent==='Synthetic fallback fork' && document.body.textContent.includes('Forked from')",'native fallback fork failed');
+  // A separately loaded post-block module may lag behind SPA navigation.
+  // Hold that exact module request, and observe readiness at WSS construction.
+  await send('Page.addScriptToEvaluateOnNewDocument',{source:`{
+    const NativeSocket=window.WebSocket;
+    window.wallFragments=[];
+    window.WebSocket=class extends NativeSocket {
+      constructor(...args){
+        super(...args);
+        if(new URL(args[0],location.href).pathname==='/ws'){
+          window.wallControlsAtSocket=document.documentElement.classList.contains('has-post-block-controls');
+          window.wallSocket=this;
+          this.addEventListener('message',e=>{
+            try {const v=JSON.parse(e.data);if(v.type==='fragment')window.wallFragments.push(v)}catch{}
+          });
+        }
+      }
+    };
+  }`});
+  await send('Fetch.enable',{patterns:[{urlPattern:'*/assets/post-blocks.mjs',requestStage:'Request'}]});
   await send('Page.navigate',{url:base+path+'?tab=links'});
   await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.body.textContent.includes('Synthetic fallback fork')",'parent fork links missing from Links tab');
+  await waitDOM("window.wallControlsAtSocket!==undefined && document.documentElement.classList.contains('has-post-block-controls')", 'Wall and post controls did not initialize');
+  assert.ok(delayedPostBlockRequests>0,'the post-block module was not actually delayed');
+  assert.equal(await evaluate('window.wallControlsAtSocket'),true,'Wall connected before post controls were installed');
+  await send('Fetch.disable');
+
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
   await waitDOM("document.querySelector('#reply')",'return to parent discussion failed');
   console.log('Native fork dialog, focus, error, live update, backlink and fallback passed');
@@ -208,11 +301,29 @@ try {
   await waitDOM("document.querySelector('.card-tabs [aria-current=page]').textContent==='Discussion' && !document.querySelector('[data-wall-frame=rules]') && !document.querySelector('[data-wall-frame=external]')",'secondary panels crowd discussion');
   await evaluate("document.querySelector('.card-tabs a[href$=\"?tab=rules\"]').click()");
   await waitDOM("new URL(location.href).searchParams.get('tab')==='rules' && document.querySelector('[data-wall-frame=rules]') && !document.querySelector('#reply')",'rules tab did not replace discussion view');
+  await waitDOM("window.wallFragments.some(v=>v.path.includes('tab=rules'))",'previous rules subscription frame did not arrive');
   await evaluate("document.querySelector('.card-tabs a[href$=\"?tab=external\"]').click()");
   await waitDOM("new URL(location.href).searchParams.get('tab')==='external' && document.querySelector('[data-wall-frame=external]')",'external tab did not render');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
   await waitDOM("document.querySelector('#reply') && document.querySelector('[data-post-wrap]')",'return to discussion failed');
-  await evaluate("window.keptPost=document.querySelector('.thread>article,.thread>details');window.keptWrap=document.querySelector('[data-post-wrap]');window.keptWrap.click();window.keptWrap.focus();window.keptCopy=document.querySelector('[data-post-copy]');window.keptCopy.textContent='Copied'");
+  await evaluate(`(() => {
+    window.keptPost=document.querySelector('.thread>article,.thread>details');
+    window.keptWrap=window.keptPost.querySelector('[data-post-wrap]');
+    window.keptWrap.click();
+    window.keptCopy=window.keptPost.querySelector('[data-post-copy]');
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{}}});
+    window.keptCopy.click();
+    window.keptWrap.focus();
+  })()`);
+  await waitDOM("window.keptCopy.textContent==='Copied'",'post Copy action did not establish feedback');
+  const keptState=()=>evaluate(`({
+    same:window.keptPost===document.querySelector('.thread>article,.thread>details'),
+    wrapped:window.keptWrap.getAttribute('aria-pressed')==='true',
+    focused:document.activeElement===window.keptWrap,
+    copied:window.keptCopy.textContent==='Copied'
+  })`);
+  const expectedLocal={same:true,wrapped:true,focused:true,copied:true};
+  assert.deepEqual(await keptState(),expectedLocal,'post interaction state not established before push');
   // An independent mutation must arrive as server HTML over WSS, not a
   // browser invalidation followed by another fragment GET.
   await evaluate(`(() => {
@@ -224,7 +335,17 @@ try {
   })()`);
   await waitDOM("document.body.textContent.includes('Synthetic pushed post')", 'direct HTML push did not arrive');
   assert.equal(await evaluate('window.fragmentGets'),0,'live update performed a fragment GET');
-  assert.ok(await evaluate("window.keptPost===document.querySelector('.thread>article,.thread>details') && window.keptWrap.getAttribute('aria-pressed')==='true' && document.activeElement===window.keptWrap && window.keptCopy.textContent==='Copied'"),'live append replaced an unchanged post or lost local interaction state');
+  assert.deepEqual(await keptState(),expectedLocal,'live append replaced unchanged post or lost local state');
+  // Repeat the accepted server frame and replay a superseded subscription
+  // frame. Only the current path/generation may update the discussion.
+  await evaluate(`(() => {
+    const newest=window.wallFragments.at(-1);
+    const old=window.wallFragments.find(v=>v.path.includes('tab=rules'));
+    if(!newest||!old||newest.path!==location.pathname)throw Error('missing captured WSS frames');
+    for(const frame of [newest,old,newest])window.wallSocket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(frame)}));
+  })()`);
+  assert.deepEqual(await keptState(),expectedLocal,'repeated or previous-subscription frame lost interaction state');
+  assert.ok(await evaluate("document.body.textContent.includes('Synthetic pushed post') && document.querySelector('#reply')"),'old subscription frame replaced discussion');
 
   await evaluate(`(() => {
     const form=document.querySelector('form[action="'+location.pathname+'/posts"]');
