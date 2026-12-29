@@ -4,6 +4,7 @@ import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
+import {testHumanAuthorBrowser} from './test-human-author-browser.mjs';
 import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
 import {createHash,createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
@@ -909,9 +910,9 @@ try {
   console.log('Native OAuth owner consent and callback passed');
   await send('Page.navigate',{url:base+'/'});
   await waitDOM("Boolean(document.querySelector('footer')) && location.pathname==='/'",'Wall navigation after consent failed');
-  await waitDOM("document.readyState==='complete' && Array.from(document.querySelectorAll('.queue-nav details a')).some(a=>a.textContent==='Agent OAuth: Synthetic browser OAuth')",'owner agent queue picker missing registered writer');
-  await evaluate("Array.from(document.querySelectorAll('.queue-nav details a')).find(a=>a.textContent==='Agent OAuth: Synthetic browser OAuth').click()");
-  await waitDOM("document.title==='Agent OAuth: Synthetic browser OAuth · Wall' && /assignedto/i.test(document.querySelector('input[name=q]').value) && /actionfor/i.test(document.querySelector('input[name=q]').value)",'agent quick fill did not use stable assignment and semantic title');
+  await waitDOM("document.readyState==='complete' && Array.from(document.querySelectorAll('.queue-nav details a')).some(a=>a.textContent==='Agent Synthetic browser OAuth')",'owner agent queue picker missing registered writer');
+  await evaluate("Array.from(document.querySelectorAll('.queue-nav details a')).find(a=>a.textContent==='Agent Synthetic browser OAuth').click()");
+  await waitDOM("document.title==='Agent Synthetic browser OAuth · Wall' && /assignedto/i.test(document.querySelector('input[name=q]').value) && /actionfor/i.test(document.querySelector('input[name=q]').value)",'agent quick fill did not use stable assignment and semantic title');
   console.log('Native owner agent queue picker and semantic title passed');
   // The normal OAuth grant supplies a real agent, not an impersonated owner.
   // Append through the production MCP endpoint and owner form; WSS computes
@@ -936,6 +937,7 @@ try {
   await ownerPost('History newest reply');
   await waitDOM(`${postsFor(userBodies)}.every(p=>p.matches('details.history-post:not([open])')) && document.getElementById('post-${rightBoundary.id}')?.matches('details.resolved-post') && ${postsFor(['History newest reply'])}[0]?.tagName==='ARTICLE'`,'resolved-context history run did not fold in live frame');
   assert.ok(await evaluate(`${postsFor(userBodies)}.every(p=>p.querySelector('summary').textContent.includes('History · User comment')&&!p.querySelector('summary').textContent.includes('Done'))`),'historical owner comments mislabeled done');
+  await testHumanAuthorBrowser({base,path,send,evaluate,waitDOM,submit,post:rightBoundary});
   const ownerID=await evaluate(`${postsFor(userBodies)}[0].id`);
   await evaluate(`document.getElementById(${JSON.stringify(ownerID)}).open=true`);
   await agentPost('Unresolved action after history','action');

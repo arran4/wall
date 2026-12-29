@@ -43,3 +43,6 @@ input[type=checkbox][name=post_done]{width:auto}
 .evidence-list { list-style: none; padding-left: 0; }
 .evidence-list li { display: flex; gap: .8rem; align-items: flex-start; margin-block: .6rem; overflow-wrap: anywhere; }
 .evidence-list img { max-width: 7rem; max-height: 5rem; object-fit: contain; }
+
+/* Descriptive names wrap within the existing metadata rail. IDs remain selectable and copyable on demand. */
+.post aside{min-width:0;overflow-wrap:anywhere}.agent-display-name,.comment-history-heading,.agent-identity code{overflow-wrap:anywhere;min-width:0}.agent-identity{max-width:100%;font-size:12px}.agent-identity code{display:block;margin:4px 0;user-select:all}.agent-identity [data-post-copy]{display:none;inline-size:5.8rem}.has-post-block-controls .agent-identity [data-post-copy]{display:inline-block}

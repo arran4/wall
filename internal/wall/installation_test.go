@@ -236,7 +236,7 @@ func TestInstallationInvitationAccountAndProtocolIsolation(t *testing.T) {
 	if _, _, e = second.authenticateMCP(tokens.Access); e != nil {
 		t.Fatal("own grant rejected", e)
 	}
-	// A client-selected OAuth name and shared access tag are not display identity.
+	// A descriptive OAuth client name is displayed, but the stable principal and shared tags remain separate.
 	oauthPrincipal, oauthWrite, e := second.authenticateMCP(tokens.Access)
 	if e != nil || !oauthWrite {
 		t.Fatal(e)
@@ -253,7 +253,7 @@ func TestInstallationInvitationAccountAndProtocolIsolation(t *testing.T) {
 	}
 	var beforePost Post
 	raw, _ := json.Marshal(result.StructuredContent)
-	if e = json.Unmarshal(raw, &beforePost); e != nil || beforePost.DisplayAuthor != stableAgentLabel(oauthPrincipal.ID) || !strings.HasPrefix(beforePost.Author, "OAuth: ") {
+	if e = json.Unmarshal(raw, &beforePost); e != nil || beforePost.DisplayAuthor != "agent:ChatGPT" || !strings.HasPrefix(beforePost.Author, "OAuth: ") {
 		t.Fatal(beforePost, e)
 	}
 	renamePath := "/agents/" + oauthPrincipal.ID + "/rename"

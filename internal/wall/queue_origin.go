@@ -281,7 +281,7 @@ func (a *App) agentQueueButtons(search, path string) ([]queueButton, error) {
 			return nil, e
 		}
 		pred, sort, e := canonicalCardSearch(q)
-		buttons = append(buttons, queueButton{Name: "Agent " + agent.Name, URL: path + "?" + (url.Values{"q": {q}}).Encode(), Current: err == nil && e == nil && pred == current && sort == order})
+		buttons = append(buttons, queueButton{Name: "Agent " + agent.HumanName(), URL: path + "?" + (url.Values{"q": {q}}).Encode(), Current: err == nil && e == nil && pred == current && sort == order})
 	}
 	return buttons, nil
 }
