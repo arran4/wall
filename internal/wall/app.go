@@ -235,13 +235,16 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "passkey.mjs"} {
+	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "passkey.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
-			if strings.HasSuffix(name, "css") {
+			switch {
+			case strings.HasSuffix(name, ".svg"):
+				w.Header().Set("Content-Type", "image/svg+xml")
+			case strings.HasSuffix(name, "css"):
 				w.Header().Set("Content-Type", "text/css; charset=utf-8")
-			} else {
+			default:
 				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 			}
 			w.Write(b)

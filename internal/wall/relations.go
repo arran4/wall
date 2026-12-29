@@ -425,6 +425,10 @@ func (s *Store) ListRelations(p Principal, cardID string) (RelationList, error) 
 					return out, e
 				}
 			}
+		}
+		// A creator who still sees both endpoints can inspect its own rule's
+		// outcome without exposing other creators' audit records to peers.
+		if p.Owner || r.CreatorID == p.ID {
 			e = s.db.QueryRow("SELECT outcome FROM relation_runs WHERE rule_id=? ORDER BY source_revision DESC LIMIT 1", r.ID).Scan(&v.LastOutcome)
 			if e != nil && !errors.Is(e, sql.ErrNoRows) {
 				return out, e
