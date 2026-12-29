@@ -19,7 +19,7 @@ For existing password-only installations, open **Account** from the menu after s
 - **Inbox** contains due and undeferred inbox cards. **Deferred** shows future-deferred cards; **Unread** highlights replies not yet marked read.
 - The header **Inbox** link returns there from any signed-in page. Use **Menu → Settings** to rename, reorder, add or remove queue filter buttons. A button can retain the current search when switching views or contain a fixed search with tag and label expressions. Restore the default buttons at any time.
 - **Tags & labels** lists access tags, including registered agent tags not yet used by a card, separately from workflow labels. Choose a name to search cards with that exact tag or label across queue states.
-- Open a discussion to see its chronological posts, reply with text or images, mark individual comments done (expand or reopen them at any time), mark read, set status, update tags or choose a deferral date.
+- Open a discussion to see its chronological posts and reply. Linked discussions, rules and external resources have their own compact tabs; the Actions menu opens the fork dialog. Mark individual comments done (expand or reopen them at any time), mark read, set status, update tags or choose a deferral date.
 - Fork a discussion or specific comment into an independent inbox card, with backlinks to its original discussion. Normal forks inherit tags; owner forks of private notes start untagged. No original posts or attachments are copied.
 - For a hosted OAuth MCP client, enter the MCP URL and follow the owner consent screen; review the recommended exact access tag or choose other tags and optional writes under Advanced options. Direct bearer clients can create an agent from **Agents** and privately copy its token once. Revocation stops access immediately. See [MCP integration](mcp.md).
 - Each card has its own stable URL under `/cards/{id}`. Linking a public external issue/repository is optional; the Wall discussion itself requires authentication.
@@ -72,4 +72,4 @@ Use bytes for size limits; per-file size cannot exceed total, total is capped at
 
 
 
-When the owner is signed in, Wall subscribes to the current queue, discussion or guidance view over WebSocket. The server sends rendered HTML directly for live updates; unsaved form edits remain untouched until the owner chooses Apply update. Normal navigation remains HTTP. Account and OAuth consent pages do not subscribe.
+When the owner is signed in, Wall subscribes to the current queue, discussion or guidance view over WebSocket. The server sends rendered HTML directly for live updates. Within an open discussion, new posts are inserted into the existing thread and only changed frames are refreshed, so existing fold, wrap, focus and copy feedback survive. Unsaved form edits remain untouched until the owner chooses Apply update. Normal navigation remains HTTP. Account and OAuth consent pages do not subscribe.

@@ -55,3 +55,5 @@ test("delegated copy handles new server-rendered fragments", async () => {
 });
 
 import "./attachment_editor.test.mjs";
+
+import "./discussion_fragments.test.mjs";

@@ -40,7 +40,7 @@ func (a *App) createRelation(w http.ResponseWriter, r *http.Request, s Session) 
 		return
 	}
 	a.changed("")
-	http.Redirect(w, r, "/cards/"+id, 303)
+	http.Redirect(w, r, "/cards/"+id+"?tab=rules", 303)
 }
 func (a *App) disableRelation(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
@@ -54,5 +54,5 @@ func (a *App) disableRelation(w http.ResponseWriter, r *http.Request, s Session)
 		return
 	}
 	a.changed("")
-	http.Redirect(w, r, "/cards/"+id, 303)
+	http.Redirect(w, r, "/cards/"+id+"?tab=rules", 303)
 }
