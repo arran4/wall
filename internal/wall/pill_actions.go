@@ -28,6 +28,17 @@ func (p pageData) QueuePredicateURL(field, value string, exclude bool) string {
 	}
 	return p.QueueSearchURL(q)
 }
+func (p pageData) QueueReadStateURL(state string, exclude, all bool) string {
+	search := p.Search
+	if all {
+		search = ""
+	}
+	q, e := addCardSearchTerm(search, "readstate", state, exclude)
+	if e != nil {
+		return p.QueueSearchURL(search)
+	}
+	return p.QueueSearchURL(q)
+}
 func cardActionDestination(r *http.Request, id string) string {
 	if raw := r.PostForm.Get("return_to"); raw != "" {
 		dest := loginDestination(raw)

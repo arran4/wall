@@ -1,7 +1,9 @@
-{{if and (not (terminalStatus .Card.Status)) (ne .Card.Status "hold")}}
+{{if eq .Card.Status "scheduled"}}
 <details class="card-menu" data-dialog-editor data-wall-frame="schedule">
 <summary class="pill {{if .Card.Schedule}}deferred-pill{{end}}">{{if .Card.Schedule}}{{if eq .Card.Schedule.State "needs_review"}}Schedule review needed{{if .Card.Schedule.Issue}} · {{.Card.Schedule.Issue}}{{end}}{{if .Card.Schedule.DueMS}} · Due {{time .Card.Schedule.DueMS .Timezone}}{{end}}{{else}}Wake {{time .Card.Schedule.DueMS .Timezone}}{{end}}{{if .Card.Schedule.ReturnStatus}} · Return to {{.Card.Schedule.ReturnStatus}} / {{.Card.Schedule.ReturnActor}}{{end}}{{else if eq .Card.Status "scheduled"}}Schedule review needed (no active timer){{else}}Snooze / Schedule{{end}}</summary>
-<div class="card-popover">
+<div class="card-popover">{{template "schedule-fields" .}}</div></details>
+{{end}}
+{{define "schedule-fields"}}
 {{if .Card.Schedule}}<p class="meta">Return to {{.Card.Schedule.ReturnStatus}} · {{.Card.Schedule.ReturnActor}}{{if .Card.Schedule.Issue}} · {{.Card.Schedule.Issue}}{{end}}</p>{{end}}
 <form method="post" action="/cards/{{.Card.ID}}/schedule" data-async>
 {{template "card-revision.gohtml" .}}{{if or (or (eq .View "queue") (eq .View "collection")) (eq .View "collection")}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
@@ -14,5 +16,4 @@
 {{if and .Card.Schedule (or .Card.Schedule.ReturnStatus (eq .Card.Schedule.State "needs_review"))}}<form method="post" action="/cards/{{.Card.ID}}/schedule/cancel" data-async>
 {{template "card-revision.gohtml" .}}{{if or (eq .View "queue") (eq .View "collection")}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}{{if eq .Card.Schedule.State "needs_review"}}<label>Recover to status<select name="recovery_status" required><option value="">Choose destination</option><option value="inbox">Inbox</option><option value="blocked">Blocked</option><option value="planned">Planned</option><option value="backlog">Backlog</option></select></label><label>Return queue<select name="recovery_actor"><option value="owner">Owner</option>{{if .Card.Assignment}}<option value="assigned_agent">Assigned agent</option>{{end}}<option value="none">No actionable queue</option></select></label>{{end}}<button name="timer_action" value="return-now">Return now</button><button name="timer_action" value="cancel">Cancel schedule</button>
 </form>{{end}}
-</div></details>
 {{end}}
