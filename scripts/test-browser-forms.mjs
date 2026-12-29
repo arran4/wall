@@ -144,6 +144,16 @@ try {
   assert.equal(captureFile.result.value,'capture contents');
   await evaluate("document.querySelector('.header-inbox').click()");
   await waitDOM("location.pathname==='/' && document.querySelector('form[action=\"/cards\"] .chip-editor')",'return to queue failed');
+  // Edit labels from the queue without navigating into the card.
+  await evaluate("document.querySelector('.queue-label-editor summary').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal .chip-editor')",'queue label editor not modal');
+  await evaluate(`(() => {
+    const dialog=document.querySelector('.wall-editor-dialog'),input=dialog.querySelector('.chip-entry input');
+    dialog.querySelector('[aria-label="Remove needs-triage"]').click();
+    input.value='outcome:passed';input.dispatchEvent(new Event('input',{bubbles:true}));
+    dialog.querySelector('.chip-entry button').click();dialog.querySelector('form').requestSubmit();return true;
+  })()`);
+  await waitDOM("location.pathname==='/' && !document.querySelector('.wall-editor-dialog') && Array.from(document.querySelectorAll('.workflow-pill')).some(e=>e.textContent==='outcome:passed') && !Array.from(document.querySelectorAll('.workflow-pill')).some(e=>e.textContent==='needs-triage')",'queue label edits did not persist');
   console.log('Native capture chips and initial attachment passed');
   await evaluate("document.querySelector('form[action=\"/cards\"]').closest('details').open=true");
   await submit('/cards',{title:'Synthetic browser discussion',tags:'pilot:browser',body:'```copy\necho synthetic\n```'});
