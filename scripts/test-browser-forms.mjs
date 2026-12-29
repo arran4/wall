@@ -65,12 +65,14 @@ async function submit(path, fields) {
   await waitDOM('Boolean(document.querySelector('+JSON.stringify(selector)+'))', 'form missing: '+path);
   await evaluate(`(() => {
     const form=document.querySelector(${JSON.stringify(selector)});if(form.matches("[data-reply]"))form.closest("details#reply")?.setAttribute("open","");
+    let submitter;
     for (const [name,value] of Object.entries(${JSON.stringify(fields)})) {
+      const button=[...form.querySelectorAll('button[name]')].find(b=>b.name===name&&b.value===value);if(button){submitter=button;continue;}
       const input=form.elements.namedItem(name);
       if (!input) throw Error('missing field '+name);
       input.value=value;
     }
-    form.requestSubmit();
+    form.requestSubmit(submitter);
     return true;
   })()`).catch(error => {
     // A native navigation can destroy the old JavaScript execution context.
@@ -334,6 +336,36 @@ try {
   await submit(schedulePath+'/posts',{body:'Ordinary reply retains the pending schedule',reply_disposition:'unchanged'});
   await waitDOM("document.querySelector('.state-pill.scheduled')&&document.body.textContent.includes('Ordinary reply retains the pending schedule')",'ordinary reply changed the schedule');
   console.log('Native exact reply schedule preview, lost receipt retry and ordinary reply preserve schedule passed');
+  const supersedeFixture=await send('Runtime.evaluate',{expression:`(async()=>{const f=document.querySelector('#reply form');const r=await fetch('/cards',{method:'POST',body:new URLSearchParams({csrf:f.elements.csrf.value,title:'Readable replacement fixture',body:'Old actionable command',post_kind:'action'})});if(!r.ok)throw Error('replacement fixture create failed');return new URL(r.url).pathname})()`,awaitPromise:true,returnByValue:true});
+  const replacePath=supersedeFixture.result.value;
+  await send('Page.navigate',{url:base+replacePath});
+  await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.thread [data-comment-menu]')",'replacement fixture unavailable');
+  const oldPostID=await evaluate("document.querySelector('.thread > [id^=post-]').id");
+  const openReplacement=async()=>{
+    await evaluate(`(()=>{const post=document.getElementById(${JSON.stringify(oldPostID)});if(post.matches('details'))post.open=true;post.querySelector('[data-comment-menu]>summary').click();return true})()`);
+    await waitDOM("document.querySelector('.wall-editor-dialog:modal [data-supersede-picker]')",'replacement action not in dialog');
+    await evaluate("document.querySelector('.wall-editor-dialog [data-supersede-picker]>summary').click()");
+    await waitDOM("document.querySelector('.wall-editor-dialog [data-replacement-content]')",'replacement choices missing');
+  };
+  await openReplacement();
+  assert.ok(await evaluate("document.querySelector('.wall-editor-dialog [data-replacement-content]').textContent.includes('No newer open actionable comments')&&!document.querySelector('.wall-editor-dialog input[name=follow_up_post_id]')"),'empty replacement allowed raw ID');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('.wall-editor-dialog')",'replacement close failed');
+  await submit(replacePath+'/posts',{body:'An informational note, not a replacement',reply_disposition:'unchanged',post_kind:'information'});
+  await waitDOM("document.body.textContent.includes('An informational note, not a replacement')",'information fixture missing');
+  await submit(replacePath+'/posts',{body:'Corrected actionable command, use this one',reply_disposition:'unchanged',post_kind:'action'});
+  await waitDOM("document.body.textContent.includes('Corrected actionable command, use this one')",'newer replacement action missing');
+  await openReplacement();
+  assert.ok(await evaluate("(()=>{const options=[...document.querySelector('.wall-editor-dialog select[name=follow_up_post_id]').options];return options.length===2&&options[1].textContent.includes('Corrected actionable command')&&!options[1].textContent.includes('informational note')})()"),'replacement picker includes non-action or unreadable IDs');
+  await evaluate("(()=>{const f=document.querySelector('.wall-editor-dialog [data-replacement-form]');f.elements.follow_up_post_id.selectedIndex=1;f.elements.follow_up_post_id.dispatchEvent(new Event('change',{bubbles:true}));f.elements.resolution_evidence.value='Corrected command explicitly replaces the unsuccessful attempt';f.requestSubmit();return true})()");
+  await waitDOM(`!document.querySelector('.wall-editor-dialog')&&document.getElementById(${JSON.stringify(oldPostID)})?.textContent.includes('Superseded')&&document.querySelector('.state-pill.inbox')`,'supersede failed or closed card despite replacement');
+  const replacementPostID=await evaluate("Array.from(document.querySelectorAll('.thread > [id^=post-]')).find(p=>p.textContent.includes('Corrected actionable command, use this one')).id");
+  await evaluate(`document.getElementById(${JSON.stringify(replacementPostID)}).querySelector('aside [data-comment-label-editor]>summary').click()`);
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal .chip-entry input')",'side label modal chip editor missing');
+  await evaluate(`(()=>{const dialog=document.querySelector('.wall-editor-dialog'),entry=dialog.querySelector('.chip-entry input'),add=dialog.querySelector('.chip-entry button');for(const label of ['review','merge']){entry.value=label;entry.dispatchEvent(new Event('input',{bubbles:true}));add.click()}dialog.querySelector('form').requestSubmit();return true})()`);
+  await waitDOM(`!document.querySelector('.wall-editor-dialog')&&['review','merge'].every(v=>[...document.getElementById(${JSON.stringify(replacementPostID)}).querySelectorAll('aside .comment-labels .workflow-pill')].some(p=>p.textContent===v))&&document.getElementById(${JSON.stringify(replacementPostID)}).querySelector('input[name=expected_kind]').value==='action'`,'multi-label editor did not preserve semantic role or show both labels in side metadata');
+  console.log('Native side metadata multi-label chip editor saves both independently of action role');
+  console.log('Native readable replacement picker, empty protection, and preserved open replacement passed');
   await send('Page.navigate',{url:base+completionPath});
   await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.state-pill.done')&&document.querySelector('#reply form')",'return from reply schedule fixture failed');
 
@@ -393,7 +425,7 @@ try {
   await submit(path+'/posts/'+lastHistoryPost+'/kind',{kind:'information'});
   // submit() changes the select immediately; wait for the server-rendered
   // selection and revision guard in a complete document, not the old input.
-  await waitDOM('document.readyState==="complete" && document.querySelector("#post-'+lastHistoryPost+' select[name=kind] option[selected]")?.value==="information" && document.querySelector("#post-'+lastHistoryPost+' input[name=expected_kind]")?.value==="information"','classification did not apply');
+  await waitDOM('document.readyState==="complete" && document.querySelector("#post-'+lastHistoryPost+' input[name=expected_kind]")?.value==="information"','classification did not apply');
   assert.deepEqual(await visiblePosts(),pagedPosts,'classifying a comment truncated earlier history');
   // Keep deliberate per-post links working, then reload the full discussion.
   await send('Page.navigate',{url:base+path+'?after='+(lastHistoryPost-1)+'#post-'+lastHistoryPost});
@@ -509,11 +541,15 @@ try {
   assert.ok(await evaluate("(()=>{const ids=[...document.querySelectorAll('[id]')].map(n=>n.id);return ids.length===new Set(ids).size})()"),'duplicate DOM IDs in repeated comment controls');
   await evaluate(`(()=>{const menus=document.querySelectorAll(${JSON.stringify(actionMenu)});window.commentTopTrigger=menus[0].querySelector('summary');window.commentTopTrigger.click();return true})()`);
   await waitDOM("document.querySelector('.wall-editor-dialog:modal .comment-action-options')",'top comment actions missing');
-  await evaluate(`(()=>{const dialog=document.querySelector('.wall-editor-dialog');const input=dialog.querySelector('input[name=post_labels]');input.closest('details').open=true;input.value='action-menu-draft';input.dispatchEvent(new Event('input',{bubbles:true}));const reply=document.querySelector('#reply form');void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Synthetic live comment during action menu'})});return true})()`);
-  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('.wall-editor-dialog:modal input[name=post_labels]')?.value==='action-menu-draft'",'WSS disturbed open comment action draft');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await waitDOM("!document.querySelector('.wall-editor-dialog')&&document.activeElement===window.commentTopTrigger",'comment modal Escape did not restore top trigger');
-  console.log('Native top and bottom comment actions, narrow viewport, keyboard focus and WSS draft protection passed');
+  await evaluate(`(()=>{const post=document.getElementById(${JSON.stringify(actionPost)});window.labelSideTrigger=post.querySelector('aside [data-comment-label-editor]>summary');window.labelSideTrigger.click();return true})()`);
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal input[name=post_labels]')",'side metadata label editor missing');
+  await evaluate(`(()=>{const dialog=document.querySelector('.wall-editor-dialog');const input=dialog.querySelector('input[name=post_labels]');input.value='action-menu-draft';input.dispatchEvent(new Event('input',{bubbles:true}));const reply=document.querySelector('#reply form');void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Synthetic live comment during action menu'})});return true})()`);
+  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('.wall-editor-dialog:modal input[name=post_labels]')?.value==='action-menu-draft'",'WSS disturbed open comment action draft');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('.wall-editor-dialog')&&document.activeElement===window.labelSideTrigger",'label modal Escape did not restore side trigger');
+  console.log('Native top and bottom comment actions, side label editor, narrow viewport, keyboard focus and WSS draft protection passed');
 
   // The comment fork uses a single dialog, including after live fragments.
   const commentID = await evaluate("Array.from(document.querySelectorAll('.thread .post')).find(p=>p.textContent.includes('Synthetic browser reply')).querySelector('a[data-fork-trigger][data-post-id]').dataset.postId");
@@ -706,7 +742,7 @@ try {
     return true;
   })()`,awaitPromise:true,returnByValue:true});
   assert.equal(foldMutation.result.value,true);
-  await waitDOM(`window.foldIDs.every(id=>document.getElementById(id)?.querySelector('select[name=kind]')?.value==='action')`,'folded post content did not update');
+  await waitDOM(`window.foldIDs.every(id=>document.getElementById(id)?.querySelector('input[name=expected_kind]')?.value==='action')`,'folded post content did not update');
   assert.deepEqual(await foldState(),[false,true],'changed folded posts lost reader disclosure state');
   console.log('Native resolved comment open/closed state survives live refresh and changed content');
 
