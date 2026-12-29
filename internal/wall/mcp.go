@@ -117,7 +117,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		x, e := a.store.ListTimedActions(p, v.ID, n)
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_schedule_card", Annotations: mutableToolHints(true), Description: "Schedule one fixed UTC due time and explicit typed status/label and next_actor action. Requires card_id, current expected_revision, stable event_id, due_ms and explicit target action; optionally guard on target conditions. Rescheduling replaces the prior pending timer. Current write scope must cover the card at execution."}, func(_ context.Context, _ *mcp.CallToolRequest, v ScheduleInput) (*mcp.CallToolResult, ScheduleReceipt, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_schedule_card", Annotations: mutableToolHints(true), Description: "Schedule one fixed UTC due time and explicit typed status/label and next_actor action. Requires card_id, current expected_revision, stable event_id, due_ms and explicit target action; optionally guard on target conditions. Current scoped write permission suffices to create or replace a timer even without an assignment. Omit next_actor to preserve the current destination; a legacy unassigned card may return to owner. Explicit routing changes still require routing authority and assigned_agent requires an eligible assignee. Rescheduling replaces the prior timer; current write scope is rechecked at execution."}, func(_ context.Context, _ *mcp.CallToolRequest, v ScheduleInput) (*mcp.CallToolResult, ScheduleReceipt, error) {
 		x, e := a.store.ScheduleCard(p, v)
 		if e == nil {
 			x.Card.URL = a.cardCanonicalURL(x.Card.ID)
@@ -125,7 +125,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_cancel_schedule", Annotations: mutableToolHints(true), Description: "Cancel a scheduled card without executing scheduled label changes, or return now using its complete persisted action. Requires current revision and stable event_id. An explicit alternative is allowed only for owner recovery of a needs_review timer; never fabricate completion."}, func(_ context.Context, _ *mcp.CallToolRequest, v CancelScheduleInput) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_cancel_schedule", Annotations: mutableToolHints(true), Description: "Cancel a scheduled card without executing scheduled label changes, or return now using its complete persisted action. Requires current revision and stable event_id. Current writable card scope suffices without assignment. A needs_review timer requires an explicit valid recovery action, within current route/status authority. Never fabricate prerequisite completion."}, func(_ context.Context, _ *mcp.CallToolRequest, v CancelScheduleInput) (*mcp.CallToolResult, Card, error) {
 		x, e := a.store.CancelSchedule(p, v)
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
@@ -340,7 +340,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_update_card", Annotations: mutableToolHints(false), Description: "Update title, external link, status, next_actor (owner, assigned_agent, none; only your own eligible assignment), access tags, workflow labels or the legacy defer_until_ms (UTC Unix milliseconds; prefer wall_schedule_card and wall_cancel_schedule), omitting unchanged fields. Pass expected_revision from get/list; event_id makes retries idempotent and requires expected_revision. Optional prerequisites operation=create, replace or clear (replace/clear use group_id from get); requires event_id and expected_revision. Omit to preserve; explicitly accept_skipped per member only when a waiver genuinely permits release."}, func(_ context.Context, _ *mcp.CallToolRequest, v Update) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_update_card", Annotations: mutableToolHints(false), Description: "Update title, external link, status (including a concrete blocked status_reason, no assignment required), next_actor (owner, assigned_agent, none; routing changes require your own eligible assignment), access tags, workflow labels or the legacy defer_until_ms (UTC Unix milliseconds; prefer wall_schedule_card and wall_cancel_schedule), omitting unchanged fields. Pass expected_revision from get/list; event_id makes retries idempotent and requires expected_revision; timer edits through the legacy field require both. Optional prerequisites operation=create, replace or clear (replace/clear use group_id from get); requires event_id and expected_revision. Omit to preserve; explicitly accept_skipped per member only when a waiver genuinely permits release."}, func(_ context.Context, _ *mcp.CallToolRequest, v Update) (*mcp.CallToolResult, Card, error) {
 		x, e := a.store.Update(p, v)
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)

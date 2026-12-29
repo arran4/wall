@@ -72,7 +72,10 @@ func recordStatusTransition(tx *sql.Tx, before, after Card, reason string, auth 
 			return e
 		}
 	}
-	if before.Status == after.Status {
+	// A corrected blocker reason is an audited update, not a resolved
+	// prerequisite. Other same-status mutations do not add status history.
+	blockerChanged := auth.Source == "manual" && after.Status == "blocked" && strings.TrimSpace(reason) != "" && strings.TrimSpace(reason) != before.StatusReason
+	if before.Status == after.Status && !blockerChanged {
 		return nil
 	}
 	if after.Status == "scheduled" {

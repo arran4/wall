@@ -116,7 +116,7 @@ func TestTimedActionCancelRescheduleAndRevocation(t *testing.T) {
 	if current.Status != "scheduled" || current.DeferUntil != in.DueMS || current.Schedule == nil || current.Schedule.State != "needs_review" {
 		t.Fatal(current)
 	}
-	cancel, e := s.CancelSchedule(owner, CancelScheduleInput{CardID: c.ID, ExpectedRevision: current.Revision, EventID: "cancel", Action: RelationAction{Status: "blocked"}})
+	cancel, e := s.CancelSchedule(owner, CancelScheduleInput{CardID: c.ID, ExpectedRevision: current.Revision, EventID: "cancel", Action: RelationAction{Status: "blocked", NextActor: NextOwner}})
 	if e != nil || cancel.Status != "blocked" {
 		t.Fatal(cancel, e)
 	}
@@ -277,8 +277,10 @@ func TestTimerRestartAndAssignedQueue(t *testing.T) {
 		t.Fatal(e)
 	}
 	in := ScheduleInput{CardID: c.ID, ExpectedRevision: c.Revision, EventID: "restart-due", DueMS: now.Add(time.Minute).UnixMilli(), Action: RelationAction{Status: "inbox", NextActor: NextAssignedAgent}}
-	if _, e = s.ScheduleCard(peer, in); !errors.Is(e, ErrScope) {
-		t.Fatal("scoped peer scheduled another agent's card", e)
+	hijack := in
+	hijack.Action.NextActor = NextOwner
+	if _, e = s.ScheduleCard(peer, hijack); !errors.Is(e, ErrScope) {
+		t.Fatal("scoped peer redirected another agent's card", e)
 	}
 	x, e := s.ScheduleCard(a, in)
 	if e != nil {

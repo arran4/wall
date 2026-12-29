@@ -1032,7 +1032,12 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		if v.ExpectedRevision == nil || (!p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
 			return c, ErrInvalid
 		}
-		if e = validateNextActor(tx, p, c, *v.NextActor); e != nil {
+		if c.Status == "blocked" && *v.NextActor == before.NextActor {
+			e = validateTimerReturnActor(tx, p, before, *v.NextActor)
+		} else {
+			e = validateNextActor(tx, p, c, *v.NextActor)
+		}
+		if e != nil {
 			return c, e
 		}
 		c.NextActor = *v.NextActor
@@ -1078,7 +1083,10 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 			if e = checkScheduleAuthority(p, action); e != nil {
 				return c, e
 			}
-			if e = checkTimerEditor(tx, p, c.ID); e != nil {
+			if !p.Owner && (v.ExpectedRevision == nil || v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
+				return c, ErrInvalid
+			}
+			if e = validateTimerReturnActor(tx, p, before, action.NextActor); e != nil {
 				return c, e
 			}
 			if e = cancelPendingTimer(tx, c.ID, "rescheduled by legacy API", s.stamp()); e != nil {
@@ -1102,8 +1110,8 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		}
 	}
 	if before.Status == "scheduled" && c.Status != "scheduled" {
-		if e = checkTimerEditor(tx, p, c.ID); e != nil {
-			return c, e
+		if !p.Owner && (v.ExpectedRevision == nil || v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
+			return c, ErrInvalid
 		}
 		if e = cancelPendingTimer(tx, c.ID, "status changed", s.stamp()); e != nil {
 			return c, e
@@ -1171,9 +1179,13 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		}
 	}
 	labelsChanged := !slices.Equal(labels, before.Labels)
+	blockerChanged := v.Status != nil && c.Status == "blocked" && before.Status == "blocked" && strings.TrimSpace(v.StatusReason) != "" && strings.TrimSpace(v.StatusReason) != before.StatusReason
+	if blockerChanged && (v.ExpectedRevision == nil || !p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
+		return c, ErrInvalid
+	}
 	tagsChanged := v.Tags != nil && !slices.Equal(ts, previousTags)
 	changed := c.Title != before.Title || c.Status != before.Status || c.Link != before.Link ||
-		c.DeferUntil != before.DeferUntil || v.DeferUntil != nil && *v.DeferUntil > 0 || c.NextActor != before.NextActor || tagsChanged || labelsChanged
+		c.DeferUntil != before.DeferUntil || v.DeferUntil != nil && *v.DeferUntil > 0 || c.NextActor != before.NextActor || tagsChanged || labelsChanged || blockerChanged
 
 	if !changed && v.EventID == "" && v.Prerequisites == nil {
 		return before, nil
@@ -1241,7 +1253,7 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		if e = recordStatusTransition(tx, before, c, v.StatusReason, auth, s.stamp()); e != nil {
 			return c, e
 		}
-		if c.NextActor == NextAssignedAgent && v.NextActor != nil {
+		if c.NextActor == NextAssignedAgent && v.NextActor != nil && c.NextActor != before.NextActor {
 			if e = validateNextActor(tx, p, c, c.NextActor); e != nil {
 				return c, e
 			}

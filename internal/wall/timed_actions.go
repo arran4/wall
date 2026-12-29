@@ -163,10 +163,18 @@ func (s *Store) ScheduleCard(p Principal, in ScheduleInput) (ScheduleReceipt, er
 		// A timer does not assert that an independent prerequisite succeeded.
 		in.Action.NextActor = before.NextActor
 	}
-	if e = checkTimerEditor(tx, p, in.CardID); e != nil {
-		return out, e
+	if in.Action.Status == "blocked" && in.Action.StatusReason == "" {
+		if before.Status == "blocked" {
+			in.Action.StatusReason = before.StatusReason
+		} else if before.Status == "scheduled" && before.Schedule != nil && before.Schedule.ReturnStatus == "blocked" {
+			prior, err := scanTimedAction(tx.QueryRow("SELECT "+timedCols+" FROM timed_actions WHERE card_id=? AND state IN ('pending','needs_review') ORDER BY created DESC,id DESC LIMIT 1", before.ID))
+			if err != nil {
+				return out, err
+			}
+			in.Action.StatusReason = prior.Action.StatusReason
+		}
 	}
-	if e = validateNextActor(tx, p, before, in.Action.NextActor); e != nil {
+	if e = validateTimerReturnActor(tx, p, before, in.Action.NextActor); e != nil {
 		return out, e
 	}
 	if e = cancelPendingTimer(tx, before.ID, "rescheduled", s.stamp()); e != nil {
@@ -193,36 +201,40 @@ func (s *Store) ScheduleCard(p Principal, in ScheduleInput) (ScheduleReceipt, er
 			return out, e
 		}
 	}
+	// Workflow relations use an owner projection internally. Never return or
+	// persist that projection in a scoped mutation receipt.
+	next, e = relationCard(tx, p, before.ID)
+	if e != nil {
+		return out, e
+	}
 	out = ScheduleReceipt{TimerID: id, Card: next}
 	if e = recordMutation(tx, p, before.ID, "schedule", in.EventID, digest, out); e != nil {
 		return out, e
 	}
 	return out, tx.Commit()
 }
-func checkTimerEditor(tx *sql.Tx, p Principal, id string) error {
-	if p.Owner {
-		return nil
+
+// A timer is a scoped write, not an assignment. Preserving its current route
+// needs no assignment authority; a changed destination remains subject to the
+// ordinary routing rules. A genuinely unassigned legacy card may return to
+// the owner rather than acquire an implicit assignee.
+func validateTimerReturnActor(q cardQueryer, p Principal, card Card, desired string) error {
+	if !nextActorValid(desired) {
+		return ErrInvalid
 	}
-	assigned, eligible, e := actionAssignee(tx, id)
+	assigned, eligible, e := actionAssignee(q, card.ID)
 	if e != nil {
 		return e
 	}
-	if !eligible || assigned != p.ID {
-		return ErrScope
+	if desired == NextAssignedAgent && !eligible {
+		return fmt.Errorf("%w: no eligible assigned writer", ErrConflict)
 	}
-	var actor string
-	e = tx.QueryRow("SELECT actor FROM timed_actions WHERE card_id=? AND state IN ('pending','needs_review') ORDER BY created DESC,id DESC LIMIT 1", id).Scan(&actor)
-	if errors.Is(e, sql.ErrNoRows) {
+	if desired == card.NextActor || desired == NextOwner && assigned == "" {
 		return nil
 	}
-	if e != nil {
-		return e
-	}
-	if actor != p.ID {
-		return ErrScope
-	}
-	return nil
+	return validateNextActor(q, p, card, desired)
 }
+
 func (s *Store) touchTimedCard(tx *sql.Tx, before Card) (Card, error) {
 	res, e := tx.Exec("UPDATE cards SET updated=?,revision=revision+1 WHERE id=? AND revision=?", s.stamp(), before.ID, before.Revision)
 	if e != nil {
@@ -284,12 +296,12 @@ func (s *Store) CancelSchedule(p Principal, in CancelScheduleInput) (Card, error
 	if before.Status != "scheduled" || before.Revision != in.ExpectedRevision {
 		return out, ErrConflict
 	}
-	if e = checkTimerEditor(tx, p, in.CardID); e != nil {
-		return out, e
-	}
 	timer, timerErr := scanTimedAction(tx.QueryRow("SELECT "+timedCols+" FROM timed_actions WHERE card_id=? AND state IN ('pending','needs_review') ORDER BY created DESC,id DESC LIMIT 1", before.ID))
 	if timerErr != nil {
 		return out, timerErr
+	}
+	if timer.State == "needs_review" && in.Action.Status == "" {
+		return out, ErrConflict
 	}
 	if in.Action.Status == "" {
 		if timer.Action.Status == "" || !timer.Condition.matches(before) {
@@ -307,8 +319,14 @@ func (s *Store) CancelSchedule(p Principal, in CancelScheduleInput) (Card, error
 			return out, ErrConflict
 		}
 	}
-	if timer.State == "needs_review" && !p.Owner {
-		return out, ErrScope
+	if !p.Owner && timer.Action.Status == "blocked" && in.Action.Status != "blocked" {
+		return out, ErrConflict
+	}
+	if in.Action.NextActor == "" {
+		in.Action.NextActor = before.NextActor
+	}
+	if e = validateTimerReturnActor(tx, p, before, in.Action.NextActor); e != nil {
+		return out, e
 	}
 	if e = checkScheduleAuthority(p, in.Action); e != nil {
 		return out, e
@@ -335,6 +353,10 @@ func (s *Store) CancelSchedule(p Principal, in CancelScheduleInput) (Card, error
 	next.DeferUntil = 0
 	next.Schedule = nil
 	if e = s.applyRelations(tx, p, before, next); e != nil {
+		return out, e
+	}
+	next, e = relationCard(tx, p, before.ID)
+	if e != nil {
 		return out, e
 	}
 	if e = recordMutation(tx, p, before.ID, "cancel_schedule", in.EventID, digest, next); e != nil {
@@ -422,15 +444,6 @@ func (s *Store) processDueTimer(id string) (string, error) {
 				} else {
 					return "", e
 				}
-			}
-		}
-	}
-	if outcome == "" && !actor.Owner {
-		if e = checkTimerEditor(tx, actor, before.ID); e != nil {
-			if errors.Is(e, ErrScope) {
-				outcome = "creator assignment unavailable"
-			} else {
-				return "", e
 			}
 		}
 	}

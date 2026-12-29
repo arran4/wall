@@ -109,7 +109,11 @@ func TestScopeAndWorkflow(t *testing.T) {
 	if _, e = s.SetAssignment(owner, c.ID, c.Revision, &CardAssignment{AgentID: alpha.ID, Tag: "project:alpha"}, false); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.Update(alpha, Update{ID: c.ID, DeferUntil: &due}); e != nil {
+	c = relationGet(t, s, c.ID)
+	if _, e = s.Update(alpha, Update{ID: c.ID, DeferUntil: &due}); !errors.Is(e, ErrInvalid) {
+		t.Fatal("legacy timer requires current revision and stable event", e)
+	}
+	if _, e = s.Update(alpha, Update{ID: c.ID, DeferUntil: &due, ExpectedRevision: &c.Revision, EventID: "legacy-timer"}); e != nil {
 		t.Fatal(e)
 	}
 	p, e = s.List(alpha, Filter{})
