@@ -39,6 +39,9 @@ type App struct {
 	nextLogin time.Time
 }
 type pageData struct {
+	Timezone                                                  *time.Location
+	TimezoneSet                                               bool
+	TimezoneNames                                             []string
 	Title, View, CSRF, Error, Token, BaseURL, Version, Search string
 	Cards                                                     []Card
 	Card                                                      Card
@@ -150,17 +153,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
-		if t == 0 {
-			return ""
-		}
-		return time.UnixMilli(t).UTC().Format("2006-01-02 15:04 UTC")
-	}, "date": func(t int64) string {
-		if t == 0 {
-			return ""
-		}
-		return time.UnixMilli(t).UTC().Format("2006-01-02")
-	}, "tags": func(ts []string) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
 		var out []string
 		for _, t := range ts {
 			if !strings.HasPrefix(t, "defer:") {
@@ -184,7 +177,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs"} {
+	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "timezone.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -218,6 +211,9 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /tags", a.view(a.tagsPage))
 	m.HandleFunc("GET /settings", a.view(a.settings))
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
+	m.HandleFunc("GET /settings/timezone", a.view(a.timezonePage))
+	m.HandleFunc("POST /settings/timezone", a.action(a.saveTimezone))
+	m.HandleFunc("POST /settings/timezone/auto", a.action(a.detectTimezone))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.action(a.newCard))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
@@ -278,9 +274,15 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 	d.Version = a.cfg.Version
 	d.Now = a.store.stamp()
 	d.AttachmentLimits = a.cfg.Attachments
+	d.Timezone = time.UTC
 	name := "page.gohtml"
 	if d.CSRF != "" {
 		d.AccountName = a.store.AccountName()
+		loc, set, err := a.store.userTimezone(owner)
+		if err != nil {
+			slog.Error("timezone preference", "error", err)
+		}
+		d.Timezone, d.TimezoneSet = loc, set
 	}
 	if r.Header.Get("X-Wall-Fragment") == "1" && status == http.StatusOK && d.View != "login" && d.Token == "" {
 		name = "content.gohtml"
@@ -602,18 +604,8 @@ func splitTags(s string) []string {
 	}
 	return strings.Split(s, ",")
 }
-func parseDefer(s string) (int64, error) {
-	if s == "" {
-		return 0, nil
-	}
-	v, e := time.Parse("2006-01-02", s)
-	if e != nil {
-		return 0, ErrInvalid
-	}
-	return v.UnixMilli(), nil
-}
 func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
-	d, e := parseDefer(r.FormValue("defer"))
+	d, e := parseDeferIn(r.FormValue("defer"), r.FormValue("defer_zone"))
 	if e != nil {
 		a.browserFail(w, r, ErrInvalid)
 		return
@@ -640,7 +632,7 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	v := Update{ID: r.PathValue("id"), ExpectedRevision: &revision}
 	// Each contextual form changes only its own fields. An explicit empty
 	// value clears that field; an omitted field leaves it untouched.
-	for _, key := range []string{"title", "status", "link", "tags", "labels", "defer", "expected_revision"} {
+	for _, key := range []string{"title", "status", "link", "tags", "labels", "defer", "defer_zone", "expected_revision"} {
 		if len(r.PostForm[key]) > 1 {
 			a.browserFail(w, r, ErrInvalid)
 			return
@@ -667,9 +659,9 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		v.Labels = &value
 	}
 	if r.PostForm.Has("defer") {
-		value, err := parseDefer(r.PostForm.Get("defer"))
+		value, err := parseDeferIn(r.PostForm.Get("defer"), r.PostForm.Get("defer_zone"))
 		if err != nil {
-			a.browserFail(w, r, err)
+			a.browserError(w, r, http.StatusBadRequest, err.Error())
 			return
 		}
 		v.DeferUntil = &value

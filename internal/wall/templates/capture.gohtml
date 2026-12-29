@@ -19,7 +19,7 @@
 <p class="meta">Access tags grant visibility; workflow labels do not. Separate exact names with commas.</p>
 <label>Optional namespace (matching tag)<input name="namespace"></label>
 <label>Optional external ID<input name="external"></label>
-<label>Defer until (UTC date)<input name="defer" type="date"></label>
+<input type="hidden" name="defer_zone" value="{{.Timezone}}"><label>Defer until ({{.Timezone}})<input name="defer" type="datetime-local" step="0.001"></label>
 </details>
 <button>Open discussion</button>
 </form></details></section>

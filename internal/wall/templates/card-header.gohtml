@@ -38,11 +38,11 @@
 </form>
 </div></details>
 <details class="card-menu" data-dialog-editor>
-<summary class="pill {{if .Deferred}}deferred-pill{{end}}">{{if .Deferred}}Deferred until {{date .Card.DeferUntil}}{{else if .Card.DeferUntil}}Past deferral {{date .Card.DeferUntil}}{{else}}Not deferred{{end}}</summary>
+<summary class="pill {{if .Deferred}}deferred-pill{{end}}">{{if .Deferred}}Deferred until {{time .Card.DeferUntil $.Timezone}}{{else if .Card.DeferUntil}}Past deferral {{time .Card.DeferUntil $.Timezone}}{{else}}Not deferred{{end}}</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
 {{template "card-revision.gohtml" .}}
-<label>Defer until (UTC date)<input type="date" name="defer" value="{{date .Card.DeferUntil}}"></label>
+<input type="hidden" name="defer_zone" value="{{.Timezone}}"><label>Defer until ({{.Timezone}})<input type="datetime-local" step="0.001" name="defer" value="{{localDateTime .Card.DeferUntil $.Timezone}}"></label>
 <p class="meta">Leave empty to clear the deferral.</p>
 <button>Save deferral</button><button type="reset" data-close-card-menu>Cancel</button>
 </form>
@@ -72,5 +72,5 @@
 </div></details>
 {{range .Card.Tags}}{{if not (isDeferTag .)}}<details class="queue-label"><summary class="pill access-pill {{labelCategory .}}" title="Access tag">{{.}}</summary><div class="queue-label-options"><a data-nav href="{{$.QueueTagURL . false false}}">Find cards with access tag</a><a data-nav href="{{$.QueueTagURL . false true}}">Find cards without access tag</a></div></details>{{end}}{{end}}
 </div>
-<p class="meta card-updated">{{if .Card.Link}}<a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Primary record ↗</a> · {{end}}{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated}}</p>
+<p class="meta card-updated">{{if .Card.Link}}<a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Primary record ↗</a> · {{end}}{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated $.Timezone}}</p>
 </section>

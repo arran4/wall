@@ -167,6 +167,9 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if _, e = tx.Exec(schemaQueueSettings); e != nil {
 		return nil, e
 	}
+	if _, e = tx.Exec(schemaUserPreferences); e != nil {
+		return nil, e
+	}
 	if v < 11 {
 		if _, e = tx.Exec(schemaV11); e != nil {
 			return nil, e
