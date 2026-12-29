@@ -534,27 +534,11 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	if limit > 200 || after < 0 {
 		return out, ErrInvalid
 	}
-	rows, e := s.db.Query("SELECT id,actor,author,body,private,created,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),kind,summary_refs,COALESCE(intended_actor,''),COALESCE((SELECT resolved_ms FROM post_done WHERE post_id=posts.id),0),COALESCE((SELECT resolved_by FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT resolved_author FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT evidence FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT outcome FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT follow_up_post_id FROM post_done WHERE post_id=posts.id),0) FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
+	rows, e := s.db.Query("SELECT "+visiblePostColumns+" FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
 	if e != nil {
 		return out, e
 	}
-	for rows.Next() {
-		var v Post
-		var refs string
-		if e = rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created, &v.Done, &v.Kind, &refs, &v.IntendedActor, &v.ResolvedAt, &v.ResolvedBy, &v.ResolvedAuthor, &v.ResolvedEvidence, &v.ResolutionOutcome, &v.FollowUpPostID); e != nil {
-			rows.Close()
-			return out, e
-		}
-		v.SourceRefs, e = parseSummaryRefs(refs)
-		if e != nil {
-			rows.Close()
-			return out, e
-		}
-		v.Images = []ImageRef{}
-		out.Posts = append(out.Posts, v)
-	}
-	e = rows.Err()
-	rows.Close()
+	out.Posts, e = scanVisiblePosts(rows)
 	if e != nil {
 		return out, e
 	}
@@ -562,40 +546,70 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		out.Posts = out.Posts[:limit]
 		out.NextAfter = out.Posts[len(out.Posts)-1].ID
 	}
-	for i := range out.Posts {
-		post := &out.Posts[i]
+	if e = s.decorateVisiblePosts(id, out.Posts, out.NextAfter); e != nil {
+		return out, e
+	}
+	return out, nil
+}
+
+const visiblePostColumns = "id,actor,author,body,private,created,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),kind,summary_refs,COALESCE(intended_actor,''),COALESCE((SELECT resolved_ms FROM post_done WHERE post_id=posts.id),0),COALESCE((SELECT resolved_by FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT resolved_author FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT evidence FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT outcome FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT follow_up_post_id FROM post_done WHERE post_id=posts.id),0)"
+
+func scanVisiblePosts(rows *sql.Rows) ([]Post, error) {
+	defer rows.Close()
+	posts := []Post{}
+	for rows.Next() {
+		var v Post
+		var refs string
+		if e := rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created, &v.Done, &v.Kind, &refs, &v.IntendedActor, &v.ResolvedAt, &v.ResolvedBy, &v.ResolvedAuthor, &v.ResolvedEvidence, &v.ResolutionOutcome, &v.FollowUpPostID); e != nil {
+			return nil, e
+		}
+		var e error
+		v.SourceRefs, e = parseSummaryRefs(refs)
+		if e != nil {
+			return nil, e
+		}
+		v.Images = []ImageRef{}
+		posts = append(posts, v)
+	}
+	return posts, rows.Err()
+}
+
+func (s *Store) decorateVisiblePosts(id string, posts []Post, nextAfter int64) error {
+	var e error
+	for i := range posts {
+		post := &posts[i]
 		if post.FollowUpPostID != 0 {
 			post.FollowUpPostURL = postURL(id, post.FollowUpPostID)
 		}
 		if post.DisplayAuthor, e = canonicalAgentLabel(s.db, post.Actor, post.Author); e != nil {
-			return out, e
+			return e
 		}
 		if post.ResolvedBy != "" {
 			if post.ResolvedDisplayAuthor, e = canonicalAgentLabel(s.db, post.ResolvedBy, post.ResolvedAuthor); e != nil {
-				return out, e
+				return e
 			}
 		}
 		post.Folded = post.Kind == CommentInformation || post.Kind == CommentSummary
 		if post.Folded {
-			post.Folded = i < len(out.Posts)-1 || out.NextAfter != 0
+			post.Folded = i < len(posts)-1 || nextAfter != 0
 		} else {
 			post.Folded = post.Done
 		}
-		images, e := s.queries.ListPostLegacyImages(context.Background(), out.Posts[i].ID)
+		images, e := s.queries.ListPostLegacyImages(context.Background(), post.ID)
 		if e != nil {
-			return out, e
+			return e
 		}
 		for _, row := range images {
-			out.Posts[i].Images = append(out.Posts[i].Images, ImageRef{ID: row.ID, Name: row.Name, MIME: row.Mime, URL: "/images/" + row.ID})
+			post.Images = append(post.Images, ImageRef{ID: row.ID, Name: row.Name, MIME: row.Mime, URL: "/images/" + row.ID})
 		}
-
-		out.Posts[i].Attachments, e = s.postAttachments(out.Posts[i].ID)
+		post.Attachments, e = s.postAttachments(post.ID)
 		if e != nil {
-			return out, e
+			return e
 		}
 	}
-	return out, nil
+	return nil
 }
+
 func (s *Store) Put(p Principal, v Put) (Card, error) {
 	return s.put(p, v, "", nil, PostMetadata{}, nil, false)
 }
