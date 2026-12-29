@@ -1,5 +1,6 @@
 // Install post controls before SPA navigation or live discussion fragments.
 import "./post-blocks.mjs";
+import "./image-viewer.mjs";
 import { installChipEditor } from "./chip-editor.mjs";
 import { patchDiscussion, rememberDiscussion } from "./discussion-fragments.mjs";
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";

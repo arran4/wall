@@ -207,6 +207,12 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if _, e = tx.Exec(schemaCardAssignments); e != nil {
 		return nil, e
 	}
+	if _, e = tx.Exec(schemaAttachmentStaging); e != nil {
+		return nil, e
+	}
+	if _, e = tx.Exec("DELETE FROM staged_attachments WHERE expires<=?", s.stamp()); e != nil {
+		return nil, e
+	}
 	if e = tx.Commit(); e != nil {
 		return nil, e
 	}
@@ -241,15 +247,18 @@ type Card struct {
 	Assignment *CardAssignment `json:"assignment,omitempty"`
 }
 type Post struct {
-	ID          int64           `json:"id"`
-	Actor       string          `json:"actor"`
-	Author      string          `json:"author"`
-	Body        string          `json:"body"`
-	Private     bool            `json:"agent_note"`
-	Created     int64           `json:"created_ms"`
-	Done        bool            `json:"done"`
-	Images      []ImageRef      `json:"images"`
-	Attachments []AttachmentRef `json:"attachments,omitempty"`
+	AcknowledgedThroughPost *int64          `json:"acknowledged_through_post,omitempty"`
+	CardURL                 string          `json:"card_url,omitempty"`
+	PostURL                 string          `json:"post_url,omitempty"`
+	ID                      int64           `json:"id"`
+	Actor                   string          `json:"actor"`
+	Author                  string          `json:"author"`
+	Body                    string          `json:"body"`
+	Private                 bool            `json:"agent_note"`
+	Created                 int64           `json:"created_ms"`
+	Done                    bool            `json:"done"`
+	Images                  []ImageRef      `json:"images"`
+	Attachments             []AttachmentRef `json:"attachments,omitempty"`
 }
 type ImageRef struct {
 	ID   string `json:"id"`
@@ -1000,6 +1009,13 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 // AppendEventWithDone sets the initial resolution in the same transaction as
 // the new post. A retry cannot change a subsequent owner resolution.
 func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool) (Post, error) {
+	return s.AppendEventAcknowledging(p, id, body, private, images, eventID, done, AppendAcknowledgement{})
+}
+
+func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool, ack AppendAcknowledgement) (Post, error) {
+	return s.appendEventFiles(p, id, body, private, images, nil, eventID, done, nil, DefaultAttachmentLimits(), ack)
+}
+func (s *Store) appendEventFiles(p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, done bool, uploadIDs []string, limits AttachmentLimits, ack AppendAcknowledgement) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Post
@@ -1010,7 +1026,7 @@ func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, 
 		return out, e
 	}
 	body = strings.TrimSpace(body)
-	if len(body) > 24000 || (body == "" && len(images) == 0) || len(images) > 3 || p.Owner && private {
+	if len(body) > 24000 || (body == "" && len(images) == 0 && len(files) == 0 && len(uploadIDs) == 0) || len(images) > 3 || p.Owner && private {
 		return out, ErrInvalid
 	}
 	for _, im := range images {
@@ -1018,17 +1034,60 @@ func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, 
 			return out, e
 		}
 	}
+	directLimits := mcpDirectLimits(limits)
+	if len(files)+len(uploadIDs) > limits.MaxFiles || len(uploadIDs) > 0 && len(files) > 0 || (len(files) > 0 || len(uploadIDs) > 0) && eventID == "" {
+		return out, ErrInvalid
+	}
+	var total int64
+	for _, im := range images {
+		total += int64(len(im.Data))
+	}
+	for _, f := range files {
+		if _, e := attachmentName(f.Name); e != nil || f.Reader == nil || f.Size <= 0 || f.Size > directLimits.MaxFileBytes || f.Size > directLimits.MaxTotalBytes-total {
+			return out, ErrInvalid
+		}
+		total += f.Size
+	}
+	if e := ack.validate(p); e != nil {
+		return out, e
+	}
+	skipAck := ack.AcknowledgePriorPosts != nil && !*ack.AcknowledgePriorPosts
 	digest, e := mutationDigest(eventID, struct {
-		Body    string
-		Private bool
-		Images  []ImageInput
-		Done    bool `json:",omitempty"` // Preserve the digest for legacy unresolved events.
-	}{body, private, images, done})
+		Body                string
+		Private             bool
+		Images              []ImageInput
+		Done                bool        `json:",omitempty"` // Preserve the digest for legacy unresolved events.
+		SkipAcknowledgement bool        `json:",omitempty"`
+		ReadThroughPost     *int64      `json:",omitempty"`
+		Files               []FileInput `json:",omitempty"`
+		UploadIDs           []string    `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs})
 	if e != nil {
 		return out, e
 	}
 	if found, err := s.lookupMutation(p, id, "append", eventID, digest, &out); found || err != nil {
 		return out, err
+	}
+	if e = s.checkAcknowledgement(p, id, ack); e != nil {
+		return out, e
+	}
+	var staged []stageStatus
+	stagedBytes := total
+	seen := map[string]bool{}
+	for _, uid := range uploadIDs {
+		if seen[uid] {
+			return out, ErrInvalid
+		}
+		seen[uid] = true
+		v, e := s.stageForAgent(p, uid)
+		if e != nil {
+			return out, e
+		}
+		if v.CardID != id || v.Received != v.Size || v.Size > limits.MaxFileBytes || v.Size > limits.MaxTotalBytes-stagedBytes {
+			return out, ErrInvalid
+		}
+		stagedBytes += v.Size
+		staged = append(staged, v)
 	}
 	tx, e := s.db.Begin()
 	if e != nil {
@@ -1059,6 +1118,23 @@ func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, 
 		}
 		out.Images = append(out.Images, ImageRef{ID: iid, Name: name, MIME: mime, URL: "/images/" + iid})
 	}
+	if len(files) > 0 {
+		buf := make([]byte, attachmentChunkBytes)
+		for _, f := range files {
+			ref, e := insertAttachmentReader(tx, pid, f.Name, f.Size, f.Reader, buf)
+			if e != nil {
+				return Post{}, e
+			}
+			out.Attachments = append(out.Attachments, ref)
+		}
+	}
+	for _, v := range staged {
+		ref, e := insertStagedAttachment(tx, p, id, pid, v, s.stamp())
+		if e != nil {
+			return Post{}, e
+		}
+		out.Attachments = append(out.Attachments, ref)
+	}
 	// A private note must not advance the shared card timestamp or revision.
 	if !private {
 		if _, e = tx.Exec("UPDATE cards SET updated=? WHERE id=?", now, id); e != nil {
@@ -1079,6 +1155,9 @@ func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, 
 		if e = recordChange(tx, id, "post_resolved", pid, actor, ""); e != nil {
 			return out, e
 		}
+	}
+	if out.AcknowledgedThroughPost, e = acknowledgePriorPosts(tx, p, id, pid, ack); e != nil {
+		return out, e
 	}
 	if e = recordMutation(tx, p, id, "append", eventID, digest, out); e != nil {
 		return out, e

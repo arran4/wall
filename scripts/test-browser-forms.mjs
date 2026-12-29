@@ -226,6 +226,24 @@ try {
   const downloaded=await send('Runtime.evaluate',{expression:`Promise.all(Array.from(document.querySelectorAll('.markdown-body a[href^="/attachments/"]')).map(a=>fetch(a.href).then(r=>r.text())))`,awaitPromise:true,returnByValue:true});
   assert.deepEqual(downloaded.result.value.sort(),['first','second']);
   console.log('Native paste/drop, unique staged references and attachment upload passed');
+
+  await evaluate(`(() => {
+    const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'),c=>c.charCodeAt(0));
+    const form=document.querySelector('#reply form'),transfer=new DataTransfer();
+    transfer.items.add(new File([bytes],'preview.png',{type:'image/png'}));
+    form.elements.attachment.files=transfer.files;form.elements.attachment.dispatchEvent(new Event('change',{bubbles:true}));form.elements.body.value='Synthetic image preview';form.requestSubmit();
+  })()`);
+  await waitDOM("document.querySelector('.post [data-wall-view-image]')", 'authorized attachment not equipped for viewer');
+  await evaluate("window.viewerTrigger=document.querySelector('.post [data-wall-view-image]');window.viewerTrigger.click()");
+  await waitDOM("document.querySelector('#wall-image-viewer:modal') && document.querySelector('#wall-image-viewer img').naturalWidth>0", 'image viewer did not open');
+  assert.ok(await evaluate("new URL(document.querySelector('[data-image-download]').href).search==='?download=1'"));
+  await evaluate("document.querySelector('[data-image-action=actual]').click();document.querySelector('[data-image-action=in]').click()");
+  await waitDOM("document.querySelector('[data-image-status]').textContent.includes('125%')",'viewer zoom failed');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('#wall-image-viewer').open && document.activeElement===window.viewerTrigger",'viewer Escape did not restore focus');
+  console.log('Native image viewer, zoom, original/download and focus passed');
+
   // The comment fork uses a single dialog, including after live fragments.
   const commentFork = 'a[data-fork-trigger][data-post-id]';
   const commentID = await evaluate('document.querySelector('+JSON.stringify(commentFork)+').dataset.postId');
