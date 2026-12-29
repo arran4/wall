@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -152,6 +154,9 @@ func (s *Store) referenceEvidence(p Principal, id, body string) (Post, error) {
 }
 
 func (s *Store) AddCardEvidence(p Principal, id, eventID string, files []FileInput, uploadIDs []string, limits AttachmentLimits) (CardEvidenceReceipt, error) {
+	return s.addCardEvidence(p, p, id, eventID, files, uploadIDs, limits)
+}
+func (s *Store) addCardEvidence(p, stagePrincipal Principal, id, eventID string, files []FileInput, uploadIDs []string, limits AttachmentLimits) (CardEvidenceReceipt, error) {
 	var out CardEvidenceReceipt
 	if eventID == "" || len(files)+len(uploadIDs) == 0 || limits.exceedsCount(len(files)+len(uploadIDs)) || len(files) > 0 && len(uploadIDs) > 0 {
 		return out, ErrInvalid
@@ -187,23 +192,15 @@ func (s *Store) AddCardEvidence(p Principal, id, eventID string, files []FileInp
 	if found, err := lookupMutation(tx, p, id, "card_evidence", eventID, digest, &out); found || err != nil {
 		return out, err
 	}
-	var staged []stageStatus
-	seen := map[string]bool{}
-	for _, uid := range uploadIDs {
-		if seen[uid] {
-			return out, ErrInvalid
-		}
-		seen[uid] = true
-		v, e := stageForAgent(tx, p, uid, s.stamp())
-		if e != nil {
-			return out, e
-		}
-		if v.CardID != id || v.Received != v.Size || v.Size > limits.MaxFileBytes || v.Size > limits.remaining(total) {
-			return out, ErrInvalid
-		}
-		total += v.Size
-		staged = append(staged, v)
+	staged, stagedBytes, e := selectStaged(tx, stagePrincipal, id, uploadIDs, limits, s.stamp(), total)
+	if e != nil {
+		return out, e
 	}
+	release, e := s.reserveAttachmentDisk(stagedBytes-total, 0)
+	if e != nil {
+		return out, e
+	}
+	defer release()
 	now := s.stamp()
 	target := attachmentTarget{cardID: id, actor: p.ID, author: p.Name, created: now}
 	out = CardEvidenceReceipt{ID: id, URL: cardEvidenceURL(id), CardRevision: card.Revision + 1, Attachments: []AttachmentRef{}}
@@ -218,7 +215,7 @@ func (s *Store) AddCardEvidence(p Principal, id, eventID string, files []FileInp
 		}
 	}
 	for _, v := range staged {
-		ref, e := insertStagedTargetAttachment(tx, p, id, target, v, now)
+		ref, e := insertStagedTargetAttachment(tx, stagePrincipal, id, target, v, now)
 		if e != nil {
 			return CardEvidenceReceipt{}, e
 		}
@@ -284,21 +281,32 @@ func multipartEvidenceFiles(headers []*multipart.FileHeader, limits AttachmentLi
 	return files, cleanup, nil
 }
 func (a *App) uploadCardEvidence(w http.ResponseWriter, r *http.Request, s Session) {
-	if r.MultipartForm == nil || len(r.PostForm["event_id"]) != 1 {
+	ids := r.PostForm["upload_id"]
+	if len(r.PostForm["event_id"]) != 1 || (r.MultipartForm == nil && len(ids) == 0) {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	files, cleanup, e := multipartEvidenceFiles(r.MultipartForm.File["attachment"], a.cfg.Attachments)
-	defer cleanup()
-	if e != nil {
-		if e == errAttachmentLimit {
-			a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
+	var out CardEvidenceReceipt
+	var e error
+	if len(ids) > 0 {
+		if r.MultipartForm != nil && len(r.MultipartForm.File["attachment"]) > 0 {
+			a.browserFail(w, r, ErrInvalid)
 			return
 		}
-		a.browserFail(w, r, e)
-		return
+		out, e = a.store.addCardEvidence(owner, browserUploadPrincipal(s), r.PathValue("id"), r.PostForm.Get("event_id"), nil, ids, a.cfg.Attachments)
+	} else {
+		files, cleanup, err := multipartEvidenceFiles(r.MultipartForm.File["attachment"], a.cfg.Attachments)
+		defer cleanup()
+		if err != nil {
+			if errors.Is(err, errAttachmentLimit) {
+				a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
+				return
+			}
+			a.browserFail(w, r, err)
+			return
+		}
+		out, e = a.store.AddCardEvidence(owner, r.PathValue("id"), r.PostForm.Get("event_id"), files, nil, a.cfg.Attachments)
 	}
-	out, e := a.store.AddCardEvidence(owner, r.PathValue("id"), r.PostForm.Get("event_id"), files, nil, a.cfg.Attachments)
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
@@ -307,6 +315,11 @@ func (a *App) uploadCardEvidence(w http.ResponseWriter, r *http.Request, s Sessi
 	dest := out.URL
 	if o, e := parseQueueOrigin(r.PostForm.Get("origin")); e == nil && o.ID == out.ID {
 		dest = originURL(dest, o.token())
+	}
+	if len(ids) > 0 && r.Header.Get("X-Wall-Staged") == "1" {
+		w.Header().Set("X-Wall-Staged-Location", dest)
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
 	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
@@ -327,6 +340,15 @@ func (a *App) addCardEvidenceMCP(_ context.Context, p Principal, v cardEvidenceA
 	if v.EventID == "" || limits.exceedsCount(len(v.Files)+len(v.UploadIDs)) || len(v.Files) > 0 && len(v.UploadIDs) > 0 {
 		return out, ErrInvalid
 	}
+	var estimate int64
+	for _, input := range v.Files {
+		estimate += int64(base64.StdEncoding.DecodedLen(len(input.Base64)))
+	}
+	reserve, e := a.store.reserveAttachmentDisk(estimate, estimate)
+	if e != nil {
+		return out, e
+	}
+	defer reserve()
 	var files []FileInput
 	var total int64
 	for _, input := range v.Files {

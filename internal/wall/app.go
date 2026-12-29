@@ -330,6 +330,10 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /settings/timezone", a.action(a.saveTimezone))
 	m.HandleFunc("POST /settings/timezone/auto", a.action(a.detectTimezone))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
+	m.HandleFunc("POST /attachment-staging/begin", a.browserStageBegin)
+	m.HandleFunc("POST /attachment-staging/{upload}/chunk", a.browserStageChunk)
+	m.HandleFunc("POST /attachment-staging/{upload}/status", a.browserStageStatus)
+	m.HandleFunc("POST /attachment-staging/{upload}/abort", a.browserStageAbort)
 	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.browserRequestLimit(), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
 	m.HandleFunc("POST /cards/{id}/reference", a.action(a.saveCardReference))
@@ -481,6 +485,20 @@ func (a *App) actionBounded(next func(http.ResponseWriter, *http.Request, Sessio
 			max = limit
 			if attachment {
 				setAttachmentDeadline(w, a.cfg.Attachments.Timeout)
+				expected := r.ContentLength
+				if expected < 0 {
+					expected = limit
+				}
+				if expected > limit {
+					a.browserError(w, r, http.StatusRequestEntityTooLarge, "Attachment request exceeds transfer capacity.")
+					return
+				}
+				release, e := a.store.reserveAttachmentDisk(expected, expected)
+				if e != nil {
+					a.browserError(w, r, http.StatusInsufficientStorage, "Insufficient available disk space for attachments. Draft remains unsent.")
+					return
+				}
+				defer release()
 			}
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, max)
@@ -879,7 +897,18 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	if r.MultipartForm != nil {
 		files = r.MultipartForm.File["attachment"]
 	}
-	c, e := a.store.CaptureAttachmentsWithMetadata(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), StatusReason: r.FormValue("status_reason"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment, formPostMetadata(r), files, a.cfg.Attachments)
+	v := Put{Title: r.FormValue("title"), Status: r.FormValue("status"), StatusReason: r.FormValue("status_reason"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}
+	var c Card
+	ids := r.PostForm["upload_id"]
+	if len(ids) > 0 {
+		if len(files) > 0 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		c, e = a.store.captureStaged(browserUploadPrincipal(s), v, r.FormValue("body"), assignment, formPostMetadata(r), ids, r.FormValue("capture_event"), a.cfg.Attachments)
+	} else {
+		c, e = a.store.CaptureAttachmentsWithMetadata(v, r.FormValue("body"), assignment, formPostMetadata(r), files, a.cfg.Attachments)
+	}
 	if e != nil {
 		if errors.Is(e, errAttachmentLimit) {
 			a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
@@ -895,6 +924,11 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 			o.Opened = a.store.stamp()
 			dest = originCardURL(c, o)
 		}
+	}
+	if len(ids) > 0 && r.Header.Get("X-Wall-Staged") == "1" {
+		w.Header().Set("X-Wall-Staged-Location", dest)
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
 	http.Redirect(w, r, dest, 303)
 }
@@ -978,7 +1012,18 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			return
 		}
 		meta.ExpectedRevision = &revision
-		post, err := a.store.appendBrowserReply(id, r.FormValue("body"), r.FormValue("reply_event"), meta, files, a.cfg.Attachments)
+		var post Post
+		ids := r.PostForm["upload_id"]
+		if len(ids) > 0 {
+			if len(files) > 0 {
+				a.replyFail(w, r, s, after, ErrInvalid, files)
+				return
+			}
+			meta.browserStagePrincipal = browserUploadPrincipal(s)
+			post, err = a.store.appendEventMetadataFiles(owner, id, r.FormValue("body"), false, nil, nil, r.FormValue("reply_event"), ids, a.cfg.Attachments, meta)
+		} else {
+			post, err = a.store.appendBrowserReply(id, r.FormValue("body"), r.FormValue("reply_event"), meta, files, a.cfg.Attachments)
+		}
 		if err != nil {
 			a.replyFail(w, r, s, after, err, files)
 			return
@@ -1002,6 +1047,10 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 
+	if len(r.PostForm["upload_id"]) > 0 {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
 	if r.MultipartForm != nil {
 		files := append(r.MultipartForm.File["attachment"], r.MultipartForm.File["image"]...)
 		if _, e := a.store.AppendAttachmentsWithMetadata(owner, id, r.FormValue("body"), files, a.cfg.Attachments, formPostMetadata(r)); e != nil {

@@ -70,6 +70,14 @@ func run(args []string) error {
 	if e != nil {
 		return fmt.Errorf("invalid WALL_ATTACHMENT_MAX_STAGED_BYTES: %w", e)
 	}
+	stagedCount, e := strconv.Atoi(env("WALL_ATTACHMENT_MAX_STAGED_UPLOADS", strconv.Itoa(limits.MaxStagedUploads)))
+	if e != nil {
+		return fmt.Errorf("invalid WALL_ATTACHMENT_MAX_STAGED_UPLOADS: %w", e)
+	}
+	browserTransfer, e := strconv.ParseInt(env("WALL_ATTACHMENT_BROWSER_TRANSFER_BYTES", strconv.FormatInt(limits.BrowserTransferLimit, 10)), 10, 64)
+	if e != nil {
+		return fmt.Errorf("invalid WALL_ATTACHMENT_BROWSER_TRANSFER_BYTES: %w", e)
+	}
 	attachmentTimeout, e := time.ParseDuration(env("WALL_ATTACHMENT_TIMEOUT", limits.Timeout.String()))
 	if e != nil {
 		return fmt.Errorf("invalid WALL_ATTACHMENT_TIMEOUT: %w", e)
@@ -77,7 +85,9 @@ func run(args []string) error {
 	fileBytes := fs.Int64("attachment-max-file-bytes", fileLimit, "max bytes per browser attachment")
 	totalBytes := fs.Int64("attachment-max-total-bytes", totalLimit, "optional total attachment bytes per post (0 disables)")
 	maxFiles := fs.Int("attachment-max-files", countLimit, "optional maximum files per post (0 disables)")
-	stagedBytes := fs.Int64("attachment-max-staged-bytes", stagedLimit, "global bytes reserved by resumable uploads")
+	stagedBytes := fs.Int64("attachment-max-staged-bytes", stagedLimit, "bytes reserved by resumable uploads per tenant store")
+	stagedUploads := fs.Int("attachment-max-staged-uploads", stagedCount, "active resumable upload capacity per tenant store")
+	browserTransferBytes := fs.Int64("attachment-browser-transfer-bytes", browserTransfer, "maximum direct multipart file bytes; larger browser batches stage separately")
 	timeout := fs.Duration("attachment-timeout", attachmentTimeout, "browser attachment transfer deadline")
 	if e = fs.Parse(args); e != nil {
 		return e
@@ -106,7 +116,7 @@ func run(args []string) error {
 			tok = strings.TrimSpace(string(b))
 		}
 	}
-	app, e := wall.NewInstallation(store, wall.Config{MaxPostBytes: *maxPostBytes, BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version, RememberDuration: *remember, Attachments: wall.AttachmentLimits{MaxFileBytes: *fileBytes, MaxTotalBytes: *totalBytes, MaxFiles: *maxFiles, MaxStagedBytes: *stagedBytes, Timeout: *timeout}}, *data)
+	app, e := wall.NewInstallation(store, wall.Config{MaxPostBytes: *maxPostBytes, BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version, RememberDuration: *remember, Attachments: wall.AttachmentLimits{MaxFileBytes: *fileBytes, MaxTotalBytes: *totalBytes, MaxFiles: *maxFiles, MaxStagedBytes: *stagedBytes, MaxStagedUploads: *stagedUploads, BrowserTransferLimit: *browserTransferBytes, Timeout: *timeout}}, *data)
 	if e != nil {
 		return e
 	}

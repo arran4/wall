@@ -29,12 +29,14 @@ var errAttachmentLimit = errors.New("attachment limit exceeded")
 type AttachmentLimits struct {
 	MaxFileBytes, MaxTotalBytes int64
 	MaxStagedBytes              int64
+	BrowserTransferLimit        int64
 	MaxFiles                    int
+	MaxStagedUploads            int
 	Timeout                     time.Duration
 }
 
 func DefaultAttachmentLimits() AttachmentLimits {
-	return AttachmentLimits{MaxFileBytes: 256 << 20, MaxStagedBytes: 4 << 30, Timeout: 5 * time.Minute}
+	return AttachmentLimits{MaxFileBytes: 256 << 20, MaxStagedBytes: 4 << 30, BrowserTransferLimit: maxBrowserAttachmentRequestBytes, MaxStagedUploads: maxStagedUploads, Timeout: 5 * time.Minute}
 }
 
 func (l AttachmentLimits) normalized() (AttachmentLimits, error) {
@@ -45,11 +47,17 @@ func (l AttachmentLimits) normalized() (AttachmentLimits, error) {
 	if l.MaxStagedBytes == 0 {
 		l.MaxStagedBytes = d.MaxStagedBytes
 	}
+	if l.BrowserTransferLimit == 0 {
+		l.BrowserTransferLimit = d.BrowserTransferLimit
+	}
+	if l.MaxStagedUploads == 0 {
+		l.MaxStagedUploads = d.MaxStagedUploads
+	}
 	if l.Timeout == 0 {
 		l.Timeout = d.Timeout
 	}
-	if l.MaxFileBytes < 1 || l.MaxFileBytes > 512<<20 || l.MaxTotalBytes < 0 || (l.MaxTotalBytes > 0 && l.MaxFileBytes > l.MaxTotalBytes) || l.MaxFiles < 0 || l.MaxStagedBytes < l.MaxFileBytes || l.Timeout < time.Second || l.Timeout > time.Hour {
-		return l, fmt.Errorf("invalid attachment limits: file 1 byte–512 MiB, optional total >= file (zero disables), optional nonnegative count (zero disables), staging >= file, timeout 1s–1h")
+	if l.MaxFileBytes < 1 || l.MaxFileBytes > 512<<20 || l.MaxTotalBytes < 0 || (l.MaxTotalBytes > 0 && l.MaxFileBytes > l.MaxTotalBytes) || l.MaxFiles < 0 || l.MaxStagedBytes < l.MaxFileBytes || l.BrowserTransferLimit < 1 || l.BrowserTransferLimit > maxBrowserAttachmentRequestBytes || l.MaxStagedUploads < 1 || l.MaxStagedUploads > 10000 || l.Timeout < time.Second || l.Timeout > time.Hour {
+		return l, fmt.Errorf("invalid attachment limits: file 1 byte–512 MiB, optional total >= file (zero disables), optional nonnegative count (zero disables), staging >= file and 1–10000 active reservations, browser transfer 1 byte–768 MiB, timeout 1s–1h")
 	}
 	return l, nil
 }
@@ -67,8 +75,8 @@ func (l AttachmentLimits) Description() string {
 	if l.MaxFiles > 0 {
 		parts = append(parts, fmt.Sprintf("up to %d files", l.MaxFiles))
 	}
-	if l.MaxTotalBytes == 0 || l.MaxTotalBytes > maxBrowserAttachmentRequestBytes {
-		parts = append(parts, size(maxBrowserAttachmentRequestBytes)+" per browser transfer")
+	if l.MaxTotalBytes == 0 || l.MaxTotalBytes > l.browserLimits().MaxTotalBytes {
+		parts = append(parts, size(l.browserLimits().MaxTotalBytes)+" per direct browser transfer; larger batches resume in chunks")
 	}
 	return strings.Join(parts, ", ") + "."
 }
@@ -88,7 +96,11 @@ func (l AttachmentLimits) boundedTotal(capacity int64) AttachmentLimits {
 }
 func (l AttachmentLimits) BrowserTransferBytes() int64 { return l.browserLimits().MaxTotalBytes }
 func (l AttachmentLimits) browserLimits() AttachmentLimits {
-	return l.boundedTotal(maxBrowserAttachmentRequestBytes)
+	capacity := l.BrowserTransferLimit
+	if capacity == 0 {
+		capacity = maxBrowserAttachmentRequestBytes
+	}
+	return l.boundedTotal(capacity)
 }
 func (l AttachmentLimits) browserRequestLimit() int64 {
 	return l.browserLimits().MaxTotalBytes + (1 << 20)
@@ -390,7 +402,18 @@ func (s *Store) attachmentImage(p Principal, id string) (ImageRef, []byte, error
 
 // Download copies the authorized snapshot to a private temporary file before
 // returning it, avoiding holding the store lock while a remote client reads.
-func (s *Store) spoolAttachment(p Principal, id string) (AttachmentRef, *os.File, error) {
+type attachmentSpool struct {
+	*os.File
+	release func()
+}
+
+func (f *attachmentSpool) Close() error {
+	e := f.File.Close()
+	_ = os.Remove(f.Name())
+	f.release()
+	return e
+}
+func (s *Store) spoolAttachment(p Principal, id string) (AttachmentRef, *attachmentSpool, error) {
 	var a AttachmentRef
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -404,8 +427,13 @@ func (s *Store) spoolAttachment(p Principal, id string) (AttachmentRef, *os.File
 		return a, nil, e
 	}
 	a.URL = "/attachments/" + a.ID
+	release, e := s.reserveAttachmentDisk(0, a.Size)
+	if e != nil {
+		return a, nil, e
+	}
 	f, e := os.CreateTemp("", "wall-download-*")
 	if e != nil {
+		release()
 		return a, nil, e
 	}
 	ok := false
@@ -413,6 +441,7 @@ func (s *Store) spoolAttachment(p Principal, id string) (AttachmentRef, *os.File
 		if !ok {
 			f.Close()
 			os.Remove(f.Name())
+			release()
 		}
 	}()
 	rows, e := s.db.Query("SELECT chunk_no,data FROM attachment_chunks WHERE attachment_id=? ORDER BY chunk_no", id)
@@ -447,7 +476,7 @@ func (s *Store) spoolAttachment(p Principal, id string) (AttachmentRef, *os.File
 		return a, nil, e
 	}
 	ok = true
-	return a, f, nil
+	return a, &attachmentSpool{File: f, release: release}, nil
 }
 func (a *App) attachment(w http.ResponseWriter, r *http.Request) {
 	p := owner

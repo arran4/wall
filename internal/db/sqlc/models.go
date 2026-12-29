@@ -94,6 +94,14 @@ type AttachmentChunk struct {
 	Data         []byte
 }
 
+type BrowserCaptureReceipt struct {
+	Actor   string
+	EventID string
+	Digest  string
+	CardID  string
+	Expires int64
+}
+
 type Card struct {
 	ID         string
 	Title      string
@@ -465,7 +473,7 @@ type Session struct {
 
 type StagedAttachment struct {
 	ID       string
-	CardID   string
+	CardID   sql.NullString
 	Actor    string
 	EventID  string
 	Name     string

@@ -90,6 +90,8 @@ var owner = Principal{"owner", "Owner", true}
 
 type Store struct {
 	maxPostBytes atomic.Int64
+	disk         *diskGate
+	diskPath     string
 	db           *sql.DB
 	queries      *sqlc.Queries
 	mu           sync.Mutex
@@ -98,14 +100,19 @@ type Store struct {
 
 func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, queries: sqlc.New(db), now: time.Now}
+	s := &Store{db: db, queries: sqlc.New(db), now: time.Now, disk: newDiskGate()}
 	if len(clocks) > 0 {
 		s.now = clocks[0]
 	}
 	if err := migrateStore(db); err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec("DELETE FROM staged_attachments WHERE expires<=?", s.stamp()); err != nil {
+	var seq int
+	var dbName string
+	if err := db.QueryRow("PRAGMA database_list").Scan(&seq, &dbName, &s.diskPath); err != nil {
+		return nil, err
+	}
+	if err := s.pruneStages(); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -226,18 +233,20 @@ type Page struct {
 	NextOffset  *int             `json:"next_offset,omitempty"`
 }
 type Put struct {
-	EventID       string                   `json:"event_id,omitempty"`
-	Prerequisites *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
-	StatusReason  string                   `json:"status_reason,omitempty"`
-	NextActor     string                   `json:"-"`
-	Title         string                   `json:"title"`
-	Status        string                   `json:"status,omitempty"`
-	Link          string                   `json:"link,omitempty"`
-	Namespace     string                   `json:"namespace,omitempty"`
-	ExternalID    string                   `json:"external_id,omitempty"`
-	Tags          []string                 `json:"tags,omitempty"`
-	Labels        []string                 `json:"labels,omitempty"`
-	DeferUntil    int64                    `json:"defer_until_ms,omitempty"`
+	browserCaptureStages    []stageStatus
+	browserCapturePrincipal Principal
+	EventID                 string                   `json:"event_id,omitempty"`
+	Prerequisites           *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
+	StatusReason            string                   `json:"status_reason,omitempty"`
+	NextActor               string                   `json:"-"`
+	Title                   string                   `json:"title"`
+	Status                  string                   `json:"status,omitempty"`
+	Link                    string                   `json:"link,omitempty"`
+	Namespace               string                   `json:"namespace,omitempty"`
+	ExternalID              string                   `json:"external_id,omitempty"`
+	Tags                    []string                 `json:"tags,omitempty"`
+	Labels                  []string                 `json:"labels,omitempty"`
+	DeferUntil              int64                    `json:"defer_until_ms,omitempty"`
 }
 type Update struct {
 	Prerequisites    *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
@@ -882,7 +891,7 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 			return c, e
 		}
 	}
-	if body != "" || len(files) > 0 {
+	if body != "" || len(files) > 0 || len(v.browserCaptureStages) > 0 {
 		if e = s.validatePostText(body); e != nil {
 			return c, e
 		}
@@ -914,6 +923,11 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 				if _, e = insertAttachment(tx, post, file, buf); e != nil {
 					return c, e
 				}
+			}
+		}
+		for _, staged := range v.browserCaptureStages {
+			if _, e = insertStagedAttachment(tx, v.browserCapturePrincipal, "", post, staged, s.stamp()); e != nil {
+				return c, e
 			}
 		}
 		if e = recordChange(tx, id, "post_appended", post, "", ""); e != nil {
@@ -1320,14 +1334,20 @@ func (s *Store) appendEventMetadataFiles(p Principal, id, body string, private b
 		return Post{}, e
 	}
 	defer tx.Rollback()
-	out, e := s.appendEventMetadataFilesTx(tx, p, id, body, private, images, files, eventID, uploadIDs, limits, meta, true)
+	var diskRelease func()
+	defer func() {
+		if diskRelease != nil {
+			diskRelease()
+		}
+	}()
+	out, e := s.appendEventMetadataFilesTx(tx, p, id, body, private, images, files, eventID, uploadIDs, limits, meta, true, &diskRelease)
 	if e != nil {
 		return out, e
 	}
 	return out, tx.Commit()
 }
 
-func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, uploadIDs []string, limits AttachmentLimits, meta PostMetadata, recordReceipt bool) (Post, error) {
+func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, uploadIDs []string, limits AttachmentLimits, meta PostMetadata, recordReceipt bool, diskRelease ...*func()) (Post, error) {
 	var out Post
 	card, e := getCard(tx, p, id)
 	if e != nil {
@@ -1444,23 +1464,22 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 	if e = checkAcknowledgement(tx, p, id, ack); e != nil {
 		return out, e
 	}
-	var staged []stageStatus
-	stagedBytes := total
-	seen := map[string]bool{}
-	for _, uid := range uploadIDs {
-		if seen[uid] {
-			return out, ErrInvalid
-		}
-		seen[uid] = true
-		v, e := stageForAgent(tx, p, uid, s.stamp())
-		if e != nil {
-			return out, e
-		}
-		if v.CardID != id || v.Received != v.Size || v.Size > limits.MaxFileBytes || v.Size > limits.remaining(stagedBytes) {
-			return out, ErrInvalid
-		}
-		stagedBytes += v.Size
-		staged = append(staged, v)
+	stagePrincipal := p
+	if browserStage(meta.browserStagePrincipal) && p.Owner {
+		stagePrincipal = meta.browserStagePrincipal
+	}
+	staged, stagedBytes, e := selectStaged(tx, stagePrincipal, id, uploadIDs, limits, s.stamp(), total)
+	if e != nil {
+		return out, e
+	}
+	release, e := s.reserveAttachmentDisk(stagedBytes-total, 0)
+	if e != nil {
+		return out, e
+	}
+	if len(diskRelease) > 0 && diskRelease[0] != nil {
+		*diskRelease[0] = release
+	} else {
+		defer release()
 	}
 	now := s.stamp()
 	intent := ""
@@ -1517,7 +1536,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		}
 	}
 	for _, v := range staged {
-		ref, e := insertStagedAttachment(tx, p, id, pid, v, s.stamp())
+		ref, e := insertStagedAttachment(tx, stagePrincipal, id, pid, v, s.stamp())
 		if e != nil {
 			return Post{}, e
 		}

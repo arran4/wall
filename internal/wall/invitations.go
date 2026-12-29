@@ -82,6 +82,7 @@ func (i *Installation) enroll(w http.ResponseWriter, r *http.Request) {
 	cfg := i.first.cfg
 	cfg.TenantID = id
 	cfg.BootstrapToken = ""
+	store.disk = i.first.store.disk
 	app, e := NewApp(store, cfg)
 	if e != nil {
 		store.Close()

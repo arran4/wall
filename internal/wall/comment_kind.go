@@ -21,16 +21,17 @@ var ErrOpenActions = fmt.Errorf("%w: unresolved actionable comments", ErrConflic
 
 type PostMetadata struct {
 	// ReplyDisposition is browser-owner-only. MCP uses the existing typed routing.
-	ReplyDisposition   string
-	OwnerAttention     bool
-	Labels             []string
-	NextActor          string
-	ExpectedRevision   *int64
-	Acknowledgement    AppendAcknowledgement
-	Kind               string
-	SourceRefs         []string
-	Done               *bool
-	ResolutionEvidence string
+	ReplyDisposition      string
+	browserStagePrincipal Principal
+	OwnerAttention        bool
+	Labels                []string
+	NextActor             string
+	ExpectedRevision      *int64
+	Acknowledgement       AppendAcknowledgement
+	Kind                  string
+	SourceRefs            []string
+	Done                  *bool
+	ResolutionEvidence    string
 }
 
 func normalizePostMetadata(p Principal, private bool, eventID string, meta PostMetadata) (PostMetadata, string, bool, error) {

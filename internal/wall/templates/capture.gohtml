@@ -1,5 +1,5 @@
 <section class="panel" data-wall-frame="capture"><details {{if eq .View "compose"}}open{{end}}><summary>New card</summary>
-<form method="post" enctype="multipart/form-data" action="/cards" data-async data-attachment-editor data-max-files="{{.AttachmentLimits.MaxFiles}}" data-max-file-bytes="{{.AttachmentLimits.MaxFileBytes}}" data-max-total-bytes="{{.AttachmentLimits.BrowserTransferBytes}}">
+<form method="post" enctype="multipart/form-data" action="/cards" data-async data-attachment-editor data-max-files="{{.AttachmentLimits.MaxFiles}}" data-max-file-bytes="{{.AttachmentLimits.MaxFileBytes}}" data-max-total-bytes="{{.AttachmentLimits.MaxTotalBytes}}" data-direct-transfer-bytes="{{.AttachmentLimits.BrowserTransferBytes}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">{{if eq .View "compose"}}<input type="hidden" name="compose_context" value="{{.ComposeContext}}">{{end}}
 <label>Initial comment (max {{.MaxPostBytes}} UTF-8 bytes)<textarea rows="6" name="body" maxlength="{{.MaxPostBytes}}" placeholder="Capture the thought, task or issue here."></textarea></label>
 {{template "attachment-fields.gohtml" .}}

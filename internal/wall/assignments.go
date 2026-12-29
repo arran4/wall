@@ -112,15 +112,27 @@ func (s *Store) CaptureAttachmentsWithMetadata(v Put, body string, assignment *C
 	if e := validateAttachmentFiles(files, limits); e != nil {
 		return Card{}, e
 	}
+	first := ""
+	if len(files) > 0 {
+		first = files[0].Filename
+	}
+	v, body, e := s.prepareCapture(v, body, assignment, first)
+	if e != nil {
+		return Card{}, e
+	}
+	return s.put(owner, v, body, assignment, meta, files, false)
+}
+
+func (s *Store) prepareCapture(v Put, body string, assignment *CardAssignment, firstFilename string) (Put, string, error) {
 	body = strings.TrimSpace(body)
-	if body == "" && len(files) > 0 && strings.TrimSpace(v.Title) == "" {
-		v.Title = "Attachment: " + files[0].Filename
+	if body == "" && firstFilename != "" && strings.TrimSpace(v.Title) == "" {
+		v.Title = "Attachment: " + firstFilename
 		if len(v.Title) > 200 {
 			v.Title = "New attachment"
 		}
 	}
 	if e := s.validatePostText(body); e != nil {
-		return Card{}, e
+		return Put{}, "", e
 	}
 	if strings.TrimSpace(v.Title) == "" {
 		for _, line := range strings.Split(body, "\n") {
@@ -143,7 +155,7 @@ func (s *Store) CaptureAttachmentsWithMetadata(v Put, body string, assignment *C
 	if assignment != nil && !contains(v.Tags, assignment.Tag) {
 		v.Tags = append(v.Tags, assignment.Tag)
 	}
-	return s.put(owner, v, body, assignment, meta, files, false)
+	return v, body, nil
 }
 
 func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment *CardAssignment, complete bool) (Card, error) {

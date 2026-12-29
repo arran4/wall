@@ -400,6 +400,15 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		for _, im := range imgs {
 			total += int64(len(im.Data))
 		}
+		var estimate int64
+		for _, f := range v.Files {
+			estimate += int64(base64.StdEncoding.DecodedLen(len(f.Base64)))
+		}
+		reserve, e := a.store.reserveAttachmentDisk(total+estimate, estimate)
+		if e != nil {
+			return nil, Post{}, safeError(e)
+		}
+		defer reserve()
 		for _, f := range v.Files {
 			file, cleanup, e := spoolMCPFile(f.Name, f.Base64, min(limits.MaxFileBytes, limits.remaining(total)))
 			if e != nil {
@@ -582,13 +591,17 @@ func (a *App) mcpHandler() http.Handler {
 	})
 }
 func safeError(e error) error {
-	if e == nil || errors.Is(e, ErrNotFound) || errors.Is(e, ErrScope) || errors.Is(e, ErrInvalid) || errors.Is(e, ErrConflict) {
+	if e == nil || errors.Is(e, ErrNotFound) || errors.Is(e, ErrScope) || errors.Is(e, ErrInvalid) || errors.Is(e, ErrConflict) || errors.Is(e, errAttachmentDisk) || errors.Is(e, errAttachmentLimit) {
 		return e
 	}
 	return errors.New("internal storage error")
 }
 func errorStatus(e error) int {
 	switch {
+	case errors.Is(e, errAttachmentDisk):
+		return http.StatusInsufficientStorage
+	case errors.Is(e, errAttachmentLimit):
+		return http.StatusRequestEntityTooLarge
 	case errors.Is(e, ErrNotFound):
 		return 404
 	case errors.Is(e, ErrScope):
