@@ -122,6 +122,7 @@ func mappingList(q cardQueryer, id string) ([]ResourceMapping, error) {
 		if e = json.Unmarshal([]byte(a), &v.Action); e != nil {
 			return nil, e
 		}
+		v.RuleText = formatResourceRule(id, v)
 		out = append(out, v)
 	}
 	return out, rows.Err()
@@ -325,6 +326,9 @@ func incrementResource(tx *sql.Tx, link Resource) error {
 	return nil
 }
 func (s *Store) SetResourceMapping(p Principal, id string, expected int64, v ResourceMapping) error {
+	return s.setResourceMapping(p, id, expected, 0, v)
+}
+func (s *Store) setResourceMapping(p Principal, id string, expected, expectedCard int64, v ResourceMapping) error {
 	if !p.Owner {
 		return ErrScope
 	}
@@ -347,6 +351,15 @@ func (s *Store) SetResourceMapping(p Principal, id string, expected int64, v Res
 	}
 	if link.Revision != expected {
 		return ErrConflict
+	}
+	if expectedCard > 0 {
+		card, e := relationCard(tx, p, link.CardID)
+		if e != nil {
+			return e
+		}
+		if card.Revision != expectedCard {
+			return ErrConflict
+		}
 	}
 	if !contains(resourceStates(link.Provider, link.Kind), v.State) {
 		return ErrInvalid
