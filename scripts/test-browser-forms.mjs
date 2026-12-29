@@ -746,8 +746,9 @@ try {
   // A reload cannot retain File objects, but text/labels and this history
   // entry's queue origin survive. Legacy URLs normalize without losing context.
   const oldOrigin=await evaluate("history.state.wallOrigin");
+  await evaluate("window.__wallReloadDocumentProbe=true");
   await send('Page.reload');
-  await waitDOM("document.querySelector('#reply form')?.elements.body.value.includes('Unsent card B draft') && document.querySelector('#reply form').elements.post_labels.value==='review, proof' && !new URL(location.href).searchParams.has('origin') && history.state?.wallOrigin==="+JSON.stringify(oldOrigin),'reload lost text draft or per-entry origin');
+  await waitDOM("document.readyState==='complete' && window.__wallReloadDocumentProbe!==true && document.querySelector('#reply form')?.elements.body.value.includes('Unsent card B draft') && document.querySelector('#reply form').elements.post_labels.value==='review, proof' && !new URL(location.href).searchParams.has('origin') && history.state?.wallOrigin==="+JSON.stringify(oldOrigin),'reload lost text draft or per-entry origin');
   await evaluate("document.querySelector('#reply form').elements.body.value='Unsent card B draft';document.querySelector('#reply form').elements.body.dispatchEvent(new Event('input',{bubbles:true}))");
   // Explicit discard only; no automatic submit.
   await evaluate("(()=>{const confirm=window.confirm;window.confirm=()=>true;try{document.querySelector('[data-discard-reply-draft]').click()}finally{window.confirm=confirm}})()");
