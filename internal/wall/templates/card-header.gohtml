@@ -57,6 +57,7 @@
 <button>Save labels</button><button type="reset" data-close-card-menu>Cancel</button>
 </form>
 </div></details>
+{{template "assignment.gohtml" .}}
 {{range .Card.Labels}}<details class="queue-label"><summary class="pill workflow-pill">{{.}}</summary><div class="queue-label-options"><a data-nav href="{{$.QueueTagURL . true false}}">Find cards with label</a><a data-nav href="{{$.QueueTagURL . true true}}">Find cards without label</a></div></details>{{end}}
 </div>
 <div class="card-access" aria-label="Access tags">
