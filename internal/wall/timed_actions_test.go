@@ -337,3 +337,34 @@ func TestCancelDoesNotExecuteScheduledLabels(t *testing.T) {
 		t.Fatal(c, e)
 	}
 }
+
+func TestBlockedRescheduleCannotInventCompletion(t *testing.T) {
+	s, now := newStore(t)
+	c, e := s.Put(owner, Put{Title: "Await a real prerequisite", Status: "blocked"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	in := ScheduleInput{CardID: c.ID, ExpectedRevision: c.Revision, EventID: "blocked-schedule", DueMS: now.Add(time.Hour).UnixMilli(), Action: RelationAction{Status: "blocked", NextActor: NextOwner}}
+	x, e := s.ScheduleCard(owner, in)
+	if e != nil {
+		t.Fatal(e)
+	}
+	in.ExpectedRevision = x.Card.Revision
+	in.EventID = "invalid-reschedule"
+	in.DueMS = now.Add(2 * time.Hour).UnixMilli()
+	in.Action.Status = "inbox"
+	if _, e = s.ScheduleCard(owner, in); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	c = relationGet(t, s, c.ID)
+	if c.Revision != x.Card.Revision || c.Schedule == nil || c.Schedule.ReturnStatus != "blocked" || c.Schedule.DueMS != x.Card.Schedule.DueMS {
+		t.Fatal(c)
+	}
+	*now = now.Add(time.Hour)
+	if ids, e := s.ProcessDueTimers(10); e != nil || len(ids) != 1 {
+		t.Fatal(ids, e)
+	}
+	if c = relationGet(t, s, c.ID); c.Status != "blocked" {
+		t.Fatal(c)
+	}
+}
