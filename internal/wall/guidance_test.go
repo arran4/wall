@@ -268,7 +268,7 @@ func TestGuidanceV5MigrationKeepsCardWorkflowAndChangeFeed(t *testing.T) {
 		t.Fatal("guidance leaked into card feed", after, e)
 	}
 	var revision int
-	if e = db.QueryRow("PRAGMA user_version").Scan(&revision); e != nil || revision != 12 {
+	if e = db.QueryRow("PRAGMA user_version").Scan(&revision); e != nil || revision != 13 {
 		t.Fatal(revision, e)
 	}
 }
