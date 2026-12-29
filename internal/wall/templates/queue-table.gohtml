@@ -3,8 +3,12 @@
 <td><div class="queue-pills" aria-label="State and workflow labels">
 <a data-nav class="pill state-pill {{.Status}}" href="{{$.QueueViewURL .Status}}">{{.Status}}</a>
 {{if .Assignment}}<span class="pill">{{if .Assignment.Pending}}Triage:{{else}}Assigned:{{end}} {{.Assignment.AgentName}}{{if not .Assignment.Reachable}} (unavailable){{end}}</span>{{end}}
-{{if .Unread}}<a data-nav class="pill unread-pill" href="{{$.QueueViewURL "unread"}}">Unread</a>{{else}}<span class="pill">Read</span>{{end}}
+{{if .Unread}}<details class="queue-label"><summary class="pill unread-pill" title="New replies">New</summary><div class="queue-label-options">
+<form method="post" action="/cards/{{.ID}}/read" data-async><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="read_state" value="dismiss"><input type="hidden" name="through" value="{{index $.QueueReadThrough .ID}}"><input type="hidden" name="return_to" value="{{$.QueueCurrentURL}}"><button>Dismiss New</button></form>
+<a data-nav href="{{$.QueueNewURL false false}}">Add New to query</a><a data-nav href="{{$.QueueNewURL true false}}">Add NOT New to query</a><a data-nav href="{{$.QueueNewURL false true}}">Search all New</a>
+</div></details>{{else}}<span class="pill">Read</span>{{end}}
 {{if gt .DeferUntil $.Now}}<a data-nav class="pill deferred-pill" href="{{$.QueueViewURL "deferred"}}">Deferred {{date .DeferUntil}}</a>{{end}}
+{{template "queue-label-editor.gohtml" (queueLabelEditor $ .)}}
 {{range .Labels}}<details class="queue-label"><summary class="pill workflow-pill {{labelCategory .}}" title="Workflow label">{{.}}</summary><div class="queue-label-options"><a data-nav href="{{$.QueueTagURL . true false}}">Include label</a><a data-nav href="{{$.QueueTagURL . true true}}">Exclude label</a><a data-nav href="{{collectionURL .}}">Open collection</a></div></details>{{end}}
 
 {{range .Tags}}{{if not (isDeferTag .)}}<details class="queue-label"><summary class="pill access-pill {{labelCategory .}}" title="Access tag">{{.}}</summary><div class="queue-label-options"><a data-nav href="{{$.QueueTagURL . false false}}">Include access tag</a><a data-nav href="{{$.QueueTagURL . false true}}">Exclude access tag</a></div></details>{{end}}{{end}}

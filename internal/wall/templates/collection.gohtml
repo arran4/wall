@@ -12,22 +12,25 @@
 <a data-nav href="{{.QueueViewURL "done"}}" {{if eq .CollectionView "done"}}aria-current="page"{{end}}>Done</a>
 </nav>
 <form method="get" action="{{.Collection.URL}}" data-search>
-<input type="hidden" name="view" value="{{.CollectionView}}">
 <label>Search within this label<input type="search" name="q" value="{{.Search}}" maxlength="8192"></label>
 <button>Find</button>
 </form>
-<p><a data-nav href="/?view={{.CollectionView}}&amp;q={{.CollectionSearch}}">Open equivalent filter in queue</a></p>
-{{template "queue-table.gohtml" .}}
+<p><a data-nav href="/?q={{.CollectionSearch}}">Open equivalent filter in queue</a></p>
+{{template "queue-table.gohtml" .}}<datalist id="queue-label-catalog">{{range .LabelCatalog}}<option value="{{.Name}}">{{end}}</datalist>
 <section class="panel">
 <h2>Working notes</h2>
-<p class="meta">Owner only. Saved revisions are retained; these notes never change card access or agent guidance.</p>
+<p class="meta">Private by default. Sharing the current note requires an existing access tag and membership of this collection; sharing does not grant card access or expose older drafts.</p>
+{{if .CollectionNote.SourceURL}}<p>Source: <a href="{{.CollectionNote.SourceURL}}" rel="noopener noreferrer">{{.CollectionNote.SourceURL}}</a> {{.CollectionNote.SourceRevision}}</p>{{end}}
 {{if .CollectionNote.Body}}<div class="markdown-body">{{collectionMarkdown .CollectionNote.Body}}</div>{{end}}
 <details><summary>Edit working notes</summary>
 <form method="post" action="{{.Collection.URL}}/notes">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <input type="hidden" name="expected_revision" value="{{.CollectionNote.Revision}}">
 <label>Notes (Markdown)<textarea name="body" rows="10" maxlength="24000">{{.CollectionNote.Body}}</textarea></label>
+<label>Share using existing access tag (blank: owner only)<input name="share_tag" value="{{.CollectionNote.ShareTag}}"></label>
+<label>Canonical source URL (optional, no automatic fetch)<input type="url" name="source_url" value="{{.CollectionNote.SourceURL}}"></label>
+<label>Source revision (optional)<input name="source_revision" value="{{.CollectionNote.SourceRevision}}" maxlength="200"></label>
 <button>Save revision</button>
 </form></details>
-{{if .CollectionHistory}}<details><summary>Previous revisions</summary>{{range .CollectionHistory}}<article><h3>Revision {{.Revision}}</h3><p>{{time .Updated}}</p><div class="markdown-body">{{collectionMarkdown .Body}}</div></article>{{end}}</details>{{end}}
+{{if .CollectionHistory}}<details><summary>Previous revisions</summary>{{range .CollectionHistory}}<article><h3>Revision {{.Revision}} · {{.Author}}</h3><p>{{time .Updated}}</p><div class="markdown-body">{{collectionMarkdown .Body}}</div></article>{{end}}</details>{{end}}
 </section>

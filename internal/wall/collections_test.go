@@ -132,3 +132,63 @@ func TestLabelCollectionBrowser(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func TestCollectionSharedNotesExplicitScopeAndRetry(t *testing.T) {
+	s, _ := newStore(t)
+	a, _ := agent(t, s, "alpha", "agent:a")
+	b, _ := agent(t, s, "beta", "agent:b")
+	const label = "project:test"
+	for _, tag := range []string{"agent:a", "agent:b"} {
+		if _, e := s.Put(owner, Put{Title: tag, Tags: []string{tag}, Labels: []string{label}}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if e := s.saveCollectionNote(owner, label, "private", 0); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.updateCollectionNote(owner, CollectionNoteInput{Label: label, Body: "shared", ExpectedRevision: 1}, "agent:a", "https://example.com/catalogue", "source-1"); e != nil {
+		t.Fatal(e)
+	}
+	notes, e := s.collectionNotes(a, label)
+	if e != nil || len(notes) != 1 || notes[0].Body != "shared" || notes[0].SourceRevision != "source-1" {
+		t.Fatal(notes, e)
+	}
+	if _, e = s.collectionNotes(b, label); !errors.Is(e, ErrScope) {
+		t.Fatal(e)
+	}
+	for _, p := range []Principal{owner, a, b} {
+		result, e := s.ListCollections(p, CollectionFilter{Search: "shared"})
+		if e != nil || len(result.Collections) != map[bool]int{true: 1, false: 0}[p.Owner || p.ID == a.ID] {
+			t.Fatal(p, result, e)
+		}
+		private, e := s.ListCollections(p, CollectionFilter{Search: "private"})
+		if e != nil || len(private.Collections) != 0 {
+			t.Fatal(private, e)
+		}
+	}
+	in := CollectionNoteInput{Label: label, Body: "agent revision", ExpectedRevision: 2, EventID: "note-rev-1"}
+	receipt, e := s.updateCollectionNote(a, in, "", "", "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	replay, e := s.updateCollectionNote(a, in, "", "", "")
+	if e != nil || replay != receipt {
+		t.Fatal(replay, e)
+	}
+	in.Body = "conflicting retry"
+	if _, e = s.updateCollectionNote(a, in, "", "", ""); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	if _, e = s.updateCollectionNote(b, in, "", "", ""); !errors.Is(e, ErrScope) {
+		t.Fatal(e)
+	}
+	if _, e = s.updateCollectionNote(owner, CollectionNoteInput{Label: label, Body: "now private", ExpectedRevision: 3}, "", "", ""); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.collectionNotes(a, label); !errors.Is(e, ErrScope) {
+		t.Fatal(e)
+	}
+	if _, e = s.updateCollectionNote(a, in, "", "", ""); !errors.Is(e, ErrScope) {
+		t.Fatal(e)
+	}
+}

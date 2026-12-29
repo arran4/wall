@@ -28,7 +28,7 @@ type AttachmentLimits struct {
 }
 
 func DefaultAttachmentLimits() AttachmentLimits {
-	return AttachmentLimits{MaxFileBytes: 64 << 20, MaxTotalBytes: 128 << 20, MaxFiles: 12, Timeout: 5 * time.Minute}
+	return AttachmentLimits{MaxFileBytes: 256 << 20, MaxTotalBytes: 512 << 20, MaxFiles: 12, Timeout: 5 * time.Minute}
 }
 
 func (l AttachmentLimits) normalized() (AttachmentLimits, error) {
@@ -45,8 +45,8 @@ func (l AttachmentLimits) normalized() (AttachmentLimits, error) {
 	if l.Timeout == 0 {
 		l.Timeout = d.Timeout
 	}
-	if l.MaxFileBytes < 1 || l.MaxFileBytes > l.MaxTotalBytes || l.MaxTotalBytes > 1<<30 || l.MaxFiles < 1 || l.MaxFiles > 100 || l.Timeout < time.Second || l.Timeout > time.Hour {
-		return l, fmt.Errorf("invalid attachment limits: max file must be <= total (up to 1 GiB), files 1–100, timeout 1s–1h")
+	if l.MaxFileBytes < 1 || l.MaxFileBytes > l.MaxTotalBytes || l.MaxFileBytes > 512<<20 || l.MaxTotalBytes > 768<<20 || l.MaxFiles < 1 || l.MaxFiles > 100 || l.Timeout < time.Second || l.Timeout > time.Hour {
+		return l, fmt.Errorf("invalid attachment limits: max file must be <= total (512 MiB/file, 768 MiB total), files 1–100, timeout 1s–1h")
 	}
 	return l, nil
 }
@@ -205,7 +205,13 @@ func insertAttachment(tx *sql.Tx, pid int64, fh *multipart.FileHeader, buf []byt
 		return a, e
 	}
 	defer f.Close()
-	a.Name, e = attachmentName(fh.Filename)
+	return insertAttachmentReader(tx, pid, fh.Filename, fh.Size, f, buf)
+}
+
+func insertAttachmentReader(tx *sql.Tx, pid int64, name string, size int64, f io.ReadSeeker, buf []byte) (AttachmentRef, error) {
+	var a AttachmentRef
+	var e error
+	a.Name, e = attachmentName(name)
 	if e != nil {
 		return a, e
 	}
@@ -217,7 +223,7 @@ func insertAttachment(tx *sql.Tx, pid int64, fh *multipart.FileHeader, buf []byt
 	if e != nil {
 		return a, e
 	}
-	a.Size = fh.Size
+	a.Size = size
 	a.URL = "/attachments/" + a.ID
 	if _, e = tx.Exec("INSERT INTO attachments(id,post_id,name,mime,size) VALUES(?,?,?,?,?)", a.ID, pid, a.Name, a.MIME, a.Size); e != nil {
 		return a, e

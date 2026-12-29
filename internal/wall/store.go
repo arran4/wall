@@ -210,6 +210,12 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if _, e = tx.Exec(schemaCardAssignments); e != nil {
 		return nil, e
 	}
+	if _, e = tx.Exec(schemaAttachmentStaging); e != nil {
+		return nil, e
+	}
+	if _, e = tx.Exec("DELETE FROM staged_attachments WHERE expires<=?", s.stamp()); e != nil {
+		return nil, e
+	}
 	if e = tx.Commit(); e != nil {
 		return nil, e
 	}
@@ -291,8 +297,9 @@ type Filter struct {
 	Offset        int    `json:"offset,omitempty"`
 }
 type Page struct {
-	Cards      []Card `json:"cards"`
-	NextOffset *int   `json:"next_offset,omitempty"`
+	ReadThrough map[string]int64 `json:"-"`
+	Cards       []Card           `json:"cards"`
+	NextOffset  *int             `json:"next_offset,omitempty"`
 }
 type Put struct {
 	Title      string   `json:"title"`
@@ -484,16 +491,8 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 		add("c.status=?", f.Status)
 	}
 	if f.Assigned || f.TriagePending {
-		filter := "EXISTS(SELECT 1 FROM card_assignments x WHERE x.card_id=c.id"
-		if f.TriagePending {
-			filter += " AND x.pending=1"
-		}
-		if !p.Owner {
-			filter += " AND x.agent_id=? AND EXISTS(SELECT 1 FROM agent_tags a JOIN agents g ON g.id=a.agent_id JOIN tags t ON t.tag=a.tag WHERE a.agent_id=x.agent_id AND a.tag=x.tag AND g.revoked=0 AND t.card_id=x.card_id)"
-			add(filter+")", p.ID)
-		} else {
-			add(filter + ")")
-		}
+		query, args := cardAssignmentPredicate(p, f.TriagePending)
+		add(query, args...)
 	}
 	if f.Label != "" {
 		add("EXISTS(SELECT 1 FROM card_labels WHERE card_id=c.id AND label=?)", f.Label)
@@ -525,7 +524,8 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	} else if query != "" {
 		add(query, args...)
 	}
-	if query, args, e := compileCardSearch(p, f.Search, s.stamp()); e != nil {
+	query, args, order, e := compileCardSearchOrder(p, f.Search, s.stamp())
+	if e != nil {
 		return out, e
 	} else if query != "" {
 		add(query, args...)
@@ -535,7 +535,7 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 		add(query, args...)
 	}
 	a = append(a, f.Limit+1, f.Offset)
-	rows, e := s.db.Query("SELECT "+cols+" FROM cards c WHERE "+strings.Join(where, " AND ")+" ORDER BY c.updated DESC,c.id LIMIT ? OFFSET ?", a...)
+	rows, e := s.db.Query("SELECT "+cols+" FROM cards c WHERE "+strings.Join(where, " AND ")+" ORDER BY "+order.sql()+" LIMIT ? OFFSET ?", a...)
 	if e != nil {
 		return out, e
 	}
@@ -560,6 +560,18 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	for i := range out.Cards {
 		if e = s.enrich(p, &out.Cards[i]); e != nil {
 			return out, e
+		}
+		if p.Owner && out.Cards[i].Unread {
+			// This read watermark belongs to the list snapshot, not the durable
+			// Card representation or idempotent mutation result.
+			var through int64
+			if e = s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=?", out.Cards[i].ID).Scan(&through); e != nil {
+				return out, e
+			}
+			if out.ReadThrough == nil {
+				out.ReadThrough = map[string]int64{}
+			}
+			out.ReadThrough[out.Cards[i].ID] = through
 		}
 	}
 	return out, nil
@@ -643,9 +655,9 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	return out, nil
 }
 func (s *Store) Put(p Principal, v Put) (Card, error) {
-	return s.put(p, v, "", nil, false, nil)
+	return s.put(p, v, "", nil, false, nil, false)
 }
-func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment, done bool, files []*multipart.FileHeader) (Card, error) {
+func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment, done bool, files []*multipart.FileHeader, requireInitial bool) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var c Card
@@ -691,7 +703,7 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 		var id string
 		e = s.db.QueryRow("SELECT id FROM cards WHERE namespace=? AND external_id=?", v.Namespace, v.ExternalID).Scan(&id)
 		if e == nil {
-			if body != "" || assignment != nil || len(files) > 0 {
+			if !requireInitial && (body != "" || assignment != nil || len(files) > 0) {
 				return c, fmt.Errorf("%w: card with external ID already exists", ErrConflict)
 			}
 			c, e = s.get(p, id)
@@ -704,6 +716,9 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 		if !errors.Is(e, sql.ErrNoRows) {
 			return c, e
 		}
+	}
+	if requireInitial && v.Status == "done" {
+		return c, fmt.Errorf("%w: create a discussion with an unresolved initial post; resolve completed actions separately", ErrInvalid)
 	}
 	id, e := randomID(16)
 	if e != nil {
@@ -1010,6 +1025,9 @@ func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, 
 }
 
 func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool, ack AppendAcknowledgement) (Post, error) {
+	return s.appendEventFiles(p, id, body, private, images, nil, eventID, done, nil, DefaultAttachmentLimits(), ack)
+}
+func (s *Store) appendEventFiles(p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, done bool, uploadIDs []string, limits AttachmentLimits, ack AppendAcknowledgement) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Post
@@ -1020,13 +1038,27 @@ func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private b
 		return out, e
 	}
 	body = strings.TrimSpace(body)
-	if len(body) > 24000 || (body == "" && len(images) == 0) || len(images) > 3 || p.Owner && private {
+	if len(body) > 24000 || (body == "" && len(images) == 0 && len(files) == 0 && len(uploadIDs) == 0) || len(images) > 3 || p.Owner && private {
 		return out, ErrInvalid
 	}
 	for _, im := range images {
 		if _, _, e := validImage(im); e != nil {
 			return out, e
 		}
+	}
+	directLimits := mcpDirectLimits(limits)
+	if len(files)+len(uploadIDs) > limits.MaxFiles || len(uploadIDs) > 0 && len(files) > 0 || (len(files) > 0 || len(uploadIDs) > 0) && eventID == "" {
+		return out, ErrInvalid
+	}
+	var total int64
+	for _, im := range images {
+		total += int64(len(im.Data))
+	}
+	for _, f := range files {
+		if _, e := attachmentName(f.Name); e != nil || f.Reader == nil || f.Size <= 0 || f.Size > directLimits.MaxFileBytes || f.Size > directLimits.MaxTotalBytes-total {
+			return out, ErrInvalid
+		}
+		total += f.Size
 	}
 	if e := ack.validate(p); e != nil {
 		return out, e
@@ -1036,10 +1068,12 @@ func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private b
 		Body                string
 		Private             bool
 		Images              []ImageInput
-		Done                bool   `json:",omitempty"` // Preserve the digest for legacy unresolved events.
-		SkipAcknowledgement bool   `json:",omitempty"`
-		ReadThroughPost     *int64 `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost})
+		Done                bool        `json:",omitempty"` // Preserve the digest for legacy unresolved events.
+		SkipAcknowledgement bool        `json:",omitempty"`
+		ReadThroughPost     *int64      `json:",omitempty"`
+		Files               []FileInput `json:",omitempty"`
+		UploadIDs           []string    `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs})
 	if e != nil {
 		return out, e
 	}
@@ -1048,6 +1082,24 @@ func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private b
 	}
 	if e = s.checkAcknowledgement(p, id, ack); e != nil {
 		return out, e
+	}
+	var staged []stageStatus
+	stagedBytes := total
+	seen := map[string]bool{}
+	for _, uid := range uploadIDs {
+		if seen[uid] {
+			return out, ErrInvalid
+		}
+		seen[uid] = true
+		v, e := s.stageForAgent(p, uid)
+		if e != nil {
+			return out, e
+		}
+		if v.CardID != id || v.Received != v.Size || v.Size > limits.MaxFileBytes || v.Size > limits.MaxTotalBytes-stagedBytes {
+			return out, ErrInvalid
+		}
+		stagedBytes += v.Size
+		staged = append(staged, v)
 	}
 	tx, e := s.db.Begin()
 	if e != nil {
@@ -1077,6 +1129,23 @@ func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private b
 			return out, e
 		}
 		out.Images = append(out.Images, ImageRef{ID: iid, Name: name, MIME: mime, URL: "/images/" + iid})
+	}
+	if len(files) > 0 {
+		buf := make([]byte, attachmentChunkBytes)
+		for _, f := range files {
+			ref, e := insertAttachmentReader(tx, pid, f.Name, f.Size, f.Reader, buf)
+			if e != nil {
+				return Post{}, e
+			}
+			out.Attachments = append(out.Attachments, ref)
+		}
+	}
+	for _, v := range staged {
+		ref, e := insertStagedAttachment(tx, p, id, pid, v, s.stamp())
+		if e != nil {
+			return Post{}, e
+		}
+		out.Attachments = append(out.Attachments, ref)
 	}
 	// A private note must not advance the shared card timestamp or revision.
 	if !private {

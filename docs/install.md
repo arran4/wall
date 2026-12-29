@@ -17,7 +17,7 @@ For existing password-only installations, open **Account** from the menu after s
 ## Using Wall
 
 - **Inbox** contains due and undeferred inbox cards. **Deferred** shows future-deferred cards; **Unread** highlights replies not yet marked read.
-- The header **Inbox** link returns there from any signed-in page. Use **Menu → Settings** to rename, reorder, add or remove queue filter buttons. A button can retain the current search when switching views or contain a fixed query. Restore the default buttons at any time.
+- Choose **Menu → Queue** to return from any signed-in page. **Settings → Queue filter buttons** opens a separate editor to rename, reorder, add or remove quick-fill buttons; every button fills the same visible search with its saved formula. Legacy bookmarked queue views are translated into their equivalent formulas. Restore the defaults at any time.
 - Use one Search box for text, URLs, or typed expressions, for example `=AND(Tag(project:example) NOT(Label(archived)))`. **Add +** inserts an include or exclude condition for a tag, label, state, link or text. Existing bookmarks with separate tag and label filters are translated into the same query. Read/unread, status and deferral are derived state, not independent stored labels.
 - **Tags & labels** lists access tags, including registered agent tags not yet used by a card, separately from workflow labels. Choose a name to search cards with that exact tag or label across queue states.
 - Open a discussion to see its chronological posts, reply with text or images and resolve individual comments. Linked discussions, rules and external resources have their own compact tabs; the Actions menu opens the fork dialog. Opening a visible discussion marks its existing replies read; newer replies stay unread. Use the state pills to move between queue views, mark read/unread or set/clear deferral; edit title and external link separately. Workflow labels organise work; access permissions are a separate group. Queue label menus include or exclude exact labels or access tags in your current search.
@@ -61,16 +61,16 @@ Back up the SQLite data using a SQLite-consistent online backup or stop the serv
 
 ### Browser attachments
 
-The web capture and reply forms accept files including logs, documents, archives and images. It defaults to 12 files per post, 64 MiB per file, 128 MiB total, and a five-minute transfer deadline. Configure these independently of MCP:
+The web capture and reply forms accept files including logs, documents, archives and images. It defaults to 12 files per post, 256 MiB per file, 512 MiB total, and a five-minute transfer deadline. These limits also apply to general MCP attachments; the direct MCP combined request is capped at 512 MiB:
 
 | Environment | CLI option | Default |
 | --- | --- | --- |
-| `WALL_ATTACHMENT_MAX_FILE_BYTES` | `-attachment-max-file-bytes` | 67108864 |
-| `WALL_ATTACHMENT_MAX_TOTAL_BYTES` | `-attachment-max-total-bytes` | 134217728 |
+| `WALL_ATTACHMENT_MAX_FILE_BYTES` | `-attachment-max-file-bytes` | 268435456 |
+| `WALL_ATTACHMENT_MAX_TOTAL_BYTES` | `-attachment-max-total-bytes` | 536870912 |
 | `WALL_ATTACHMENT_MAX_FILES` | `-attachment-max-files` | 12 |
 | `WALL_ATTACHMENT_TIMEOUT` | `-attachment-timeout` | 5m |
 
-Use bytes for size limits; per-file size cannot exceed total, total is capped at 1 GiB, maximum files at 100, and transfer timeout at one hour. Allow capacity for temporary multipart staging and downloads (in the process's `TMPDIR`, typically `/tmp`) as well as persistent SQLite storage and backup growth. Configure any reverse-proxy request-body and timeout limits for this route to permit the desired size and multipart headers; Wall reserves up to 1 MiB for form overhead. Wall stores attachment contents in bounded chunks in the existing SQLite database, atomically with the initial post or reply. Only recognized PNG/JPEG/GIF images display inline; all other formats download as attachments. The same card and private-post access rules apply to each retrieval.
+Use bytes for size limits; per-file size cannot exceed total, each file is capped at 512 MiB and total at 768 MiB, maximum files at 100, and transfer timeout at one hour. Allow capacity for temporary multipart staging and downloads (in the process's `TMPDIR`, typically `/tmp`) as well as persistent SQLite storage and backup growth. Configure any reverse-proxy request-body and timeout limits for this route to permit the desired size and multipart headers; Wall reserves up to 1 MiB for form overhead. Wall stores attachment contents in bounded chunks in the existing SQLite database, atomically with the initial post or reply. Only recognized PNG/JPEG/GIF images display inline; all other formats download as attachments. The same card and private-post access rules apply to each retrieval.
 
 
 
