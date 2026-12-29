@@ -88,8 +88,8 @@ func actionForPredicate(p Principal, value string, now int64) (string, []any, er
 	if value == NextNone {
 		return "c.next_actor=?", []any{value}, nil
 	}
-	query := "(c.status='inbox' AND c.defer_until<=? AND c.next_actor=?"
-	args := []any{now, value}
+	query := "(c.status='inbox' AND c.next_actor=?"
+	args := []any{value}
 	if value == NextAssignedAgent {
 		query += ` AND EXISTS(SELECT 1 FROM card_assignments x JOIN agents a ON a.id=x.agent_id LEFT JOIN oauth_grants g ON g.id=a.id
  WHERE x.card_id=c.id AND a.revoked=0 AND COALESCE(g.scope=?,a.can_write)

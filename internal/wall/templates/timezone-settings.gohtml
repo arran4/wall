@@ -1,0 +1,13 @@
+<h1>Time zone</h1>
+<section class="panel">
+<p>Dates and times are displayed in your chosen time zone. If unset, Wall uses UTC and can initialize the preference from your browser.</p>
+<p>Current: <strong>{{.Timezone}}</strong>{{if not .TimezoneSet}} (unset; UTC fallback){{end}}</p>
+<form method="post" action="/settings/timezone">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>IANA time zone<input name="timezone" list="timezone-options" required maxlength="128" value="{{.Timezone}}" autocomplete="off"></label>
+<datalist id="timezone-options">{{range .TimezoneNames}}<option value="{{.}}">{{end}}</datalist>
+<button>Save time zone</button>
+</form>
+<p>Example: Australia/Melbourne. Stored timestamps and MCP values remain UTC. Daylight saving transitions use the selected zone's rules.</p>
+<p><a data-nav href="/settings">Back to settings</a></p>
+</section>

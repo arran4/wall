@@ -5,17 +5,16 @@ import (
 	"reflect"
 	"sort"
 	"testing"
-	"time"
 )
 
 func TestUnifiedSearchParityAndScope(t *testing.T) {
-	s, now := newStore(t)
+	s, _ := newStore(t)
 	p, _ := agent(t, s, "reader", "project:a")
 	a, e := s.Put(owner, Put{Title: "Alpha fox", Status: "inbox", Link: "https://github.com/a/x", Tags: []string{"project:a"}, Labels: []string{"review"}})
 	if e != nil {
 		t.Fatal(e)
 	}
-	b, e := s.Put(owner, Put{Title: "Beta fox", Status: "done", Link: "https://example.test/a", Tags: []string{"project:a"}, Labels: []string{"archived"}, DeferUntil: now.Add(time.Hour).UnixMilli()})
+	b, e := s.Put(owner, Put{Title: "Beta fox", Status: "done", Link: "https://example.test/a", Tags: []string{"project:a"}, Labels: []string{"archived"}})
 	if e != nil {
 		t.Fatal(e)
 	}

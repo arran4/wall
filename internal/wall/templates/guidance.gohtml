@@ -6,7 +6,7 @@
 {{range .GuidanceProposals}}{{if eq .Status "pending"}}
 <article>
 <h3>{{.Operation}} proposal from {{.Author}}</h3>
-<p class="meta">{{time .Created}} · Based on <code>{{.BaseRevision}}</code></p>
+<p class="meta">{{time .Created $.Timezone}} · Based on <code>{{.BaseRevision}}</code></p>
 <p>{{.Reason}}</p>
 <pre aria-label="Proposed guidance diff">{{range .Diff}}{{.Kind}} {{.Text}}
 {{end}}</pre>
@@ -20,7 +20,7 @@
 <details><summary>Decision history</summary>
 {{range .GuidanceProposals}}{{if ne .Status "pending"}}
 <article><h3>{{.Operation}} proposal from {{.Author}} · {{.Status}}</h3>
-<p class="meta">Submitted {{time .Created}} · Decided {{time .Decided}} by {{.DecisionAuthor}}{{if .ApprovedRevision}} · Revision <code>{{.ApprovedRevision}}</code>{{end}}</p>
+<p class="meta">Submitted {{time .Created $.Timezone}} · Decided {{time .Decided $.Timezone}} by {{.DecisionAuthor}}{{if .ApprovedRevision}} · Revision <code>{{.ApprovedRevision}}</code>{{end}}</p>
 <p>{{.Reason}}</p><pre>{{range .Diff}}{{.Kind}} {{.Text}}
 {{end}}</pre></article>
 {{end}}{{end}}
@@ -33,7 +33,7 @@
 {{template "post-body.gohtml" .Guidance.Defaults}}
 </details>
 {{if .Guidance.Owner}}
-<h3>Owner additions</h3><p class="meta">Revision {{.Guidance.Owner.ID}} · {{time .Guidance.Owner.Created}} · {{if .Guidance.Owner.Shared}}Shared with all registered agents{{else}}Owner only; not included in agent responses{{end}}</p>
+<h3>Owner additions</h3><p class="meta">Revision {{.Guidance.Owner.ID}} · {{time .Guidance.Owner.Created $.Timezone}} · {{if .Guidance.Owner.Shared}}Shared with all registered agents{{else}}Owner only; not included in agent responses{{end}}</p>
 {{template "post-body.gohtml" .Guidance.Owner.Body}}
 {{else}}<p>No owner additions. Agents receive the built-in basics.</p>{{end}}
 </section>

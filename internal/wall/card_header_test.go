@@ -61,7 +61,7 @@ func TestCardContextualControls(t *testing.T) {
 		}
 	}
 	w := request("GET", "", nil, true)
-	for _, want := range []string{"Status: ", "Labels +", "Access +", ">Edit</summary>", "data-dialog-editor", "Back to Queue", "Not deferred", "Mark unread"} {
+	for _, want := range []string{"Status: ", "Labels +", "Access +", ">Edit</summary>", "data-dialog-editor", "Back to Queue", "Schedule", "Mark unread"} {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("missing %q: %d %s", want, w.Code, w.Body.String())
 		}
@@ -74,20 +74,27 @@ func TestCardContextualControls(t *testing.T) {
 	if got.Status != "done" || got.Title != c.Title || got.Link != c.Link || len(got.Tags) != 1 || len(got.Labels) != 1 {
 		t.Fatal(got)
 	}
-	update(url.Values{"defer": {"2030-02-03"}}, got.Revision, 303)
+	update(url.Values{"defer": {"2030-02-03"}}, got.Revision, 400)
+	update(url.Values{"status": {"inbox"}}, got.Revision, 303)
 	got = get()
-	if got.DeferUntil == 0 || got.Status != "done" {
+	w = request("POST", "/schedule", url.Values{"csrf": {sess.CSRF}, "expected_revision": {strconv.FormatInt(got.Revision, 10)}, "due_preset": {"custom"}, "due_local": {"2030-02-03T09:12"}, "return_status": {"inbox"}, "return_actor": {"owner"}}, true)
+	if w.Code != 303 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	got = get()
+	if got.Schedule == nil || got.Status != "scheduled" {
 		t.Fatal(got)
 	}
-	w = request("GET", "", nil, true)
-	if !strings.Contains(w.Body.String(), "Deferred until 2030-02-03") || strings.Contains(w.Body.String(), ">defer:2030-02-03</span>") {
-		t.Fatal(w.Body.String())
+	w = request("POST", "/schedule/cancel", url.Values{"csrf": {sess.CSRF}, "expected_revision": {strconv.FormatInt(got.Revision, 10)}, "timer_action": {"return-now"}}, true)
+	if w.Code != 303 {
+		t.Fatal(w.Code, w.Body.String())
 	}
-	update(url.Values{"defer": {""}}, got.Revision, 303)
 	got = get()
-	if got.DeferUntil != 0 || got.Status != "done" {
+	if got.Schedule != nil || got.Status != "inbox" || got.DeferUntil != 0 {
 		t.Fatal(got)
 	}
+	update(url.Values{"status": {"done"}}, got.Revision, 303)
+	got = get()
 	update(url.Values{"labels": {"ready"}}, got.Revision, 303)
 	got = get()
 	if len(got.Labels) != 1 || got.Labels[0] != "ready" || got.Link != c.Link {

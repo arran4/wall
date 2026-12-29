@@ -64,6 +64,16 @@ func recordStatusTransition(tx *sql.Tx, before, after Card, reason string, auth 
 	if before.Status == after.Status {
 		return nil
 	}
+	if after.Status == "scheduled" {
+		if e := requirePendingTimer(tx, after.ID); e != nil {
+			return e
+		}
+	}
+	if before.Status == "scheduled" {
+		if e := cancelPendingTimer(tx, after.ID, "status changed", stamp); e != nil {
+			return e
+		}
+	}
 	_, e := tx.Exec("INSERT INTO card_status_history(card_id,from_status,to_status,revision,actor,source,reason,created) VALUES(?,?,?,?,?,?,?,?)", after.ID, before.Status, after.Status, after.Revision, auth.Actor.ID, auth.Source, strings.TrimSpace(reason), stamp)
 	return e
 }

@@ -45,7 +45,6 @@ type Card struct {
 	ExternalID string
 	Created    int64
 	Updated    int64
-	DeferUntil int64
 	Revision   int64
 	NextActor  string
 }
@@ -370,4 +369,23 @@ type StagedAttachmentChunk struct {
 type Tag struct {
 	CardID string
 	Tag    string
+}
+
+type TimedAction struct {
+	ID            string
+	CardID        string
+	Actor         string
+	DueMs         int64
+	ConditionJson string
+	ActionJson    string
+	State         string
+	Outcome       string
+	Created       int64
+	Finished      int64
+}
+
+type UserPreference struct {
+	Principal string
+	Name      string
+	Value     string
 }

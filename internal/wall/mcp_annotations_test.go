@@ -52,13 +52,13 @@ func TestMCPTermAndAuthorizationHints(t *testing.T) {
 	mutableStable := hints{false, true, true, true}
 	expected := map[string]hints{
 		"wall_identity": read, "wall_get_guidance": read, "wall_list_cards": read, "wall_list_changes": read,
-		"wall_list_resources": read, "wall_list_due_resource_checks": read, "wall_list_relations": read,
+		"wall_list_timed_actions": read, "wall_list_resources": read, "wall_list_due_resource_checks": read, "wall_list_relations": read,
 		"wall_validate_relation_rule": read, "wall_get_card": read, "wall_get_image": read, "wall_get_attachment": read,
 		// Reading an upload is nonmutating but remains restricted to its
 		// uploader and the existing write grant.
 		"wall_attachment_upload_status": {true, false, false, true},
 		"wall_upsert_card":              additive, "wall_fork_card": additive, "wall_propose_guidance": additive, "wall_create_relation_rule": additive,
-		"wall_apply_card_batch": mutableStable, "wall_observe_resource": mutableStable, "wall_disable_own_relation": mutableStable,
+		"wall_schedule_card": mutableStable, "wall_cancel_schedule": mutableStable, "wall_apply_card_batch": mutableStable, "wall_observe_resource": mutableStable, "wall_disable_own_relation": mutableStable,
 		"wall_update_card": mutable, "wall_set_card_link": mutable, "wall_remove_card_link": mutable, "wall_append_post": mutable,
 		"wall_complete_triage": mutable, "wall_mark_read": mutable, "wall_begin_attachment": mutable,
 		"wall_upload_attachment_chunk": mutable, "wall_abort_attachment": mutable, "wall_set_post_done": mutable,

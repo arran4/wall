@@ -73,6 +73,24 @@ func TestParallelReconciliationMCPPilot(t *testing.T) {
 	if err != nil || again.ID != r.ID {
 		t.Fatal(again, err)
 	}
+	for _, v := range []struct {
+		s  *Store
+		p  Principal
+		id string
+	}{{ls, lp, l.ID}, {rs, rp, r.ID}} {
+		card := relationGet(t, v.s, v.id)
+		if _, err = v.s.SetAssignment(owner, v.id, card.Revision, &CardAssignment{AgentID: v.p.ID, Tag: tags[0]}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err = left.Get(ctx, l.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err = right.Get(ctx, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := filepath.Join(t.TempDir(), "private")
 	if err = os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)

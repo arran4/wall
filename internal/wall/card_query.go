@@ -62,7 +62,7 @@ type cardSort struct {
 }
 
 func (s cardSort) sql() string {
-	column := map[string]string{"updated": "c.updated", "created": "c.created", "title": "c.title COLLATE NOCASE", "status": "c.status", "deferred": "c.defer_until"}[s.field]
+	column := map[string]string{"updated": "c.updated", "created": "c.created", "title": "c.title COLLATE NOCASE", "status": "c.status", "deferred": timedDueColumn}[s.field]
 	if column == "" {
 		return "c.updated DESC,c.id"
 	}
@@ -328,8 +328,7 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 			}
 			return q, nil
 		case "deferred":
-			parser.args = append(parser.args, now)
-			return "c.defer_until>?", nil
+			return "c.status='hold'", nil
 		default:
 			return "", ErrInvalid
 		}
@@ -351,7 +350,13 @@ func canonicalCardSearch(input string) (string, cardSort, error) {
 		if err != nil {
 			return "", err
 		}
-		if kind == "read" || kind == "unread" || kind == "new" || kind == "deferred" || kind == "assigned" || kind == "triagepending" {
+		if kind == "deferred" {
+			return "status(\"hold\")", nil
+		}
+		if kind == "status" {
+			value = canonicalStatus(value)
+		}
+		if kind == "read" || kind == "unread" || kind == "new" || kind == "assigned" || kind == "triagepending" {
 			return kind + "()", nil
 		}
 		return kind + "(" + strconv.Quote(value) + ")", nil
