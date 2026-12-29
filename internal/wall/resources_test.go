@@ -338,7 +338,12 @@ func TestResourceHTTPAndMCP(t *testing.T) {
 		}
 	}
 	view := resourceGet(t, s, owner, r.ID)
-	m := url.Values{"csrf": {session.CSRF}, "expected_revision": {strconv.FormatInt(view.Revision, 10)}, "state": {"success"}, "condition_status": {"blocked"}, "set_status": {"inbox"}}
+	rule := formatResourceRule(r.ID, ResourceMapping{State: "success", Condition: Condition{Status: "blocked"}, Action: RelationAction{Status: "inbox"}})
+	m := url.Values{"csrf": {session.CSRF}, "expected_revision": {strconv.FormatInt(view.Revision, 10)}, "expected_card_revision": {"1"}, "rule_text": {strings.Replace(rule, "VerifiedState:", "ReportedState:", 1)}}
+	if w = form(route+"/"+r.ID+"/mapping", m); w.Code != 400 || !strings.Contains(w.Body.String(), "line 3") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	m.Set("rule_text", rule)
 	if w = form(route+"/"+r.ID+"/mapping", m); w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}
