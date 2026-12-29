@@ -1,5 +1,5 @@
 <details class="card-menu" data-dialog-editor data-wall-frame="status">
-<summary class="pill state-pill {{.Card.Status}}"><span class="sr-only">Status: </span>{{.Card.Status}}</summary>
+<summary class="pill state-pill {{.Card.Status}}"><span class="sr-only">Status: </span>{{cardStatusLabel .Card.Status}}</summary>
 <div class="card-popover">
 <div class="queue-label-options"><a data-nav href="{{.QueuePredicateURL "status" .Card.Status false}}">Include status in query</a><a data-nav href="{{.QueuePredicateURL "status" .Card.Status true}}">Exclude status from query</a></div>
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
@@ -15,7 +15,7 @@
 <button name="status" value="abandoned" {{if eq .Card.Status "abandoned"}}disabled aria-current="true"{{end}}>Abandoned</button>
 <button name="status" value="failed" {{if eq .Card.Status "failed"}}disabled aria-current="true"{{end}}>Failed</button>
 <button name="status" value="skipped" {{if eq .Card.Status "skipped"}}disabled aria-current="true"{{end}}>Skipped</button>
-<button name="status" value="done" {{if eq .Card.Status "done"}}disabled aria-current="true"{{end}}>Done</button>
+<button name="status" value="done" {{if eq .Card.Status "done"}}disabled aria-current="true"{{end}}>Closed</button>
 </div><button type="reset" data-close-card-menu>Cancel</button>
 </form>
 </div></details>

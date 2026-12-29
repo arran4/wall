@@ -253,7 +253,17 @@ type originRedirectWriter struct {
 func (w originRedirectWriter) WriteHeader(status int) {
 	if status == http.StatusSeeOther || status == http.StatusFound || status == http.StatusTemporaryRedirect || status == http.StatusPermanentRedirect {
 		if target := w.Header().Get("Location"); target != "" {
-			w.Header().Set("Location", originURL(target, w.token))
+			// Preserve an explicitly computed new origin (for example close & next).
+			u, e := url.Parse(target)
+			var explicit bool
+			if e == nil && !u.IsAbs() && u.Host == "" {
+				if o, e := parseQueueOrigin(u.Query().Get("origin")); e == nil && u.Path == "/cards/"+o.ID {
+					explicit = true
+				}
+			}
+			if !explicit {
+				w.Header().Set("Location", originURL(target, w.token))
+			}
 		}
 	}
 	w.ResponseWriter.WriteHeader(status)

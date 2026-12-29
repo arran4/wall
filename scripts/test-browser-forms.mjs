@@ -1,5 +1,6 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
+import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
 import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 
@@ -63,7 +64,7 @@ async function submit(path, fields) {
   const selector = 'form[action="'+path+'"]';
   await waitDOM('Boolean(document.querySelector('+JSON.stringify(selector)+'))', 'form missing: '+path);
   await evaluate(`(() => {
-    const form=document.querySelector(${JSON.stringify(selector)});
+    const form=document.querySelector(${JSON.stringify(selector)});if(form.matches("[data-reply]"))form.closest("details#reply")?.setAttribute("open","");
     for (const [name,value] of Object.entries(${JSON.stringify(fields)})) {
       const input=form.elements.namedItem(name);
       if (!input) throw Error('missing field '+name);
@@ -200,6 +201,7 @@ try {
   await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
   const path=await evaluate('location.pathname');
   await testTimedBrowser({base,path,send,evaluate,waitDOM,submit});
+  await testClosedCardBrowser({base,path,send,evaluate,waitDOM,submit});
   await testCardReferenceBrowser({path,evaluate,waitDOM,submit});
   await testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit});
   await evaluate("document.querySelector('.card-pills .state-pill').click()");
@@ -374,7 +376,7 @@ try {
 
   // Paste and drop arbitrary files, then resolve the two unique references.
   await evaluate(`(() => {
-    const textarea=document.querySelector('#reply textarea');
+    const textarea=document.querySelector('#reply textarea');textarea.closest("details#reply").open=true;
     textarea.value='Synthetic staged draft';textarea.focus();textarea.setSelectionRange(textarea.value.length,textarea.value.length);
     const transfer=new DataTransfer();transfer.items.add(new File(['first'],'report.txt',{type:'text/plain'}));
     textarea.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));

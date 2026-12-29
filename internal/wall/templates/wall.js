@@ -10,7 +10,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  rememberDiscussion(main());
  let explicitPostAnchor="";
  function openPostAnchor(){
-  const hash=location.hash;explicitPostAnchor=hash;if(!/^#post-[0-9]+$/.test(hash))return;
+  const hash=location.hash;explicitPostAnchor=hash;if(hash==="#reply"){const composer=document.querySelector("details#reply");if(composer)composer.open=true;return}if(!/^#post-[0-9]+$/.test(hash))return;
   const post=document.getElementById(hash.slice(1));
   if(post?.matches("details.resolved-post"))post.open=true;
   post?.scrollIntoView({block:"nearest"});
@@ -115,7 +115,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  }
  refreshComposeLink();
  function replyError(f,message){
-  const alert=f.querySelector("[data-reply-error]");alert.textContent=message;alert.hidden=false;
+  const composer=f.closest("details#reply");if(composer)composer.open=true;const alert=f.querySelector("[data-reply-error]");alert.textContent=message;alert.hidden=false;
   f.querySelector("[data-reply-recovery]").hidden=false;note(message);
  }
  document.addEventListener("click",async e=>{
@@ -227,7 +227,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if([...dirtyForms].some(f=>editor.content.contains(f))&&!confirm("Discard the unfinished comment action?"))return;
    closeEditor();
   }
-  target.focus();target.scrollIntoView({block:"nearest"});
+  const composer=target.closest("details#reply");if(composer)composer.open=true;target.focus();target.scrollIntoView({block:"nearest"});
  });
  document.addEventListener("click",e=>{
   const trigger=e.target.closest("a[data-fork-trigger]");
@@ -320,7 +320,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    }catch(e){if(globalCapture?.form===f)captureError(e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}
    return;
   }
-  e.preventDefault();if(f.dataset.replySubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header,.queue-label-editor")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
+  e.preventDefault();if(f.dataset.replySubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header,.queue-label-editor,form[data-close-next]")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
   try{const reply=f.matches("[data-reply]");if(reply){f.dataset.replySubmitting="true";dirtyForms.add(f)}
     const r=await fetch(f.getAttribute("action"),{method:"POST",body:new FormData(f,e.submitter),credentials:"same-origin",headers:reply?{"X-Wall-Reply":"1"}:{}});
     if(!r.ok)throw Error(await responseError(r));

@@ -45,3 +45,5 @@ input[type=checkbox][name=post_done]{width:auto}
 
 /* Identical compact controls at both ends of each expanded comment. */
 .comment-actions-top{display:flex;justify-content:flex-end;margin-bottom:4px}.comment-actions{display:inline-block;max-width:100%;margin:4px 0}.comment-actions>summary{cursor:pointer;white-space:normal}.comment-action-options{display:grid;gap:8px;min-width:0}.comment-action-options>details{min-width:0}.comment-action-options>details>summary{cursor:pointer;padding:5px 0}.comment-action-options form{margin:4px 0;min-width:0}.comment-action-options input,.comment-action-options select{max-width:100%}.comment-action-options>a{display:block;padding:5px 0}.comment-actions[open]:not(:has(dialog))>.comment-action-options{padding:8px;border:1px solid var(--border);background:white;width:min(28rem,100%)}
+
+.reply-composer>summary{font-weight:600;cursor:pointer}.reply-composer[open]>summary{margin-bottom:.8rem}.close-next-panel{padding:8px 12px}.close-next-panel form{margin:0;display:flex;align-items:center;flex-wrap:wrap;gap:8px}

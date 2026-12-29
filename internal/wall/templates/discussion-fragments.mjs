@@ -58,6 +58,7 @@ export function rememberDiscussion(main) {
 // attached in place, so native disclosure, focus, selection and timers survive.
 function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "") {
  const desired = [], keep = new Set();
+ let restoreReplyFocus=null;
  for (const [id, node] of fresh) {
   const prior = old.get(id), signature = signatureOf(node);
   let chosen = node;
@@ -82,6 +83,14 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
    }
   }
   if(chosen===node && prior?.tagName==="ARTICLE" && prior.hasAttribute?.("data-owner-attention") && node.tagName==="DETAILS")node.open=true;
+  if(id==="reply"&&chosen===node&&prior?.tagName==="DETAILS"&&node.tagName==="DETAILS"&&!force.has("reply")){
+   node.open=prior.open||node.open;
+   const active=prior.ownerDocument?.activeElement;
+   if(active&&prior.contains(active)){
+    const focused=active.tagName==="SUMMARY"?node.querySelector(":scope > summary"):active.name?node.querySelector("form[data-reply]")?.elements.namedItem(active.name):null;
+    if(focused)restoreReplyFocus=()=>{focused.focus({preventScroll:true});if(typeof active.selectionStart==="number"&&focused.setSelectionRange)focused.setSelectionRange(active.selectionStart,active.selectionEnd)};
+   }
+  }
   snapshots.set(chosen, signature);
   if(chosen===node&&["header","heading","pills"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
   desired.push(chosen);keep.add(chosen);
@@ -93,6 +102,7 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
   const at=parent.children[index];
   if (at!==node) parent.insertBefore(node,at||null);
  });
+ restoreReplyFocus?.();
 }
 
 export function patchDiscussion(current,next,forceFrames = [],anchor = "") {

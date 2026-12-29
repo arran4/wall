@@ -235,7 +235,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postURL": postURL, "collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postURL": postURL, "collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "cardStatusLabel": displayCardStatus, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
 		var out []string
 		for _, t := range ts {
 			if !strings.HasPrefix(t, "defer:") {
@@ -950,12 +950,37 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
+	var closeOrigin *queueOrigin
+	if r.PostForm.Has("close_next") {
+		current, err := a.store.Get(owner, v.ID, 0, 1)
+		if err != nil {
+			a.browserFail(w, r, err)
+			return
+		}
+		o, err := parseQueueOrigin(r.PostForm.Get("origin"))
+		if err != nil || o.ID != v.ID || len(r.PostForm["close_next"]) != 1 || r.PostForm.Get("close_next") != "1" || v.Status == nil || canonicalStatus(*v.Status) != "done" || v.Title != nil || v.Link != nil || v.Tags != nil || v.Labels != nil || v.DeferUntil != nil || v.NextActor != nil || !canCloseCardNext(current.Card) {
+			a.browserFail(w, r, ErrConflict)
+			return
+		}
+		closeOrigin = &o
+	}
 	c, e := a.store.Update(owner, v)
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
 	a.changed("")
+	if closeOrigin != nil {
+		// The origin is anchored to the pre-mutation sort key, not the newly
+		// closed card's updated time. Query again after the commit so a stale
+		// neighbor cannot be advanced to. A lookup error returns the safe queue.
+		dest := closeOrigin.BackURL()
+		if next, err := a.store.adjacentQueueCard(owner, *closeOrigin, false); err == nil && next.ID != "" {
+			dest = originCardURL(next, *closeOrigin)
+		}
+		http.Redirect(w, r, dest, http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, cardActionDestination(r, c.ID), 303)
 }
 func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
