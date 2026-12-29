@@ -138,7 +138,7 @@ func TestRelationScopeAndAtomicRollback(t *testing.T) {
 		t.Fatal(e)
 	}
 	list, e := s.ListRelations(p, source.ID)
-	if e != nil || len(list.Relations) != 1 || list.Relations[0].TargetID != target.ID || list.Relations[0].LastOutcome != "" {
+	if e != nil || len(list.Relations) != 1 || list.Relations[0].TargetID != target.ID || list.Relations[0].LastOutcome != "" || list.Relations[0].SourceStatus != "inbox" || list.Relations[0].TargetStatus != "blocked" {
 		t.Fatal(list, e)
 	}
 	status := "done"
@@ -262,6 +262,18 @@ func TestRelationOwnerFormAndMCPVisibility(t *testing.T) {
 	for _, needle := range []string{"Linked card actions", "Has ready", "Has checks:passed", "Not hold", "Any: approved, merged", "Waiting for conditions", "Set status: inbox"} {
 		if !strings.Contains(w.Body.String(), needle) {
 			t.Fatalf("missing %q in owner UI", needle)
+		}
+	}
+	for _, tc := range []struct{ card, title, direction, status string }{
+		{source.ID, target.Title, "Downstream rules", "blocked"},
+		{target.ID, source.Title, "Upstream rules", "inbox"},
+	} {
+		req = httptest.NewRequest(http.MethodGet, "/cards/"+tc.card+"?tab=relationships", nil)
+		req.AddCookie(&http.Cookie{Name: "wall_session", Value: cookie})
+		w = httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, req)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), tc.title) || !strings.Contains(w.Body.String(), tc.direction) || !strings.Contains(w.Body.String(), "state-pill "+tc.status) || strings.Contains(w.Body.String(), "private-secret-text") || strings.Contains(w.Body.String(), `data-wall-frame="rules"`) {
+			t.Fatal("relationship view", w.Code, w.Body.String())
 		}
 	}
 	// Verify the compact DSL form and error feedback, preserving the legacy
