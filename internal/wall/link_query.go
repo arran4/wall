@@ -10,7 +10,7 @@ import (
 	"modernc.org/sqlite"
 )
 
-const maxCardSearch = 2048
+const maxCardSearch = 8192
 
 const resourceURLExpression = "wall_resource_url(r.provider,r.origin,r.repository,r.kind,r.identifier,r.parent_id)"
 
@@ -74,6 +74,19 @@ func linkPredicate(p *tagQueryParser, token queryToken) (string, error) {
 		return "", ErrInvalid
 	}
 	switch component {
+	case "type":
+		value = strings.ToLower(value)
+		switch value {
+		case "primary":
+			return "EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND l.relationship='primary')", nil
+		case "resource":
+			return "EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id)", nil
+		}
+		if !validRelationship(value) {
+			return "", ErrInvalid
+		}
+		p.args = append(p.args, value)
+		return "EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND l.relationship=?)", nil
 	case "host":
 		value = canonicalLinkHost(value)
 		if _, e := netip.ParseAddr(value); e != nil && !linkHostName.MatchString(value) {
@@ -92,9 +105,9 @@ func linkPredicate(p *tagQueryParser, token queryToken) (string, error) {
 		return "", ErrInvalid
 	}
 	p.args = append(p.args, component, value, component, value)
-	// COALESCE ensures NOT also matches cards without a URL. Each predicate
+	// EXISTS ensures NOT also matches cards without a URL. Each predicate
 	// examines one component of any explicitly attached link.
-	return "(COALESCE(wall_link_component(c.link,?)=?,0) OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND wall_link_component(" + resourceURLExpression + ",?)=?))", nil
+	return "(EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND wall_link_component(" + resourceURLExpression + ",?)=?) OR EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND wall_link_component(l.url,?)=?))", nil
 }
 
 func compileLinkQuery(input string) (string, []any, error) {
@@ -105,7 +118,7 @@ func compileLinkQuery(input string) (string, []any, error) {
 	if len(tokens) == 0 {
 		return "", nil, nil
 	}
-	p := tagQueryParser{tokens: tokens, atom: linkPredicate}
+	p := newSQLQueryParser(tokens, linkPredicate)
 	query, e := p.or(0)
 	if e != nil || p.i != len(tokens) {
 		return "", nil, ErrInvalid

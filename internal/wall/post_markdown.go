@@ -67,6 +67,9 @@ func markdownBlock(label, copyLabel string, wrap bool) (*html.Node, *html.Node) 
 		b.AppendChild(textNode("Wrap lines"))
 		tools.AppendChild(b)
 	}
+	b = element("button", "type", "button", "data-post-expand", "", "aria-haspopup", "dialog")
+	b.AppendChild(textNode("View full"))
+	tools.AppendChild(b)
 	tools.AppendChild(element("span", "class", "post-block-status", "data-post-status", "", "role", "status", "aria-live", "polite"))
 	section.AppendChild(tools)
 	return section, tools

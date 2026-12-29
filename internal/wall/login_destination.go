@@ -1,0 +1,47 @@
+package wall
+
+import (
+	"net/url"
+	"regexp"
+	"strings"
+)
+
+var loginCardPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}(/fork)?$`)
+
+// Only authenticated, read-only UI destinations can be resumed.
+func loginDestination(raw string) string {
+	if len(raw) > 4096 || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "\\\r\n\x00#") {
+		return "/"
+	}
+	u, e := url.ParseRequestURI(raw)
+	if e != nil || u.IsAbs() || u.Host != "" || u.User != nil || u.RawPath != "" || strings.Contains(u.EscapedPath(), "%") {
+		return "/"
+	}
+	var keys []string
+	switch u.Path {
+	case "/":
+		keys = []string{"view", "q", "tags", "labels", "offset", "link_query"}
+	case "/account", "/agents", "/guidance", "/tags", "/settings", "/settings/queue":
+	default:
+		if !loginCardPath.MatchString(u.Path) {
+			return "/"
+		}
+		keys = []string{"after", "post_id", "focus", "tab"}
+	}
+	params, e := url.ParseQuery(u.RawQuery)
+	if e != nil {
+		return "/"
+	}
+	filtered := url.Values{}
+	for _, key := range keys {
+		for _, v := range params[key] {
+			if strings.ContainsAny(v, "\r\n\x00") {
+				return "/"
+			}
+			filtered.Add(key, v)
+		}
+	}
+	u.RawQuery = filtered.Encode()
+	u.ForceQuery = false
+	return u.RequestURI()
+}

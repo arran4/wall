@@ -9,7 +9,7 @@ import (
 
 type tagCatalogEntry struct {
 	Name, URL                   string
-	Cards, Agents, ActiveAgents int
+	Cards, Agents, ActiveAgents int64
 }
 
 func (s *Store) tagCatalog(p Principal, labels bool) ([]tagCatalogEntry, error) {
@@ -23,7 +23,7 @@ func (s *Store) tagCatalog(p Principal, labels bool) ([]tagCatalogEntry, error) 
 			return nil, err
 		}
 		for _, row := range rows {
-			entries = append(entries, tagCatalogEntry{Name: row.Label, Cards: int(row.Cards)})
+			entries = append(entries, tagCatalogEntry{Name: row.Label, Cards: row.Cards})
 		}
 	} else {
 		rows, err := s.queries.GetTagCatalog(context.Background())
@@ -31,7 +31,7 @@ func (s *Store) tagCatalog(p Principal, labels bool) ([]tagCatalogEntry, error) 
 			return nil, err
 		}
 		for _, row := range rows {
-			entries = append(entries, tagCatalogEntry{Name: row.Tag, Cards: int(row.Cards), Agents: int(row.Agents), ActiveAgents: int(row.ActiveAgents)})
+			entries = append(entries, tagCatalogEntry{Name: row.Tag, Cards: row.Cards, Agents: row.Agents, ActiveAgents: row.ActiveAgents})
 		}
 	}
 	field := "tags"

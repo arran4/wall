@@ -1,26 +1,3 @@
 <h1>Settings</h1>
-<section class="panel">
-<h2>Queue filter buttons</h2>
-<p>Choose which buttons appear above the queue. Use a fixed search or keep the current search when switching views. Changes apply to your Wall, not agent access permissions.</p>
-<form method="post" action="/settings" class="queue-shortcuts">
-<input type="hidden" name="csrf" value="{{.CSRF}}">
-<input type="hidden" name="count" value="{{len .QueueShortcuts}}">
-{{range $i, $row := .QueueShortcuts}}
-<fieldset>
-<legend>{{if $row.New}}Add a filter button (optional){{else}}{{$row.Name}}{{end}}</legend>
-<div class="shortcut-fields">
-<label>Button name<input name="{{$i}}-name" maxlength="60" value="{{$row.Name}}"></label>
-<label>Position<input type="number" name="{{$i}}-position" min="1" max="25" value="{{$row.Position}}"></label>
-<label>Queue view<select name="{{$i}}-view">{{range $.QueueViews}}<option value="{{.}}" {{if eq . $row.View}}selected{{end}}>{{.}}</option>{{end}}</select></label>
-<label>Search<input name="{{$i}}-search" maxlength="2048" value="{{$row.Search}}" placeholder="Text, URL or Link.Host(github.com)"></label>
-<label>Access tag expression<input name="{{$i}}-tags" maxlength="512" value="{{$row.Tags}}" placeholder="project:a AND NOT private"></label>
-<label>Workflow label expression<input name="{{$i}}-labels" maxlength="512" value="{{$row.Labels}}" placeholder="review OR ready"></label>
-</div>
-<label class="checkbox"><input type="checkbox" name="{{$i}}-carry" value="1" {{if $row.CarrySearch}}checked{{end}}>Keep the current search and tag/label expressions (leave fixed filters empty)</label>
-{{if not $row.New}}<label class="checkbox"><input type="checkbox" name="{{$i}}-remove" value="1">Remove this button</label>{{end}}
-</fieldset>
-{{end}}
-<button name="operation" value="save">Save queue buttons</button>
-<button name="operation" value="reset">Restore default buttons</button>
-</form>
-</section>
+<section class="panel"><h2>Queue</h2><p><a data-nav href="/settings/queue">Queue filter buttons</a> · Configure the quick-fill queries above your queue.</p></section>
+<section class="panel"><h2>Account and agents</h2><p><a data-nav href="/account">Account</a> · <a data-nav href="/agents">Agents</a> · <a data-nav href="/guidance">Agent guidance</a></p></section>

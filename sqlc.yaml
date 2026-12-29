@@ -16,6 +16,11 @@ sql:
       - internal/wall/schema-v11.sql
       - internal/wall/schema-v12.sql
       - internal/wall/schema-v13.sql
+      - internal/wall/schema-v14.sql
+      - internal/wall/schema-card-links.sql
+      - internal/wall/schema-v15.sql
+      - internal/wall/schema-card-assignments.sql
+      - internal/wall/schema-attachment-staging.sql
     queries: internal/db/queries
     gen:
       go:

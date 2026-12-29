@@ -1,0 +1,105 @@
+// Same-origin image attachments only. Pan/zoom follows the project's blog
+// viewer: scale around the pointer, pointer capture and two-pointer pinch.
+export function attachmentImageURL(raw, origin) {
+ try {
+  const u=new URL(raw,origin);
+  if(u.origin!==origin||u.username||u.password||u.search||u.hash||!/^\/(images|attachments)\/[a-f0-9]{32}$/.test(u.pathname))return null;
+  return u;
+ } catch {return null}
+}
+export function zoomAround(scale,x,y,factor,px=0,py=0) {
+ const next=Math.min(32,Math.max(.01,scale*factor)),ratio=next/scale;
+ return {scale:next,x:px-(px-x)*ratio,y:py-(py-y)*ratio};
+}
+export function measurePointers(pointers) {
+ const p=[...pointers.values()];
+ if(!p.length)return null;
+ if(p.length===1)return {...p[0],d:0};
+ return {x:(p[0].x+p[1].x)/2,y:(p[0].y+p[1].y)/2,d:Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y)};
+}
+export function installImageViewer(doc) {
+ if(typeof HTMLDialogElement==="undefined"||!HTMLDialogElement.prototype.showModal)return;
+ const dialog=doc.querySelector("#wall-image-viewer");
+ if(!dialog)return;
+ const stage=dialog.querySelector(".image-stage"),image=stage.querySelector("img"),status=dialog.querySelector("[data-image-status]");
+ const title=dialog.querySelector("#wall-image-title"),original=dialog.querySelector("[data-image-original]"),download=dialog.querySelector("[data-image-download]");
+ let scale=1,x=0,y=0,fitMode=true,trigger=null,generation=0,gesture=null;
+ const pointers=new Map();
+ const local=el=>attachmentImageURL(el.getAttribute("src"),location.origin);
+ const linkFor=el=>{const a=el.closest("a[href]");return a&&a.href===local(el)?.href?a:null};
+ function equip(root){
+  if(!(root instanceof Element))return;
+  const images=root.matches(".post img")?[root]:root.querySelectorAll(".post img");
+  for(const el of images){
+   if(!local(el))continue;
+   if(el.dataset.wallPreviewEquipped!==undefined)continue;
+   el.dataset.wallPreviewEquipped="";
+   let control=linkFor(el)||el;
+   const anchor=el.closest("a[href]");
+   if(anchor&&control===el){
+    control=doc.createElement("button");control.type="button";control.textContent="View image";
+    control.imageAttachment=el;anchor.after(control);
+   }
+   control.dataset.wallViewImage="";
+   control.setAttribute("aria-haspopup","dialog");
+   if(control===el){el.tabIndex=0;el.setAttribute("role","button");el.setAttribute("aria-label","View image: "+(el.alt||"attachment"))}
+  }
+ }
+ equip(doc.body);
+ new MutationObserver(records=>{for(const record of records)for(const added of record.addedNodes)equip(added)}).observe(doc.body,{childList:true,subtree:true});
+ function transform(){
+  image.style.transform="translate("+x+"px,"+y+"px) scale("+scale+")";
+  status.textContent=Math.round(scale*100)+"% · "+image.naturalWidth+" × "+image.naturalHeight;
+ }
+ function reset(fit=true){
+  fitMode=fit;x=y=0;scale=fit?Math.min(1,stage.clientWidth/(image.naturalWidth||1),stage.clientHeight/(image.naturalHeight||1)):1;transform();
+ }
+ function zoom(factor,px=0,py=0){({scale,x,y}=zoomAround(scale,x,y,factor,px,py));fitMode=false;transform()}
+ function open(el,control){
+  const u=local(el);if(!u||dialog.open)return;
+  trigger=control;title.textContent=el.alt||"Image attachment";image.alt=el.alt;
+  original.href=u.href;download.href=u.href;
+  if(u.pathname.startsWith("/attachments/"))download.href=u.href+"?download=1";
+  const id=++generation;image.onload=()=>{if(id===generation)reset(true)};
+  image.onerror=()=>{if(id===generation)status.textContent="Unable to load image. Open the original link."};
+  dialog.showModal();reset(true);image.src=u.href;stage.focus();
+ }
+ function activate(e){
+  const control=e.target.closest("[data-wall-view-image]");if(!control||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
+  if(e.type==="click"&&e.button!==0)return;
+  if(e.type==="keydown"&&control.tagName==="A")return;
+  if(e.type==="keydown"&&e.key!=="Enter"&&e.key!==" ")return;
+  const el=control.imageAttachment||(control.tagName==="IMG"?control:control.querySelector("img"));
+  if(!el||!local(el))return;e.preventDefault();open(el,control);
+ }
+ doc.addEventListener("click",activate);doc.addEventListener("keydown",activate);
+ function act(action){
+  switch(action){
+  case "in":zoom(1.25);break;case "out":zoom(.8);break;
+  case "fit":reset(true);break;case "actual":reset(false);break;
+  case "close":dialog.close();break;
+  }
+ }
+ for(const b of dialog.querySelectorAll("[data-image-action]"))b.addEventListener("click",()=>act(b.dataset.imageAction));
+ stage.addEventListener("wheel",e=>{e.preventDefault();const r=stage.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.0015),e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)},{passive:false});
+ stage.addEventListener("pointerdown",e=>{if(e.pointerType==="mouse"&&e.button!==0)return;stage.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});gesture=measurePointers(pointers)});
+ stage.addEventListener("pointermove",e=>{
+  if(!pointers.has(e.pointerId))return;
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});const next=measurePointers(pointers);
+  if(gesture&&next){x+=next.x-gesture.x;y+=next.y-gesture.y;fitMode=false;
+   if(next.d&&gesture.d){const r=stage.getBoundingClientRect();zoom(next.d/gesture.d,next.x-r.left-r.width/2,next.y-r.top-r.height/2)}else transform()
+  }
+  gesture=next;
+ });
+ for(const ev of ["pointerup","pointercancel","lostpointercapture"])stage.addEventListener(ev,e=>{pointers.delete(e.pointerId);gesture=measurePointers(pointers)});
+ stage.addEventListener("keydown",e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  const action={"+":"in","=":"in","-":"out","f":"fit","0":"actual"}[e.key.toLowerCase()];
+  if(action){e.preventDefault();act(action);return}
+  const delta={"ArrowLeft":[40,0],"ArrowRight":[-40,0],"ArrowUp":[0,40],"ArrowDown":[0,-40]}[e.key];
+  if(delta){e.preventDefault();x+=delta[0];y+=delta[1];fitMode=false;transform()}
+ });
+ dialog.addEventListener("close",()=>{generation++;pointers.clear();gesture=null;image.removeAttribute("src");if(trigger?.isConnected)trigger.focus();else doc.querySelector("a.brand")?.focus();trigger=null});
+ window.addEventListener("resize",()=>{if(dialog.open&&fitMode)reset(true)});
+}
+if(typeof document!=="undefined")installImageViewer(document);

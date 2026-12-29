@@ -43,6 +43,11 @@ func run(args []string) error {
 		return e
 	}
 	secure := fs.Bool("cookie-secure", sd, "secure cookies")
+	rememberDuration, e := time.ParseDuration(env("WALL_REMEMBER_DURATION", wall.DefaultRememberDuration.String()))
+	if e != nil {
+		return fmt.Errorf("invalid WALL_REMEMBER_DURATION: %w", e)
+	}
+	remember := fs.Duration("remember-duration", rememberDuration, "persistent sign-in lifetime (opt-in)")
 	limits := wall.DefaultAttachmentLimits()
 	fileLimit, e := strconv.ParseInt(env("WALL_ATTACHMENT_MAX_FILE_BYTES", strconv.FormatInt(limits.MaxFileBytes, 10)), 10, 64)
 	if e != nil {
@@ -91,13 +96,29 @@ func run(args []string) error {
 			tok = strings.TrimSpace(string(b))
 		}
 	}
-	app, e := wall.NewApp(store, wall.Config{BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version, Attachments: wall.AttachmentLimits{MaxFileBytes: *fileBytes, MaxTotalBytes: *totalBytes, MaxFiles: *maxFiles, Timeout: *timeout}})
+	app, e := wall.NewApp(store, wall.Config{BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version, RememberDuration: *remember, Attachments: wall.AttachmentLimits{MaxFileBytes: *fileBytes, MaxTotalBytes: *totalBytes, MaxFiles: *maxFiles, Timeout: *timeout}})
 	if e != nil {
 		return e
 	}
 	srv := &http.Server{Addr: *listen, Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	pruneDone := make(chan struct{})
+	go func() {
+		defer close(pruneDone)
+		tick := time.NewTicker(time.Hour)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if e := store.PruneExpiredUploads(); e != nil {
+					slog.Warn("Expired upload cleanup failed")
+				}
+			}
+		}
+	}()
+	defer func() { stop(); <-pruneDone }()
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -129,6 +129,7 @@ jobs:
           test -z "$(gofmt -l cmd internal)"
       - name: Verify SQLC generation
         run: |
+          diff -u <(find internal/wall -maxdepth 1 -name 'schema*.sql' -print | LC_ALL=C sort) <(sed -n 's/^ *- \(internal\/wall\/schema[^ ]*\.sql\)$/\1/p' sqlc.yaml | LC_ALL=C sort)
           go generate ./internal/db/...
           git diff --exit-code -- internal/db/sqlc
           test -z "$(git status --porcelain -- internal/db/sqlc)"
