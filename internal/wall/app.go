@@ -24,6 +24,7 @@ var assets embed.FS
 
 type Config struct {
 	BaseURL          string
+	TenantID         string
 	CookieSecure     bool
 	BootstrapToken   string
 	Version          string
@@ -41,6 +42,7 @@ type App struct {
 }
 type pageData struct {
 	Title, View, CSRF, Error, Token, BaseURL, Version, Search string
+	ProtocolPrefix                                            string
 	Cards                                                     []Card
 	Card                                                      Card
 	Posts                                                     []Post
@@ -143,6 +145,9 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 		return nil, fmt.Errorf("WALL_BASE_URL must be an absolute HTTP(S) origin")
 	}
 	cfg.BaseURL = u.Scheme + "://" + u.Host
+	if cfg.TenantID != "" && !tenantKeyPattern.MatchString(cfg.TenantID) {
+		return nil, ErrInvalid
+	}
 	if u.Scheme == "https" && !cfg.CookieSecure {
 		return nil, fmt.Errorf("HTTPS base URL requires secure session cookies")
 	}
@@ -297,6 +302,7 @@ func (a *App) draw(w http.ResponseWriter, r *http.Request, d pageData) {
 }
 func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, status int) {
 	d.BaseURL = a.cfg.BaseURL
+	d.ProtocolPrefix = a.protocolPrefix()
 	d.Version = a.cfg.Version
 	d.Now = a.store.stamp()
 	d.AttachmentLimits = a.cfg.Attachments
@@ -394,7 +400,7 @@ func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
 	next := loginDestination(r.URL.Query().Get("next"))
 	if _, e := a.session(r); e == nil {
 		if oauth != "" {
-			http.Redirect(w, r, "/oauth/consent?request="+oauth, 303)
+			http.Redirect(w, r, a.protocolPrefix()+"/oauth/consent?request="+oauth, 303)
 			return
 		}
 		http.Redirect(w, r, next, 303)
@@ -471,7 +477,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	}
 	a.cookieFor(w, tok, lifetime)
 	if oauth := a.oauthLoginRequest(r.FormValue("oauth")); oauth != "" {
-		http.Redirect(w, r, "/oauth/consent?request="+oauth, 303)
+		http.Redirect(w, r, a.protocolPrefix()+"/oauth/consent?request="+oauth, 303)
 		return
 	}
 	http.Redirect(w, r, loginDestination(r.FormValue("next")), 303)

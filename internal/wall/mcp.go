@@ -428,7 +428,7 @@ func oauthToolMeta(write bool) mcp.Meta {
 func (a *App) oauthChallenge(err string) string {
 	challenge := `Bearer realm="Wall"`
 	if a.oauthEnabled() {
-		challenge += `, resource_metadata="` + a.cfg.BaseURL + `/.well-known/oauth-protected-resource/mcp", scope="` + oauthScope + `"`
+		challenge += `, resource_metadata="` + a.resourceMetadataURL() + `", scope="` + oauthScope + `"`
 	}
 	if err != "" {
 		challenge += `, error="` + err + `"`
