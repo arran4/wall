@@ -5,6 +5,7 @@ import {testSkippedBrowser} from './test-skipped-browser.mjs';
 
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
 import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
+import {testStagedAttachmentsBrowser} from './test-staged-attachments-browser.mjs';
 import {createHash,createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
@@ -1046,6 +1047,7 @@ try {
   await waitDOM("location.pathname==='/account' && !document.body.textContent.includes('Second tenant key')",'passkey revoke failed');
   await send('WebAuthn.removeVirtualAuthenticator',{authenticatorId:virtual.authenticatorId});
   console.log('Native two-tenant passkey isolation and revocation passed');
+  await testStagedAttachmentsBrowser({base,send,evaluate,waitDOM});
 
 
 } finally {
