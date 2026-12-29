@@ -1,6 +1,7 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
+import {testLocalCommentPills} from './test-local-comment-pills-browser.mjs';
 import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 
@@ -204,6 +205,7 @@ try {
   const path=await evaluate('location.pathname');
   await testTimedBrowser({base,path,send,evaluate,waitDOM,submit});
   await testClosedCardBrowser({base,path,send,evaluate,waitDOM,submit});
+  await testLocalCommentPills({base,path,send,evaluate,waitDOM,submit});
   await testCardReferenceBrowser({path,evaluate,waitDOM,submit});
   await testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit});
   await evaluate("document.querySelector('.card-pills .state-pill').click()");
