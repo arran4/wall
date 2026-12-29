@@ -68,7 +68,7 @@ func validFragmentPath(path string) (*url.URL, string, error) {
 		return nil, "", ErrInvalid
 	}
 	switch u.Path {
-	case "/", "/guidance", "/projects":
+	case "/", "/guidance", settingsGuidancePath, "/projects":
 		return u, "", nil
 	}
 	if m := cardFragmentPath.FindStringSubmatch(u.Path); len(m) == 2 {
@@ -92,7 +92,7 @@ func (a *App) renderWallFragment(r *http.Request, s Session, sub fragmentSubscri
 	switch u.Path {
 	case "/":
 		a.list(w, request, s)
-	case "/guidance":
+	case "/guidance", settingsGuidancePath:
 		a.guidance(w, request, s)
 	case "/projects":
 		a.projects(w, request, s)

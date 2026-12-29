@@ -38,5 +38,5 @@ func (a *App) saveGuidance(w http.ResponseWriter, r *http.Request, s Session) {
 		}
 	}
 	a.changed("")
-	http.Redirect(w, r, "/guidance", 303)
+	http.Redirect(w, r, settingsGuidancePath, 303)
 }

@@ -31,8 +31,11 @@ func loginDestination(raw string) string {
 		keys = []string{"offset", "q"}
 	case "/new":
 		keys = []string{"context"}
-	case "/groups", "/account", "/agents", "/guidance", "/tags", "/settings", "/settings/queue":
+	case "/groups":
 	default:
+		if _, ok := settingForPath(u.Path); ok {
+			break
+		}
 		if collection {
 			keys = []string{"q", "offset", "view"}
 			break

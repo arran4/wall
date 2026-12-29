@@ -49,3 +49,7 @@ input[type=checkbox][name=post_done]{width:auto}
 .reply-composer>summary{font-weight:600;cursor:pointer}.reply-composer[open]>summary{margin-bottom:.8rem}.close-next-panel{padding:8px 12px}.close-next-panel form{margin:0;display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 
 .capture-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:12px}.capture-actions button{margin:0;flex:0 0 auto}form[action="/cards"]>details>summary{cursor:pointer;margin:8px 0}.capture-actions button[data-capture-cancel]{background:white;color:var(--ink)}[data-capture-reason][hidden]{display:none!important}
+
+.settings-menu-shortcuts{margin-left:12px;border-left:1px solid var(--border);padding-left:8px}.settings-menu-shortcuts a{display:block}.settings-breadcrumb{padding:8px 0;font-size:.9rem}.settings-page-list li{margin-block:.7rem}
+
+.site-breadcrumb,.settings-breadcrumb{padding:8px 0;font-size:.9rem;margin:0}.timer-audit-scroll{overflow-x:auto}.timer-audit td{vertical-align:top;overflow-wrap:anywhere}.audit-copy [data-post-copy]{inline-size:6rem;flex:0 0 6rem;text-align:center}.audit-copy details{margin-top:4px}.audit-copy pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;font-size:.85rem}.audit-copy .post-block-status{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
