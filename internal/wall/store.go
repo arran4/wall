@@ -1007,6 +1007,9 @@ func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, 
 }
 
 func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool, ack AppendAcknowledgement) (Post, error) {
+	return s.appendEventFiles(p, id, body, private, images, nil, eventID, done, DefaultAttachmentLimits(), ack)
+}
+func (s *Store) appendEventFiles(p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, done bool, limits AttachmentLimits, ack AppendAcknowledgement) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Post
@@ -1017,13 +1020,27 @@ func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private b
 		return out, e
 	}
 	body = strings.TrimSpace(body)
-	if len(body) > 24000 || (body == "" && len(images) == 0) || len(images) > 3 || p.Owner && private {
+	if len(body) > 24000 || (body == "" && len(images) == 0 && len(files) == 0) || len(images) > 3 || p.Owner && private {
 		return out, ErrInvalid
 	}
 	for _, im := range images {
 		if _, _, e := validImage(im); e != nil {
 			return out, e
 		}
+	}
+	limits = mcpDirectLimits(limits)
+	if len(files) > limits.MaxFiles || len(files) > 0 && eventID == "" {
+		return out, ErrInvalid
+	}
+	var total int64
+	for _, im := range images {
+		total += int64(len(im.Data))
+	}
+	for _, f := range files {
+		if _, e := attachmentName(f.Name); e != nil || f.Reader == nil || f.Size <= 0 || f.Size > limits.MaxFileBytes || f.Size > limits.MaxTotalBytes-total {
+			return out, ErrInvalid
+		}
+		total += f.Size
 	}
 	if e := ack.validate(p); e != nil {
 		return out, e
@@ -1033,10 +1050,11 @@ func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private b
 		Body                string
 		Private             bool
 		Images              []ImageInput
-		Done                bool   `json:",omitempty"` // Preserve the digest for legacy unresolved events.
-		SkipAcknowledgement bool   `json:",omitempty"`
-		ReadThroughPost     *int64 `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost})
+		Done                bool        `json:",omitempty"` // Preserve the digest for legacy unresolved events.
+		SkipAcknowledgement bool        `json:",omitempty"`
+		ReadThroughPost     *int64      `json:",omitempty"`
+		Files               []FileInput `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files})
 	if e != nil {
 		return out, e
 	}
@@ -1074,6 +1092,16 @@ func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private b
 			return out, e
 		}
 		out.Images = append(out.Images, ImageRef{ID: iid, Name: name, MIME: mime, URL: "/images/" + iid})
+	}
+	if len(files) > 0 {
+		buf := make([]byte, attachmentChunkBytes)
+		for _, f := range files {
+			ref, e := insertAttachmentReader(tx, pid, f.Name, f.Size, f.Reader, buf)
+			if e != nil {
+				return Post{}, e
+			}
+			out.Attachments = append(out.Attachments, ref)
+		}
 	}
 	// A private note must not advance the shared card timestamp or revision.
 	if !private {

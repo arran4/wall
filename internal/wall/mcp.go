@@ -7,6 +7,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"strings"
+	"time"
 )
 
 type principalKey struct{}
@@ -37,6 +38,10 @@ type postArgs struct {
 		Name   string `json:"name"`
 		Base64 string `json:"base64"`
 	} `json:"images,omitempty"`
+	Files []struct {
+		Name   string `json:"name"`
+		Base64 string `json:"base64"`
+	} `json:"files,omitempty"`
 }
 type readArgs struct {
 	ID      string `json:"id"`
@@ -215,7 +220,18 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, receipt, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). Supply event_id for idempotent retry. The receipt includes canonical card_url and exact post_url. By default acknowledges your prior visible comments on that card; pass read_through_post from your last observed page to protect newer arrivals, or acknowledge_prior_posts=false when posting without reading. Acknowledgment changes only your read cursor, never resolution or another principal. Set done=true for informational or resolved comments; leave actionable comments unresolved. This never marks the parent card done. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; configured attachment limits, default 256 MiB/file and 512 MiB total; direct combined cap 512 MiB, event_id required). Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. The receipt includes canonical card_url and post_url. By default acknowledges prior visible comments; pass read_through_post to protect newer arrivals or acknowledge_prior_posts=false when posting without reading. Set done=true for informational or resolved comments; leave actionable comments unresolved. This never marks the parent card done. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
+		if len(v.Files) > 0 {
+			a.store.mu.Lock()
+			_, e := a.store.get(p, v.ID)
+			if e == nil {
+				e = a.store.requireWrite(p)
+			}
+			a.store.mu.Unlock()
+			if e != nil {
+				return nil, Post{}, safeError(e)
+			}
+		}
 		var imgs []ImageInput
 		if len(v.Images) > 3 {
 			return nil, Post{}, ErrInvalid
@@ -230,7 +246,28 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 			}
 			imgs = append(imgs, ImageInput{im.Name, data})
 		}
-		x, e := a.store.AppendEventAcknowledging(p, v.ID, v.Body, v.AgentNote, imgs, v.EventID, v.Done, AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost})
+		limits := mcpDirectLimits(a.cfg.Attachments)
+		var files []FileInput
+		if len(v.Files) > limits.MaxFiles {
+			return nil, Post{}, ErrInvalid
+		}
+		var total int64
+		for _, im := range imgs {
+			total += int64(len(im.Data))
+		}
+		for _, f := range v.Files {
+			file, cleanup, e := spoolMCPFile(f.Name, f.Base64, min(limits.MaxFileBytes, limits.MaxTotalBytes-total))
+			if e != nil {
+				return nil, Post{}, safeError(e)
+			}
+			defer cleanup()
+			total += file.Size
+			files = append(files, file)
+		}
+		x, e := a.store.appendEventFiles(p, v.ID, v.Body, v.AgentNote, imgs, files, v.EventID, v.Done, limits, AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost})
+		for i := range x.Attachments {
+			x.Attachments[i].URL = a.cfg.BaseURL + x.Attachments[i].URL
+		}
 		for i := range x.Images {
 			x.Images[i].URL = a.cfg.BaseURL + x.Images[i].URL
 		}
@@ -265,6 +302,15 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		im.URL = a.cfg.BaseURL + im.URL
 		return nil, imageResult{im, base64.StdEncoding.EncodeToString(b)}, safeError(e)
 	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_attachment", Description: "Read visible attachment bytes by ID in bounded base64 ranges (offset_bytes, limit_bytes; default 3 MiB range; larger explicit ranges up to configured direct file cap). Includes exact size/name, next_offset_bytes and eof. No inline executable content; each range rechecks scope."}, func(_ context.Context, _ *mcp.CallToolRequest, v attachmentReadArgs) (*mcp.CallToolResult, attachmentResult, error) {
+		ref, b, e := a.store.attachmentRangeLimit(p, v, int(mcpDirectLimits(a.cfg.Attachments).MaxFileBytes))
+		if e != nil {
+			return nil, attachmentResult{}, safeError(e)
+		}
+		ref.URL = a.cfg.BaseURL + ref.URL
+		next := v.Offset + int64(len(b))
+		return nil, attachmentResult{ref, v.Offset, next, next == ref.Size, base64.StdEncoding.EncodeToString(b)}, nil
+	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_post_done", Description: "Mark or reopen a visible comment by card ID and post ID. Changes shared resolution state, never comment content."}, func(_ context.Context, _ *mcp.CallToolRequest, v postDoneArgs) (*mcp.CallToolResult, resolutionReceipt, error) {
 		if v.PostID <= 0 {
 			return nil, resolutionReceipt{}, ErrInvalid
@@ -295,7 +341,7 @@ func (a *App) mcpHandler() http.Handler {
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		auth := r.Context().Value(principalKey{}).(mcpAuth)
 		return a.mcpServer(auth.Principal, auth.Write)
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 17 << 20})
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: mcpRequestLimit(a.cfg.Attachments)})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if o := r.Header.Get("Origin"); o != "" && o != a.cfg.BaseURL {
 			http.Error(w, "origin not allowed", 403)
@@ -313,6 +359,14 @@ func (a *App) mcpHandler() http.Handler {
 			http.Error(w, "invalid token", 401)
 			return
 		}
+		if r.ContentLength > mcpRequestLimit(a.cfg.Attachments) {
+			http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		deadline := time.Now().Add(a.cfg.Attachments.Timeout)
+		controller := http.NewResponseController(w)
+		_ = controller.SetReadDeadline(deadline)
+		_ = controller.SetWriteDeadline(deadline)
 		handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, mcpAuth{p, write})))
 	})
 }
