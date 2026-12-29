@@ -52,6 +52,10 @@ type imageResult struct {
 	Base64 string   `json:"base64"`
 }
 
+type ruleTextArgs struct {
+	RuleText string `json:"rule_text"`
+}
+
 func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "Wall", Version: a.cfg.Version}, nil)
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_identity", Description: "Return current agent identity, exact allowed scope tags and base URL."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, identityResult, error) {
@@ -103,15 +107,15 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		x, e := a.store.ListRelations(p, v.ID)
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_validate_relation_rule", Description: "Validate and format proposed linked-card rule text without writing. Use if bullets Source: and Target: with exact label/Status()/Label() Boolean queries; then bullets Target.SetStatus(...), Target.AddLabel(...), Target.RemoveLabel(...). Only owners currently configure rules. No external actions."}, func(_ context.Context, _ *mcp.CallToolRequest, v struct {
-		RuleText string `json:"rule_text"`
-	}) (*mcp.CallToolResult, struct {
-		RuleText string `json:"rule_text"`
-	}, error) { c, t, a, e := parseRuleDSL(v.RuleText); out := struct {
-		RuleText string `json:"rule_text"`
-	}{}; if e != nil {
-		return nil, out, e
-	}; out.RuleText = formatRuleDSL(c, t, a); return nil, out, nil })
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_validate_relation_rule", Description: "Validate and format proposed linked-card rule text without writing. Use if bullets Source: and Target: with exact label/Status()/Label() Boolean queries; then bullets Target.SetStatus(...), Target.AddLabel(...), Target.RemoveLabel(...). Only owners currently configure rules. No external actions."}, func(_ context.Context, _ *mcp.CallToolRequest, v ruleTextArgs) (*mcp.CallToolResult, ruleTextArgs, error) {
+		c, t, a, e := parseRuleDSL(v.RuleText)
+		var out ruleTextArgs
+		if e != nil {
+			return nil, out, e
+		}
+		out.RuleText = formatRuleDSL(c, t, a)
+		return nil, out, nil
+	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Description: "Get scoped discussion, visible posts and attachment metadata (browser attachments are authenticated HTTP downloads, not MCP bytes); paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
 		x, e := a.store.Get(p, v.ID, v.After, v.Limit)
 		x.Card.URL = a.cfg.BaseURL + x.Card.URL
