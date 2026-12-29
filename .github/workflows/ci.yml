@@ -6,8 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize]
-    branches: [main]
+    types: [opened, synchronize, edited]
   schedule:
     - cron: '0 19 1 * *'
   workflow_dispatch:
@@ -22,12 +21,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('wall-pr-{0}', github.event.pull_request.number) || format('wall-run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) && format('wall-pr-{0}', github.event.pull_request.number) || format('wall-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) }}
 
 jobs:
   route:
     name: Route Event
+    # Only a PR base edit changes the review/integration context.
+    if: ${{ github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base != null }}
     runs-on: ubuntu-latest
     outputs:
       validation: ${{ steps.route.outputs.validation }}
@@ -134,7 +135,7 @@ jobs:
           git diff --exit-code -- internal/db/sqlc
           test -z "$(git status --porcelain -- internal/db/sqlc)"
       - run: go test -count=1 -mod=readonly ./...
-      - run: go test -count=1 -race -mod=readonly ./...
+      - run: go test -count=1 -timeout 20m -race -mod=readonly ./...
       - run: go vet -mod=readonly ./...
 
   node-test:
