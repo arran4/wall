@@ -481,8 +481,11 @@ func (s *Store) ConfirmResource(p Principal, resourceID, observationID string, e
 				outcome = "target_condition_not_met"
 				break
 			}
-			next, changed, e := s.applyWorkflowAction(tx, card, m.Action)
-			if errors.Is(e, ErrOpenActions) {
+			next, changed, e := s.applyWorkflowAction(tx, card, m.Action, workflowStatusAuthority{Actor: p, Source: "resource", OwnerAuthorized: true})
+			if errors.Is(e, ErrWorkflowTransition) || errors.Is(e, ErrScope) {
+				outcome = "status_transition_denied"
+				break
+			} else if errors.Is(e, ErrOpenActions) {
 				outcome = "open_actions"
 				break
 			}

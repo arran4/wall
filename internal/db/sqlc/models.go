@@ -47,6 +47,7 @@ type Card struct {
 	Updated    int64
 	DeferUntil int64
 	Revision   int64
+	NextActor  string
 }
 
 type CardAssignment struct {
@@ -104,6 +105,18 @@ type CardRelation struct {
 	ActionJson          string
 	Enabled             int64
 	Creator             sql.NullString
+}
+
+type CardStatusHistory struct {
+	ID         int64
+	CardID     string
+	FromStatus string
+	ToStatus   string
+	Revision   int64
+	Actor      string
+	Source     string
+	Reason     string
+	Created    int64
 }
 
 type ChangeCursorKey struct {
@@ -208,15 +221,16 @@ type Owner struct {
 }
 
 type Post struct {
-	ID          int64
-	CardID      string
-	Actor       string
-	Author      string
-	Body        string
-	Private     int64
-	Created     int64
-	Kind        string
-	SummaryRefs string
+	ID            int64
+	CardID        string
+	Actor         string
+	Author        string
+	Body          string
+	Private       int64
+	Created       int64
+	Kind          string
+	SummaryRefs   string
+	IntendedActor sql.NullString
 }
 
 type PostDone struct {

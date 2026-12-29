@@ -138,7 +138,8 @@ func (s *Store) AppendAttachmentsWithMetadata(p Principal, id, body string, file
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, e := s.get(p, id); e != nil {
+	card, e := s.get(p, id)
+	if e != nil {
 		return out, e
 	}
 	if e := s.requireWrite(p); e != nil {
@@ -149,8 +150,16 @@ func (s *Store) AppendAttachmentsWithMetadata(p Principal, id, body string, file
 		return out, e
 	}
 	defer tx.Rollback()
+	route, e := defaultOwnerReplyDestination(tx, p, card, meta)
+	if e != nil {
+		return out, e
+	}
+	intent := ""
+	if meta.Kind == CommentAction && route != NextNone {
+		intent = route
+	}
 	now := s.stamp()
-	res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs) VALUES(?,?,?,?,0,?,?,?)", id, p.ID, p.Name, body, now, meta.Kind, refs)
+	res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs,intended_actor) VALUES(?,?,?,?,0,?,?,?,NULLIF(?,''))", id, p.ID, p.Name, body, now, meta.Kind, refs, intent)
 	if e != nil {
 		return out, e
 	}
@@ -158,7 +167,7 @@ func (s *Store) AppendAttachmentsWithMetadata(p Principal, id, body string, file
 	if e != nil {
 		return out, e
 	}
-	out = Post{ID: pid, Actor: p.ID, Author: p.Name, Body: body, Created: now, Done: done, Kind: meta.Kind, SourceRefs: meta.SourceRefs, Images: []ImageRef{}}
+	out = Post{ID: pid, Actor: p.ID, Author: p.Name, Body: body, Created: now, Done: done, Kind: meta.Kind, SourceRefs: meta.SourceRefs, IntendedActor: intent, Images: []ImageRef{}}
 	buf := make([]byte, attachmentChunkBytes)
 	for _, fh := range files {
 		a, e := insertAttachment(tx, pid, fh, buf)
@@ -191,8 +200,8 @@ func (s *Store) AppendAttachmentsWithMetadata(p Principal, id, body string, file
 	if done {
 		out.ResolvedDisplayAuthor = out.DisplayAuthor
 	}
-	if meta.Kind == CommentAction {
-		if e = s.applyCommentAggregate(tx, p, id); e != nil {
+	if meta.Kind == CommentAction || route != "" {
+		if e = s.applyCommentAggregateWithNextActor(tx, p, id, route); e != nil {
 			return out, e
 		}
 	}

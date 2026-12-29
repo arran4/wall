@@ -100,7 +100,7 @@ func (w WallBackend) Apply(ctx context.Context, op Operation) (Snapshot, error) 
 }
 func (w WallBackend) Create(ctx context.Context, namespace, externalID, title, status, initialPost string, tags []string) (Snapshot, error) {
 	var c wallCard
-	err := w.call(ctx, "wall_upsert_card", map[string]any{"namespace": namespace, "external_id": externalID, "title": title, "status": status, "tags": tags, "initial_post": initialPost}, &c)
+	err := w.call(ctx, "wall_upsert_card", map[string]any{"namespace": namespace, "external_id": externalID, "title": title, "status": status, "tags": tags, "initial_post": initialPost, "next_actor": "owner"}, &c)
 	return cardSnapshot(c), err
 }
 func postRevision(p wallPost) string {

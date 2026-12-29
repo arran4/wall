@@ -31,17 +31,21 @@ type CardBatchItem struct {
 }
 
 type BatchCreate struct {
-	Title       string   `json:"title"`
-	InitialPost string   `json:"initial_post"`
-	InitialKind string   `json:"initial_kind,omitempty"`
-	Status      string   `json:"status,omitempty"`
-	Link        string   `json:"link,omitempty"`
-	Tags        []string `json:"tags"`
-	Labels      []string `json:"labels,omitempty"`
-	DeferUntil  int64    `json:"defer_until_ms,omitempty"`
+	StatusReason string   `json:"status_reason,omitempty"`
+	NextActor    string   `json:"next_actor"`
+	Title        string   `json:"title"`
+	InitialPost  string   `json:"initial_post"`
+	InitialKind  string   `json:"initial_kind,omitempty"`
+	Status       string   `json:"status,omitempty"`
+	Link         string   `json:"link,omitempty"`
+	Tags         []string `json:"tags"`
+	Labels       []string `json:"labels,omitempty"`
+	DeferUntil   int64    `json:"defer_until_ms,omitempty"`
 }
 
 type BatchUpdate struct {
+	StatusReason     string    `json:"status_reason,omitempty"`
+	NextActor        *string   `json:"next_actor,omitempty"`
 	ExpectedRevision int64     `json:"expected_revision"`
 	Title            *string   `json:"title,omitempty"`
 	Status           *string   `json:"status,omitempty"`
@@ -52,6 +56,8 @@ type BatchUpdate struct {
 }
 
 type BatchPost struct {
+	NextActor             string   `json:"next_actor,omitempty"`
+	ExpectedRevision      *int64   `json:"expected_revision,omitempty"`
 	Body                  string   `json:"body"`
 	AgentNote             bool     `json:"agent_note"`
 	Kind                  string   `json:"kind,omitempty"`
@@ -118,14 +124,14 @@ func batchErrorCode(e error) string {
 	switch {
 	case errors.Is(e, ErrInvalid):
 		return "invalid"
+	case errors.Is(e, ErrOpenActions):
+		return "open_actions"
 	case errors.Is(e, ErrConflict):
 		return "conflict"
 	case errors.Is(e, ErrNotFound):
 		return "not_found"
 	case errors.Is(e, ErrScope):
 		return "denied"
-	case errors.Is(e, ErrOpenActions):
-		return "open_actions"
 	default:
 		return "internal"
 	}
@@ -189,6 +195,9 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 	changed := false
 	if item.Create != nil {
 		c := item.Create
+		if !nextActorValid(c.NextActor) {
+			return out, ErrInvalid
+		}
 		body, e := cleanInitialPost(c.InitialPost)
 		if e != nil {
 			return out, e
@@ -197,7 +206,7 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 		if e != nil {
 			return out, e
 		}
-		card, e = s.putTx(tx, p, Put{Title: c.Title, Status: c.Status, Link: c.Link, Namespace: item.Namespace, ExternalID: item.ExternalID, Tags: c.Tags, Labels: c.Labels, DeferUntil: c.DeferUntil}, body, nil, meta, nil, true)
+		card, e = s.putTx(tx, p, Put{Title: c.Title, Status: c.Status, StatusReason: c.StatusReason, NextActor: c.NextActor, Link: c.Link, Namespace: item.Namespace, ExternalID: item.ExternalID, Tags: c.Tags, Labels: c.Labels, DeferUntil: c.DeferUntil}, body, nil, meta, nil, true)
 		if e != nil {
 			return out, e
 		}
@@ -222,7 +231,7 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 	if item.Update != nil {
 		u := item.Update
 		before := card.Revision
-		card, e = s.updateTx(tx, p, Update{ID: id, ExpectedRevision: &u.ExpectedRevision, Title: u.Title, Status: u.Status, Link: u.Link, Tags: u.Tags, Labels: u.Labels, DeferUntil: u.DeferUntil})
+		card, e = s.updateTx(tx, p, Update{ID: id, ExpectedRevision: &u.ExpectedRevision, NextActor: u.NextActor, StatusReason: u.StatusReason, Title: u.Title, Status: u.Status, Link: u.Link, Tags: u.Tags, Labels: u.Labels, DeferUntil: u.DeferUntil})
 		if e != nil {
 			return out, e
 		}
@@ -234,7 +243,7 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 		// authoritative, avoiding separate nested receipt collisions;
 		// never generate a new event identity on retry.
 		eventID := "batch-post:" + hash(fmt.Sprintf("%s\x00%s\x00%d", p.ID, item.EventID, i))
-		post, e := s.appendEventMetadataFilesTx(tx, p, id, v.Body, v.AgentNote, nil, nil, eventID, nil, DefaultAttachmentLimits(), PostMetadata{Kind: v.Kind, Done: v.Done, SourceRefs: v.SourceRefs, ResolutionEvidence: v.ResolutionEvidence, Acknowledgement: AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost}}, false)
+		post, e := s.appendEventMetadataFilesTx(tx, p, id, v.Body, v.AgentNote, nil, nil, eventID, nil, DefaultAttachmentLimits(), PostMetadata{Kind: v.Kind, Done: v.Done, NextActor: v.NextActor, ExpectedRevision: v.ExpectedRevision, SourceRefs: v.SourceRefs, ResolutionEvidence: v.ResolutionEvidence, Acknowledgement: AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost}}, false)
 		if e != nil {
 			return out, e
 		}
