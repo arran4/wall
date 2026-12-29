@@ -476,18 +476,14 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	} else if query != "" {
 		add(query, args...)
 	}
-	if isLinkQuery(f.Search) {
-		query, args, e := compileLinkQuery(f.Search)
-		if e != nil {
-			return out, e
-		}
+	if query, args, e := compileCardSearch(p, f.Search, s.stamp()); e != nil {
+		return out, e
+	} else if query != "" {
 		add(query, args...)
-	} else if f.Search != "" {
-		v := strings.ToLower(f.Search)
-		add("(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR instr(lower(c.link),?)>0 OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND instr(lower("+resourceURLExpression+"),?)>0) OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0))", v, v, v, v, p.Owner, p.ID, v)
 	}
 	if f.Unread {
-		add("EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND x.actor!=? AND (? OR x.private=0 OR x.actor=?) AND x.id>COALESCE((SELECT last_post FROM reads WHERE card_id=c.id AND actor=?),0))", p.ID, p.Owner, p.ID, p.ID)
+		query, args := cardUnreadPredicate(p)
+		add(query, args...)
 	}
 	a = append(a, f.Limit+1, f.Offset)
 	rows, e := s.db.Query("SELECT "+cols+" FROM cards c WHERE "+strings.Join(where, " AND ")+" ORDER BY c.updated DESC,c.id LIMIT ? OFFSET ?", a...)
