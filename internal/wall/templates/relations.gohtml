@@ -5,21 +5,17 @@
 {{range .Relations}}<tr><td><a data-nav href="/cards/{{.SourceID}}">{{.SourceTitle}}</a><br>{{range .SourceChips}}<span class="tag">{{if .Matched}}✓{{else}}○{{end}} {{.Text}}</span>{{end}}<p class="meta">{{if .SourceMatches}}Conditions met{{else}}Waiting for conditions{{end}}</p></td>
 <td><a data-nav href="/cards/{{.TargetID}}">{{.TargetTitle}}</a><br>{{range .TargetChips}}<span class="tag">{{if .Matched}}✓{{else}}○{{end}} {{.Text}}</span>{{else}}<small>No target restriction</small>{{end}}</td>
 <td>{{if .Action.Status}}<span class="tag">Set status: {{.Action.Status}}</span>{{end}}{{range .Action.Add}}<span class="tag">Add {{.}}</span>{{end}}{{range .Action.Remove}}<span class="tag">Remove {{.}}</span>{{end}}</td>
-<td>{{if .Enabled}}Enabled{{else}}Disabled{{end}}{{if .LastOutcome}}<p class="meta">Last: {{.LastOutcome}}</p>{{end}}{{if .Enabled}}<form method="post" action="/cards/{{$.Card.ID}}/relations/{{.ID}}/disable"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Disable</button></form>{{end}}</td></tr>
+<td>{{if .Enabled}}Enabled{{else}}Disabled{{end}}{{if .LastOutcome}}<p class="meta">Last: {{.LastOutcome}}</p>{{end}}{{if .Enabled}}<details><summary>Edit rule</summary><form method="post" action="/cards/{{$.Card.ID}}/relations/{{.ID}}/replace"><input type="hidden" name="csrf" value="{{$.CSRF}}"><label>Rule<textarea name="rule_text" rows="7" maxlength="24000" required>{{.RuleText}}</textarea></label><button>Replace rule</button></form></details>{{else}}<details><summary>Rule text</summary><pre>{{.RuleText}}</pre></details>{{end}}{{if .Enabled}}<form method="post" action="/cards/{{$.Card.ID}}/relations/{{.ID}}/disable"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Disable</button></form>{{end}}</td></tr>
 {{else}}<tr><td colspan="4">No linked card actions.</td></tr>{{end}}</tbody></table>
 <details><summary>Add linked card action</summary>
 <form method="post" action="/cards/{{.Card.ID}}/relations"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Direction<select name="direction"><option value="outgoing">When this card changes → another card</option><option value="incoming">When another card changes → this card</option></select></label>
 <label>Other Wall card ID or link<input name="other" required maxlength="2048"></label>
-<fieldset><legend>When source newly meets all conditions</legend>
-<label>Status<select name="status"><option value="">Any status</option>{{template "options.gohtml"}}</select></label>
-<label>All labels present<input name="all" placeholder="ready, checks:passed"></label>
-<label>No labels present<input name="none" placeholder="hold, outcome:failed"></label>
-<label>At least one label present (optional)<input name="any" placeholder="merged, approved"></label></fieldset>
-<fieldset><legend>Only if target meets these conditions at that time (optional)</legend>
-<label>Status<select name="target_status"><option value="">Any status</option>{{template "options.gohtml"}}</select></label>
-<label>All labels present<input name="target_all"></label><label>No labels present<input name="target_none"></label><label>At least one label present<input name="target_any"></label></fieldset>
-<fieldset><legend>Apply to target</legend><label>Set status<select name="set_status"><option value="">Unchanged</option>{{template "options.gohtml"}}</select></label>
-<label>Add labels<input name="add"></label><label>Remove labels<input name="remove"></label></fieldset>
-<p class="meta">Comma-separated exact workflow labels. These never grant agent access; access tags are separate. Adding a rule does not replay earlier changes. To change a rule, disable it and add a new one.</p>
+<label>Rule<textarea name="rule_text" rows="8" maxlength="24000" required>if
+ - Source: Status(done) AND NOT outcome:failed
+ - Target: Status(blocked)
+then
+ - Target.SetStatus(inbox)
+</textarea></label>
+<p class="meta">Each if line is a Source or Target query (combined with AND); use exact workflow labels, Status(...), Label(...), AND, OR, NOT and parentheses. Only Source changes can trigger the rule; Target conditions guard the action. Then actions set status or add/remove workflow labels. Access tags and external actions are never changed. Adding a rule does not replay earlier events.</p>
 <button>Add action</button></form></details></section>

@@ -12,11 +12,9 @@
 <label>Button name<input name="{{$i}}-name" maxlength="60" value="{{$row.Name}}"></label>
 <label>Position<input type="number" name="{{$i}}-position" min="1" max="25" value="{{$row.Position}}"></label>
 <label>Queue view<select name="{{$i}}-view">{{range $.QueueViews}}<option value="{{.}}" {{if eq . $row.View}}selected{{end}}>{{.}}</option>{{end}}</select></label>
-<label>Search<input name="{{$i}}-search" maxlength="2048" value="{{$row.Search}}" placeholder="Text, URL or Link.Host(github.com)"></label>
-<label>Access tag expression<input name="{{$i}}-tags" maxlength="512" value="{{$row.Tags}}" placeholder="project:a AND NOT private"></label>
-<label>Workflow label expression<input name="{{$i}}-labels" maxlength="512" value="{{$row.Labels}}" placeholder="review OR ready"></label>
+<label>Search<input name="{{$i}}-search" maxlength="8192" value="{{$row.Search}}" placeholder="Text, URL or =expression…"></label>
 </div>
-<label class="checkbox"><input type="checkbox" name="{{$i}}-carry" value="1" {{if $row.CarrySearch}}checked{{end}}>Keep the current search and tag/label expressions (leave fixed filters empty)</label>
+<label class="checkbox"><input type="checkbox" name="{{$i}}-carry" value="1" {{if $row.CarrySearch}}checked{{end}}>Keep the current search (leave fixed search empty)</label>
 {{if not $row.New}}<label class="checkbox"><input type="checkbox" name="{{$i}}-remove" value="1">Remove this button</label>{{end}}
 </fieldset>
 {{end}}

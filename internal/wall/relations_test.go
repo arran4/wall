@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -262,6 +263,31 @@ func TestRelationOwnerFormAndMCPVisibility(t *testing.T) {
 		if !strings.Contains(w.Body.String(), needle) {
 			t.Fatalf("missing %q in owner UI", needle)
 		}
+	}
+	// Verify the compact DSL form and error feedback, preserving the legacy
+	// relation fixture for MCP scope assertions below.
+	view, e := s.ListRelations(owner, source.ID)
+	if e != nil || len(view.Relations) != 2 {
+		t.Fatal(view, e)
+	}
+	var visible RelationView
+	for _, v := range view.Relations {
+		if v.TargetID == target.ID {
+			visible = v
+		}
+	}
+	if visible.RuleText == "" || !strings.Contains(visible.RuleText, "Source:") {
+		t.Fatal(visible)
+	}
+	bad := url.Values{"csrf": {session.CSRF}, "rule_text": {"if\n - Source: Link.Host(github.com)\nthen\n - Target.SetStatus(inbox)"}}
+	req = httptest.NewRequest(http.MethodPost, route+"/"+fmt.Sprint(visible.ID)+"/replace", strings.NewReader(bad.Encode()))
+	req.Header.Set("Origin", base)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "wall_session", Value: cookie})
+	w = httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, req)
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "line 2") {
+		t.Fatal(w.Code, w.Body.String())
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

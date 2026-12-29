@@ -36,8 +36,11 @@ function selectPostText(source) {
   }
 }
 
-export function installPostBlockControls(doc, { clipboard = () => navigator.clipboard, selectText = selectPostText } = {}) {
+export function installPostBlockControls(doc, { clipboard = () => navigator.clipboard, selectText = selectPostText, schedule = setTimeout, cancel = clearTimeout } = {}) {
   doc.documentElement.classList.add("has-post-block-controls");
+  const copyTimers = new WeakMap();
+  const originalLabels = new WeakMap();
+  const copyAttempts = new WeakMap();
   // Delegation deliberately survives server-rendered fragment replacements.
   doc.addEventListener("click", async event => {
     const button = event.target.closest?.("[data-post-copy], [data-post-wrap]");
@@ -51,8 +54,26 @@ export function installPostBlockControls(doc, { clipboard = () => navigator.clip
     const status = block.querySelector("[data-post-status]");
     const source = block.querySelector("[data-post-text]");
     if (!status) return;
-    status.textContent = "";
-    status.textContent = await copyPostText(source, clipboard(), selectText);
+    const prior = copyTimers.get(button);
+    if (prior !== undefined) cancel(prior);
+    if (!originalLabels.has(button)) originalLabels.set(button, button.getAttribute("aria-label"));
+    const attempt = {};
+    copyAttempts.set(button, attempt);
+    const result = await copyPostText(source, clipboard(), selectText);
+    if (copyAttempts.get(button) !== attempt) return;
+    status.textContent = result; // Screen-reader announcement, not changing visible layout.
+    const copied = result === "Copied.";
+    button.textContent = copied ? "Copied" : result.includes("Text selected") ? "Selected" : "Copy";
+    button.setAttribute("aria-label", copied ? "Copied" : result);
+    button.title = copied ? "" : result;
+    copyTimers.set(button, schedule(() => {
+      if (copyAttempts.get(button) !== attempt) return;
+      button.textContent = "Copy";
+      button.setAttribute("aria-label", originalLabels.get(button) || "Copy text");
+      button.title = "";
+      status.textContent = "";
+      copyTimers.delete(button);
+    }, 60_000));
   });
 }
 
