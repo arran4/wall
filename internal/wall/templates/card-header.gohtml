@@ -1,4 +1,4 @@
-<p data-wall-frame="breadcrumb"><a data-nav href="/">Queue</a> › Discussion</p>
+<p data-wall-frame="breadcrumb"><a data-nav href="{{.OriginBack}}">Back to {{.OriginName}}</a> › Discussion</p>
 <section class="panel card-header" data-wall-frame="header" data-read-through="{{.ReadThrough}}" data-unread="{{.Card.Unread}}" data-read-csrf="{{.CSRF}}">
 <div class="card-heading" data-wall-frame="heading">
 <h1 data-wall-frame="title">{{.Card.Title}}</h1>
@@ -32,7 +32,7 @@
 <summary class="pill {{if .Card.Unread}}unread-pill{{end}}">{{if .Card.Unread}}New{{else}}Read{{end}}</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/read" data-async>
-<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
 <input type="hidden" name="read_state" value="{{if .Card.Unread}}read{{else}}unread{{end}}">
 <button>{{if .Card.Unread}}Mark read{{else}}Mark unread{{end}}</button><button type="reset" data-close-card-menu>Cancel</button>
 </form>

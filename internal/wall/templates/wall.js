@@ -48,6 +48,14 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  });
 
  const note=t=>status().textContent=t, route=()=>location.pathname+location.search;
+ function syncOrigin(){
+  const token=main()?.dataset.origin;
+  if(!token||!/^\/cards\/[a-f0-9]{32}$/.test(location.pathname))return;
+  const url=new URL(location.href);
+  if(url.searchParams.get("origin")!==token){url.searchParams.set("origin",token);history.replaceState({}, "",url)}
+ }
+ syncOrigin();
+
  const uploading=()=>Boolean(main()?.querySelector("[data-uploading=true]"));
  function subscription(){
   const path=location.pathname==="/"||location.pathname==="/guidance"||/^\/cards\/[a-f0-9]{32}$/.test(location.pathname)?route():"";
@@ -70,13 +78,15 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  async function navigate(url,push=true,force=false,opened=true,forceFrames=[]){
   if(uploading()){note("Wait for the attachment upload to finish.");return}
   if(!force&&dirty){note("Finish your edit before navigating.");return}
+  const dest=new URL(url,location.href);
+  if(dest.origin===location.origin&&/^\/cards\/[a-f0-9]{32}(\/fork)?$/.test(dest.pathname)&&!dest.searchParams.has("origin")&&main()?.dataset.origin){dest.searchParams.set("origin",main().dataset.origin);url=dest.href}
   const n=++generation;pending=null;
   try{
    const r=await fetch(url,{headers:{"X-Wall-Fragment":"1"},credentials:"same-origin"});
    if(new URL(r.url).pathname==="/login"){location.assign(new URL(r.url).pathname+new URL(r.url).search);return}
    if(!r.ok){if(force){location.assign(url);return}throw Error(await responseError(r))}
    const html=await r.text();if(n!==generation||(!force&&dirty))return;
-   if(!replace(html,forceFrames.length>0,forceFrames))return;if(push)history.pushState({},"",r.redirected?r.url:url);subscription();if(opened)openedCard();
+   if(!replace(html,forceFrames.length>0,forceFrames))return;if(push)history.pushState({},"",r.redirected?r.url:url);syncOrigin();subscription();if(opened)openedCard();
   }catch(e){note(e.message);subscription()}
  }
  document.addEventListener("input",e=>{const f=e.target.closest("main form");if(f&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});

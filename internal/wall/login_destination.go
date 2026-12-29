@@ -10,7 +10,7 @@ var loginCardPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}(/fork)?$`)
 
 // Only authenticated, read-only UI destinations can be resumed.
 func loginDestination(raw string) string {
-	if len(raw) > 4096 || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "\\\r\n\x00#") {
+	if len(raw) > 30000 || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "\\\r\n\x00#") {
 		return "/"
 	}
 	u, e := url.ParseRequestURI(raw)
@@ -26,7 +26,7 @@ func loginDestination(raw string) string {
 		if !loginCardPath.MatchString(u.Path) {
 			return "/"
 		}
-		keys = []string{"after", "post_id", "focus", "tab"}
+		keys = []string{"after", "post_id", "focus", "tab", "origin"}
 	}
 	params, e := url.ParseQuery(u.RawQuery)
 	if e != nil {
@@ -35,6 +35,11 @@ func loginDestination(raw string) string {
 	filtered := url.Values{}
 	for _, key := range keys {
 		for _, v := range params[key] {
+			if key == "origin" {
+				if _, e := parseQueueOrigin(v); e != nil {
+					continue
+				}
+			}
 			if strings.ContainsAny(v, "\r\n\x00") {
 				return "/"
 			}

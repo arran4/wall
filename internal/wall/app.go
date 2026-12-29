@@ -40,46 +40,47 @@ type App struct {
 	nextLogin time.Time
 }
 type pageData struct {
-	Title, View, CSRF, Error, Token, BaseURL, Version, Search string
-	Cards                                                     []Card
-	Card                                                      Card
-	Posts                                                     []Post
-	NextAfter                                                 int64
-	Parent                                                    *ForkLink
-	Children                                                  []ForkLink
-	ForkPostID                                                int64
-	ForkPrivate                                               bool
-	ForkCancelURL, ForkTitle                                  string
-	Agents                                                    []Agent
-	HasOwner                                                  bool
-	NextOffset                                                *int
-	QueueOffset                                               int
-	Relations                                                 []RelationView
-	Guidance                                                  Guidance
-	GuidanceProposals                                         []GuidanceProposal
-	ErrorStatus                                               int
-	Resources                                                 []ResourceView
-	CardLinks                                                 []CardLink
-	TagQuery, LabelQuery, FilterError                         string
-	OAuth                                                     oauthRequest
-	OAuthTags                                                 []string
-	OAuthLogin                                                string
-	QueueShortcuts                                            []queueShortcutRow
-	QueueViews                                                []string
-	QueueButtons                                              []queueButton
-	AccessTagCatalog, LabelCatalog                            []tagCatalogEntry
-	AccountName                                               string
-	NamedAccount                                              bool
-	Deferred                                                  bool
-	Now                                                       int64
-	ReadThrough                                               int64
-	QueueReadThrough                                          map[string]int64
-	ReturnTo                                                  string
-	Remember                                                  bool
-	AttachmentLimits                                          AttachmentLimits
-	CardTab                                                   string
-	LinksCount                                                int
-	AssignmentChoices                                         []assignmentChoice
+	Title, View, CSRF, Error, Token, BaseURL, Version, Search   string
+	Cards                                                       []Card
+	Card                                                        Card
+	Posts                                                       []Post
+	NextAfter                                                   int64
+	Parent                                                      *ForkLink
+	Children                                                    []ForkLink
+	ForkPostID                                                  int64
+	ForkPrivate                                                 bool
+	ForkCancelURL, ForkTitle                                    string
+	Agents                                                      []Agent
+	HasOwner                                                    bool
+	NextOffset                                                  *int
+	QueueOffset                                                 int
+	Relations                                                   []RelationView
+	Guidance                                                    Guidance
+	GuidanceProposals                                           []GuidanceProposal
+	ErrorStatus                                                 int
+	Resources                                                   []ResourceView
+	CardLinks                                                   []CardLink
+	TagQuery, LabelQuery, FilterError                           string
+	OAuth                                                       oauthRequest
+	OAuthTags                                                   []string
+	OAuthLogin                                                  string
+	QueueShortcuts                                              []queueShortcutRow
+	QueueViews                                                  []string
+	QueueButtons                                                []queueButton
+	AccessTagCatalog, LabelCatalog                              []tagCatalogEntry
+	AccountName                                                 string
+	NamedAccount                                                bool
+	Deferred                                                    bool
+	Now                                                         int64
+	ReadThrough                                                 int64
+	QueueReadThrough                                            map[string]int64
+	ReturnTo                                                    string
+	Remember                                                    bool
+	AttachmentLimits                                            AttachmentLimits
+	CardTab                                                     string
+	OriginToken, OriginName, OriginBack, OriginPrev, OriginNext string
+	LinksCount                                                  int
+	AssignmentChoices                                           []assignmentChoice
 }
 
 const wallRepositoryURL = "https://github.com/arran4/wall"
@@ -386,6 +387,11 @@ func (a *App) actionBounded(next func(http.ResponseWriter, *http.Request, Sessio
 			a.browserError(w, r, http.StatusForbidden, "Form security token is invalid. Reload before trying again.")
 			return
 		}
+		if token := r.PostForm.Get("origin"); token != "" {
+			if _, e := parseQueueOrigin(token); e == nil {
+				w = originRedirectWriter{w, token}
+			}
+		}
 		next(w, r, s)
 	}
 }
@@ -605,7 +611,19 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	o, prev, next, e := a.cardOrigin(r, x.Card)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	prevURL, nextURL := "", ""
+	if prev.ID != "" {
+		prevURL = originCardURL(prev, o)
+	}
+	if next.ID != "" {
+		nextURL = originCardURL(next, o)
+	}
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
