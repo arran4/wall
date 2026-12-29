@@ -36,22 +36,37 @@ test("wrap preserves text and updates native pressed state", () => {
   assert.deepEqual(calls, [["wrap-lines", true], ["wrap-lines", false]]);
 });
 
-test("delegated copy handles new server-rendered fragments", async () => {
-  let listener;
+test("delegated copy uses stable button feedback and restores after one minute", async () => {
+  let listener, callback, delay;
   const copied = [];
   const doc = {
     documentElement: { classList: { add: key => assert.equal(key, "has-post-block-controls") } },
     addEventListener: (name, fn) => { assert.equal(name, "click"); listener = fn; },
   };
-  installPostBlockControls(doc, { clipboard: () => ({ writeText: async text => copied.push(text) }), selectText: () => false });
+  installPostBlockControls(doc, {
+    clipboard: () => ({writeText: async text => copied.push(text)}),
+    selectText: () => false,
+    schedule: (fn, ms) => {callback=fn;delay=ms;return 1},
+    cancel: () => {},
+  });
   for (const text of ["first\n", "\tsecond  \n"]) {
-    const status = { textContent: "" };
-    const block = { querySelector: selector => selector === "[data-post-status]" ? status : { textContent: text } };
-    const button = { closest: () => block, hasAttribute: () => false };
-    await listener({ target: { closest: () => button } });
-    assert.equal(status.textContent, "Copied.");
+    const status = {textContent:""};
+    const block = {querySelector: selector => selector === "[data-post-status]" ? status : {textContent:text}};
+    let name = "Copy code block";
+    const button = {textContent:"Copy",closest:()=>block,hasAttribute:()=>false,getAttribute:()=>name,setAttribute:(_,value)=>{name=value}};
+    await listener({target:{closest:()=>button}});
+    assert.equal(button.textContent,"Copied");
+    assert.equal(name,"Copied");
+    assert.equal(status.textContent,"Copied.");
+    assert.equal(delay,60_000);
+    callback();
+    assert.equal(button.textContent,"Copy");
+    assert.equal(name,"Copy code block");
+    assert.equal(status.textContent,"");
   }
-  assert.deepEqual(copied, ["first\n", "\tsecond  \n"]);
+  assert.deepEqual(copied,["first\n","\tsecond  \n"]);
 });
 
 import "./attachment_editor.test.mjs";
+
+import "./discussion_fragments.test.mjs";

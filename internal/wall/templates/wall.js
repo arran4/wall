@@ -1,15 +1,17 @@
+import { patchDiscussion, rememberDiscussion } from "./discussion-fragments.mjs";
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
  if(!status()||location.pathname==="/oauth/consent")return;
  installAttachmentEditor(document);
+ rememberDiscussion(main());
  let dirty=false,generation=1,pending=null,socket=null,subscribed=null;
  const dirtyForms=new Set();
  let opening=false,readOpening=Promise.resolve();
  function maybeReadOpenedCard(){
   if(!opening||document.visibilityState!=="visible")return;
   opening=false;
-  const card=main()?.dataset.card,header=main()?.querySelector(".card-header");
+  const card=main()?.dataset.card,header=main()?.querySelector("[data-wall-frame=thread]")&&main()?.querySelector(".card-header");
   if(!card||!header||header.dataset.unread!=="true")return;
   const form=new URLSearchParams({csrf:header.dataset.readCsrf,read_state:"opened",through:header.dataset.readThrough});
   readOpening=fetch("/cards/"+card+"/read",{method:"POST",body:form,credentials:"same-origin"}).then(r=>{if(!r.ok)note("Could not mark opened card as read.")}).catch(()=>note("Could not mark opened card as read."));
@@ -26,19 +28,19 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   subscribed={path,generation};
   if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"subscribe",...subscribed}));
  }
- function replace(html){
+ function replace(html,live=false,forceFrames=[]){
   const doc=new DOMParser().parseFromString(html,"text/html"),next=doc.querySelector("main[data-wall]");
   if(!next)return false;
-  main().replaceWith(next);document.title=next.dataset.title+" · Wall";dirty=false;dirtyForms.clear();pending=null;note("");return true;
+  if(!live||!patchDiscussion(main(),next,forceFrames)){main().replaceWith(next);rememberDiscussion(next)}document.title=next.dataset.title+" · Wall";dirty=false;dirtyForms.clear();pending=null;note("");return true;
  }
  function offer(event){
   pending=event;note("New activity. ");
   const button=document.createElement("button");button.type="button";button.textContent="Apply update";
-  button.addEventListener("click",()=>{if(uploading()){note("Wait for the attachment upload to finish.");return}if(dirty&&!confirm("Discard unsaved edit?"))return;if(pending&&pending.generation===generation&&pending.path===route())replace(pending.html)});
+  button.addEventListener("click",()=>{if(uploading()){note("Wait for the attachment upload to finish.");return}if(dirty&&!confirm("Discard unsaved edit?"))return;if(pending&&pending.generation===generation&&pending.path===route())replace(pending.html,!dirty)});
   status().append(button);
  }
  async function responseError(r){const doc=new DOMParser().parseFromString(await r.text(),"text/html");return doc.querySelector("[data-wall-error]")?.textContent.trim()||"Request failed ("+r.status+")"}
- async function navigate(url,push=true,force=false,opened=true){
+ async function navigate(url,push=true,force=false,opened=true,forceFrames=[]){
   if(uploading()){note("Wait for the attachment upload to finish.");return}
   if(!force&&dirty){note("Finish your edit before navigating.");return}
   const n=++generation;pending=null;
@@ -47,7 +49,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(new URL(r.url).pathname==="/login"){location.assign(new URL(r.url).pathname+new URL(r.url).search);return}
    if(!r.ok){if(force){location.assign(url);return}throw Error(await responseError(r))}
    const html=await r.text();if(n!==generation||(!force&&dirty))return;
-   if(!replace(html))return;if(push)history.pushState({},"",r.redirected?r.url:url);subscription();if(opened)openedCard();
+   if(!replace(html,forceFrames.length>0,forceFrames))return;if(push)history.pushState({},"",r.redirected?r.url:url);subscription();if(opened)openedCard();
   }catch(e){note(e.message);subscription()}
  }
  document.addEventListener("input",e=>{const f=e.target.closest("main form");if(f&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});
@@ -102,12 +104,12 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(f.dataset.uploading==="true")return;
    try{
     const url=await submitAttachmentEditor(f);
-    dirty=false;dirtyForms.clear();navigate(url,url!==location.href,true,false);
+    dirty=false;dirtyForms.clear();navigate(url,url!==location.href,true,false,["reply"]);
    }catch(e){note(e.message)}
    return;
   }
   e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
-  try{const r=await fetch(f.action,{method:"POST",body:new FormData(f,e.submitter),credentials:"same-origin"});if(!r.ok)throw Error(await responseError(r));dirty=false;dirtyForms.clear();navigate(r.url,r.url!==location.href,true,false)}catch(e){note(e.message)}
+  try{const r=await fetch(f.action,{method:"POST",body:new FormData(f,e.submitter),credentials:"same-origin"});if(!r.ok)throw Error(await responseError(r));dirty=false;dirtyForms.clear();const frame=f.closest("[data-wall-frame],#reply");navigate(r.url,r.url!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[])}catch(e){note(e.message)}
  });
  function closeCardMenu(menu){
   for(const f of menu.querySelectorAll("form")){f.reset();dirtyForms.delete(f)}
@@ -136,7 +138,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(event.type==="heartbeat"||!subscribed||event.generation!==generation||event.path!==route()||event.path!==subscribed.path)return;
    if(event.type==="fragment_error"){note("Cannot refresh this view live. Reload when ready.");return}
    if(event.type!=="fragment"||typeof event.html!=="string")return;
-   if(dirty||forkOpen())offer(event);else replace(event.html);
+   if(dirty||forkOpen())offer(event);else replace(event.html,true);
   };
   ws.onclose=()=>{clearInterval(beat);clearTimeout(reconnect);reconnect=setTimeout(connect,5000)};
  }
