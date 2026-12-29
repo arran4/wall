@@ -77,7 +77,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Description: "List scoped cards; filter by status, unified search, link_query (Link.Host, Link.Scheme, Link.Path, Link.Type with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Description: "List scoped cards; filter by status, unified search (including New() and a final OrderBy(field, asc|desc) in =formulas), link_query (Link.Host, Link.Scheme, Link.Path, Link.Type with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
 		x, e := a.store.List(p, v)
 		for i := range x.Cards {
 			x.Cards[i].URL = a.cfg.BaseURL + x.Cards[i].URL

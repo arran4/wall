@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|deferred|link\\.[a-z]+)\\s*\\(")
+var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|deferred|link\\.[a-z]+)\\s*\\(")
 
 func isCardQuery(input string) bool {
 	return strings.HasPrefix(strings.TrimSpace(input), "=") || cardQueryPrefix.MatchString(input) || isLinkQuery(input)
@@ -38,6 +38,7 @@ func functionalQuery(p *tagQueryParser, depth int) (string, error) {
 		return p.negate(child), nil
 	}
 	for !p.take(")") {
+		p.take(",")
 		next, err := functionalQuery(p, depth+1)
 		if err != nil {
 			return "", err
@@ -54,7 +55,96 @@ func canonicalCombine(op, left, right string) string {
 	return op + "(" + left + " " + right + ")"
 }
 
-func parseCardExpression(input string, atom func(*tagQueryParser, queryToken) (string, error), canonical bool) (string, []any, error) {
+// cardSort contains only values from the enumerated field and direction set.
+// SQL identifiers are selected here, never copied from caller input.
+type cardSort struct {
+	field, direction string
+}
+
+func (s cardSort) sql() string {
+	column := map[string]string{"updated": "c.updated", "created": "c.created", "title": "c.title COLLATE NOCASE", "status": "c.status", "deferred": "c.defer_until"}[s.field]
+	if column == "" {
+		return "c.updated DESC,c.id"
+	}
+	return column + " " + strings.ToUpper(s.direction) + ",c.id"
+}
+func (s cardSort) formula() string {
+	if s.field == "" {
+		return ""
+	}
+	return "OrderBy(" + s.field + "," + s.direction + ")"
+}
+
+// Functional group arguments may use commas or the catalogue's original
+// spaces. Split commas after a closing group/atom, not within a text or URL.
+func functionalTokens(tokens []queryToken) []queryToken {
+	out := make([]queryToken, 0, len(tokens))
+	for _, token := range tokens {
+		if len(out) > 0 && out[len(out)-1].text == ")" && !out[len(out)-1].quoted && !token.quoted && strings.HasPrefix(token.text, ",") {
+			out = append(out, queryToken{text: ","})
+			token.text = strings.TrimPrefix(token.text, ",")
+			if token.text == "" {
+				continue
+			}
+		}
+		out = append(out, token)
+	}
+	return out
+}
+
+// A sort directive is allowed exactly once, as the final top-level clause
+// of a formula. It cannot occur inside AND, OR, NOT or another predicate.
+func extractCardSort(tokens []queryToken, functional bool) ([]queryToken, cardSort, error) {
+	var order cardSort
+	depth := 0
+	for i, t := range tokens {
+		if t.quoted {
+			continue
+		}
+		switch t.text {
+		case "(":
+			depth++
+		case ")":
+			depth--
+		}
+		if !strings.EqualFold(t.text, "orderby") || depth != 0 {
+			continue
+		}
+		if !functional || i+3 >= len(tokens) || tokens[i+1].quoted || tokens[i+1].text != "(" || tokens[len(tokens)-1].quoted || tokens[len(tokens)-1].text != ")" {
+			return nil, order, ErrInvalid
+		}
+		args := []string{}
+		for _, arg := range tokens[i+2 : len(tokens)-1] {
+			if arg.quoted || strings.ContainsAny(arg.text, "()") {
+				return nil, order, ErrInvalid
+			}
+			args = append(args, arg.text)
+		}
+		raw := strings.Join(args, " ")
+		var split []string
+		if strings.Contains(raw, ",") {
+			split = strings.Split(raw, ",")
+		} else {
+			split = strings.Fields(raw)
+		}
+		if len(split) != 2 {
+			return nil, order, ErrInvalid
+		}
+		order.field, order.direction = strings.ToLower(strings.TrimSpace(split[0])), strings.ToLower(strings.TrimSpace(split[1]))
+		switch order.field {
+		case "updated", "created", "title", "status", "deferred":
+		default:
+			return nil, cardSort{}, ErrInvalid
+		}
+		if order.direction != "asc" && order.direction != "desc" {
+			return nil, cardSort{}, ErrInvalid
+		}
+		return tokens[:i], order, nil
+	}
+	return tokens, order, nil
+}
+
+func parseCardExpression(input string, atom func(*tagQueryParser, queryToken) (string, error), canonical bool) (string, []any, cardSort, error) {
 	input = strings.TrimSpace(input)
 	functional := strings.HasPrefix(input, "=")
 	if functional {
@@ -62,7 +152,17 @@ func parseCardExpression(input string, atom func(*tagQueryParser, queryToken) (s
 	}
 	tokens, err := tokenizeQuery(input, maxCardSearch, 384)
 	if err != nil || len(tokens) == 0 {
-		return "", nil, ErrInvalid
+		return "", nil, cardSort{}, ErrInvalid
+	}
+	tokens, order, err := extractCardSort(tokens, functional)
+	if err != nil {
+		return "", nil, cardSort{}, err
+	}
+	if len(tokens) == 0 {
+		return "", nil, order, nil
+	}
+	if functional {
+		tokens = functionalTokens(tokens)
 	}
 	p := newSQLQueryParser(tokens, atom)
 	if canonical {
@@ -82,9 +182,9 @@ func parseCardExpression(input string, atom func(*tagQueryParser, queryToken) (s
 		result, err = p.or(0)
 	}
 	if err != nil || p.i != len(tokens) {
-		return "", nil, ErrInvalid
+		return "", nil, cardSort{}, ErrInvalid
 	}
-	return result, p.args, nil
+	return result, p.args, order, nil
 }
 
 func cardUnreadPredicate(p Principal) (string, []any) {
@@ -114,7 +214,7 @@ func cardAtomValue(p *tagQueryParser, token queryToken) (string, string, error) 
 	}
 	value := strings.Join(parts, " ")
 	switch kind {
-	case "read", "unread", "deferred":
+	case "read", "unread", "new", "deferred":
 		if len(parts) != 0 {
 			return "", "", ErrInvalid
 		}
@@ -140,18 +240,23 @@ func cardAtomValue(p *tagQueryParser, token queryToken) (string, string, error) 
 }
 
 func compileCardSearch(p Principal, input string, now int64) (string, []any, error) {
+	q, args, _, e := compileCardSearchOrder(p, input, now)
+	return q, args, e
+}
+
+func compileCardSearchOrder(p Principal, input string, now int64) (string, []any, cardSort, error) {
 	if input == "" {
-		return "", nil, nil
+		return "", nil, cardSort{}, nil
 	}
 	if len(input) > maxCardSearch {
-		return "", nil, ErrInvalid
+		return "", nil, cardSort{}, ErrInvalid
 	}
 	if !isCardQuery(input) {
 		if len(input) > 2048 {
-			return "", nil, ErrInvalid
+			return "", nil, cardSort{}, ErrInvalid
 		}
 		q, args := cardTextPredicate(p, input)
-		return q, args, nil
+		return q, args, cardSort{}, nil
 	}
 	return parseCardExpression(input, func(parser *tagQueryParser, token queryToken) (string, error) {
 		if !token.quoted && strings.HasPrefix(strings.ToLower(token.text), "link.") {
@@ -175,7 +280,7 @@ func compileCardSearch(p Principal, input string, now int64) (string, []any, err
 			q, args := cardTextPredicate(p, value)
 			parser.args = append(parser.args, args...)
 			return q, nil
-		case "read", "unread":
+		case "read", "unread", "new":
 			q, args := cardUnreadPredicate(p)
 			parser.args = append(parser.args, args...)
 			if kind == "read" {
@@ -191,27 +296,27 @@ func compileCardSearch(p Principal, input string, now int64) (string, []any, err
 	}, false)
 }
 
-func canonicalCardSearch(input string) (string, error) {
+func canonicalCardSearch(input string) (string, cardSort, error) {
 	if input == "" {
-		return "", nil
+		return "", cardSort{}, nil
 	}
 	if !isCardQuery(input) {
-		return "Text(" + strconv.Quote(input) + ")", nil
+		return "Text(" + strconv.Quote(input) + ")", cardSort{}, nil
 	}
 	if _, _, err := compileCardSearch(owner, input, 0); err != nil {
-		return "", err
+		return "", cardSort{}, err
 	}
-	out, _, err := parseCardExpression(input, func(p *tagQueryParser, t queryToken) (string, error) {
+	out, _, order, err := parseCardExpression(input, func(p *tagQueryParser, t queryToken) (string, error) {
 		kind, value, err := cardAtomValue(p, t)
 		if err != nil {
 			return "", err
 		}
-		if kind == "read" || kind == "unread" || kind == "deferred" {
+		if kind == "read" || kind == "unread" || kind == "new" || kind == "deferred" {
 			return kind + "()", nil
 		}
 		return kind + "(" + strconv.Quote(value) + ")", nil
 	}, true)
-	return out, err
+	return out, order, err
 }
 
 func canonicalLegacyExpression(input, kind string) (string, error) {
@@ -256,7 +361,7 @@ func combineLegacySearch(search, tags, labels string) (string, error) {
 	if tags == "" && labels == "" {
 		return search, nil
 	}
-	q, e := canonicalCardSearch(search)
+	q, order, e := canonicalCardSearch(search)
 	if e != nil {
 		return "", e
 	}
@@ -268,30 +373,41 @@ func combineLegacySearch(search, tags, labels string) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	return combineSearchParts(q, t, l), nil
+	return withCardSort(combineSearchParts(q, t, l), order), nil
 }
 
 func addCardSearchTerm(search, field, value string, exclude bool) (string, error) {
-	switch strings.ToLower(field) {
+	field = strings.ToLower(field)
+	switch field {
 	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type":
-	case "read", "unread", "deferred":
+	case "read", "unread", "new", "deferred":
 		value = ""
 	default:
 		return "", ErrInvalid
 	}
 	term := field + "(" + strconv.Quote(value) + ")"
-	if value == "" && (field == "read" || field == "unread" || field == "deferred") {
+	if value == "" && (field == "read" || field == "unread" || field == "new" || field == "deferred") {
 		term = field + "()"
 	}
 	if _, _, err := compileCardSearch(owner, "="+term, 0); err != nil {
 		return "", err
 	}
-	q, err := canonicalCardSearch(search)
+	q, order, err := canonicalCardSearch(search)
 	if err != nil {
 		return "", err
 	}
 	if exclude {
 		term = "NOT(" + term + ")"
 	}
-	return combineSearchParts(q, term), nil
+	return withCardSort(combineSearchParts(q, term), order), nil
+}
+
+func withCardSort(formula string, order cardSort) string {
+	if order.field == "" {
+		return formula
+	}
+	if formula == "" {
+		return "=" + order.formula()
+	}
+	return formula + " " + order.formula()
 }

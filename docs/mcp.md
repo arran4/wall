@@ -157,3 +157,10 @@ A card can hold up to 50 ordinary references in addition to its primary `link` a
 An ordinary reference is not a monitored external resource. It does not poll, verify, fetch or trigger any external or linked-card action. It follows the card's existing access scope; adding a reference never grants access to another card or changes the visibility of the destination. Successful edits appear as ordinary card updates in the change feed.
 
 Search includes reference labels and exact URLs in ordinary text queries and the existing `Link.Host`, `Link.Scheme` and `Link.Path` predicates. `Link.Type(dependency)` matches cards with that reference relationship. `Link.Type(primary)` matches the original primary URL, and `Link.Type(resource)` matches cards with a monitored resource. Predicates apply independently across links, so `Link.Type(dependency) AND Link.Host(github.com)` may match two different links on the same card.
+
+
+### Sorting the unified search
+
+A formula can end with a single `OrderBy(field, direction)` clause, outside Boolean predicates. For example, `=AND(Label(review), NOT(New())) OrderBy(Updated, desc)`. Functional groups accept either commas or the original space-separated predicates; `New()` is an alias for `Unread()`. The sort can also stand alone as `=OrderBy(Title, asc)`. Available fields: Updated, Created, Title (case-insensitive), Status and Deferred (timestamp, zero for no deferral). Use asc or desc. The unique card ID breaks ties consistently. Omitting the clause preserves the existing updated-newest-first order.
+
+The clause travels with the search string, so a bookmarked URL, a saved queue filter and the MCP `search` argument use the same sorting semantics. Adding another predicate preserves the sort. Sorting never changes card access or the set of matching cards.

@@ -518,7 +518,8 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	} else if query != "" {
 		add(query, args...)
 	}
-	if query, args, e := compileCardSearch(p, f.Search, s.stamp()); e != nil {
+	query, args, order, e := compileCardSearchOrder(p, f.Search, s.stamp())
+	if e != nil {
 		return out, e
 	} else if query != "" {
 		add(query, args...)
@@ -528,7 +529,7 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 		add(query, args...)
 	}
 	a = append(a, f.Limit+1, f.Offset)
-	rows, e := s.db.Query("SELECT "+cols+" FROM cards c WHERE "+strings.Join(where, " AND ")+" ORDER BY c.updated DESC,c.id LIMIT ? OFFSET ?", a...)
+	rows, e := s.db.Query("SELECT "+cols+" FROM cards c WHERE "+strings.Join(where, " AND ")+" ORDER BY "+order.sql()+" LIMIT ? OFFSET ?", a...)
 	if e != nil {
 		return out, e
 	}
