@@ -105,7 +105,7 @@ export function installAttachmentEditor(root=document){
 }
 export function submitAttachmentEditor(form){
  const progress=form.querySelector("[data-attachment-progress]"),data=new FormData(form);
- const controls=Array.from(form.querySelectorAll("button,input,textarea")).filter(v=>!v.disabled);
+ const controls=Array.from(form.querySelectorAll("button,input,textarea,select")).filter(v=>!v.disabled);
  form.dataset.uploading="true";controls.forEach(v=>v.disabled=true);
  progress.hidden=false;progress.removeAttribute("value");tell(form,"Uploading attachments...");
  return new Promise((resolve,reject)=>{
