@@ -47,12 +47,17 @@ func validateQueueShortcuts(v []QueueShortcut) error {
 		return ErrInvalid
 	}
 	for _, shortcut := range v {
-		if len(shortcut.Name) == 0 || len(shortcut.Name) > 60 || len(shortcut.Search) > 300 ||
+		if len(shortcut.Name) == 0 || len(shortcut.Name) > 60 || len(shortcut.Search) > maxCardSearch ||
 			(!statusValid(shortcut.View) && shortcut.View != "all" && shortcut.View != "deferred" && shortcut.View != "unread") {
 			return ErrInvalid
 		}
 		if shortcut.CarrySearch && (shortcut.Search != "" || shortcut.Tags != "" || shortcut.Labels != "") {
 			return ErrInvalid
+		}
+		if isLinkQuery(shortcut.Search) {
+			if _, _, err := compileLinkQuery(shortcut.Search); err != nil {
+				return err
+			}
 		}
 		if _, _, err := compileTagQuery(shortcut.Tags, false); err != nil {
 			return err

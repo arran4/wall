@@ -372,6 +372,12 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 			return
 		}
 	}
+	if isLinkQuery(f.Search) {
+		if _, _, e := compileLinkQuery(f.Search); e != nil {
+			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, QueueButtons: buttons, FilterError: "Link expression is invalid. Use Link.Host(github.com), Link.Scheme(https), Link.Path(/example), AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
+			return
+		}
+	}
 	x, e := a.store.List(owner, f)
 	if e != nil {
 		a.browserFail(w, r, e)
