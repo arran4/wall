@@ -39,6 +39,14 @@ func (a *App) drawForkForm(w http.ResponseWriter, r *http.Request, s Session, id
 		return
 	}
 	d := pageData{Title: "Fork discussion", View: "fork", CSRF: s.CSRF, Card: c, ForkPostID: postID, ForkPrivate: private, ForkCancelURL: postURL(id, postID), ForkTitle: title}
+	token := r.URL.Query().Get("origin")
+	if token == "" {
+		token = r.PostForm.Get("origin")
+	}
+	if o, e := parseQueueOrigin(token); e == nil {
+		d.OriginToken = o.token()
+		d.ForkCancelURL = originURL(d.ForkCancelURL, d.OriginToken)
+	}
 	if failure != nil {
 		if !errors.Is(failure, ErrInvalid) {
 			a.browserFail(w, r, failure)

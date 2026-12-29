@@ -81,3 +81,18 @@ test("a changed queue row is replaced while unchanged selected row and search st
  assert.notEqual(body.children[0],b);
  assert.equal(sameServerFragment(old,same),true);
 });
+
+test("changed folded comments preserve both explicit open and closed state",()=>{
+ const details=(id,text,open=false)=>Object.assign(new Node(id,text),{tagName:"DETAILS",open});
+ const a=details("post-1","initial a"),b=details("post-2","initial b"),old=card([a,b]);
+ rememberDiscussion(old);a.open=true;b.open=false;
+ const fresh=card([details("post-1","new a"),details("post-2","new b",true)]);
+ assert.equal(patchDiscussion(old,fresh),true);
+ assert.equal(old.children[1].children[0].open,true);
+ assert.equal(old.children[1].children[1].open,false);
+ assert.equal(sameServerFragment(old,card([details("post-1","new a"),details("post-2","new b",true)])),true);
+ // A resolved-state transition, not just updated body, takes default fold.
+ const article=Object.assign(new Node("post-1","reopened"),{tagName:"ARTICLE"});
+ assert.equal(patchDiscussion(old,card([article,details("post-2","new b",true)])),true);
+ assert.equal(old.children[1].children[0].tagName,"ARTICLE");
+});

@@ -177,3 +177,46 @@ func TestBatchActorHandoffUsesOuterReceipt(t *testing.T) {
 		t.Fatal(n, e)
 	}
 }
+
+func TestPrincipalRelativeInboxDoesNotFollowSharedTag(t *testing.T) {
+	s, _ := newStore(t)
+	a, _ := agent(t, s, "Alpha", "project:shared")
+	b, _ := agent(t, s, "Beta", "project:shared")
+	human := relationPut(t, s, "Owner task", "inbox", "project:shared")
+	put := func(p Principal, id string) Card {
+		t.Helper()
+		c, e := s.PutWithInitialPostKind(p, Put{Title: id, Namespace: "project:shared", ExternalID: id, Tags: []string{"project:shared"}, NextActor: NextAssignedAgent}, "Work", CommentInformation)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return c
+	}
+	one, two := put(a, "Alpha task"), put(b, "Beta task")
+	for _, test := range []struct {
+		p      Principal
+		search string
+		ids    []string
+	}{
+		{owner, "ActionFor(me)", []string{human.ID}},
+		{a, "ActionFor(me)", []string{one.ID}},
+		{b, "ActionFor(me)", []string{two.ID}},
+		{owner, "ActionFor(assigned_agent)", []string{one.ID, two.ID}},
+		{a, "Status(inbox)", []string{human.ID, one.ID, two.ID}},
+	} {
+		page, e := s.List(test.p, Filter{Status: "all", Search: test.search})
+		if e != nil || len(page.Cards) != len(test.ids) {
+			t.Fatal(test, page, e)
+		}
+		for _, id := range test.ids {
+			found := false
+			for _, c := range page.Cards {
+				if c.ID == id {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal(test, page)
+			}
+		}
+	}
+}

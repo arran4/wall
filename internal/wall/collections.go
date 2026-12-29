@@ -363,7 +363,12 @@ func (a *App) collection(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: x.Label, View: "collection", CSRF: s.CSRF, Collection: &x, CollectionView: view, Search: search, CollectionSearch: combined, CollectionNote: latest, CollectionHistory: notes, Cards: page.Cards, NextOffset: page.NextOffset, QueueReadThrough: page.ReadThrough, QueueOffset: offset, LabelCatalog: labelCatalog, AccessTagCatalog: accessCatalog, QueueButtons: buttons, AssignmentChoices: choices})
+	agentButtons, e := a.agentQueueButtons(search, x.URL)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: x.Label, AgentQueues: agentButtons, View: "collection", CSRF: s.CSRF, Collection: &x, CollectionView: view, Search: search, CollectionSearch: combined, CollectionNote: latest, CollectionHistory: notes, Cards: page.Cards, NextOffset: page.NextOffset, QueueReadThrough: page.ReadThrough, QueueOffset: offset, LabelCatalog: labelCatalog, AccessTagCatalog: accessCatalog, QueueButtons: buttons, AssignmentChoices: choices})
 }
 
 func (a *App) editCollectionNote(w http.ResponseWriter, r *http.Request, s Session) {
@@ -378,5 +383,14 @@ func (a *App) editCollectionNote(w http.ResponseWriter, r *http.Request, s Sessi
 		return
 	}
 	a.changed("")
-	http.Redirect(w, r, collectionURL(label), http.StatusSeeOther)
+	dest := collectionURL(label)
+	if raw := r.FormValue("return_to"); raw != "" {
+		parsed, e := url.ParseRequestURI(loginDestination(raw))
+		if e == nil {
+			if l, ok := collectionPathLabel(parsed); ok && l == label {
+				dest = parsed.RequestURI()
+			}
+		}
+	}
+	http.Redirect(w, r, dest, http.StatusSeeOther)
 }

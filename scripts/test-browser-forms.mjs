@@ -359,7 +359,7 @@ try {
   assert.ok(delayedPostBlockRequests>0,'the post-block module was not actually delayed');
   assert.equal(await evaluate('window.wallControlsAtSocket'),true,'Wall connected before post controls were installed');
   await send('Fetch.disable');
-  await evaluate("document.querySelector('.card-tabs a[href$=\"?tab=relationships\"]').click()");
+  await evaluate("document.querySelector('.card-tabs a[href*=\"tab=relationships\"]').click()");
   await waitDOM("document.querySelector('[data-wall-frame=relationships]') && document.body.textContent.includes('Synthetic fallback fork') && !document.querySelector('#reply')",'relationships tab did not show visible fork without discussion clutter');
 
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
@@ -367,10 +367,10 @@ try {
   console.log('Native fork dialog, focus, error, live update, backlink and fallback passed');
 
   await waitDOM("document.querySelector('.card-tabs [aria-current=page]').textContent==='Discussion' && !document.querySelector('[data-wall-frame=rules]') && !document.querySelector('[data-wall-frame=external]')",'secondary panels crowd discussion');
-  await evaluate("document.querySelector('.card-tabs a[href$=\"?tab=rules\"]').click()");
+  await evaluate("document.querySelector('.card-tabs a[href*=\"tab=rules\"]').click()");
   await waitDOM("new URL(location.href).searchParams.get('tab')==='rules' && document.querySelector('[data-wall-frame=rules]') && !document.querySelector('#reply')",'rules tab did not replace discussion view');
   await waitDOM("window.wallFragments.some(v=>v.path.includes('tab=rules'))",'previous rules subscription frame did not arrive');
-  await evaluate("document.querySelector('.card-tabs a[href$=\"?tab=external\"]').click()");
+  await evaluate("document.querySelector('.card-tabs a[href*=\"tab=external\"]').click()");
   await waitDOM("new URL(location.href).searchParams.get('tab')==='external' && document.querySelector('[data-wall-frame=external]')",'external tab did not render');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
   await waitDOM("document.querySelector('#reply') && document.querySelector('[data-post-wrap]')",'return to discussion failed');
@@ -409,7 +409,7 @@ try {
   await evaluate(`(() => {
     const newest=window.wallFragments.at(-1);
     const old=window.wallFragments.find(v=>v.path.includes('tab=rules'));
-    if(!newest||!old||newest.path!==location.pathname)throw Error('missing captured WSS frames');
+    if(!newest||!old||newest.path!==location.pathname+location.search)throw Error('missing captured WSS frames');
     for(const frame of [newest,old,newest])window.wallSocket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(frame)}));
   })()`);
   assert.deepEqual(await keptState(),expectedLocal,'repeated or previous-subscription frame lost interaction state');
@@ -425,6 +425,48 @@ try {
   assert.ok(await evaluate("window.selectedHeading===document.querySelector('.card-heading h1')&&getSelection().anchorNode===window.selectedHeading.firstChild&&getSelection().toString()==='Synthetic browser discussion'"),'relevant post append replaced unchanged title selection');
 
 
+
+  // The reader can open or close a resolved comment. Both choices survive
+  // repeated frames, an unrelated card mutation, and new content in that
+  // same folded comment (owner reclassification preserves resolution).
+  const folded = await send('Runtime.evaluate',{expression:`(async()=>{
+    const f=document.querySelector('#reply form');
+    for(const body of ['Folded closed proof','Folded open proof']){
+      const r=await fetch(f.action,{method:'POST',body:new URLSearchParams({csrf:f.elements.csrf.value,body,post_kind:'legacy',post_done:'1'})});
+      if(!r.ok)throw Error('create folded post');
+    }
+    return true;
+  })()`,awaitPromise:true,returnByValue:true});
+  assert.equal(folded.result.value,true);
+  await waitDOM(`[...document.querySelectorAll('details.resolved-post')].filter(d=>d.textContent.includes('Folded closed proof')||d.textContent.includes('Folded open proof')).length===2`,'resolved posts missing');
+  await evaluate(`(()=>{
+    const find=body=>[...document.querySelectorAll('details.resolved-post')].find(d=>d.textContent.includes(body));
+    window.foldClosed=find('Folded closed proof');window.foldOpen=find('Folded open proof');
+    window.foldClosed.open=false;window.foldOpen.open=true;
+    window.foldIDs=[window.foldClosed.id,window.foldOpen.id];
+    return true;
+  })()`);
+  const foldState=()=>evaluate(`window.foldIDs.map(id=>document.getElementById(id)?.open)`);
+  assert.deepEqual(await foldState(),[false,true]);
+  await evaluate(`(()=>{const frame=window.wallFragments.at(-1);for(let i=0;i<3;i++)window.wallSocket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(frame)}));return true})()`);
+  assert.deepEqual(await foldState(),[false,true],'identical live frame changed disclosure state');
+  // Real mutation outside this discussion produces an independent server
+  // frame; then alter each folded post while preserving its resolution.
+  const foldMutation = await send('Runtime.evaluate',{expression:`(async()=>{
+    const csrf=document.querySelector('#reply input[name=csrf]').value;
+    const unrelated=await fetch('/cards',{method:'POST',body:new URLSearchParams({csrf,title:'Fold unrelated card',body:'Independent mutation'})});
+    if(!unrelated.ok)throw Error('unrelated create');
+    for(const id of window.foldIDs){
+      const form=document.getElementById(id).querySelector('form[action$="/kind"]');
+      const r=await fetch(form.action,{method:'POST',body:new URLSearchParams({csrf,expected_kind:'legacy',kind:'action'})});
+      if(!r.ok)throw Error('reclassify folded post');
+    }
+    return true;
+  })()`,awaitPromise:true,returnByValue:true});
+  assert.equal(foldMutation.result.value,true);
+  await waitDOM(`window.foldIDs.every(id=>document.getElementById(id)?.querySelector('select[name=kind]')?.value==='action')`,'folded post content did not update');
+  assert.deepEqual(await foldState(),[false,true],'changed folded posts lost reader disclosure state');
+  console.log('Native resolved comment open/closed state survives live refresh and changed content');
 
   await evaluate(`(() => {
     const form=document.querySelector('form[action="'+location.pathname+'/posts"]');
@@ -497,10 +539,108 @@ try {
   await waitDOM("document.body.textContent.includes('Visible row changed')",'actual live queue row update not visible');
   assert.ok(await evaluate("document.querySelector('main[data-wall]')===window.actualQueue.main&&window.actualQueue.row.isConnected&&window.actualQueue.link.isConnected&&window.actualQueue.search===document.querySelector('input[name=q]')&&!window.actualQueue.changed.isConnected&&getSelection().toString()==='Synthetic browser discussion'"),'actual changed row replaced unaffected selection/search/queue');
   console.log('Native actual row update retains unaffected row, selection and search passed');
+  const fixture=await send("Runtime.evaluate",{expression:`(async()=>{
+    const csrf=document.querySelector('form[action="/cards"] input[name=csrf]').value;
+    for(const suffix of ['A','B','C']){
+      const r=await fetch('/cards',{method:'POST',body:new URLSearchParams({csrf,title:'Origin fixture '+suffix,status:'blocked',body:'Fixture'})});
+      if(!r.ok)return false;
+    }
+    return true;
+  })()`,awaitPromise:true,returnByValue:true});
+  assert.equal(fixture.result.value,true,'origin fixtures failed');
+  const originQuery='=AND(Status(blocked) Text("Origin fixture")) OrderBy(title,asc)';
+  await send('Page.navigate',{url:base+'/?q='+encodeURIComponent(originQuery)});
+  await waitDOM("Array.from(document.querySelectorAll('.queue td:first-child a')).some(a=>a.textContent==='Origin fixture B')",'origin fixture queue missing');
+  await evaluate("Array.from(document.querySelectorAll('.queue td:first-child a')).find(a=>a.textContent==='Origin fixture B').click()");
+  await waitDOM("document.querySelector('h1').textContent==='Origin fixture B' && document.querySelector('[aria-label=\"Originating queue\"]')",'origin card navigation failed');
+  await waitDOM("new URL(location.href).searchParams.get('origin')===document.querySelector('main[data-wall]').dataset.origin",'origin opening timestamp was not captured');
+  const captured=await evaluate("new URL(location.href).searchParams.get('origin')");
+  assert.ok(captured,'explicit origin not in URL');
+  await evaluate("document.querySelector('.card-pills .state-pill').click();document.querySelector('.status-options button[value=inbox]').click()");
+  await waitDOM("document.querySelector('.state-pill').classList.contains('inbox')",'origin fixture movement failed');
+  assert.equal(await evaluate("new URL(location.href).searchParams.get('origin')"),captured,'status mutation lost stable origin');
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
+  await waitDOM("document.querySelector('[aria-label=\"Originating queue\"]') && new URL(location.href).searchParams.get('origin')==="+JSON.stringify(captured),'tab lost originating context');
+  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Next in')).click()");
+  await waitDOM("document.querySelector('h1').textContent==='Origin fixture C'",'next did not follow original sorted query after state move');
+  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Previous in')).click()");
+  await waitDOM("document.querySelector('h1').textContent==='Origin fixture A'",'previous did not skip moved card');
+  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Back to')).click()");
+  await waitDOM("location.pathname==='/' && document.querySelector('input[name=q]').value==="+JSON.stringify(originQuery)+" && !document.body.textContent.includes('Origin fixture B')",'back did not return fresh original queue');
+  assert.equal(await evaluate('document.title'),'Search · Wall');
+  console.log('Native origin context, status move, sorted next/previous and fresh back queue passed');
+
 
 
   await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.textContent==='Blocked').click()");
   await waitDOM("new URL(location.href).searchParams.get('q')==='=status(\"blocked\")' && !new URL(location.href).searchParams.has('view') && document.querySelector('.queue-nav [aria-current=page]').textContent==='Blocked'",'preset did not quick-fill the search formula');
+  assert.equal(await evaluate('document.title'),'Blocked · Wall');
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('a[data-new-discussion]').click()");
+  await waitDOM("document.querySelector('#global-capture-dialog:modal #global-capture-title')?.textContent==='New card' && document.activeElement.name==='body'",'global new discussion did not open focused modal');
+  const standaloneURL=await evaluate("document.querySelector('a[data-new-discussion]').href");
+  assert.equal(new URL(standaloneURL).pathname,'/new');
+  await evaluate(`(()=>{
+    const f=document.querySelector('#global-capture-dialog form');window.globalDraft=f;
+    f.elements.body.value='Global capture draft';f.elements.body.setSelectionRange(2,8);f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
+    window.globalFrameCount=window.wallFragments.length;return true;
+  })()`);
+  const globalUnrelated=await send("Runtime.evaluate",{expression:`(async()=>{
+    const target=${JSON.stringify(capturePath)},response=await fetch(target),doc=new DOMParser().parseFromString(await response.text(),'text/html');
+    const revision=doc.querySelector('input[name=expected_revision]').value,csrf=doc.querySelector('input[name=csrf]').value;
+    return (await fetch(target+'/update',{method:'POST',body:new URLSearchParams({csrf,expected_revision:revision,title:'Global capture unrelated update'})})).ok;
+  })()`,awaitPromise:true,returnByValue:true});
+  assert.equal(globalUnrelated.result.value,true);
+  await waitDOM("window.wallFragments.length>window.globalFrameCount",'global capture unrelated WSS frame missing');
+  assert.ok(await evaluate("document.querySelector('#global-capture-dialog form')===window.globalDraft&&window.globalDraft.elements.body.value==='Global capture draft'&&window.globalDraft.elements.body.selectionStart===2&&window.globalDraft.elements.body.selectionEnd===8"),'live update removed global capture draft');
+  await evaluate("window.oldConfirm=window.confirm;window.confirm=()=>true;document.querySelector('#global-capture-dialog [data-capture-cancel]').click();window.confirm=window.oldConfirm");
+  await waitDOM("!document.querySelector('#global-capture-dialog') && document.activeElement.matches('a[data-new-discussion]') && document.title==='Blocked · Wall'",'capture cancel lost queue or focus');
+  await evaluate("document.querySelector('a[data-new-discussion]').click()");
+  await waitDOM("document.querySelector('#global-capture-dialog:modal .chip-editor')",'global capture chips missing');
+  await evaluate(`(()=>{
+    const f=document.querySelector('#global-capture-dialog form');
+    f.elements.title.value='Global modal discussion';f.elements.body.value='Modal initial post';
+    const transfer=new DataTransfer();transfer.items.add(new File(['modal capture contents'],'modal.txt',{type:'text/plain'}));
+    f.elements.attachment.files=transfer.files;f.elements.attachment.dispatchEvent(new Event('change',{bubbles:true}));f.requestSubmit();return true;
+  })()`);
+  await waitDOM("!document.querySelector('#global-capture-dialog') && document.querySelector('h1').textContent==='Global modal discussion' && document.body.textContent.includes('Modal initial post') && document.querySelector('.markdown-body a[href^=\"/attachments/\"]')",'global modal capture initial file failed');
+  await waitDOM("document.querySelector('[aria-label=\"Originating queue\"] a').textContent==='Back to Blocked'",'capture success lost origin queue');
+  await evaluate("document.querySelector('[aria-label=\"Originating queue\"] a').click()");
+  await waitDOM("document.title==='Blocked · Wall'",'capture return not original queue');
+  await send('Page.navigate',{url:standaloneURL});
+  await waitDOM("location.pathname==='/new' && document.querySelector('main form[action=\"/cards\"]') && !document.querySelector('#global-capture-dialog')",'standalone real compose link failed');
+  assert.equal(await evaluate("document.querySelectorAll('main form[action=\"/cards\"]').length"),1);
+  await evaluate("document.querySelector('[data-wall-frame=compose-back] a').click()");
+  await waitDOM("document.title==='Blocked · Wall'",'standalone compose back lost queue');
+  console.log('Native global modal draft, file capture, focus and real standalone compose link passed');
+
+  // Collection uses the same queue layout and preserves exact label context.
+  const collectionFixture=await send('Runtime.evaluate',{expression:`(async()=>{
+    const csrf=document.querySelector('form[action="/cards"] input[name=csrf]').value;
+    for (const [title,labels] of [['Collection fixture A','project:browser-proof'],['Collection fixture B','project:browser-proof'],['Collection fixture C','project:unrelated']]){
+      const r=await fetch('/cards',{method:'POST',body:new URLSearchParams({csrf,title,labels,body:'Fixture'})});if(!r.ok)return false;
+    }return true;
+  })()`,awaitPromise:true,returnByValue:true});
+  assert.equal(collectionFixture.result.value,true);
+  const collectionURL='/collections/project:browser-proof';
+  const collQuery='=OrderBy(Title,asc)';
+  await send('Page.navigate',{url:base+collectionURL+'?q='+encodeURIComponent(collQuery)});
+  await waitDOM("document.querySelector('main[data-wall]').id.startsWith('wall-collection:') && document.body.textContent.includes('Collection fixture A') && document.body.textContent.includes('Collection fixture B') && !document.body.textContent.includes('Collection fixture C')",'collection query escaped exact label');
+  await waitDOM("document.readyState==='complete' && window.wallFragments?.some(f=>f.path===location.pathname+location.search)",'collection SPA handlers not ready');
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('[data-new-discussion]').click()");
+  await waitDOM("document.querySelector('#global-capture-dialog:modal form').elements.labels.value==='project:browser-proof'",'collection compose did not offer exact label');
+  await evaluate("document.querySelector('#global-capture-dialog [data-capture-cancel]').click()");
+  await waitDOM("!document.querySelector('#global-capture-dialog')",'collection compose cancel failed');
+  await evaluate("Array.from(document.querySelectorAll('.queue td:first-child a')).find(a=>a.textContent==='Collection fixture A').click()");
+  await waitDOM("document.querySelector('h1').textContent==='Collection fixture A' && document.querySelector('[aria-label=\"Originating queue\"]')",'collection origin missing');
+  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Next in')).click()");
+  await waitDOM("document.querySelector('h1').textContent==='Collection fixture B'",'collection next did not stay within exact label');
+  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Back to')).click()");
+  await waitDOM("location.pathname==="+JSON.stringify(collectionURL)+" && document.querySelector('input[name=q]').value==="+JSON.stringify(collQuery),'collection back lost query');
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
+  await waitDOM("location.pathname==='/'",'collection return to main queue failed');
+  console.log('Native exact label collection, origin Next/Back and global composer passed');
+
+
   await evaluate("document.querySelector('.account-menu').open=true");
   await waitDOM("document.querySelector('.account-menu').open && document.querySelector('.account-options a[href=\\\"/agents\\\"]') && document.querySelector('.account-options form[action=\\\"/logout\\\"]')",'account menu missing controls');
   await evaluate("document.querySelector('.account-options a[href=\\\"/agents\\\"]').click()");
@@ -514,8 +654,8 @@ try {
   await waitDOM("location.pathname==='/settings/queue' && document.querySelector('form.queue-shortcuts')",'dedicated queue settings missing');
   await evaluate(`(() => {
     const form=document.querySelector('form.queue-shortcuts');
-    form.elements.namedItem('9-name').value='Browser pilot filter';
-    form.elements.namedItem('9-search').value='=Tag(pilot:browser)';
+    form.elements.namedItem('8-name').value='Browser pilot filter';
+    form.elements.namedItem('8-search').value='=Tag(pilot:browser)';
     form.querySelector('button[value=save]').click();
   })()`).catch(error => { if (!String(error).includes('context') && !String(error).includes('target')) throw error; });
   await waitDOM("document.querySelector('legend') && document.body.textContent.includes('Browser pilot filter')",'settings save failed');
@@ -562,7 +702,7 @@ try {
   await delay(1100);
   await evaluate("document.querySelector('input[name=remember]').checked=true");
   await submit('/login',{username:'initial-fixture',password});
-  await waitDOM("location.pathname==="+JSON.stringify(path)+" && location.search==='?after=0' && Boolean(document.querySelector('form[action=\"/logout\"]'))",'remembered sign-in lost the card destination');
+  await waitDOM("location.pathname==="+JSON.stringify(path)+" && new URL(location.href).searchParams.get('after')==='0' && new URL(location.href).searchParams.has('origin') && Boolean(document.querySelector('form[action=\"/logout\"]'))",'remembered sign-in lost the card destination');
   console.log('Native cross-site card navigation and remembered deep-link sign-in passed');
   const redirect='http://127.0.0.1:'+callback.address().port+'/callback';
   const registration=await fetch(base+'/oauth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:'Synthetic browser OAuth',redirect_uris:[redirect],token_endpoint_auth_method:'none'})});
@@ -587,6 +727,10 @@ try {
   console.log('Native OAuth owner consent and callback passed');
   await send('Page.navigate',{url:base+'/'});
   await waitDOM("Boolean(document.querySelector('footer')) && location.pathname==='/'",'Wall navigation after consent failed');
+  await waitDOM("document.readyState==='complete' && Array.from(document.querySelectorAll('.queue-nav details a')).some(a=>a.textContent==='Agent OAuth: Synthetic browser OAuth')",'owner agent queue picker missing registered writer');
+  await evaluate("Array.from(document.querySelectorAll('.queue-nav details a')).find(a=>a.textContent==='Agent OAuth: Synthetic browser OAuth').click()");
+  await waitDOM("document.title==='Agent OAuth: Synthetic browser OAuth · Wall' && /assignedto/i.test(document.querySelector('input[name=q]').value) && /actionfor/i.test(document.querySelector('input[name=q]').value)",'agent quick fill did not use stable assignment and semantic title');
+  console.log('Native owner agent queue picker and semantic title passed');
   const footer=await evaluate("document.querySelector('footer').textContent");
   await send('Page.navigate',{url:base+'/synthetic-missing-page'});
   await waitDOM("Boolean(document.querySelector('[data-wall-error]')) && document.body.textContent.includes('404')", 'native error page missing');
