@@ -151,6 +151,11 @@ func (s *Store) ScheduleCard(p Principal, in ScheduleInput) (ScheduleReceipt, er
 	if terminalStatus(before.Status) || before.Status == "hold" && !p.Owner || before.Status == "blocked" && in.Action.Status != "blocked" {
 		return out, ErrConflict
 	}
+	// Rescheduling does not erase a blocked prerequisite just because the
+	// visible state is currently scheduled rather than blocked.
+	if before.Status == "scheduled" && before.Schedule != nil && before.Schedule.ReturnStatus == "blocked" && in.Action.Status != "blocked" {
+		return out, ErrConflict
+	}
 	if in.Action.NextActor == "" {
 		in.Action.NextActor = before.NextActor
 	}
