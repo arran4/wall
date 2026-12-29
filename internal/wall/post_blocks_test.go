@@ -162,6 +162,7 @@ func TestPostBlocksCardFragmentAndEmbeddedAssets(t *testing.T) {
 	for _, asset := range []struct{ name, mime string }{
 		{"post-blocks.css", "text/css; charset=utf-8"},
 		{"post-blocks.mjs", "application/javascript; charset=utf-8"},
+		{"card-copy.mjs", "application/javascript; charset=utf-8"},
 	} {
 		w = httptest.NewRecorder()
 		app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assets/"+asset.name, nil))

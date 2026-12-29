@@ -7,7 +7,7 @@ export function canonicalCardURL(path,origin){
 function selectCardLink(doc,text,trigger){
  const dialog=doc.createElement("dialog");if(typeof dialog.showModal!=="function")return false;
  const label=doc.createElement("label"),input=doc.createElement("input"),close=doc.createElement("button");
- label.textContent="Canonical card URL (Ctrl+C or Cmd+C)";input.type="url";input.readOnly=true;input.value=text;input.setAttribute("data-card-copy-fallback","");label.append(input);
+ label.textContent="Canonical card URL (Ctrl+C or Cmd+C)";input.type="text";input.inputMode="url";input.spellcheck=false;input.readOnly=true;input.value=text;input.setAttribute("data-card-copy-fallback","");label.append(input);
  close.type="button";close.textContent="Close";dialog.setAttribute("aria-label","Copy card link");dialog.append(label,close);doc.body.append(dialog);
  close.addEventListener("click",()=>dialog.close());dialog.addEventListener("close",()=>{dialog.remove();if(trigger.isConnected)trigger.focus()},{once:true});
  dialog.showModal();input.focus();input.select();return true;
