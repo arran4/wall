@@ -35,7 +35,7 @@ type queueButton struct {
 	Current   bool
 }
 
-var queueViews = []string{"inbox", "agent-queues", "blocked", "scheduled", "hold", "planned", "backlog", "done", "abandoned", "failed", "all", "triage", "completed-unread"}
+var queueViews = []string{"inbox", "agent-queues", "blocked", "scheduled", "hold", "planned", "backlog", "done", "abandoned", "failed", "skipped", "all", "triage", "completed-unread"}
 
 // Legacy views are translated into the same editable formula as every saved
 // button. The store receives Status=all; authorization remains independent.

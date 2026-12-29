@@ -2,6 +2,7 @@
 {{range .Cards}}{{$card := .}}<tr data-wall-frame="row-{{.ID}}"><td><a data-nav href="{{$.QueueCardURL .}}">{{.Title}}</a>{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener noreferrer">↗</a>{{end}}</td>
 <td><div class="queue-pills" aria-label="State and workflow labels">
 {{template "status-pill.gohtml" ($.WithCard .)}}
+{{if .SkippedActions}}<a data-nav class="pill" href="{{$.QueuePredicateURL "postoutcome" "skipped" false}}">Skipped actions: {{.SkippedActions}}</a>{{end}}
 {{if .Assignment}}{{template "assignment.gohtml" ($.WithCard .)}}{{end}}
 {{if .Unread}}<details class="queue-label"><summary class="pill unread-pill" title="New replies">New</summary><div class="queue-label-options">
 <form method="post" action="/cards/{{.ID}}/read" data-async><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="read_state" value="dismiss"><input type="hidden" name="through" value="{{index $.QueueReadThrough .ID}}"><input type="hidden" name="return_to" value="{{$.QueueCurrentURL}}"><button>Dismiss New</button></form>

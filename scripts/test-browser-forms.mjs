@@ -1,6 +1,7 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
 import {testTimedBrowser} from './test-timed-browser.mjs';
+import {testSkippedBrowser} from './test-skipped-browser.mjs';
 import {createHash,createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
@@ -318,7 +319,9 @@ try {
   assert.deepEqual(pagedPosts.slice(0,-1),priorPosts.slice(1),'paged reply reset the current cursor');
   assert.equal(await evaluate("new URL(location.href).searchParams.get('after')"),String(firstHistoryPost));
   await submit(path+'/posts/'+lastHistoryPost+'/kind',{kind:'information'});
-  await waitDOM('document.querySelector("#post-'+lastHistoryPost+' select[name=kind]")?.value==="information"','classification did not apply');
+  // submit() changes the select immediately; wait for the server-rendered
+  // selection and revision guard in a complete document, not the old input.
+  await waitDOM('document.readyState==="complete" && document.querySelector("#post-'+lastHistoryPost+' select[name=kind] option[selected]")?.value==="information" && document.querySelector("#post-'+lastHistoryPost+' input[name=expected_kind]")?.value==="information"','classification did not apply');
   assert.deepEqual(await visiblePosts(),pagedPosts,'classifying a comment truncated earlier history');
   // Keep deliberate per-post links working, then reload the full discussion.
   await send('Page.navigate',{url:base+path+'?after='+(lastHistoryPost-1)+'#post-'+lastHistoryPost});
@@ -911,6 +914,7 @@ try {
   await waitDOM("Boolean(document.querySelector('[data-wall-error]')) && document.body.textContent.includes('404')", 'native error page missing');
   assert.equal(await evaluate("document.querySelector('footer').textContent"),footer);
   console.log('Native error page and runtime footer passed');
+  await testSkippedBrowser({base,send,evaluate,waitDOM,submit});
   await send('Page.navigate',{url:base+'/account'});
   await waitDOM("Boolean(document.querySelector('form[action=\"/account\"]'))",'Account form missing');
   const newPassword='synthetic-browser-replacement-password';

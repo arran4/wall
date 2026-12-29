@@ -10,7 +10,7 @@ import (
 
 var ErrWorkflowTransition = errors.New("workflow transition denied")
 
-var workflowStatuses = []string{"inbox", "blocked", "scheduled", "hold", "planned", "backlog", "done", "abandoned", "failed"}
+var workflowStatuses = []string{"inbox", "blocked", "scheduled", "hold", "planned", "backlog", "done", "abandoned", "failed", "skipped"}
 
 func canonicalStatus(v string) string {
 	if v == "deferred" {
@@ -19,8 +19,8 @@ func canonicalStatus(v string) string {
 	return v
 }
 func statusValid(v string) bool         { return slices.Contains(workflowStatuses, canonicalStatus(v)) }
-func terminalStatus(v string) bool      { return v == "done" || v == "abandoned" || v == "failed" }
-func ownerTerminalStatus(v string) bool { return v == "abandoned" || v == "failed" }
+func terminalStatus(v string) bool      { return v == "done" || ownerTerminalStatus(v) }
+func ownerTerminalStatus(v string) bool { return v == "abandoned" || v == "failed" || v == "skipped" }
 func ownerStatus(v string) bool         { return ownerTerminalStatus(v) || canonicalStatus(v) == "hold" }
 
 type workflowStatusAuthority struct {
@@ -46,13 +46,16 @@ func validateWorkflowStatus(before, after, reason string, auth workflowStatusAut
 		return fmt.Errorf("%w: %w", ErrWorkflowTransition, ErrScope)
 	}
 	if ownerTerminalStatus(after) && strings.TrimSpace(reason) == "" {
-		return fmt.Errorf("%w: %w: a reason is required to abandon or fail a card", ErrWorkflowTransition, ErrInvalid)
+		return fmt.Errorf("%w: %w: a reason is required to abandon, fail or skip a card", ErrWorkflowTransition, ErrInvalid)
 	}
 	if before == "hold" && (!auth.ExplicitReopen || !auth.Actor.Owner) {
 		return fmt.Errorf("%w: %w: on-hold work requires explicit owner resumption", ErrWorkflowTransition, ErrConflict)
 	}
 	if ownerTerminalStatus(before) && (!auth.ExplicitReopen || !auth.Actor.Owner) {
-		return fmt.Errorf("%w: %w: abandoned or failed work requires explicit owner reopening", ErrWorkflowTransition, ErrConflict)
+		return fmt.Errorf("%w: %w: abandoned, failed or skipped work requires explicit owner reopening", ErrWorkflowTransition, ErrConflict)
+	}
+	if before == "skipped" && after == "done" {
+		return fmt.Errorf("%w: %w: reopen skipped work before recording successful completion", ErrWorkflowTransition, ErrConflict)
 	}
 	if before == "done" && !auth.ExplicitReopen && !(auth.Source == "comment" && after == "inbox") {
 		return fmt.Errorf("%w: %w: a completed card requires explicit reopening or a new actionable comment", ErrWorkflowTransition, ErrConflict)

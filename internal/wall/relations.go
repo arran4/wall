@@ -534,12 +534,12 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 		if e = validateWorkflowStatus(target.Status, action.Status, action.StatusReason, auth); e != nil {
 			return target, false, e
 		}
-		if action.Status == "done" {
-			_, n, _, e := countComments(tx, target.ID)
+		if action.Status == "done" && target.Status != "done" {
+			_, n, _, skipped, e := countComments(tx, target.ID)
 			if e != nil {
 				return target, false, e
 			}
-			if n > 0 {
+			if n > 0 || skipped > 0 {
 				return target, false, ErrOpenActions
 			}
 		}

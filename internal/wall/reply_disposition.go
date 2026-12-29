@@ -46,12 +46,15 @@ func validateReplyDisposition(q cardQueryer, p Principal, card Card, meta PostMe
 		}
 		return validateNextActor(q, p, card, NextAssignedAgent)
 	case ReplyComplete:
-		_, open, _, e := countComments(q, card.ID)
+		_, open, _, skipped, e := countComments(q, card.ID)
 		if e != nil {
 			return e
 		}
 		if meta.Kind == CommentAction || open > 0 {
 			return ErrOpenActions
+		}
+		if card.Status != "done" && skipped > 0 {
+			return fmt.Errorf("%w: confirm verified overall completion explicitly with a status reason", ErrConflict)
 		}
 		if card.Status == "hold" || ownerTerminalStatus(card.Status) {
 			return ErrConflict

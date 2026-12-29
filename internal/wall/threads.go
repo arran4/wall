@@ -47,7 +47,8 @@ func (s *Store) SetPostResolution(p Principal, cardID string, postID int64, in R
 	if e := s.requireWrite(p); e != nil {
 		return out, e
 	}
-	if _, e := s.get(p, cardID); e != nil {
+	card, e := s.get(p, cardID)
+	if e != nil {
 		return out, e
 	}
 	private, e := s.visiblePost(p, cardID, postID)
@@ -73,7 +74,7 @@ func (s *Store) SetPostResolution(p Principal, cardID string, postID int64, in R
 		return out, fmt.Errorf("%w: informational comments are not completed tasks", ErrInvalid)
 	}
 	in.Evidence = strings.TrimSpace(in.Evidence)
-	if len(in.Evidence) > 2000 || in.FollowUpPostID < 0 || (!in.Done && (in.Outcome != "" || in.FollowUpPostID != 0)) || in.Outcome != "" && in.Outcome != "completed" && in.Outcome != "superseded" {
+	if len(in.Evidence) > 2000 || in.FollowUpPostID < 0 || (!in.Done && (in.Outcome != "" || in.FollowUpPostID != 0)) || in.Outcome != "" && in.Outcome != "completed" && in.Outcome != "superseded" && in.Outcome != "skipped" {
 		return out, ErrInvalid
 	}
 	var existing PostResolution
@@ -82,6 +83,15 @@ func (s *Store) SetPostResolution(p Principal, cardID string, postID int64, in R
 		return out, e
 	}
 	existing.Done = e == nil
+	if (in.Outcome == "skipped" || existing.Outcome == "skipped") && !p.Owner {
+		return out, ErrScope
+	}
+	if in.Done && in.Outcome == "skipped" && (private || in.Evidence == "" || in.FollowUpPostID != 0) {
+		return out, fmt.Errorf("%w: skipping needs an owner reason on a public actionable or legacy comment", ErrInvalid)
+	}
+	if !existing.Done && in.Done && in.Outcome == "skipped" && card.Status == "done" {
+		return out, fmt.Errorf("%w: reopen completed discussion before recording a new waiver", ErrConflict)
+	}
 	if existing.Done && in.Done {
 		// Repeating a resolution is idempotent, even after its successor is
 		// completed. Changing the historical outcome needs an explicit reopen.
