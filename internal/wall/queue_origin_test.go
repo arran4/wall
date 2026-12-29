@@ -123,3 +123,22 @@ func TestQueueTitlePreservesPresetWithoutLeakingQuery(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDefaultCompletionPresetKeepsComposableReadFilters(t *testing.T) {
+	completed := false
+	for _, v := range defaultQueueShortcuts() {
+		if v.Name == "New" || v.Name == "Unread" {
+			t.Fatal("standalone read queue is not default")
+		}
+		if v.Name == "Completed unread" {
+			completed = true
+		}
+	}
+	if !completed {
+		t.Fatal("missing completed unread")
+	}
+	q, e := queueViewSearch("unread", "")
+	if e != nil || !strings.Contains(strings.ToLower(q), "new()") {
+		t.Fatal(q, e)
+	}
+}

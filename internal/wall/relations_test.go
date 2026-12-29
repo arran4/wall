@@ -138,7 +138,7 @@ func TestRelationScopeAndAtomicRollback(t *testing.T) {
 		t.Fatal(e)
 	}
 	list, e := s.ListRelations(p, source.ID)
-	if e != nil || len(list.Relations) != 1 || list.Relations[0].TargetID != target.ID || list.Relations[0].LastOutcome != "" {
+	if e != nil || len(list.Relations) != 1 || list.Relations[0].TargetID != target.ID || list.Relations[0].LastOutcome != "" || list.Relations[0].SourceStatus != "inbox" || list.Relations[0].TargetStatus != "blocked" {
 		t.Fatal(list, e)
 	}
 	status := "done"
@@ -262,6 +262,18 @@ func TestRelationOwnerFormAndMCPVisibility(t *testing.T) {
 	for _, needle := range []string{"Linked card actions", "Has ready", "Has checks:passed", "Not hold", "Any: approved, merged", "Waiting for conditions", "Set status: inbox"} {
 		if !strings.Contains(w.Body.String(), needle) {
 			t.Fatalf("missing %q in owner UI", needle)
+		}
+	}
+	for _, tc := range []struct{ card, title, direction, status string }{
+		{source.ID, target.Title, "Downstream rules", "blocked"},
+		{target.ID, source.Title, "Upstream rules", "inbox"},
+	} {
+		req = httptest.NewRequest(http.MethodGet, "/cards/"+tc.card+"?tab=relationships", nil)
+		req.AddCookie(&http.Cookie{Name: "wall_session", Value: cookie})
+		w = httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, req)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), tc.title) || !strings.Contains(w.Body.String(), tc.direction) || !strings.Contains(w.Body.String(), "state-pill "+tc.status) || strings.Contains(w.Body.String(), "private-secret-text") || strings.Contains(w.Body.String(), `data-wall-frame="rules"`) {
+			t.Fatal("relationship view", w.Code, w.Body.String())
 		}
 	}
 	// Verify the compact DSL form and error feedback, preserving the legacy
@@ -395,5 +407,47 @@ func TestRelationV4MigrationPreservesExistingMetadataAndCursor(t *testing.T) {
 	page, e := s.ListChanges(owner, ChangeFilter{Cursor: cursor})
 	if e != nil || len(page.Changes) != 1 || page.Changes[0].Kind != "card_updated" {
 		t.Fatal(page, e)
+	}
+}
+
+func TestRelationshipFragmentTracksCurrentVisibleEndpointStatus(t *testing.T) {
+	s, _ := newStore(t)
+	source := relationPut(t, s, "Source", "inbox", "project:alpha")
+	target := relationPut(t, s, "Downstream", "blocked", "project:alpha")
+	relationAdd(t, s, Relation{SourceID: source.ID, TargetID: target.ID, Condition: Condition{Status: "done"}, Action: RelationAction{Status: "inbox"}})
+	if e := s.Bootstrap("synthetic-password"); e != nil {
+		t.Fatal(e)
+	}
+	_, session, e := s.Login("synthetic-password")
+	if e != nil {
+		t.Fatal(e)
+	}
+	app, e := NewApp(s, Config{BaseURL: "https://example.test", CookieSecure: true})
+	if e != nil {
+		t.Fatal(e)
+	}
+	r := httptest.NewRequest(http.MethodGet, "https://example.test/ws", nil)
+	sub := fragmentSubscription{Path: "/cards/" + source.ID + "?tab=relationships", Generation: 7}
+	before := app.renderWallFragment(r, session, sub)
+	if before.Type != "fragment" || !strings.Contains(before.HTML, `state-pill blocked">blocked`) {
+		t.Fatal(before.Type, before.HTML)
+	}
+	status := "scheduled"
+	if _, e = s.Update(owner, Update{ID: target.ID, Status: &status}); e != nil {
+		t.Fatal(e)
+	}
+	after := app.renderWallFragment(r, session, sub)
+	if after.Type != "fragment" || after.Generation != 7 || !strings.Contains(after.HTML, `state-pill scheduled">scheduled`) {
+		t.Fatal(after.Type, after.HTML)
+	}
+	if current := relationGet(t, s, source.ID); current.Status != "inbox" || current.Revision != source.Revision {
+		t.Fatal("view changed task", current)
+	}
+	p, _ := agent(t, s, "scoped", "project:alpha")
+	if e = s.Revoke(p.ID); e != nil {
+		t.Fatal(e)
+	}
+	if list, e := s.ListRelations(p, source.ID); e == nil || len(list.Relations) != 0 {
+		t.Fatal("revoked relation exposed", list, e)
 	}
 }

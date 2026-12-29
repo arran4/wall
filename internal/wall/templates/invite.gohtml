@@ -1,0 +1,10 @@
+<section class="panel auth"><h1>Create your account</h1>
+<p>This creates your own independent Wall account. If you are already signed in, sign out first.</p>
+<form method="post" action="/invite">
+<input type="hidden" name="invite_csrf" value="{{.InviteCSRF}}">
+<label>Invitation token<input name="token" id="invite-token" type="password" required maxlength="64" autocomplete="off"></label>
+<label>Username<input name="username" required maxlength="80" autocomplete="username"></label>
+<label>Password<input name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></label>
+<label>Repeat password<input name="confirm" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></label>
+<button>Create account</button></form>
+</section><script src="/assets/invite.js" defer></script>
