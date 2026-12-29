@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -235,6 +236,62 @@ func TestInstallationInvitationAccountAndProtocolIsolation(t *testing.T) {
 	if _, _, e = second.authenticateMCP(tokens.Access); e != nil {
 		t.Fatal("own grant rejected", e)
 	}
+	// A client-selected OAuth name and shared access tag are not display identity.
+	oauthPrincipal, oauthWrite, e := second.authenticateMCP(tokens.Access)
+	if e != nil || !oauthWrite {
+		t.Fatal(e)
+	}
+	renameCtx, renameCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer renameCancel()
+	renameClient, e := mcp.NewClient(&mcp.Implementation{Name: "name-probe", Version: "1"}, nil).Connect(renameCtx, &mcp.StreamableClientTransport{Endpoint: base + prefix + "/mcp", HTTPClient: &http.Client{Transport: bearerTransport{tokens.Access}}, DisableStandaloneSSE: true}, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	result, e := renameClient.CallTool(renameCtx, &mcp.CallToolParams{Name: "wall_append_post", Arguments: map[string]any{"id": secondCard.ID, "body": "Original OAuth attribution", "event_id": "name-probe"}})
+	if e != nil || result.IsError {
+		t.Fatal(result, e)
+	}
+	var beforePost Post
+	raw, _ := json.Marshal(result.StructuredContent)
+	if e = json.Unmarshal(raw, &beforePost); e != nil || beforePost.DisplayAuthor != stableAgentLabel(oauthPrincipal.ID) || !strings.HasPrefix(beforePost.Author, "OAuth: ") {
+		t.Fatal(beforePost, e)
+	}
+	renamePath := "/agents/" + oauthPrincipal.ID + "/rename"
+	renameForm := url.Values{"revision": {"1"}, "name": {"Owner chose Reviewer"}, "csrf": {firstSession.CSRF}}
+	if w = request("POST", renamePath, firstToken, renameForm, ""); w.Code == 303 {
+		t.Fatal("foreign owner renamed agent")
+	}
+	renameForm.Set("csrf", secondSession.CSRF)
+	if w = request("POST", renamePath, secondToken, renameForm, ""); w.Code != 303 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if p, write, e := second.authenticateMCP(tokens.Access); e != nil || !write || p.ID != oauthPrincipal.ID || p.Name != "Owner chose Reviewer" {
+		t.Fatal(p, write, e)
+	}
+	result, e = renameClient.CallTool(renameCtx, &mcp.CallToolParams{Name: "wall_identity"})
+	if e != nil || result.IsError {
+		t.Fatal(result, e)
+	}
+	var identity identityResult
+	raw, _ = json.Marshal(result.StructuredContent)
+	if e = json.Unmarshal(raw, &identity); e != nil || identity.ID != oauthPrincipal.ID || !slices.Equal(identity.AllowedTags, []string{"project:alpha"}) {
+		t.Fatal(identity, e)
+	}
+	result, e = renameClient.CallTool(renameCtx, &mcp.CallToolParams{Name: "wall_get_card", Arguments: map[string]any{"id": secondCard.ID}})
+	if e != nil || result.IsError {
+		t.Fatal(result, e)
+	}
+	raw, _ = json.Marshal(result.StructuredContent)
+	if !bytes.Contains(raw, []byte("agent:Owner chose Reviewer")) || !bytes.Contains(raw, []byte(beforePost.Author)) {
+		t.Fatal("MCP current label or audit missing")
+	}
+	if w = request("GET", "/cards/"+secondCard.ID, secondToken, nil, ""); w.Code != 200 || !strings.Contains(w.Body.String(), "agent:Owner chose Reviewer") {
+		t.Fatal("browser attribution missing", w.Code)
+	}
+	if w = request("GET", "/agents", firstToken, nil, ""); w.Code != 200 || strings.Contains(w.Body.String(), "Owner chose Reviewer") {
+		t.Fatal("foreign agent name leaked")
+	}
+	renameClient.Close()
 	// Committed attachments and unfinished stages use the same boundary.
 	data := []byte("tenant two private file")
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
@@ -277,6 +334,74 @@ func TestInstallationInvitationAccountAndProtocolIsolation(t *testing.T) {
 		}
 		session.Close()
 	}
+	// A real owner preview/confirm is tenant-bound; the same exact source tag
+	// in the other account remains unchanged. Existing MCP event receipts replay
+	// and both old/new namespace requests resolve the immutable external identity.
+	tagClient, e := mcp.NewClient(&mcp.Implementation{Name: "tag-probe", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: base + prefix + "/mcp", HTTPClient: &http.Client{Transport: bearerTransport{token2}}, DisableStandaloneSSE: true}, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer tagClient.Close()
+	item := CardBatchItem{EventID: "rename-fixture", Namespace: "project:alpha", ExternalID: "fixture-id", Create: &BatchCreate{Title: "Namespace fixture", InitialPost: "original", InitialKind: CommentInformation, NextActor: NextOwner, Tags: []string{"project:alpha"}}}
+	callTagBatch := func(v CardBatchItem) CardBatchResult {
+		r, e := tagClient.CallTool(ctx, &mcp.CallToolParams{Name: "wall_apply_card_batch", Arguments: CardBatch{Items: []CardBatchItem{v}}})
+		if e != nil || r.IsError {
+			t.Fatal(r, e)
+		}
+		raw, _ := json.Marshal(r.StructuredContent)
+		var receipt CardBatchReceipt
+		if e = json.Unmarshal(raw, &receipt); e != nil || len(receipt.Items) != 1 {
+			t.Fatal(receipt, e)
+		}
+		return receipt.Items[0]
+	}
+	created := callTagBatch(item)
+	if created.Status != "applied" {
+		t.Fatal(created)
+	}
+	formRename := url.Values{"csrf": {secondSession.CSRF}, "source": {"project:alpha"}, "destination": {"project:beta"}}
+	w = request("POST", "/tags/rename/preview", secondToken, formRename, "")
+	snap := regexp.MustCompile(`name="snapshot" value="([a-f0-9]{64})"`).FindStringSubmatch(w.Body.String())
+	if w.Code != 200 || len(snap) != 2 {
+		t.Fatal("rename preview", w.Code, w.Body.String())
+	}
+	formRename.Set("snapshot", snap[1])
+	formRename.Set("confirm", "rename")
+	formRename.Set("csrf", firstSession.CSRF)
+	if w = request("POST", "/tags/rename/confirm", firstToken, formRename, ""); w.Code == 303 {
+		t.Fatal("cross-tenant rename snapshot accepted")
+	}
+	formRename.Set("csrf", secondSession.CSRF)
+	if w = request("POST", "/tags/rename/confirm", secondToken, formRename, ""); w.Code != 303 {
+		t.Fatal("rename confirm", w.Code, w.Body.String())
+	}
+	if w = request("GET", "/tags", firstToken, nil, ""); w.Code != 200 || !strings.Contains(w.Body.String(), "project:alpha") || strings.Contains(w.Body.String(), "project:beta") {
+		t.Fatal("foreign catalogue changed")
+	}
+	if w = request("GET", "/tags", secondToken, nil, ""); w.Code != 200 || !strings.Contains(w.Body.String(), "project:beta") || strings.Contains(w.Body.String(), "project:alpha") {
+		t.Fatal("own catalogue not renamed")
+	}
+	replay := callTagBatch(item)
+	if replay.Status != "replayed" || replay.CardID != created.CardID {
+		t.Fatal(replay)
+	}
+	item.EventID = "alias-current"
+	item.Namespace = "project:beta"
+	item.Create.Tags = []string{"project:beta"}
+	if r := callTagBatch(item); r.CardID != created.CardID {
+		t.Fatal(r)
+	}
+	item.EventID = "alias-old"
+	item.Namespace = "project:alpha"
+	if r := callTagBatch(item); r.CardID != created.CardID {
+		t.Fatal(r)
+	}
+	if p, write, e := second.authenticateMCP(tokens.Access); e != nil || !write {
+		t.Fatal(p, write, e)
+	} else if tags, e := second.store.grants(p); e != nil || !slices.Equal(tags, []string{"project:beta"}) {
+		t.Fatal(tags, e)
+	}
+	tagClient.Close()
 	// Restart reloads only catalog-committed stores, preserving session and OAuth grant.
 	server.Close()
 	if e = i.Close(); e != nil {

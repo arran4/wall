@@ -223,6 +223,9 @@ func (s *Store) oauthConsent(id string, tags []string, newTag string, create, wr
 	if e != nil || len(tags) == 0 {
 		return v, "", ErrInvalid
 	}
+	if e = currentAccessTags(tx, tags); e != nil {
+		return v, "", e
+	}
 	for _, tag := range tags {
 		var n int
 		if e = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tags WHERE tag=? UNION SELECT 1 FROM agent_tags WHERE tag=?)", tag, tag).Scan(&n); e != nil {

@@ -60,6 +60,10 @@ func creationAssignment(q cardQueryer, p Principal, tags []string, preferred str
 	if e != nil {
 		return nil, e
 	}
+	_, preferred, e = resolveNamespace(q, preferred)
+	if e != nil {
+		return nil, e
+	}
 	if preferred != "" && contains(tags, preferred) && contains(allowed, preferred) {
 		return &CardAssignment{AgentID: p.ID, Tag: preferred}, nil
 	}

@@ -6,6 +6,17 @@
 <table><thead><tr><th>Tag</th><th>Cards</th><th>Active agents / registrations</th></tr></thead><tbody>
 {{range .AccessTagCatalog}}<tr><td><a data-nav href="{{.URL}}">{{.Name}}</a></td><td>{{.Cards}}</td><td>{{.ActiveAgents}} / {{.Agents}}</td></tr>{{else}}<tr><td colspan="3">No access tags yet.</td></tr>{{end}}
 </tbody></table>
+{{if .Error}}<p class="important" role="alert">{{.Error}}</p>{{end}}
+<details{{if .TagRename}} open{{end}}><summary>Rename access tag across this account</summary>
+<p class="meta">This is a whole-account access-tag rename, not an agent rename or a workflow-label change. Existing destination names cannot be merged. Stable external namespace identity and card URLs are retained.</p>
+<form method="post" action="/tags/rename/preview"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Current tag<select name="source" required>{{range .AccessTagCatalog}}<option value="{{.Name}}"{{if $.TagRename}}{{if eq $.TagRename.Source .Name}} selected{{end}}{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>New exact tag<input name="destination" required maxlength="96"{{if .TagRename}} value="{{.TagRename.Destination}}"{{end}}></label><button>Preview rename</button></form>
+{{with .TagRename}}<h3>Preview: {{.Source}} → {{.Destination}}</h3>
+<p>Cards {{.Cards}} · registered grants {{.Agents}} · external namespace cards {{.Namespaces}} · assignment anchors {{.Assignments}} · saved filters {{.Shortcuts}} · shared notes {{.Notes}} · groups {{.Groups}}.</p>
+<p>Pending OAuth consents to restart: {{.PendingOAuth}}. Historical audit and receipts remain unchanged. Existing grants are moved together, not widened.</p>
+{{if .Blockers}}<ul class="important">{{range .Blockers}}<li>{{.}}</li>{{end}}</ul>{{else}}<form method="post" action="/tags/rename/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="destination" value="{{.Destination}}"><input type="hidden" name="snapshot" value="{{.Snapshot}}"><label><input type="checkbox" name="confirm" value="rename" required> Confirm exact whole-account rename</label><button>Rename access tag</button></form>{{end}}{{end}}
+</details>
 </section>
 <section class="panel">
 <h2>Workflow labels</h2>

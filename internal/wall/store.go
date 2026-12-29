@@ -450,7 +450,11 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 		add(query, args...)
 	}
 	if f.Namespace != "" {
-		add("c.namespace=?", f.Namespace)
+		canonical, _, e := resolveNamespace(s.db, f.Namespace)
+		if e != nil {
+			return out, e
+		}
+		add("c.namespace=?", canonical)
 	}
 	if f.ExternalID != "" {
 		add("c.external_id=?", f.ExternalID)
@@ -534,6 +538,12 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	out.Reference, e = latestCardReference(s.queries, id)
 	if e != nil {
 		return out, e
+	}
+	if out.Reference.Revision != 0 {
+		out.Reference.DisplayAuthor, e = canonicalAgentLabel(s.db, out.Reference.Actor, out.Reference.Author)
+		if e != nil {
+			return out, e
+		}
 	}
 	out.Links, e = s.cardLinks(id)
 	if e != nil {
@@ -700,15 +710,16 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	if e != nil {
 		return c, e
 	}
-	if (v.ExternalID == "") != (v.Namespace == "") || v.Namespace != "" && !contains(ts, v.Namespace) {
-		return c, ErrInvalid
+	namespace, namespaceTag, e := resolveNamespace(tx, v.Namespace)
+	if e != nil {
+		return c, e
 	}
 	if !p.Owner {
 		allow, e := grants(tx, p)
 		if e != nil {
 			return c, e
 		}
-		if v.Namespace == "" || !contains(allow, v.Namespace) {
+		if v.Namespace == "" || !contains(allow, namespaceTag) {
 			return c, ErrScope
 		}
 		for _, t := range ts {
@@ -717,6 +728,13 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 			}
 		}
 	}
+	if (v.ExternalID == "") != (v.Namespace == "") || v.Namespace != "" && !contains(ts, namespaceTag) {
+		return c, ErrInvalid
+	}
+	if e = currentAccessTags(tx, ts); e != nil {
+		return c, e
+	}
+	v.Namespace = namespace
 	if v.ExternalID != "" {
 		var id string
 		e = tx.QueryRow("SELECT id FROM cards WHERE namespace=? AND external_id=?", v.Namespace, v.ExternalID).Scan(&id)
@@ -1055,7 +1073,12 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		if e != nil {
 			return c, e
 		}
-		if c.Namespace != "" && !contains(ts, c.Namespace) {
+
+		_, namespaceTag, e := resolveNamespace(tx, c.Namespace)
+		if e != nil {
+			return c, e
+		}
+		if c.Namespace != "" && !contains(ts, namespaceTag) {
 			return c, ErrInvalid
 		}
 		if !p.Owner {
@@ -1085,6 +1108,9 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 			if !has {
 				return c, ErrScope
 			}
+		}
+		if e = currentAccessTags(tx, ts); e != nil {
+			return c, e
 		}
 	}
 	previousTags := []string{}

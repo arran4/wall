@@ -245,6 +245,9 @@ func (s *Store) saveGroup(p Principal, g CardGroup) (CardGroup, error) {
 		return CardGroup{}, e
 	}
 	defer tx.Rollback()
+	if e = validateGroupQueryAliases(tx, g.Query); e != nil {
+		return CardGroup{}, e
+	}
 	if g.ShareTag != "" {
 		var known bool
 		if e = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tags WHERE tag=? UNION ALL SELECT 1 FROM agent_tags WHERE tag=?)", g.ShareTag, g.ShareTag).Scan(&known); e != nil {

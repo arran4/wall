@@ -20,12 +20,13 @@ const maxCardReferenceBody = 24000
 // CardReference is a snapshot of the card's shared reference, not a comment.
 // Revision zero denotes an empty reference on a newly created or migrated card.
 type CardReference struct {
-	Revision    int64  `json:"revision"`
-	Description string `json:"description"`
-	Body        string `json:"body"`
-	Updated     int64  `json:"updated_ms"`
-	Actor       string `json:"actor,omitempty"`
-	Author      string `json:"author,omitempty"`
+	Revision      int64  `json:"revision"`
+	Description   string `json:"description"`
+	Body          string `json:"body"`
+	Updated       int64  `json:"updated_ms"`
+	Actor         string `json:"actor,omitempty"`
+	Author        string `json:"author,omitempty"`
+	DisplayAuthor string `json:"display_author,omitempty"`
 }
 type CardReferenceInput struct {
 	ID               string  `json:"id"`
@@ -80,7 +81,11 @@ func (s *Store) ReferenceHistory(p Principal, f CardReferenceHistoryFilter) (Car
 		return out, e
 	}
 	for _, row := range rows {
-		out.Revisions = append(out.Revisions, CardReference{Revision: row.Revision, Description: row.Description, Body: row.Body, Updated: row.Updated, Actor: row.Actor, Author: row.Author})
+		display, e := canonicalAgentLabel(s.db, row.Actor, row.Author)
+		if e != nil {
+			return out, e
+		}
+		out.Revisions = append(out.Revisions, CardReference{Revision: row.Revision, Description: row.Description, Body: row.Body, Updated: row.Updated, Actor: row.Actor, Author: row.Author, DisplayAuthor: display})
 	}
 	if len(out.Revisions) > f.Limit {
 		out.Revisions = out.Revisions[:f.Limit]

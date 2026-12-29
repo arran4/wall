@@ -35,7 +35,7 @@ func TestActionableCompletionAndLegacyHistory(t *testing.T) {
 		t.Fatal("legacy history was silently completed", thread, e)
 	}
 	closed := thread.Posts[1]
-	if !closed.Done || closed.ResolvedAt != now.UnixMilli() || closed.ResolvedAt == closed.Created || closed.ResolvedBy != p.ID || closed.ResolvedEvidence != evidence || closed.ResolvedDisplayAuthor != "agent:chatgpt" {
+	if !closed.Done || closed.ResolvedAt != now.UnixMilli() || closed.ResolvedAt == closed.Created || closed.ResolvedBy != p.ID || closed.ResolvedEvidence != evidence || closed.ResolvedDisplayAuthor != "agent:ChatGPT" {
 		t.Fatal(closed)
 	}
 	if e = s.SetPostDone(owner, c.ID, legacy.ID, true); e != nil {
@@ -50,7 +50,7 @@ func TestActionableCompletionAndLegacyHistory(t *testing.T) {
 	}
 	summaryMeta := PostMetadata{Kind: CommentSummary, SourceRefs: []string{"source:chat-message1", "https://github.com/example/repo/pull/1"}}
 	summary, e := s.AppendEventWithMetadata(p, c.ID, "User merged PR after review", false, nil, "summary:1", summaryMeta)
-	if e != nil || summary.Done || summary.Author == "agent:chatgpt" || summary.DisplayAuthor != "agent:chatgpt" {
+	if e != nil || summary.Done || summary.Author == "agent:ChatGPT" || summary.DisplayAuthor != "agent:ChatGPT" {
 		t.Fatal(summary, e)
 	}
 	retry, e := s.AppendEventWithMetadata(p, c.ID, summary.Body, false, nil, "summary:1", summaryMeta)
