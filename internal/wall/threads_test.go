@@ -65,13 +65,13 @@ func TestThreadResolutionAndForks(t *testing.T) {
 	}
 	ct, e := s.Get(peer, child.ID, 0, 20)
 	must(e)
-	wantParent := &ForkLink{ID: parent.ID, Title: parent.Title, URL: fmt.Sprintf("/cards/%s?after=%d#post-%d", parent.ID, public.ID-1, public.ID), PostID: public.ID}
+	wantParent := &ForkLink{ID: parent.ID, Title: parent.Title, Status: parent.Status, URL: fmt.Sprintf("/cards/%s?after=%d#post-%d", parent.ID, public.ID-1, public.ID), PostID: public.ID}
 	if !reflect.DeepEqual(ct.Parent, wantParent) || len(ct.Posts) != 0 {
 		t.Fatalf("wrong backlink / copied content: %+v", ct)
 	}
 	pt, e := s.Get(peer, parent.ID, 0, 20)
 	must(e)
-	if !reflect.DeepEqual(pt.Children, []ForkLink{{ID: child.ID, Title: child.Title, URL: child.URL, PostID: public.ID}}) {
+	if !reflect.DeepEqual(pt.Children, []ForkLink{{ID: child.ID, Title: child.Title, Status: child.Status, URL: child.URL, PostID: public.ID}}) {
 		t.Fatalf("child navigation: %+v", pt.Children)
 	}
 	if _, e = s.Get(beta, child.ID, 0, 20); !errors.Is(e, ErrNotFound) {
@@ -158,7 +158,7 @@ func TestSchemaV1Migration(t *testing.T) {
 		t.Fatal("restart preservation", x, e)
 	}
 	var v int
-	if e = db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != 15 {
+	if e = db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != 16 {
 		t.Fatal(v, e)
 	}
 }

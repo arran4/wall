@@ -21,7 +21,19 @@ The owner can also record a report. After independently checking the provider, c
 
 ## Apply a state action
 
-Define a mapping for a state: an optional condition over the card's current status, all/any/none workflow labels, followed by a status change and/or add/remove workflow labels. Example: when a pull request is verified merged, move a currently blocked card to inbox and add `merge:verified`. An existing linked-card rule can then unblock a dependent card. A merely closed PR does not trigger that mapping.
+Edit a compact rule bound to the exact resource ID displayed in the editor. For example:
+
+```text
+if
+ - Resource: "EXACT_RESOURCE_ID"
+ - VerifiedState: "merged"
+ - Target: Status("blocked") AND NOT Label("hold")
+then
+ - Target.SetStatus("inbox")
+ - Target.AddLabel("merge:verified")
+```
+
+The resource editor shows valid states for its provider and kind. Multiple Target lines are ANDed. Conditions and typed status/label actions use the same grammar as linked-card rules; an external rule has a separate verified-state event gate. Editing an old mapping shows its equivalent rule text without changing the stored action. Copying a rule from another resource is rejected. Example: when a pull request is verified merged, move a currently blocked card to inbox and add `merge:verified`. An existing linked-card rule can then unblock a dependent card. A merely closed PR does not trigger that mapping.
 
 Only a transition into a different owner-confirmed state runs the matching action. Confirming the same state again, adding a mapping after a state was already confirmed, reporting a blocker, or replaying an existing confirmation does not repeat it. Target conditions protect manual moves; card or resource revisions that changed since the form was loaded must be refreshed. Confirmation, mapped changes and linked-card cascades commit atomically. Actions never change access tags, deferral, or unrelated card metadata.
 

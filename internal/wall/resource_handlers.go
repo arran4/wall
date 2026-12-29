@@ -111,7 +111,25 @@ func (a *App) resourceMapping(w http.ResponseWriter, r *http.Request, s Session)
 		return
 	}
 	m := ResourceMapping{State: r.FormValue("state"), Condition: Condition{Status: r.FormValue("condition_status"), All: splitTags(r.FormValue("all")), None: splitTags(r.FormValue("none")), Any: splitTags(r.FormValue("any"))}, Action: RelationAction{Status: r.FormValue("set_status"), Add: splitTags(r.FormValue("add")), Remove: splitTags(r.FormValue("remove"))}}
-	if e = a.store.SetResourceMapping(owner, v.ID, rev, m); e != nil {
+	cardRev := int64(0)
+	if text := r.FormValue("rule_text"); text != "" {
+		m, e = parseResourceRule(text, v)
+		if e != nil {
+			// The parser emits fixed explanatory strings and line numbers only.
+			a.browserError(w, r, http.StatusBadRequest, e.Error())
+			return
+		}
+		cardRev, e = formRevision(r, "expected_card_revision")
+		if e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+		if state := r.FormValue("original_state"); state != "" && m.State != state {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+	}
+	if e = a.store.setResourceMapping(owner, v.ID, rev, cardRev, m); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}

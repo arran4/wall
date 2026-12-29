@@ -21,6 +21,7 @@ sql:
       - internal/wall/schema-v15.sql
       - internal/wall/schema-card-assignments.sql
       - internal/wall/schema-attachment-staging.sql
+      - internal/wall/schema-v16.sql
     queries: internal/db/queries
     gen:
       go:

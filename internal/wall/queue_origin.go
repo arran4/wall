@@ -75,22 +75,7 @@ func (s cardSort) position(c Card) string {
 		return strconv.FormatInt(c.Updated, 10)
 	}
 }
-func (s cardSort) columnDirection() (string, string) {
-	switch s.field {
-	case "created":
-		return "c.created", s.direction
-	case "title":
-		return "c.title COLLATE NOCASE", s.direction
-	case "status":
-		return "c.status", s.direction
-	case "deferred":
-		return "c.defer_until", s.direction
-	case "updated":
-		return "c.updated", s.direction
-	default:
-		return "c.updated", "desc"
-	}
-}
+
 func (o queueOrigin) forCard(c Card) queueOrigin {
 	_, _, sort, _ := compileCardSearchOrder(owner, o.Search, 0)
 	o.ID = c.ID
