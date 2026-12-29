@@ -968,6 +968,17 @@ try {
   await send('Emulation.clearDeviceMetricsOverride');
   await evaluate(`${row}.querySelector('.queue-card-title a[data-nav]').click()`);
   await waitDOM("document.querySelector('h1')?.textContent==='Queue count new fixture' && !document.querySelector('.card-pills .unread-pill')",'opening counted card did not acknowledge its unread state');
+  const copyProof=await evaluate(`(()=>{window.copiedCardURL='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.copiedCardURL=value}});const button=document.querySelector('.card-heading [data-copy-card-link]');window.cardCopyWidth=button.getBoundingClientRect().width;window.copyAddress=location.href;button.click();return new URL(location.href).searchParams.has('origin')})()`);
+  assert.equal(copyProof,true,'copy fixture lacks explicit origin');
+  await waitDOM("document.querySelector('.card-heading [data-copy-card-link]')?.textContent==='Copied'",'card copy feedback missing');
+  assert.equal(await evaluate('window.copiedCardURL'),base+'/cards/'+counted.id);
+  assert.ok(await evaluate("location.href===window.copyAddress && document.querySelector('.card-heading [data-copy-card-link]').getBoundingClientRect().width===window.cardCopyWidth"),'copy changed address or button size');
+  await evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('denied')}}});document.querySelector('.card-heading [data-copy-card-link]').click()");
+  await waitDOM("document.querySelector('dialog:modal [data-card-copy-fallback]')?.selectionEnd>0",'clipboard fallback did not select canonical URL');
+  assert.equal(await evaluate("document.querySelector('[data-card-copy-fallback]').value"),base+'/cards/'+counted.id);
+  await evaluate("document.querySelector('dialog:modal [data-card-copy-fallback]').closest('dialog').close()");
+  await waitDOM("document.activeElement.matches('.card-heading [data-copy-card-link]')",'copy fallback did not restore focus');
+
   await evaluate("document.querySelector('.brand').click()");
   await waitDOM("location.pathname==='/' && document.querySelector('input[name=q]')?.value==="+JSON.stringify(pilotQ),'brand forgot exact saved filter');
   await waitFor(async()=>JSON.stringify(await pilotCounts())===JSON.stringify(baseline),'opening did not decrement both counts');

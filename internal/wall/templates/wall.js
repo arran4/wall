@@ -1,5 +1,6 @@
 // Install post controls before SPA navigation or live discussion fragments.
 import "./post-blocks.mjs";
+import {installCardCopy} from "./card-copy.mjs";
 import { installImageViewer } from "./image-viewer.mjs";
 import { installChipEditor } from "./chip-editor.mjs";
 import { patchDiscussion, patchQueue, sameServerFragment, rememberDiscussion } from "./discussion-fragments.mjs";
@@ -16,6 +17,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   post?.scrollIntoView({block:"nearest"});
  }
  window.addEventListener("hashchange",openPostAnchor);
+ installCardCopy(document);
  installImageViewer(document);
  installAttachmentEditor(document);
  installChipEditor(document);

@@ -2,6 +2,7 @@
 <section class="panel card-header" data-wall-frame="header" data-read-through="{{.ReadThrough}}" data-attention-posts="{{.AttentionPostIDs}}" data-unread="{{.Card.Unread}}" data-read-recorded="{{.Card.ReadRecorded}}" data-read-csrf="{{.CSRF}}">
 <div class="card-heading" data-wall-frame="heading">
 <h1 data-wall-frame="title">{{.Card.Title}}</h1>
+{{template "copy-card-link.gohtml" .}}
 <details class="card-menu" data-dialog-editor data-wall-frame="edit">
 <summary class="pill">Edit</summary>
 <div class="card-popover">
