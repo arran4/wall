@@ -105,7 +105,7 @@ func compileLinkQuery(input string) (string, []any, error) {
 	if len(tokens) == 0 {
 		return "", nil, nil
 	}
-	p := tagQueryParser{tokens: tokens, atom: linkPredicate}
+	p := newSQLQueryParser(tokens, linkPredicate)
 	query, e := p.or(0)
 	if e != nil || p.i != len(tokens) {
 		return "", nil, ErrInvalid

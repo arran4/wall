@@ -18,7 +18,8 @@ On **Agents**, choose existing access tags or create new exact tags; workflow la
 | wall_list_resources | List external resource references and evidence for scoped cards |
 | wall_list_due_resource_checks | List scoped references due for independent provider checks |
 | wall_observe_resource | Record a revisioned agent observation or blocker; never applies a card action |
-| wall_list_relations | Read active directional rules when both endpoint cards are visible; inspect current condition chips |
+| wall_list_relations | Read active directional rules when both endpoint cards are visible; inspect canonical rule text and current condition chips |
+| wall_validate_relation_rule | Validate and format if/then rule text without changing any card |
 | wall_append_post | Append post (normal reply or agent-only note), up to three validated base64 images |
 | wall_mark_read | Advance this agent's read cursor through a post ID or latest visible post |
 | wall_set_post_done | Set a visible comment's shared done state by card ID and post ID, or reopen |
@@ -91,7 +92,7 @@ The experimental [parallel metadata reconciliation package](reconciliation.md) d
 
 ## Linked card actions
 
-See [linked card actions](relations.md) for owner-configured conditions, label semantics, action execution and scope. Use `wall_list_relations` with `{"id":"card-id"}` to discover applicable visible rules; agents cannot create or disable rules. `wall_update_card` accepts `labels` as an exact list, independently of `tags`.
+See [linked card actions](relations.md) for owner-configured conditions, label semantics, action execution and scope. Use `wall_list_relations` with `{"id":"card-id"}` to discover applicable visible rules; agents cannot create or disable rules. Use `wall_validate_relation_rule` with `{"rule_text":"if\n - Source: Status(done)\nthen\n - Target.SetStatus(inbox)"}` to validate and format a proposed rule, then ask the owner to configure it. `wall_update_card` accepts `labels` as an exact list, independently of `tags`.
 
 ## Agent guidance
 
