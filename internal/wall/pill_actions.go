@@ -24,14 +24,14 @@ func (p pageData) WithCard(card Card) pageData {
 func (p pageData) QueuePredicateURL(field, value string, exclude bool) string {
 	q, e := addCardSearchTerm(p.Search, field, value, exclude)
 	if e != nil {
-		return queueSearchURL(p.Search)
+		return p.QueueSearchURL(p.Search)
 	}
-	return queueSearchURL(q)
+	return p.QueueSearchURL(q)
 }
 func cardActionDestination(r *http.Request, id string) string {
 	if raw := r.PostForm.Get("return_to"); raw != "" {
 		dest := loginDestination(raw)
-		if parsed, e := url.ParseRequestURI(dest); e == nil && parsed.Path == "/" {
+		if parsed, e := url.ParseRequestURI(dest); e == nil && queueReturnPath(parsed) {
 			return dest
 		}
 	}

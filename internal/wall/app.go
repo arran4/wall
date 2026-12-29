@@ -45,6 +45,11 @@ type pageData struct {
 	Timezone                                                  *time.Location
 	TimezoneSet                                               bool
 	TimezoneNames                                             []string
+	CollectionHistory                                         []CollectionNote
+	CollectionNote                                            CollectionNote
+	CollectionView, CollectionSearch                          string
+	Collection                                                *LabelCollection
+	Collections                                               []LabelCollection
 	TimerIssues                                               []TimerAudit
 	Title, View, CSRF, Error, Token, BaseURL, Version, Search string
 	ProtocolPrefix                                            string
@@ -107,19 +112,34 @@ func (d pageData) ReleaseURL() string {
 
 // Queue presets are complete quick-fill expressions; current search is
 // preserved only by contextual add/exclude actions.
+func (p pageData) QueuePath() string {
+	if p.Collection != nil {
+		return p.Collection.URL
+	}
+	return "/"
+}
+func (p pageData) QueueSearchURL(q string) string {
+	return p.QueuePath() + "?" + url.Values{"q": {q}}.Encode()
+}
+func (p pageData) QueueNextURL() string {
+	if p.NextOffset == nil {
+		return ""
+	}
+	return p.QueuePath() + "?" + url.Values{"q": {p.Search}, "offset": {strconv.Itoa(*p.NextOffset)}}.Encode()
+}
 func (p pageData) QueueViewURL(view string) string {
 	q, e := queueViewSearch(view, "")
 	if e != nil {
-		return queueSearchURL("")
+		return p.QueueSearchURL("")
 	}
-	return queueSearchURL(q)
+	return p.QueueSearchURL(q)
 }
 func (p pageData) QueueCurrentURL() string {
 	q := url.Values{"q": {p.Search}}
 	if p.QueueOffset != 0 {
 		q.Set("offset", strconv.Itoa(p.QueueOffset))
 	}
-	return "/?" + q.Encode()
+	return p.QueuePath() + "?" + q.Encode()
 }
 
 func (p pageData) QueueTagURL(tag string, labels, exclude bool) string {
@@ -129,12 +149,12 @@ func (p pageData) QueueTagURL(tag string, labels, exclude bool) string {
 	}
 	search, e := combineLegacySearch(p.Search, p.TagQuery, p.LabelQuery)
 	if e != nil {
-		return queueSearchURL(p.Search)
+		return p.QueueSearchURL(p.Search)
 	}
 	if result, e := addCardSearchTerm(search, field, tag, exclude); e == nil {
-		return queueSearchURL(result)
+		return p.QueueSearchURL(result)
 	}
-	return queueSearchURL(p.Search)
+	return p.QueueSearchURL(p.Search)
 }
 func (p pageData) QueueNewURL(exclude, all bool) string {
 	search := p.Search
@@ -142,9 +162,9 @@ func (p pageData) QueueNewURL(exclude, all bool) string {
 		search = ""
 	}
 	if result, e := addCardSearchTerm(search, "new", "", exclude); e == nil {
-		return queueSearchURL(result)
+		return p.QueueSearchURL(result)
 	}
-	return queueSearchURL(search)
+	return p.QueueSearchURL(search)
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -182,7 +202,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
 		var out []string
 		for _, t := range ts {
 			if !strings.HasPrefix(t, "defer:") {
@@ -247,6 +267,9 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /tags", a.view(a.tagsPage))
 	m.HandleFunc("GET /settings", a.view(a.settings))
 	m.HandleFunc("GET /settings/queue", a.view(a.queueSettings))
+	m.HandleFunc("POST /collections/{label}/notes", a.action(a.editCollectionNote))
+	m.HandleFunc("GET /collections/{label}", a.view(a.collection))
+	m.HandleFunc("GET /projects", a.view(a.projects))
 	m.HandleFunc("POST /settings/queue", a.action(a.saveSettings))
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
 	m.HandleFunc("GET /settings/schedules", a.view(a.scheduleAuditPage))
@@ -797,7 +820,7 @@ func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
 		a.changed(id)
 		if r.PostForm.Get("read_state") == "dismiss" {
 			dest := loginDestination(r.PostForm.Get("return_to"))
-			if parsed, err := url.ParseRequestURI(dest); err != nil || parsed.Path != "/" {
+			if parsed, err := url.ParseRequestURI(dest); err != nil || !queueReturnPath(parsed) {
 				dest = "/"
 			}
 			http.Redirect(w, r, dest, http.StatusSeeOther)

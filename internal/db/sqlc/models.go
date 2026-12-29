@@ -128,6 +128,20 @@ type ChangeScopeEpoch struct {
 	Epoch   int64
 }
 
+type CollectionNoteRevision struct {
+	Principal      string
+	Label          string
+	Revision       int64
+	Body           string
+	Updated        int64
+	Author         string
+	ShareTag       string
+	SourceUrl      string
+	SourceRevision string
+	EventID        string
+	EventDigest    string
+}
+
 type GuidanceCurrent struct {
 	ID         int64
 	RevisionID string
