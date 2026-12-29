@@ -127,19 +127,19 @@ func testGeminiOAuthLinking(t *testing.T, method string) {
 		return request("POST", path, values.Encode(), "application/x-www-form-urlencoded", ownerSession)
 	}
 	w = request("GET", next.String(), "", "", true)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Authorize Gemini") || !strings.Contains(w.Body.String(), "Registered client name: Google") || !strings.Contains(w.Body.String(), `value="allow" disabled`) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Authorize Gemini") || !strings.Contains(w.Body.String(), "Registered client name: Google") || !strings.Contains(w.Body.String(), `value="default_new" checked`) {
 		t.Fatal(w.Code, w.Body)
 	}
 	w = form("/oauth/consent", url.Values{"csrf": {session.CSRF}, "request": {id}, "decision": {"allow"}}, true)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "No access tags exist") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Choose at least one existing access tag") {
 		t.Fatal("empty grant must not consume request or redirect", w.Code, w.Body)
 	}
 	if _, e = s.Put(owner, Put{Title: "Synthetic", Tags: []string{"pilot:yes"}}); e != nil {
 		t.Fatal(e)
 	}
 	w = request("GET", next.String(), "", "", true)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `name="tag" value="pilot:yes" checked`) || strings.Contains(w.Body.String(), `name="write" value="1" checked`) {
-		t.Fatal("sole tag default, write opt-in", w.Code, w.Body)
+	if w.Code != 200 || strings.Contains(w.Body.String(), `name="tag" value="pilot:yes" checked`) || strings.Contains(w.Body.String(), `name="write" value="1" checked`) {
+		t.Fatal("sole unrelated tag must not default, write opt-in", w.Code, w.Body)
 	}
 	if _, e = s.Put(owner, Put{Title: "Other", Tags: []string{"pilot:no"}}); e != nil {
 		t.Fatal(e)
@@ -148,7 +148,7 @@ func testGeminiOAuthLinking(t *testing.T, method string) {
 	if w.Code != 200 || strings.Contains(w.Body.String(), `name="tag" value="pilot:yes" checked`) {
 		t.Fatal("multiple tags must require choice", w.Code, w.Body)
 	}
-	w = form("/oauth/consent", url.Values{"csrf": {session.CSRF}, "request": {id}, "decision": {"allow"}, "tag": {"pilot:yes"}, "write": {"1"}}, true)
+	w = form("/oauth/consent", url.Values{"csrf": {session.CSRF}, "request": {id}, "decision": {"authorize"}, "access": {"existing"}, "tag": {"pilot:yes"}, "write": {"1"}}, true)
 	if w.Code != 303 {
 		t.Fatal(w.Code, w.Body)
 	}
@@ -252,9 +252,10 @@ func TestOAuthConsentCreatesEmptyAccessTag(t *testing.T) {
 		t.Fatal(e)
 	}
 	verifier := strings.Repeat("v", 43)
+	scope := oauthRead
 	authorize := func() (string, string) {
 		t.Helper()
-		q := url.Values{"client_id": {cid}, "redirect_uri": {redirect}, "response_type": {"code"}, "code_challenge": {pkce(verifier)}, "code_challenge_method": {"S256"}, "scope": {oauthRead}, "state": {"new-tag-state"}}
+		q := url.Values{"client_id": {cid}, "redirect_uri": {redirect}, "response_type": {"code"}, "code_challenge": {pkce(verifier)}, "code_challenge_method": {"S256"}, "scope": {scope}, "state": {"new-tag-state"}}
 		w := req("GET", "/oauth/authorize?"+q.Encode(), nil)
 		if w.Code != 303 {
 			t.Fatal(w.Code, w.Body)
@@ -271,7 +272,7 @@ func TestOAuthConsentCreatesEmptyAccessTag(t *testing.T) {
 	}
 	path, id := authorize()
 	w := req("GET", path, nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `name="new_tag"`) || !strings.Contains(w.Body.String(), `value="allow_new"`) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `name="new_tag"`) || !strings.Contains(w.Body.String(), `value="default_new" checked`) {
 		t.Fatal(w.Code, w.Body)
 	}
 	base := url.Values{"request": {id}, "decision": {"allow_new"}, "new_tag": {"agent:gemini"}}
@@ -290,7 +291,8 @@ func TestOAuthConsentCreatesEmptyAccessTag(t *testing.T) {
 	if w = post(base); w.Code != 200 {
 		t.Fatal("invalid tag", w.Code, w.Body)
 	}
-	base.Set("new_tag", "agent:gemini")
+	// First-time users can simply authorize the suggested empty scope.
+	base = url.Values{"request": {id}, "decision": {"authorize"}, "access": {"default_new"}}
 	w = post(base)
 	if w.Code != 303 {
 		t.Fatal(w.Code, w.Body)
@@ -321,10 +323,49 @@ func TestOAuthConsentCreatesEmptyAccessTag(t *testing.T) {
 	if e != nil || len(page.Cards) != 0 {
 		t.Fatal(page, e)
 	}
+	// Another registration can explicitly reuse the same empty scope before
+	// any cards are assigned. No duplicate tag name or forced rename.
+	originalClient := cid
+	cid, e = s.oauthRegister("Google", []string{redirect}, "gemini", "none", "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	scope = oauthScope
+	path, id = authorize()
+	w = req("GET", path, nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `value="default_existing" checked`) ||
+		!strings.Contains(w.Body.String(), "existing and future cards") ||
+		strings.Contains(w.Body.String(), `name="tag" value="other" checked`) ||
+		strings.Contains(w.Body.String(), `name="write" value="1" checked`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	// A stale new-tag submission cannot turn into an existing-tag grant.
+	w = post(url.Values{"request": {id}, "decision": {"authorize"}, "access": {"default_new"}})
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `role="alert"`) ||
+		!strings.Contains(w.Body.String(), `value="default_existing" checked`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	w = post(url.Values{"request": {id}, "decision": {"authorize"}, "access": {"default_existing"}, "tag": {"other"}, "new_tag": {"unused"}, "write": {"1"}})
+	if w.Code != 303 {
+		t.Fatal(w.Code, w.Body)
+	}
+	cb, _ = url.Parse(w.Header().Get("Location"))
+	reused, e := s.exchangeOAuth(cb.Query().Get("code"), cid, redirect, verifier, a.resourceURL())
+	if e != nil || reused.Scope != oauthScope {
+		t.Fatal(e, reused.Scope)
+	}
+	reusedPrincipal, reusedWrite, e := a.authenticateMCP(reused.Access)
+	if e != nil || !reusedWrite || reusedPrincipal.Name != "OAuth: Gemini" {
+		t.Fatal(e, reusedPrincipal.Name)
+	}
+	page, e = s.List(reusedPrincipal, Filter{Status: "all"})
+	if e != nil || len(page.Cards) != 0 {
+		t.Fatal(page, e)
+	}
 	_, id = authorize()
 	// Both standalone grant tags and real card tags collide with creation.
 	for _, tag := range []string{"agent:gemini", "other"} {
-		w = post(url.Values{"request": {id}, "decision": {"allow_new"}, "new_tag": {tag}})
+		w = post(url.Values{"request": {id}, "decision": {"authorize"}, "access": {"new"}, "new_tag": {tag}})
 		if w.Code != 200 || !strings.Contains(w.Body.String(), "unused access tag") {
 			t.Fatal(w.Code, w.Body)
 		}
@@ -341,7 +382,11 @@ func TestOAuthConsentCreatesEmptyAccessTag(t *testing.T) {
 	if e != nil || len(page.Cards) != 1 || page.Cards[0].ID != card.ID {
 		t.Fatal(page, e)
 	}
-	if e = s.revokeOAuth(tokens.Refresh, cid, a.resourceURL()); e != nil {
+	page, e = s.List(reusedPrincipal, Filter{Status: "all"})
+	if e != nil || len(page.Cards) != 1 || page.Cards[0].ID != card.ID {
+		t.Fatal(page, e)
+	}
+	if e = s.revokeOAuth(tokens.Refresh, originalClient, a.resourceURL()); e != nil {
 		t.Fatal(e)
 	}
 	if _, _, e = a.authenticateMCP(tokens.Access); e == nil {
