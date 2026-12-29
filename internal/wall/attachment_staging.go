@@ -187,6 +187,9 @@ func (s *Store) stageStatus(p Principal, id string) (stageStatus, error) {
 // hash them and reblock to the canonical 1 MiB attachment storage. No full
 // file is materialized. On any failure the transaction rolls back.
 func insertStagedAttachment(tx *sql.Tx, p Principal, cardID string, pid int64, v stageStatus, stamp int64) (AttachmentRef, error) {
+	return insertStagedTargetAttachment(tx, p, cardID, attachmentTarget{postID: pid}, v, stamp)
+}
+func insertStagedTargetAttachment(tx *sql.Tx, p Principal, cardID string, target attachmentTarget, v stageStatus, stamp int64) (AttachmentRef, error) {
 	var ref AttachmentRef
 	var first []byte
 	if v.CardID != cardID || v.Received != v.Size || v.Expires <= stamp {
@@ -200,7 +203,7 @@ func insertStagedAttachment(tx *sql.Tx, p Principal, cardID string, pid int64, v
 		return ref, e
 	}
 	ref = AttachmentRef{ID: id, Name: v.Name, MIME: attachmentMIME(bytes.NewReader(first)), Size: v.Size, URL: "/attachments/" + id}
-	if _, e = tx.Exec("INSERT INTO attachments(id,post_id,name,mime,size) VALUES(?,?,?,?,?)", id, pid, ref.Name, ref.MIME, ref.Size); e != nil {
+	if e = insertAttachmentMetadata(tx, target, ref); e != nil {
 		return ref, e
 	}
 	h := sha256.New()

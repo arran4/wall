@@ -57,34 +57,35 @@ function addFiles(form,files){
   }
   const name=uniqueFileName(incoming.name,used);
   const file=name===incoming.name?incoming:new File([incoming],name,{type:incoming.type,lastModified:incoming.lastModified});
-  const reference=attachmentMarkdown(name,file.type),at=textarea.selectionEnd??textarea.value.length;
-  const inserted=[...references,reference].join("\n"),separator=at>0&&textarea.value[at-1]!=="\n"?1:0;
-  if(textarea.value.length+inserted.length+separator+1>textarea.maxLength){failures.push(name);continue}
+  const reference=textarea?attachmentMarkdown(name,file.type):"",at=textarea?(textarea.selectionEnd??textarea.value.length):0;
+  const inserted=[...references,reference].join("\n"),separator=textarea&&at>0&&textarea.value[at-1]!=="\n"?1:0;
+  if(textarea&&textarea.value.length+inserted.length+separator+1>textarea.maxLength){failures.push(name);continue}
   used.add(name);next.push({file,reference});references.push(reference);total+=file.size;
  }
  assignFiles(form,next);
- if(references.length){
+ if(textarea&&references.length){
   const at=textarea.selectionEnd??textarea.value.length;
   textarea.setRangeText((at>0&&textarea.value[at-1]!=="\n"?"\n":"")+references.join("\n")+"\n",at,at,"end");
   textarea.dispatchEvent(new Event("input",{bubbles:true}));textarea.focus();
- }
+ }else if(!textarea){filesOf(form).dispatchEvent(new Event("input",{bubbles:true}));}
  tell(form,(next.length?next.length+" file(s) staged, not uploaded. ":"")+(failures.length?"Not staged (limit, empty file or message length): "+failures.join(", "):""));
 }
 export function installAttachmentEditor(root=document){
  if(typeof DataTransfer!=="function"||typeof File!=="function")return;
  const find=target=>target.closest?.("form[data-attachment-editor]");
+ const dropTarget=(form,target)=>target===form.elements.body||form.hasAttribute("data-evidence-upload")&&target.closest?.("[data-evidence-drop]");
  root.addEventListener("paste",event=>{
   const form=find(event.target),files=Array.from(event.clipboardData?.files||[]);
-  if(!form||event.target!==form.elements.body||!files.length)return;
+  if(!form||!dropTarget(form,event.target)||!files.length)return;
   event.preventDefault();addFiles(form,files);
  });
  root.addEventListener("dragover",event=>{
   const form=find(event.target);
-  if(form&&event.target===form.elements.body&&Array.from(event.dataTransfer?.types||[]).includes("Files"))event.preventDefault();
+  if(form&&dropTarget(form,event.target)&&Array.from(event.dataTransfer?.types||[]).includes("Files"))event.preventDefault();
  });
  root.addEventListener("drop",event=>{
   const form=find(event.target),files=Array.from(event.dataTransfer?.files||[]);
-  if(!form||event.target!==form.elements.body||!files.length)return;
+  if(!form||!dropTarget(form,event.target)||!files.length)return;
   event.preventDefault();addFiles(form,files);
  });
  root.addEventListener("change",event=>{
@@ -96,11 +97,11 @@ export function installAttachmentEditor(root=document){
   if(!form||form.dataset.uploading==="true")return;
   const staged=state.get(form)||[],item=staged.find(item=>item.file.name===b.dataset.removeStaged);
   if(!item)return;
-  const textarea=form.elements.body,at=textarea.value.indexOf(item.reference);
+  const textarea=form.elements.body,at=textarea?textarea.value.indexOf(item.reference):-1;
   if(at>=0)textarea.setRangeText("",at,at+item.reference.length,"end");
   assignFiles(form,staged.filter(v=>v!==item));
-  textarea.dispatchEvent(new Event("input",{bubbles:true}));
-  tell(form,"Removed "+item.file.name+". Remaining files are still staged.");textarea.focus();
+  if(textarea){textarea.dispatchEvent(new Event("input",{bubbles:true}));textarea.focus();}else{filesOf(form).dispatchEvent(new Event("input",{bubbles:true}));}
+  tell(form,"Removed "+item.file.name+". Remaining files are still staged.");
  });
 }
 export function submitAttachmentEditor(form){
@@ -116,7 +117,7 @@ export function submitAttachmentEditor(form){
     progress.value=Math.round(event.loaded/event.total*100);tell(form,"Uploading attachments: "+progress.value+"%.");
    }
   };
-  xhr.upload.onload=()=>{progress.removeAttribute("value");tell(form,"Upload sent; saving comment and files...")};
+  xhr.upload.onload=()=>{progress.removeAttribute("value");tell(form,form.hasAttribute("data-evidence-upload")?"Upload sent; saving evidence...":"Upload sent; saving comment and files...")};
   function finish(message,success=false){
    if(settled)return;settled=true;
    controls.forEach(v=>v.disabled=false);delete form.dataset.uploading;progress.hidden=true;tell(form,message);
@@ -125,7 +126,7 @@ export function submitAttachmentEditor(form){
   xhr.onload=()=>{
    if(xhr.status>=200&&xhr.status<300){
     if(new URL(xhr.responseURL).pathname==="/login"){finish("Session expired. Your staged draft is retained; sign in before retrying.");return}
-    finish("Comment and attachments saved.",true);return;
+    finish(form.hasAttribute("data-evidence-upload")?"Evidence saved.":"Comment and attachments saved.",true);return;
    }
    const doc=new DOMParser().parseFromString(xhr.responseText,"text/html");
    finish((doc.querySelector("[data-wall-error]")?.textContent.trim()||"Upload failed ("+xhr.status+").")+" Draft and files retained.");

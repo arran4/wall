@@ -60,7 +60,7 @@ func (s *Store) attachmentRangeLimit(p Principal, v attachmentReadArgs, maxBytes
 	defer s.mu.Unlock()
 	q, args := scope(p)
 	args = append([]any{v.ID, p.Owner, p.ID}, args...)
-	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.size FROM attachments i JOIN posts p ON p.id=i.post_id JOIN cards c ON c.id=p.card_id WHERE i.id=? AND (? OR p.private=0 OR p.actor=?) AND "+q, args...).Scan(&a.ID, &a.Name, &a.MIME, &a.Size)
+	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.size"+evidenceJoins+" WHERE i.id=? AND "+evidenceVisibility+" AND "+q, args...).Scan(&a.ID, &a.Name, &a.MIME, &a.Size)
 	if errors.Is(e, sql.ErrNoRows) {
 		e = ErrNotFound
 	}
