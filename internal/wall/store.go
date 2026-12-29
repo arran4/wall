@@ -284,8 +284,9 @@ type Filter struct {
 	Offset        int    `json:"offset,omitempty"`
 }
 type Page struct {
-	Cards      []Card `json:"cards"`
-	NextOffset *int   `json:"next_offset,omitempty"`
+	ReadThrough map[string]int64 `json:"-"`
+	Cards       []Card           `json:"cards"`
+	NextOffset  *int             `json:"next_offset,omitempty"`
 }
 type Put struct {
 	Title      string   `json:"title"`
@@ -546,6 +547,18 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	for i := range out.Cards {
 		if e = s.enrich(p, &out.Cards[i]); e != nil {
 			return out, e
+		}
+		if p.Owner && out.Cards[i].Unread {
+			// This read watermark belongs to the list snapshot, not the durable
+			// Card representation or idempotent mutation result.
+			var through int64
+			if e = s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=?", out.Cards[i].ID).Scan(&through); e != nil {
+				return out, e
+			}
+			if out.ReadThrough == nil {
+				out.ReadThrough = map[string]int64{}
+			}
+			out.ReadThrough[out.Cards[i].ID] = through
 		}
 	}
 	return out, nil

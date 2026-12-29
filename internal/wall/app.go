@@ -71,6 +71,7 @@ type pageData struct {
 	Deferred                                                  bool
 	Now                                                       int64
 	ReadThrough                                               int64
+	QueueReadThrough                                          map[string]int64
 	ReturnTo                                                  string
 	Remember                                                  bool
 	AttachmentLimits                                          AttachmentLimits
@@ -92,30 +93,40 @@ func (d pageData) ReleaseURL() string {
 	return wallRepositoryURL + "/releases/tag/" + d.Version
 }
 
-// Queue state links retain existing text and tag/label expressions.
+// Queue presets are complete quick-fill expressions; current search is
+// preserved only by contextual add/exclude actions.
 func (p pageData) QueueViewURL(view string) string {
-	values := url.Values{"view": {view}, "q": {p.Search}, "tags": {p.TagQuery}, "labels": {p.LabelQuery}}
-	return "/?" + values.Encode()
+	q, e := queueViewSearch(view, "")
+	if e != nil {
+		return queueSearchURL("")
+	}
+	return queueSearchURL(q)
 }
+func (p pageData) QueueCurrentURL() string { return queueSearchURL(p.Search) }
 
-// QueueTagURL adds an exact tag or label predicate to the current filter.
 func (p pageData) QueueTagURL(tag string, labels, exclude bool) string {
-	view := p.View
-	if view == "card" {
-		view = "all"
-	}
-	field := "Tag"
+	field := "tag"
 	if labels {
-		field = "Label"
+		field = "label"
 	}
-	search, err := combineLegacySearch(p.Search, p.TagQuery, p.LabelQuery)
-	if err == nil {
-		if result, err := addCardSearchTerm(search, field, tag, exclude); err == nil {
-			return "/?" + (url.Values{"view": {view}, "q": {result}}).Encode()
-		}
+	search, e := combineLegacySearch(p.Search, p.TagQuery, p.LabelQuery)
+	if e != nil {
+		return queueSearchURL(p.Search)
 	}
-	// Keep the current search if an invalid old bookmark is being displayed.
-	return "/?" + (url.Values{"view": {view}, "q": {p.Search}, "tags": {p.TagQuery}, "labels": {p.LabelQuery}}).Encode()
+	if result, e := addCardSearchTerm(search, field, tag, exclude); e == nil {
+		return queueSearchURL(result)
+	}
+	return queueSearchURL(p.Search)
+}
+func (p pageData) QueueNewURL(exclude, all bool) string {
+	search := p.Search
+	if all {
+		search = ""
+	}
+	if result, e := addCardSearchTerm(search, "new", "", exclude); e == nil {
+		return queueSearchURL(result)
+	}
+	return queueSearchURL(search)
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -217,6 +228,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /guidance", a.view(a.guidance))
 	m.HandleFunc("GET /tags", a.view(a.tagsPage))
 	m.HandleFunc("GET /settings", a.view(a.settings))
+	m.HandleFunc("GET /settings/queue", a.view(a.queueSettings))
+	m.HandleFunc("POST /settings/queue", a.action(a.saveSettings))
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.action(a.newCard))
@@ -458,7 +471,10 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 	q := r.URL.Query()
 	v := q.Get("view")
 	if v == "" {
-		v = "inbox"
+		v = "all"
+		if !q.Has("q") {
+			v = "inbox"
+		}
 	}
 	shortcuts, e := a.store.queueShortcuts(owner)
 	if e != nil {
@@ -467,7 +483,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	search, tags, labels := q.Get("q"), q.Get("tags"), q.Get("labels")
 	badQuery := func(message string) {
-		a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: search, QueueButtons: queueButtons(shortcuts, v, search, tags, labels), FilterError: message}, http.StatusBadRequest)
+		a.drawStatus(w, r, pageData{Title: "Wall", View: "queue", CSRF: s.CSRF, Search: search, QueueButtons: queueButtons(shortcuts, v, search, tags, labels), FilterError: message}, http.StatusBadRequest)
 	}
 	if _, _, e := compileTagQuery(tags, false); e != nil {
 		badQuery("Access tag expression is invalid.")
@@ -486,6 +502,11 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		badQuery("Cannot combine search expressions.")
 		return
 	}
+	search, e = queueViewSearch(v, search)
+	if e != nil {
+		badQuery("Queue view is invalid.")
+		return
+	}
 	if action := q.Get("add"); action != "" {
 		if action != "include" && action != "exclude" {
 			badQuery("Unknown filter action.")
@@ -496,25 +517,12 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 			badQuery("Invalid filter value.")
 			return
 		}
-		values := url.Values{"view": {v}, "q": {search}}
-		http.Redirect(w, r, "/?"+values.Encode(), http.StatusSeeOther)
+		http.Redirect(w, r, queueSearchURL(search), http.StatusSeeOther)
 		return
 	}
 	off, _ := strconv.Atoi(q.Get("offset"))
-	f := Filter{Status: v, Search: search, Limit: 50, Offset: off}
-	if v == "deferred" {
-		f.Status = "all"
-		f.Deferred = true
-	}
-	if v == "unread" {
-		f.Status = "all"
-		f.Unread = true
-	}
-	if v == "triage" {
-		f.Status = "all"
-		f.TriagePending = true
-	}
-	buttons := queueButtons(shortcuts, v, search, "", "")
+	f := Filter{Status: "all", Search: search, Limit: 50, Offset: off}
+	buttons := queueButtons(shortcuts, "all", search, "", "")
 	x, e := a.store.List(owner, f)
 	if e != nil {
 		if errors.Is(e, ErrInvalid) {
@@ -539,7 +547,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: search, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	a.draw(w, r, pageData{Title: "Wall", View: "queue", CSRF: s.CSRF, Cards: x.Cards, QueueReadThrough: x.ReadThrough, QueueButtons: buttons, NextOffset: x.NextOffset, Search: search, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	tab := r.URL.Query().Get("tab")
@@ -713,7 +721,7 @@ func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
 		e = a.store.MarkRead(owner, id, 0)
 	case "unread":
 		e = a.store.MarkUnread(owner, id)
-	case "opened":
+	case "opened", "dismiss":
 		through, err := strconv.ParseInt(r.PostForm.Get("through"), 10, 64)
 		if err != nil || through < 0 {
 			a.browserFail(w, r, ErrInvalid)
@@ -724,6 +732,14 @@ func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
 			return
 		}
 		a.changed(id)
+		if r.PostForm.Get("read_state") == "dismiss" {
+			dest := loginDestination(r.PostForm.Get("return_to"))
+			if parsed, err := url.ParseRequestURI(dest); err != nil || parsed.Path != "/" {
+				dest = "/"
+			}
+			http.Redirect(w, r, dest, http.StatusSeeOther)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 		return
 	default:
