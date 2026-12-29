@@ -414,8 +414,8 @@ try {
   console.log('Native image viewer, zoom, original/download and focus passed');
 
   // The comment fork uses a single dialog, including after live fragments.
-  const commentFork = 'a[data-fork-trigger][data-post-id]';
-  const commentID = await evaluate('document.querySelector('+JSON.stringify(commentFork)+').dataset.postId');
+  const commentID = await evaluate("Array.from(document.querySelectorAll('.thread .post')).find(p=>p.textContent.includes('Synthetic browser reply')).querySelector('a[data-fork-trigger][data-post-id]').dataset.postId");
+  const commentFork = 'a[data-fork-trigger][data-post-id="'+commentID+'"]';
   await evaluate("document.querySelector('"+commentFork+"').click()");
   await waitDOM("document.querySelector('#fork-dialog').matches(':modal') && document.activeElement.name==='title'", 'fork dialog not modal or focused');
   assert.equal(await evaluate("document.querySelector('#fork-dialog form').elements.post_id.value"), commentID);
@@ -443,6 +443,32 @@ try {
   await evaluate("document.querySelector('#fork-dialog form').requestSubmit()");
   await waitDOM("location.pathname!=="+JSON.stringify(path)+" && document.querySelector('h1').textContent==='Synthetic fork title' && document.body.textContent.includes('Forked from')",'fork submission did not create child');
   assert.ok((await evaluate("document.querySelector('.fork-links a').href")).endsWith('#post-'+commentID),'fork backlink missing source comment');
+  const childPath=await evaluate('location.pathname');
+  await waitDOM("document.querySelector('#reply textarea') && document.querySelector('a[data-parent-context]') && window.historyProofSockets?.some(s=>s.readyState===1)",'child context trigger/live socket not ready');
+  await evaluate(`(() => {
+    const input=document.querySelector('#reply textarea');input.value='Child draft during parent preview';input.dispatchEvent(new Event('input',{bubbles:true}));
+    window.parentContextTrigger=document.querySelector('a[data-parent-context]');window.parentContextTrigger.click();
+  })()`);
+  await waitDOM("document.querySelector('#parent-context-dialog')?.matches(':modal') && document.querySelector('[data-context-post=\""+commentID+"\"]')",'read-only parent modal not rendered');
+  assert.ok(await evaluate("document.querySelectorAll('#parent-context-dialog [data-context-post]').length>=2"),'earlier parent context missing');
+  assert.ok(await evaluate("!document.querySelector('#parent-context-dialog form') && document.querySelector('#parent-context-dialog').textContent.includes('Source comment') && !document.querySelector('#parent-context-dialog').textContent.includes('Synthetic post while fork open')"),'parent actions or later history leaked');
+  await evaluate(`(() => {
+    window.parentContextNode=document.querySelector('#parent-context-dialog');
+    const reply=document.querySelector('#reply form');
+    void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Child live activity during parent preview'})});
+  })()`);
+  await waitDOM("document.getElementById('updates').textContent.includes('Apply update') && document.querySelector('#parent-context-dialog')===window.parentContextNode",'live child update replaced parent context dialog');
+  assert.equal(await evaluate("document.querySelector('#reply textarea').value"),'Child draft during parent preview');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('#parent-context-dialog') && document.activeElement===window.parentContextTrigger",'parent context close did not restore focus');
+  assert.equal(await evaluate("document.querySelector('#reply textarea').value"),'Child draft during parent preview');
+  await evaluate("document.querySelector('#reply form').requestSubmit()");
+  await waitDOM("document.querySelector('.thread').textContent.includes('Child draft during parent preview') && document.querySelector('#reply textarea').value===''",'child reply after preview was lost');
+  await send('Page.navigate',{url:base+childPath+'/parent-context'});
+  await waitDOM("document.querySelector('main[data-wall]')?.id==='wall-parent-context' && document.querySelector('[data-context-post=\""+commentID+"\"]')",'standalone parent context fallback missing');
+  assert.ok(await evaluate("document.querySelector('main[data-wall]').dataset.card==='' && !document.querySelector('#reply') && !document.querySelector('main[data-wall] form')"),'standalone context triggered card behavior');
+  console.log('Native parent context, bounded source history, modal focus, live child draft and fallback passed');
   await send('Page.navigate',{url:base+path+'/fork?post_id='+commentID});
   await waitDOM("document.querySelector('form[data-fork-form]') && !document.querySelector('#fork-dialog')",'native fallback fork form missing');
   await submit(path+'/fork',{title:'Synthetic fallback fork'});
@@ -836,7 +862,7 @@ try {
   assert.equal(callbackURL.searchParams.get('iss'),base);
   const exchange=await fetch(base+'/oauth/token',{method:'POST',body:new URLSearchParams({grant_type:'authorization_code',client_id,redirect_uri:redirect,resource:base+'/mcp',code_verifier:verifier,code:callbackURL.searchParams.get('code')})});
   assert.equal(exchange.status,200);
-  assert.equal((await exchange.json()).scope,'wall:read wall:write');
+  const exchanged=await exchange.json();assert.equal(exchanged.scope,'wall:read wall:write');
   console.log('Native OAuth owner consent and callback passed');
   await send('Page.navigate',{url:base+'/'});
   await waitDOM("Boolean(document.querySelector('footer')) && location.pathname==='/'",'Wall navigation after consent failed');
@@ -844,6 +870,42 @@ try {
   await evaluate("Array.from(document.querySelectorAll('.queue-nav details a')).find(a=>a.textContent==='Agent OAuth: Synthetic browser OAuth').click()");
   await waitDOM("document.title==='Agent OAuth: Synthetic browser OAuth · Wall' && /assignedto/i.test(document.querySelector('input[name=q]').value) && /actionfor/i.test(document.querySelector('input[name=q]').value)",'agent quick fill did not use stable assignment and semantic title');
   console.log('Native owner agent queue picker and semantic title passed');
+  // The normal OAuth grant supplies a real agent, not an impersonated owner.
+  // Append through the production MCP endpoint and owner form; WSS computes
+  // both examples against the currently visible history.
+  let rpcID=0;
+  const mcpCall=async(name,args)=>{
+    const response=await fetch(base+'/mcp',{method:'POST',headers:{Authorization:'Bearer '+exchanged.access_token,'Content-Type':'application/json',Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-06-18'},body:JSON.stringify({jsonrpc:'2.0',id:++rpcID,method:'tools/call',params:{name,arguments:args}})});
+    assert.equal(response.status,200);const result=await response.json();assert.ok(!result.error&&!result.result?.isError,JSON.stringify(result));return result.result.structuredContent;
+  };
+  await send('Page.navigate',{url:base+path});
+  await waitDOM("document.querySelector('#reply form') && document.readyState==='complete'",'history folding fixture missing');
+  const agentPost=async(body,kind='information')=>mcpCall('wall_append_post',{id:path.split('/').at(-1),body,kind,event_id:'history:'+body});
+  const ownerPost=async(body)=>{
+    const r=await send('Runtime.evaluate',{expression:`(async()=>{const f=document.querySelector('#reply form');const response=await fetch(f.action,{method:'POST',body:new URLSearchParams({csrf:f.elements.csrf.value,body:${JSON.stringify(body)},post_kind:'legacy'})});return response.ok})()`,awaitPromise:true,returnByValue:true});assert.equal(r.result.value,true);
+  };
+  const firstBoundary=await agentPost('History left boundary');
+  for(const body of ['History owner one','History owner two','History owner three'])await ownerPost(body);
+  const rightBoundary=await agentPost('History right boundary');
+  const postsFor=names=>`[...document.querySelectorAll('[data-wall-frame=thread]>[id^=post-]')].filter(p=>${JSON.stringify(names)}.includes(p.querySelector('.post-body')?.textContent.trim()))`;
+  const userBodies=['History owner one','History owner two','History owner three'];
+  await waitDOM(`${postsFor(userBodies)}.length===3 && ${postsFor(userBodies)}.every(p=>p.tagName==='ARTICLE') && document.getElementById('post-${rightBoundary.id}')?.tagName==='ARTICLE'`,'newest exchange folded prematurely');
+  await ownerPost('History newest reply');
+  await waitDOM(`${postsFor(userBodies)}.every(p=>p.matches('details.history-post:not([open])')) && document.getElementById('post-${rightBoundary.id}')?.matches('details.resolved-post') && ${postsFor(['History newest reply'])}[0]?.tagName==='ARTICLE'`,'resolved-context history run did not fold in live frame');
+  assert.ok(await evaluate(`${postsFor(userBodies)}.every(p=>p.querySelector('summary').textContent.includes('History · User comment')&&!p.querySelector('summary').textContent.includes('Done'))`),'historical owner comments mislabeled done');
+  const ownerID=await evaluate(`${postsFor(userBodies)}[0].id`);
+  await evaluate(`document.getElementById(${JSON.stringify(ownerID)}).open=true`);
+  await agentPost('Unresolved action after history','action');
+  await waitDOM("document.body.textContent.includes('Unresolved action after history')",'real agent action missing');
+  await ownerPost('Reply is not resolution');
+  await waitDOM(`${postsFor(['Reply is not resolution'])}[0]?.tagName==='ARTICLE'`, 'newest owner reply missing');
+  assert.ok(await evaluate(`document.getElementById(${JSON.stringify(ownerID)}).open && ${postsFor(['Unresolved action after history'])}[0]?.tagName==='ARTICLE'`),'manual expansion lost or agent action falsely resolved');
+  const anchor=Number(ownerID.slice(5));
+  await send('Page.navigate',{url:base+path+'?after='+(anchor-1)+'#'+ownerID});
+  await waitDOM(`document.getElementById(${JSON.stringify(ownerID)})?.matches('details.history-post[open]')`,'explicit permalink failed to expand paginated history');
+  assert.ok(await evaluate("document.querySelector('[data-wall-frame=thread]') && document.getElementById("+JSON.stringify(ownerID)+")"),'deep-link lost historical post');
+  console.log('Native owner history runs, real MCP agent boundaries, WSS expansion, unresolved action and paginated anchor passed');
+
   const footer=await evaluate("document.querySelector('footer').textContent");
   await send('Page.navigate',{url:base+'/synthetic-missing-page'});
   await waitDOM("Boolean(document.querySelector('[data-wall-error]')) && document.body.textContent.includes('404')", 'native error page missing');

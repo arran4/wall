@@ -107,3 +107,17 @@ test("only the hidden reply event token is ignored, never displayed comment text
  const changed=card([new Node("post-1",body(tokenB))]);changed.children[2].html=input(tokenB);
  assert.equal(sameServerFragment(old,changed),false);
 });
+
+test("a historical user disclosure survives a temporary open exchange and explicit anchors",()=>{
+ const details=(id,text,open=false)=>Object.assign(new Node(id,text),{tagName:"DETAILS",open});
+ const article=(id,text)=>Object.assign(new Node(id,text),{tagName:"ARTICLE"});
+ const a=details("post-1","historical user a"),b=details("post-2","historical user b"),old=card([a,b]);
+ rememberDiscussion(old);a.open=true;
+ assert.ok(patchDiscussion(old,card([article("post-1","unfolded a"),article("post-2","unfolded b")])));
+ assert.ok(patchDiscussion(old,card([details("post-1","historical again a"),details("post-2","historical again b")])));
+ assert.equal(old.children[1].children[0].open,true);
+ assert.equal(old.children[1].children[1].open,false);
+ assert.ok(patchDiscussion(old,card([article("post-1","unfolded a"),article("post-2","unfolded b")])));
+ assert.ok(patchDiscussion(old,card([details("post-1","historical a"),details("post-2","historical b")]),[],"#post-2"));
+ assert.equal(old.children[1].children[1].open,true);
+});
