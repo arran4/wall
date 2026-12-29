@@ -363,6 +363,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /agents", a.action(a.newAgent))
 	m.HandleFunc("POST /agents/{id}/revoke", a.action(a.revoke))
 	m.HandleFunc("POST /agents/{id}/edit", a.action(a.editAgent))
+	m.HandleFunc("POST /agents/{id}/primary-tag", a.action(a.setAgentPrimaryTag))
 	m.HandleFunc("POST /agents/{id}/rename", a.action(a.renameAgent))
 	m.HandleFunc("POST /agents/{id}/purge", a.action(a.purgeAgent))
 	m.HandleFunc("GET /images/{id}", a.image)
@@ -1122,6 +1123,22 @@ func (a *App) renameAgent(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed("")
+	http.Redirect(w, r, "/agents", 303)
+}
+func (a *App) setAgentPrimaryTag(w http.ResponseWriter, r *http.Request, s Session) {
+	revision, e := strconv.ParseInt(r.PostForm.Get("revision"), 10, 64)
+	if e != nil {
+		a.drawAgents(w, r, s, "", "Refresh the agent revision before choosing a primary tag.")
+		return
+	}
+	if e = a.store.SetAgentPrimaryTag(r.PathValue("id"), r.PostForm.Get("primary_tag"), revision); e != nil {
+		if errors.Is(e, ErrInvalid) || errors.Is(e, ErrConflict) {
+			a.drawAgents(w, r, s, "", "Choose a currently granted exact access tag or clear the preference. Refresh the agent revision.")
+			return
+		}
+		a.browserFail(w, r, e)
+		return
+	}
 	http.Redirect(w, r, "/agents", 303)
 }
 func (a *App) editAgent(w http.ResponseWriter, r *http.Request, s Session) {

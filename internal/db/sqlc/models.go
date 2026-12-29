@@ -70,6 +70,11 @@ type Agent struct {
 	Revision  int64
 }
 
+type AgentPrimaryTag struct {
+	AgentID string
+	Tag     string
+}
+
 type AgentTag struct {
 	AgentID string
 	Tag     string

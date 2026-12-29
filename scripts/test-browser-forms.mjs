@@ -807,8 +807,13 @@ try {
   await waitDOM("document.querySelector('.account-menu').open && document.querySelector('.account-options a[href=\\\"/agents\\\"]') && document.querySelector('.account-options form[action=\\\"/logout\\\"]')",'account menu missing controls');
   await evaluate("document.querySelector('.account-options a[href=\\\"/agents\\\"]').click()");
   await waitDOM("location.pathname==='/agents' && !document.querySelector('.account-menu').open && document.body.textContent.includes('Agent access')",'account navigation failed');
-  await submit('/agents',{name:'Browser original',tags:'agent:browser-rename',permission:'read'});
+  await submit('/agents',{name:'Browser original',tags:'agent:browser-rename,agent:browser-secondary',permission:'read'});
   await waitDOM("document.body.textContent.includes('Browser original') && document.body.textContent.includes('agent:browser-rename')",'direct agent registration missing');
+  await waitDOM("Array.from(document.querySelectorAll('tr')).some(r=>r.textContent.includes('Browser original') && r.textContent.includes('No primary selected'))",'ambiguous primary was inferred');
+  const primaryPath=await evaluate("Array.from(document.querySelectorAll('tr')).find(r=>r.textContent.includes('Browser original')).querySelector('form[action$=\"/primary-tag\"]').getAttribute('action')");
+  await submit(primaryPath,{primary_tag:'agent:browser-rename'});
+  await waitDOM("Array.from(document.querySelectorAll('tr')).some(r=>r.textContent.includes('Browser original') && r.textContent.includes('Primary: agent:browser-rename') && r.textContent.includes('agent:browser-secondary'))",'primary selection changed grants or failed');
+  console.log('Native owner primary access tag selection passed');
   const renameAgentPath=await evaluate("Array.from(document.querySelectorAll('tr')).find(r=>r.textContent.includes('Browser original')).querySelector('form[action$=\"/rename\"]').getAttribute('action')");
   await submit(renameAgentPath,{name:'Browser Renamed'});
   await waitDOM("Array.from(document.querySelectorAll('tr')).some(r=>r.textContent.includes('Browser Renamed') && r.textContent.includes('agent:browser-rename') && r.textContent.includes('Read only'))",'display-only rename changed name or grant incorrectly');
@@ -820,7 +825,7 @@ try {
   await submit('/tags/rename/confirm',{});
   await waitDOM("location.pathname==='/tags' && !document.querySelector('form[action=\"/tags/rename/confirm\"]') && Array.from(document.querySelectorAll('td a')).some(a=>a.textContent==='agent:browser-renamed-tag')",'tag rename confirm did not change catalogue');
   await send('Page.navigate',{url:base+'/agents'});
-  await waitDOM("Array.from(document.querySelectorAll('tr')).some(r=>r.textContent.includes('Browser Renamed') && r.textContent.includes('agent:browser-renamed-tag') && r.textContent.includes('Read only'))",'tag rename changed display name or permission');
+  await waitDOM("Array.from(document.querySelectorAll('tr')).some(r=>r.textContent.includes('Browser Renamed') && r.textContent.includes('Primary: agent:browser-renamed-tag') && r.textContent.includes('agent:browser-secondary') && r.textContent.includes('Read only'))",'tag rename changed display name or permission');
   console.log('Native whole-account tag rename preview and confirm passed');
   console.log('Native queue status filter context and account menu passed');
   await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");

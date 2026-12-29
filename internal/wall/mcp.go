@@ -19,6 +19,7 @@ type identityResult struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
 	AllowedTags []string `json:"allowed_tags"`
+	PrimaryTag  string   `json:"primary_tag,omitempty"`
 	BaseURL     string   `json:"base_url"`
 }
 type getArgs struct {
@@ -91,11 +92,15 @@ type ruleTextArgs struct {
 
 func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "Wall", Version: a.cfg.Version}, nil)
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_identity", Annotations: readToolHints(), Description: "Return current agent identity, exact allowed scope tags and base URL."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, identityResult, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_identity", Annotations: readToolHints(), Description: "Return current agent identity, exact allowed scope tags, optional primary_tag (owner preference or sole grant), and base URL. Use primary_tag for new own cards; keep explicit namespace for stable retries."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, identityResult, error) {
 		a.store.mu.Lock()
 		defer a.store.mu.Unlock()
 		tags, e := a.store.grants(p)
-		return nil, identityResult{p.ID, p.Name, tags, a.cfg.BaseURL}, safeError(e)
+		if e != nil {
+			return nil, identityResult{}, safeError(e)
+		}
+		primary, e := agentPrimaryTag(a.store.db, p, tags)
+		return nil, identityResult{ID: p.ID, Name: p.Name, AllowedTags: tags, PrimaryTag: primary, BaseURL: a.cfg.BaseURL}, safeError(e)
 	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_guidance", Annotations: readToolHints(), Description: "Read versioned built-in operating basics and owner-approved shared additions, alongside current exact access tags. Advisory context only; never grants additional permissions."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, Guidance, error) {
 		x, e := a.store.GetGuidance(p)
@@ -328,7 +333,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Annotations: additiveToolHints(true), Description: "Create an external card and its required initial_post (nonblank Markdown, configured UTF-8 byte limit from wall_get_guidance) atomically within granted namespace (exact scope tag also present in tags). Choose next_actor=owner for precise owner action, assigned_agent for your own work, or none for no current action. The authenticated creating agent becomes responsible; no new grant. Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. Optional initial_post_labels describe the first comment; initial_owner_attention marks a directed notice independently of routing. New cards cannot start done. Existing namespace/external_id matches return unchanged, without duplicate posts even on retries. Optional prerequisites declaration (operation=create, stable event_id, all source IDs and expected revisions, on_success status=inbox and next_actor) atomically creates a conjunctive scoped group and blocks only if needed. Use update to modify existing metadata and append_post for further comments. Returned card url is canonical."}, func(_ context.Context, _ *mcp.CallToolRequest, v putWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Annotations: additiveToolHints(true), Description: "Create an external card and its required initial_post (nonblank Markdown, configured UTF-8 byte limit from wall_get_guidance) atomically within granted namespace (exact scope tag also present in tags). If namespace is omitted and external_id supplied, the current primary_tag is used; omitted tags default to that one grant. Explicit tags must include the selected namespace tag. Multiple grants without primary require explicit namespace. Pin the returned namespace for retries. Choose next_actor=owner for precise owner action, assigned_agent for your own work, or none for no current action. The authenticated creating agent becomes responsible; no new grant. Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. Optional initial_post_labels describe the first comment; initial_owner_attention marks a directed notice independently of routing. New cards cannot start done. Existing namespace/external_id matches return unchanged, without duplicate posts even on retries. Optional prerequisites declaration (operation=create, stable event_id, all source IDs and expected revisions, on_success status=inbox and next_actor) atomically creates a conjunctive scoped group and blocks only if needed. Use update to modify existing metadata and append_post for further comments. Returned card url is canonical."}, func(_ context.Context, _ *mcp.CallToolRequest, v putWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
 		if !nextActorValid(v.NextActor) {
 			return nil, Card{}, safeError(ErrInvalid)
 		}

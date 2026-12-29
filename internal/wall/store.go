@@ -697,6 +697,25 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	if e := requireWrite(tx, p); e != nil {
 		return c, e
 	}
+	// Resolve omission in the same write transaction as grant checks, so
+	// revoked/renamed grants cannot turn an old preference into access.
+	if !p.Owner && v.Namespace == "" && v.ExternalID != "" {
+		allowed, e := grants(tx, p)
+		if e != nil {
+			return c, e
+		}
+		primary, e := agentPrimaryTag(tx, p, allowed)
+		if e != nil {
+			return c, e
+		}
+		if primary == "" {
+			return c, fmt.Errorf("%w: multiple grants require a primary tag or explicit namespace", ErrInvalid)
+		}
+		v.Namespace = primary
+		if len(v.Tags) == 0 {
+			v.Tags = []string{primary}
+		}
+	}
 	v.Title = strings.TrimSpace(v.Title)
 	if len(v.Title) == 0 || len(v.Title) > 200 || !linkValid(v.Link) || v.DeferUntil < 0 || len(v.ExternalID) > 160 || len(v.Namespace) > 96 {
 		return c, ErrInvalid
