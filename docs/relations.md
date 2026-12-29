@@ -26,3 +26,10 @@ The `then` section supports `Target.SetStatus(status)`, `Target.AddLabel(name)` 
 A failed, skipped, not-planned or reopened predecessor is not successful completion. Use a separate rule for the desired fallback, such as adding `review:required` while preserving the blocked state. Do not override a deliberate owner move.
 
 Use [external resource actions](resources.md) for provider checks. URLs alone are references; scoped agent reports do not trigger mappings until independently confirmed by the owner. External rules are not ordinary linked-card rules. The application does not run external writes or infer that every closure is successful.
+
+
+### Agent-authored rules
+
+An agent with a current write grant covering both cards may register a rule via MCP, including expected revisions of both endpoints and a stable creation event ID. The owner can see the creator and disable the rule at any time. The agent may disable its own rule while its write grant still covers both cards. An owner explicitly replacing an agent rule creates a new owner-authored rule and retains the disabled original audit history.
+
+Rules only mutate workflow status and labels, never access tags or external resources. The initiating agent, the creator of a rule and all agents earlier in a cascade must retain write grants covering both endpoints at each transition. Revocation, a downgrade to read-only or changed access tags can cause a rule to record a scope-denied outcome. Restoring a grant does not replay a previous transition; only a later false-to-true change is eligible. Identical creation retries return the existing rule (even if disabled), and a different payload with the same event ID conflicts. This keeps a durable rule from becoming a permanent delegated credential.

@@ -94,6 +94,7 @@ type CardRelation struct {
 	TargetConditionJson string
 	ActionJson          string
 	Enabled             int64
+	Creator             sql.NullString
 }
 
 type ChangeCursorKey struct {
@@ -228,6 +229,13 @@ type Read struct {
 	CardID   string
 	Actor    string
 	LastPost int64
+}
+
+type RelationCreateReceipt struct {
+	Actor   string
+	EventID string
+	Digest  string
+	RuleID  int64
 }
 
 type RelationRun struct {
