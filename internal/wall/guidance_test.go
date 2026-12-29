@@ -403,7 +403,7 @@ func TestGuidanceProposalPreservesLegacyPrivateText(t *testing.T) {
 
 func TestEffectiveGuidanceLiteralCopyBlock(t *testing.T) {
 	s, _ := newStore(t)
-	app, e := NewApp(s, Config{BaseURL: "https://example.test", CookieSecure: true})
+	app, e := NewApp(s, Config{BaseURL: "https://example.test", CookieSecure: true, BootstrapToken: "synthetic-guidance-copy-bootstrap"})
 	if e != nil {
 		t.Fatal(e)
 	}
