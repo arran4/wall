@@ -769,6 +769,16 @@ try {
   assert.equal(await evaluate('document.title'),'Blocked · Wall');
   await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('a[data-new-discussion]').click()");
   await waitDOM("document.querySelector('#global-capture-dialog:modal #global-capture-title')?.textContent==='New card' && document.activeElement.name==='body'",'global new discussion did not open focused modal');
+  assert.ok(await evaluate("(()=>{const d=document.querySelector('#global-capture-dialog'),f=d.querySelector('form'),buttons=f.querySelector('.capture-actions');return d.querySelectorAll('h2').length===1&&!d.querySelector('[data-wall-frame=capture]>details')&&buttons.querySelector('button').textContent==='Create card'&&buttons.querySelector('[data-capture-cancel]')&&f.querySelector('[data-capture-reason]').hidden&&f.elements.status_reason.disabled})()"),'capture layout duplicated heading or misplaced controls');
+  assert.ok(await evaluate("(()=>{const a=[...document.querySelectorAll('#global-capture-dialog .capture-actions button')].map(x=>x.getBoundingClientRect());return a.length===2&&Math.abs(a[0].top-a[1].top)<2})()"),'capture actions not aligned on wide screen');
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:780,deviceScaleFactor:1,mobile:false});
+  assert.ok(await evaluate("(()=>{const d=document.querySelector('#global-capture-dialog'),a=[...d.querySelectorAll('.capture-actions button')].map(x=>x.getBoundingClientRect());return d.getBoundingClientRect().width<=innerWidth&&a.length===2&&Math.abs(a[0].top-a[1].top)<2})()"),'capture actions overflow or stack unnecessarily on narrow screen');
+  await send('Emulation.clearDeviceMetricsOverride');
+  await evaluate("(()=>{const f=document.querySelector('#global-capture-dialog form');f.elements.status.closest('details').open=true;f.elements.status.value='failed';f.elements.status.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
+  assert.ok(await evaluate("(()=>{const f=document.querySelector('#global-capture-dialog form');return !f.querySelector('[data-capture-reason]').hidden&&f.elements.status_reason.required&&!f.elements.status_reason.disabled})()"),'failed state did not disclose required reason');
+  await evaluate("(()=>{const f=document.querySelector('#global-capture-dialog form');f.elements.status.value='inbox';f.elements.status.dispatchEvent(new Event('change',{bubbles:true}));f.elements.status.closest('details').open=false;return true})()");
+  assert.ok(await evaluate("document.querySelector('#global-capture-dialog form').elements.status_reason.disabled"),'normal capture submits hidden reason');
+
   const standaloneURL=await evaluate("document.querySelector('a[data-new-discussion]').href");
   assert.equal(new URL(standaloneURL).pathname,'/new');
   await evaluate(`(()=>{

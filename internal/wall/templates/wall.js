@@ -134,6 +134,17 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    replyError(f,"Security token refreshed. Your original draft, revision and event ID are unchanged; retry after reviewing the card.");
   }catch(err){replyError(f,err.message)}finally{button.disabled=false}
  });
+ function captureReason(form){
+  if(!form?.matches('form[action="/cards"]'))return;
+  const reason=form.querySelector("[data-capture-reason]"),status=form.elements.status;
+  if(!reason||!status)return;
+  const required=["abandoned","failed","skipped"].includes(status.value);
+  reason.hidden=!required;reason.querySelector("input").disabled=!required;reason.querySelector("input").required=required;
+ }
+ function captureReasons(root=document){for(const form of root.querySelectorAll('form[action="/cards"]'))captureReason(form)}
+ document.addEventListener("change",e=>{if(e.target.name==="status")captureReason(e.target.form)});
+ document.addEventListener("reset",e=>queueMicrotask(()=>captureReason(e.target)));
+ captureReasons();
  function captureError(message){
   if(!globalCapture){note(message);return}
   const alert=globalCapture.dialog.querySelector("[data-capture-error]");alert.textContent=message;alert.hidden=false;
@@ -165,7 +176,11 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    heading.id="global-capture-title";heading.textContent="New card";
    alert.hidden=true;alert.setAttribute("role","alert");alert.dataset.captureError="";
    cancel.type="button";cancel.textContent="Cancel";cancel.dataset.captureCancel="";
-   const form=content.querySelector("form");dialog.append(heading,alert,content,cancel);document.body.append(dialog);
+   const form=content.querySelector("form"),actions=form?.querySelector(".capture-actions");
+   if(!form||!actions){location.assign(trigger.href);return}
+   // The fetched standalone page has its own disclosure. A modal already
+   // supplies a heading; move the form intact, preserving all input names.
+   content.replaceChildren(form);actions.append(cancel);dialog.append(heading,alert,content);document.body.append(dialog);captureReason(form);
    globalCapture={dialog,trigger,form};dialog.showModal();form.elements.body.focus();
    cancel.addEventListener("click",()=>closeCapture());
    dialog.addEventListener("cancel",event=>{event.preventDefault();closeCapture()});
@@ -191,7 +206,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   const doc=new DOMParser().parseFromString(html,"text/html"),next=doc.querySelector("main[data-wall]");
   if(!next)return false;
   if(live&&!forceFrames.length&&sameServerFragment(main(),next))return true;
-  if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}document.title=next.dataset.title+" · Wall";refreshComposeLink();dirty=false;dirtyForms.clear();pending=null;note("");return true;
+  if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}document.title=next.dataset.title+" · Wall";refreshComposeLink();captureReasons(main());dirty=false;dirtyForms.clear();pending=null;note("");return true;
  }
  function offer(event){
   pending=event;note("New activity. ");
