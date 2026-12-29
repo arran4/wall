@@ -27,10 +27,10 @@ func TestCommentActionMenusHaveIdenticalAllowedFormsAndUniqueIDs(t *testing.T) {
 		skip     bool
 		classify bool
 	}{
-		{"open action", Post{Kind: CommentAction}, 3, true, true},
-		{"folded resolved", Post{Kind: CommentAction, Done: true, Folded: true}, 2, false, true},
-		{"private legacy", Post{Kind: CommentLegacy, Private: true}, 2, false, true},
-		{"information", Post{Kind: CommentInformation}, 1, false, true},
+		{"open action", Post{Kind: CommentAction}, 2, true, true},
+		{"folded resolved", Post{Kind: CommentAction, Done: true, Folded: true}, 1, false, true},
+		{"private legacy", Post{Kind: CommentLegacy, Private: true}, 1, false, true},
+		{"information", Post{Kind: CommentInformation}, 0, false, true},
 		{"summary", Post{Kind: CommentSummary, Folded: true}, 0, false, false},
 	}
 	for _, tc := range cases {
@@ -87,6 +87,12 @@ func TestCommentActionMenusHaveIdenticalAllowedFormsAndUniqueIDs(t *testing.T) {
 			if strings.Count(out.String(), `data-comment-label-editor`) != 1 || strings.Count(out.String(), `name="expected_post_labels"`) != 1 || strings.Contains(out.String(), `<select name="kind"`) || strings.Contains(out.String(), `type="number" name="follow_up_post_id"`) {
 				t.Fatal("semantic role, replacement and labels must be distinct", out.String())
 			}
+			if strings.Contains(out.String(), "data-comment-role-editor") != tc.classify || strings.Contains(out.String(), `name="expected_kind"`) != tc.classify || strings.Count(out.String(), `name="expected_kind"`) > 1 || strings.Contains(out.String(), `data-dialog-editor data-comment-label-editor`) {
+				t.Fatal("role and label controls must be distinct anchored disclosures", out.String())
+			}
+			if tc.post.Private && strings.Contains(out.String(), `value="action"`) {
+				t.Fatal("private action option exposed")
+			}
 			if len(menus) != 2 {
 				t.Fatal("two menus required", len(menus))
 			}
@@ -99,7 +105,7 @@ func TestCommentActionMenusHaveIdenticalAllowedFormsAndUniqueIDs(t *testing.T) {
 				if strings.Count(text, "data-comment-action") != tc.forms || strings.Count(text, `value="csrf-synthetic"`) != tc.forms || strings.Count(text, `name="discussion_after" value="5"`) != tc.forms {
 					t.Fatal("wrong scoped form count", text)
 				}
-				if strings.Contains(text, `value="skipped"`) != tc.skip || strings.Contains(text, `name="expected_kind"`) != tc.classify || !strings.Contains(text, "data-comment-reply") || !strings.Contains(text, "data-fork-trigger") {
+				if strings.Contains(text, `value="skipped"`) != tc.skip || strings.Contains(text, `name="expected_kind"`) || !strings.Contains(text, "data-comment-reply") || !strings.Contains(text, "data-fork-trigger") {
 					t.Fatal("wrong available action", text)
 				}
 				if tc.post.Private && strings.Contains(text, `value="action"`) {

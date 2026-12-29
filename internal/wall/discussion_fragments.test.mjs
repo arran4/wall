@@ -121,3 +121,14 @@ test("a historical user disclosure survives a temporary open exchange and explic
  assert.ok(patchDiscussion(old,card([details("post-1","historical a"),details("post-2","historical b")]),[],"#post-2"));
  assert.equal(old.children[1].children[1].open,true);
 });
+
+
+test("local comment metadata refresh keeps the exact unsent reply and replaces only changed frames",()=>{
+ const old=card([new Node("post-1","old")]);rememberDiscussion(old);
+ const draft=old.children[2];draft.html="unsent body with original revision";
+ const fresh=card([new Node("post-1","new labels")],"new revision");fresh.children[2].html="server reply with new revision";
+ assert.ok(patchDiscussion(old,fresh,["post-1"],"",["reply"]));
+ assert.equal(old.children[2],draft);assert.equal(draft.html,"unsent body with original revision");
+ assert.equal(old.children[1].children[0].html,"new labels");
+ assert.equal(old.children[0].html,"new revision");
+});

@@ -56,15 +56,19 @@ export function rememberDiscussion(main) {
 
 // A new post is inserted into the existing thread. Unchanged nodes stay
 // attached in place, so native disclosure, focus, selection and timers survive.
-function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "") {
+function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "", preserve = new Set()) {
  const desired = [], keep = new Set();
  let restoreReplyFocus=null;
  for (const [id, node] of fresh) {
   const prior = old.get(id), signature = signatureOf(node);
   let chosen = node;
   const child=nested.get(id);
+  if(prior && preserve.has(id) && !force.has(id)){
+   // Keep the entire unsent form, including its original concurrency guard.
+   desired.push(prior);keep.add(prior);continue;
+  }
   if (child && prior && !force.has(id)) {
-   applyKeyed(child.current,child.next,child.old,child.fresh,force,child.children,anchor);
+   applyKeyed(child.current,child.next,child.old,child.fresh,force,child.children,anchor,preserve);
    syncFrameAttributes(prior,node);
    chosen = prior;
   } else if (prior && !force.has(id) && snapshots.get(prior) === signature) {
@@ -105,7 +109,7 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
  restoreReplyFocus?.();
 }
 
-export function patchDiscussion(current,next,forceFrames = [],anchor = "") {
+export function patchDiscussion(current,next,forceFrames = [],anchor = "",preserveFrames=[]) {
  if (!current?.dataset.card || current.dataset.card!==next.dataset.card || current.id!==next.id) return false;
  const old=keyedChildren(current),fresh=keyedChildren(next);
  if (!old||!fresh) return false;
@@ -124,7 +128,8 @@ export function patchDiscussion(current,next,forceFrames = [],anchor = "") {
  if(thread)nested.set("thread",thread);
  const header=nestedFrame("header",old.get("header"),fresh.get("header"));
  if(header)nested.set("header",header);
- applyKeyed(current,next,old,fresh,new Set(forceFrames),nested,anchor);
+ if(preserveFrames.some(id=>!old.has(id)||!fresh.has(id)))return false;
+ applyKeyed(current,next,old,fresh,new Set(forceFrames),nested,anchor,new Set(preserveFrames));
  current.dataset.title=next.dataset.title;
  snapshots.set(current,signature);
  return true;
