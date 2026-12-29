@@ -236,6 +236,11 @@ func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment
 	if n != 1 {
 		return c, ErrConflict
 	}
+	if !complete {
+		if _, e = tx.Exec("UPDATE relation_groups SET overridden_revision=? WHERE target_id=? AND active=1 AND released_revision IS NULL AND overridden_revision IS NULL", revision+1, id); e != nil {
+			return c, e
+		}
+	}
 	if e = recordChange(tx, id, "card_updated", 0, "", ""); e != nil {
 		return c, e
 	}

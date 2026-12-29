@@ -58,7 +58,8 @@ func (a *App) disableRelation(w http.ResponseWriter, r *http.Request, s Session)
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	if e = a.store.DisableRelation(owner, rule, id); e != nil {
+	revision, _ := strconv.ParseInt(r.FormValue("target_revision"), 10, 64)
+	if e = a.store.DisableRelation(owner, rule, id, revision); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
@@ -73,7 +74,8 @@ func (a *App) replaceRelation(w http.ResponseWriter, r *http.Request, s Session)
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	if _, e = a.store.ReplaceRelation(owner, rule, id, r.FormValue("rule_text")); e != nil {
+	revision, _ := strconv.ParseInt(r.FormValue("target_revision"), 10, 64)
+	if _, e = a.store.ReplaceRelation(owner, rule, id, r.FormValue("rule_text"), revision); e != nil {
 		if errors.Is(e, ErrInvalid) {
 			a.browserError(w, r, http.StatusBadRequest, e.Error())
 			return

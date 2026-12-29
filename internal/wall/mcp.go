@@ -230,21 +230,31 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_disable_own_relation", Annotations: mutableToolHints(true), Description: "Disable a rule authored by this agent while both endpoints remain within your current write scope. Supply the rule id; repeated disable is safe."}, func(_ context.Context, _ *mcp.CallToolRequest, v struct {
-		ID int64 `json:"id"`
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_disable_own_relation", Annotations: mutableToolHints(true), Description: "Disable a rule authored by this agent while both endpoints remain within your current write scope. Supply the rule id; grouped rules also require the current target expected_revision."}, func(_ context.Context, _ *mcp.CallToolRequest, v struct {
+		ID               int64 `json:"id"`
+		ExpectedRevision int64 `json:"expected_revision,omitempty"`
 	}) (*mcp.CallToolResult, map[string]bool, error) {
-		e := a.store.DisableAgentRelation(p, v.ID)
+		e := a.store.DisableAgentRelation(p, v.ID, v.ExpectedRevision)
 		if e == nil {
 			a.changed("")
 		}
 		return nil, map[string]bool{"disabled": e == nil}, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Annotations: readToolHints(), Description: "Get scoped discussion, typed references, visible posts and attachment metadata (browser attachments are authenticated HTTP downloads, not MCP bytes); paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Annotations: readToolHints(), Description: "Get scoped discussion, canonical prerequisite groups and member rule IDs/current outcomes/URLs (do not count these separately from granular rules), typed references, visible posts and attachment metadata (browser attachments are authenticated HTTP downloads, not MCP bytes); paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
 		x, e := a.store.Get(p, v.ID, v.After, v.Limit)
 		if e != nil {
 			return nil, x, safeError(e)
 		}
 		x.Card.URL = a.cardCanonicalURL(x.Card.ID)
+		for i := range x.Prerequisites {
+			g := &x.Prerequisites[i]
+			g.TargetURL = a.cardCanonicalURL(g.TargetID)
+			for j := range g.Members {
+				m := &g.Members[j]
+				m.SourceCardURL = a.cardCanonicalURL(m.SourceID)
+				m.TargetCardURL = g.TargetURL
+			}
+		}
 		for i := range x.Links {
 			x.Links[i].CardURL = x.Card.URL
 		}
@@ -268,7 +278,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Annotations: additiveToolHints(true), Description: "Create an external card and its required initial_post (nonblank Markdown, max 24000 bytes) atomically within granted namespace (exact scope tag also present in tags). Choose next_actor=owner for precise owner action, assigned_agent for your own work, or none for no current action. The authenticated creating agent becomes responsible; no new grant. Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. New cards cannot start done. Existing namespace/external_id matches return unchanged, without duplicate posts even on retries. Use update to modify existing metadata and append_post for further comments. Returned card url is canonical."}, func(_ context.Context, _ *mcp.CallToolRequest, v putWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Annotations: additiveToolHints(true), Description: "Create an external card and its required initial_post (nonblank Markdown, max 24000 bytes) atomically within granted namespace (exact scope tag also present in tags). Choose next_actor=owner for precise owner action, assigned_agent for your own work, or none for no current action. The authenticated creating agent becomes responsible; no new grant. Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. New cards cannot start done. Existing namespace/external_id matches return unchanged, without duplicate posts even on retries. Optional prerequisites declaration (operation=create, stable event_id, all source IDs and expected revisions, on_success status=inbox and next_actor) atomically creates a conjunctive scoped group and blocks only if needed. Use update to modify existing metadata and append_post for further comments. Returned card url is canonical."}, func(_ context.Context, _ *mcp.CallToolRequest, v putWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
 		if !nextActorValid(v.NextActor) {
 			return nil, Card{}, safeError(ErrInvalid)
 		}
@@ -280,7 +290,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_update_card", Annotations: mutableToolHints(false), Description: "Update title, external link, status, next_actor (owner, assigned_agent, none; only your own eligible assignment), access tags, workflow labels or the legacy defer_until_ms (UTC Unix milliseconds; prefer wall_schedule_card and wall_cancel_schedule), omitting unchanged fields. Pass expected_revision from get/list; event_id makes retries idempotent and requires expected_revision."}, func(_ context.Context, _ *mcp.CallToolRequest, v Update) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_update_card", Annotations: mutableToolHints(false), Description: "Update title, external link, status, next_actor (owner, assigned_agent, none; only your own eligible assignment), access tags, workflow labels or the legacy defer_until_ms (UTC Unix milliseconds; prefer wall_schedule_card and wall_cancel_schedule), omitting unchanged fields. Pass expected_revision from get/list; event_id makes retries idempotent and requires expected_revision. Optional prerequisites operation=create, replace or clear (replace/clear use group_id from get); requires event_id and expected_revision. Omit to preserve; explicitly accept_skipped per member only when a waiver genuinely permits release."}, func(_ context.Context, _ *mcp.CallToolRequest, v Update) (*mcp.CallToolResult, Card, error) {
 		x, e := a.store.Update(p, v)
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
