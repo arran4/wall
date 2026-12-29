@@ -335,7 +335,7 @@ try {
   await waitDOM("document.querySelector('.state-pill.scheduled')&&document.body.textContent.includes('Ordinary reply retains the pending schedule')",'ordinary reply changed the schedule');
   console.log('Native exact reply schedule preview, lost receipt retry and ordinary reply preserve schedule passed');
   await send('Page.navigate',{url:base+completionPath});
-  await waitDOM("document.querySelector('.state-pill.done')&&document.querySelector('#reply form')",'return from reply schedule fixture failed');
+  await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.state-pill.done')&&document.querySelector('#reply form')",'return from reply schedule fixture failed');
 
   await evaluate(`(()=>{const f=document.querySelector('#reply form');window.longReplyForm=f;window.longReplyEvent=f.elements.reply_event.value;
     f.elements.body.value='漢'.repeat(40000);f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
@@ -1006,6 +1006,29 @@ try {
     const response=await fetch(base+'/mcp',{method:'POST',headers:{Authorization:'Bearer '+exchanged.access_token,'Content-Type':'application/json',Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-06-18'},body:JSON.stringify({jsonrpc:'2.0',id:++rpcID,method:'tools/call',params:{name,arguments:args}})});
     assert.equal(response.status,200);const result=await response.json();assert.ok(!result.error&&!result.result?.isError,JSON.stringify(result));return result.result.structuredContent;
   };
+  // Genuine OAuth-assigned work, not tag inference or owner impersonation.
+  const replyAgentCard=await mcpCall('wall_upsert_card',{title:'Native reply agent queue',namespace:'pilot:browser',external_id:'native-reply-agent-queue',tags:['pilot:browser'],next_actor:'owner',initial_kind:'action',initial_post:'Owner review first'});
+  const replyAgentPath='/cards/'+replyAgentCard.id;
+  await send('Page.navigate',{url:base+replyAgentPath});
+  await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('#reply select option[value=queue_agent]:not([disabled])')",'assigned reply fixture unavailable');
+  await submit(replyAgentPath+'/posts',{body:'Owner reviewed, send back to assigned agent',reply_disposition:'queue_agent',post_kind:'information'});
+  await waitDOM("document.querySelector('[data-wall-frame=next-actor-display]')?.textContent.includes('assigned_agent')&&document.body.textContent.includes('Owner reviewed, send back to assigned agent')",'explicit reply-and-agent handoff not persisted');
+  const replyAgentThread=await mcpCall('wall_get_card',{id:replyAgentCard.id});
+  assert.equal(replyAgentThread.card.next_actor,'assigned_agent');
+  assert.equal(replyAgentThread.card.open_actions,1);
+  const directAgentCard=await mcpCall('wall_upsert_card',{title:'Native direct agent queue',namespace:'pilot:browser',external_id:'native-direct-agent-queue',tags:['pilot:browser'],next_actor:'owner',initial_kind:'action',initial_post:'Review and continue'});
+  await send('Page.navigate',{url:base+'/cards/'+directAgentCard.id});
+  await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.card-actions-menu button[name=next_actor][value=assigned_agent]')",'direct handoff missing for assigned active writer');
+  await evaluate("document.querySelector('.card-actions-menu>summary').click()");
+  await waitDOM("document.querySelector('.card-actions-menu').open",'direct handoff menu not open');
+  await evaluate("document.querySelector('.card-actions-menu button[name=next_actor][value=assigned_agent]').click()");
+  await waitDOM("document.querySelector('[data-wall-frame=next-actor-display]')?.textContent.includes('assigned_agent')&&!document.querySelector('.card-actions-menu button[name=next_actor][value=assigned_agent]')",'direct handoff did not update route or remove redundant action');
+  const directThread=await mcpCall('wall_get_card',{id:directAgentCard.id});
+  assert.equal(directThread.card.next_actor,'assigned_agent');
+  assert.equal(directThread.card.status,'inbox');
+  assert.equal(directThread.card.open_actions,1);
+  assert.equal(directThread.posts.length,1);
+  console.log('Native real OAuth assignment, reply-and-agent and direct agent queue guard passed');
   await send('Page.navigate',{url:base+path});
   await waitDOM("document.querySelector('#reply form') && document.readyState==='complete'",'history folding fixture missing');
   const agentPost=async(body,kind='information')=>mcpCall('wall_append_post',{id:path.split('/').at(-1),body,kind,event_id:'history:'+body});
