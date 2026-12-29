@@ -27,6 +27,9 @@ func (d pageData) ReplyCompleteReason() string {
 	if d.Card.OpenActions > 0 {
 		return "Resolve the remaining actionable comments first."
 	}
+	if d.Card.Status != "done" && d.Card.SkippedActions > 0 {
+		return "Confirm verified overall completion explicitly with a status reason."
+	}
 	if d.Card.Status == "hold" || ownerTerminalStatus(d.Card.Status) {
 		return "Resume or reopen this card explicitly first."
 	}

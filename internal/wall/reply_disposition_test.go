@@ -291,3 +291,34 @@ func TestReplyDispositionEligibilityTerminalAndExplicitCompletion(t *testing.T) 
 		t.Fatal(e)
 	}
 }
+
+func TestReplyCompletionCannotTreatSkippedActionAsSuccess(t *testing.T) {
+	s, _ := newStore(t)
+	p, _ := agent(t, s, "writer", "project:waived-reply")
+	c, e := s.PutWithInitialPostKind(p, Put{Title: "Waived step", Namespace: "project:waived-reply", ExternalID: "waiver", Tags: []string{"project:waived-reply"}, NextActor: NextOwner}, "Optional action", CommentAction)
+	if e != nil {
+		t.Fatal(e)
+	}
+	thread, e := s.Get(owner, c.ID, 0, 100)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.SetPostResolution(owner, c.ID, thread.Posts[0].ID, ResolutionInput{Done: true, Outcome: "skipped", Evidence: "Optional step waived"}); e != nil {
+		t.Fatal(e)
+	}
+	thread, e = s.Get(owner, c.ID, 0, 100)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if (pageData{Card: thread.Card}).ReplyCompleteReason() == "" {
+		t.Fatal("reply completion should require explicit verified outcome")
+	}
+	rev := thread.Card.Revision
+	if _, e = s.appendBrowserReply(c.ID, "Not evidence of success", "false-completion", PostMetadata{ReplyDisposition: ReplyComplete, Kind: CommentInformation, ExpectedRevision: &rev}, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	after, e := s.Get(owner, c.ID, 0, 100)
+	if e != nil || after.Card.Revision != rev || after.Card.Status != "inbox" || len(after.Posts) != len(thread.Posts) {
+		t.Fatal(after, e)
+	}
+}
