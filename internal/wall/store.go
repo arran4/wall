@@ -156,6 +156,7 @@ type Post struct {
 	AttentionPending        bool     `json:"-"`
 	Labels                  []string `json:"labels,omitempty"`
 	CardRevision            int64    `json:"card_revision,omitempty"`
+	ScheduleTimerID         string   `json:"schedule_timer_id,omitempty"`
 	CardStatus              string   `json:"card_status,omitempty"`
 	NextActor               string   `json:"next_actor,omitempty"`
 	CardURL                 string   `json:"card_url,omitempty"`
@@ -1378,20 +1379,21 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		Body                string
 		Private             bool
 		Images              []ImageInput
-		Done                bool        `json:",omitempty"` // Preserve the digest for legacy unresolved events.
-		SkipAcknowledgement bool        `json:",omitempty"`
-		ReadThroughPost     *int64      `json:",omitempty"`
-		Files               []FileInput `json:",omitempty"`
-		UploadIDs           []string    `json:",omitempty"`
-		Kind                string      `json:",omitempty"`
-		SourceRefs          []string    `json:",omitempty"`
-		ResolutionEvidence  string      `json:",omitempty"`
-		NextActor           string      `json:",omitempty"`
-		ExpectedRevision    *int64      `json:",omitempty"`
-		ReplyDisposition    string      `json:",omitempty"`
-		OwnerAttention      bool        `json:",omitempty"`
-		Labels              []string    `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention, meta.Labels})
+		Done                bool                  `json:",omitempty"` // Preserve the digest for legacy unresolved events.
+		SkipAcknowledgement bool                  `json:",omitempty"`
+		ReadThroughPost     *int64                `json:",omitempty"`
+		Files               []FileInput           `json:",omitempty"`
+		UploadIDs           []string              `json:",omitempty"`
+		Kind                string                `json:",omitempty"`
+		SourceRefs          []string              `json:",omitempty"`
+		ResolutionEvidence  string                `json:",omitempty"`
+		NextActor           string                `json:",omitempty"`
+		ExpectedRevision    *int64                `json:",omitempty"`
+		ReplyDisposition    string                `json:",omitempty"`
+		OwnerAttention      bool                  `json:",omitempty"`
+		Labels              []string              `json:",omitempty"`
+		ReplySchedule       *scheduleConfirmation `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention, meta.Labels, meta.ReplySchedule})
 	if e != nil {
 		return out, e
 	}
@@ -1430,7 +1432,9 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		return out, ErrInvalid
 	}
 	route := meta.NextActor
-	if meta.ReplyDisposition == ReplyQueueAgent {
+	if meta.ReplyDisposition == ReplySchedule && meta.ReplySchedule != nil {
+		route = meta.ReplySchedule.Actor
+	} else if meta.ReplyDisposition == ReplyQueueAgent {
 		route = NextAssignedAgent
 	} else if route == "" && !private && meta.ReplyDisposition == "" {
 		route, e = defaultOwnerReplyDestination(tx, p, card, meta)
@@ -1546,7 +1550,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		}
 	}
 	if meta.ReplyDisposition != "" {
-		if e = s.applyReplyDisposition(tx, p, id, meta.ReplyDisposition); e != nil {
+		if out.ScheduleTimerID, e = s.applyReplyDisposition(tx, p, id, meta); e != nil {
 			return out, e
 		}
 	} else if !private && (meta.Kind == CommentAction || route != "") {

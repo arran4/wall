@@ -111,6 +111,10 @@ func checkScheduleAuthority(p Principal, a RelationAction) error {
 	return a.validate()
 }
 func (s *Store) ScheduleCard(p Principal, in ScheduleInput) (ScheduleReceipt, error) {
+	return s.scheduleCard(p, in, nil)
+}
+
+func (s *Store) scheduleCard(p Principal, in ScheduleInput, guard func(*sql.Tx) error) (ScheduleReceipt, error) {
 	var out ScheduleReceipt
 	if in.ExpectedRevision < 1 || in.EventID == "" {
 		return out, ErrInvalid
@@ -140,6 +144,29 @@ func (s *Store) ScheduleCard(p Principal, in ScheduleInput) (ScheduleReceipt, er
 		return out, e
 	}
 	if found, e := lookupMutation(tx, p, in.CardID, "schedule", in.EventID, digest, &out); found || e != nil {
+		return out, e
+	}
+	if guard != nil {
+		if e = guard(tx); e != nil {
+			return out, e
+		}
+	}
+	out, e = s.scheduleCardTx(tx, p, before, in)
+	if e != nil {
+		return out, e
+	}
+	if e = recordMutation(tx, p, before.ID, "schedule", in.EventID, digest, out); e != nil {
+		return out, e
+	}
+	return out, tx.Commit()
+}
+
+// The append and standalone schedule paths share the same transition.
+func (s *Store) scheduleCardTx(tx *sql.Tx, p Principal, before Card, in ScheduleInput) (out ScheduleReceipt, e error) {
+	if e = in.Condition.validate(); e != nil {
+		return out, e
+	}
+	if e = checkScheduleAuthority(p, in.Action); e != nil {
 		return out, e
 	}
 	if in.DueMS <= s.stamp() {
@@ -194,10 +221,7 @@ func (s *Store) ScheduleCard(p Principal, in ScheduleInput) (ScheduleReceipt, er
 		}
 	}
 	out = ScheduleReceipt{TimerID: id, Card: next}
-	if e = recordMutation(tx, p, before.ID, "schedule", in.EventID, digest, out); e != nil {
-		return out, e
-	}
-	return out, tx.Commit()
+	return out, nil
 }
 func checkTimerEditor(tx *sql.Tx, p Principal, id string) error {
 	if p.Owner {

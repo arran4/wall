@@ -43,6 +43,13 @@ func (d pageData) ReplyCompleteReason() string {
 	return ""
 }
 
+func (d pageData) ReplyScheduleReason() string {
+	if terminalStatus(d.Card.Status) || d.Card.Status == "hold" {
+		return "Resume or reopen explicitly first."
+	}
+	return ""
+}
+
 func (d pageData) SelectedReplyDisposition() string {
 	if d.ReplyDisposition != "" {
 		return d.ReplyDisposition
@@ -99,6 +106,12 @@ func (a *App) replyFail(w http.ResponseWriter, r *http.Request, s Session, after
 		notice = "For privacy, browsers cannot restore selected files after a full page navigation. Select the same files again before retrying."
 	}
 	data := pageData{View: "error", Title: http.StatusText(status), Error: message, ErrorStatus: status, CSRF: s.CSRF, Card: thread.Card, AssignmentChoices: choices, DiscussionAfter: after, ReplyEventID: event, ReplyExpectedRevision: revision, ReplyBody: r.FormValue("body"), ReplyLabels: r.FormValue("post_labels"), ReplyKind: r.FormValue("post_kind"), ReplyDisposition: r.FormValue("reply_disposition"), ReplyFileNotice: notice, ReplyRetryURL: discussionPageURL(id, after, "reply")}
+	if token := r.FormValue("reply_schedule_token"); token != "" {
+		if c, e := verifySchedule(a.store.db, token); e == nil && c.CardID == id && c.Revision == revision {
+			data.ReplySchedule = &c
+			data.ReplyScheduleToken = token
+		}
+	}
 	if token := r.PostForm.Get("origin"); token != "" {
 		if _, e := parseQueueOrigin(token); e == nil {
 			data.OriginToken = token

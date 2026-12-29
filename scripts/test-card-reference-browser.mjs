@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 // Exercise the real Reference tab, modal edit, stale revision conflict and
 // independent current description using the same native browser driver.
 export async function testCardReferenceBrowser({path,evaluate,waitDOM,submit}) {
+  await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')",'reference initial controls not ready');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Reference').click()");
-  await waitDOM("location.search.includes('tab=reference') && document.querySelector('[data-wall-frame=card-reference]')",'reference tab missing');
+  await waitDOM("location.search.includes('tab=reference') && document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('[data-wall-frame=card-reference]')",'reference tab missing');
   const form=path+'/reference';
   const open=async()=>{
     await evaluate("document.querySelector('[data-wall-frame=card-reference] details[data-dialog-editor] summary').click()");

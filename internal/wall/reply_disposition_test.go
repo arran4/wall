@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestReplyDispositionAtomicHandoffAndRetry(t *testing.T) {
@@ -289,6 +290,140 @@ func TestReplyDispositionEligibilityTerminalAndExplicitCompletion(t *testing.T) 
 	other, _ := newStore(t)
 	if _, e = other.appendBrowserReply(c.ID, "other tenant", "report", PostMetadata{ReplyDisposition: ReplyUnchanged, Kind: CommentInformation, ExpectedRevision: &c.Revision}, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrNotFound) {
 		t.Fatal(e)
+	}
+}
+
+func TestReplyScheduleAtomicReceiptAndFrozenDue(t *testing.T) {
+	s, clock := newStore(t)
+	p, _ := agent(t, s, "assigned", "project:scheduling")
+	c, e := s.PutWithInitialPostKind(p, Put{Title: "Schedule reply", Namespace: "project:scheduling", ExternalID: "schedule-reply", Tags: []string{"project:scheduling"}, NextActor: NextOwner}, "Initial context", CommentInformation)
+	if e != nil {
+		t.Fatal(e)
+	}
+	prefs, e := readScheduleSettings(s.db, owner)
+	if e != nil {
+		t.Fatal(e)
+	}
+	due := clock.Add(time.Hour).UnixMilli()
+	conf := scheduleConfirmation{CardID: c.ID, Revision: c.Revision, DueMS: due, PreferenceVersion: prefs.Version, Zone: prefs.Zone.String(), Status: "inbox", Actor: NextAssignedAgent}
+	meta := PostMetadata{Kind: CommentAction, ReplyDisposition: ReplySchedule, ExpectedRevision: &c.Revision, ReplySchedule: &conf}
+	if _, e = s.AppendEventWithMetadata(p, c.ID, "spoof", false, nil, "no", meta); !errors.Is(e, ErrInvalid) {
+		t.Fatal(e)
+	}
+	other, _ := newStore(t)
+	if _, e = other.appendBrowserReply(c.ID, "foreign", "foreign", meta, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrNotFound) {
+		t.Fatal(e)
+	}
+	// Inject failure after the comment, attachment and timer were written.
+	if _, e = s.db.Exec("CREATE TRIGGER fail_reply_schedule_receipt BEFORE INSERT ON mutation_receipts BEGIN SELECT RAISE(ABORT,'fixture'); END"); e != nil {
+		t.Fatal(e)
+	}
+	file := FileInput{Name: "evidence.txt", Size: 3, SHA256: hash("abc"), Reader: strings.NewReader("abc")}
+	if _, e = s.appendEventMetadataFiles(owner, c.ID, "wake and examine", false, nil, []FileInput{file}, "schedule-reply", nil, DefaultAttachmentLimits(), meta); e == nil {
+		t.Fatal("failed receipt committed")
+	}
+	th, e := s.Get(owner, c.ID, 0, 100)
+	if e != nil || len(th.Posts) != 1 || th.Card.Status != "inbox" || th.Card.Revision != c.Revision || th.Card.Schedule != nil {
+		t.Fatal(th, e)
+	}
+	var n int
+	if e = s.db.QueryRow("SELECT COUNT(*) FROM timed_actions WHERE card_id=?", c.ID).Scan(&n); e != nil || n != 0 {
+		t.Fatal(n, e)
+	}
+	if _, e = s.db.Exec("DROP TRIGGER fail_reply_schedule_receipt"); e != nil {
+		t.Fatal(e)
+	}
+	file.Reader = strings.NewReader("abc")
+	post, e := s.appendEventMetadataFiles(owner, c.ID, "wake and examine", false, nil, []FileInput{file}, "schedule-reply", nil, DefaultAttachmentLimits(), meta)
+	if e != nil || post.ScheduleTimerID == "" || post.CardStatus != "scheduled" || post.IntendedActor != NextAssignedAgent || len(post.Attachments) != 1 || post.Done {
+		t.Fatal(post, e)
+	}
+	th, e = s.Get(owner, c.ID, 0, 100)
+	if e != nil || len(th.Posts) != 2 || th.Card.Schedule.DueMS != due || th.Card.Schedule.ReturnActor != NextAssignedAgent {
+		t.Fatal(th, e)
+	}
+	// Ordinary reply on scheduled card leaves timer and disposition unchanged.
+	unchanged := PostMetadata{Kind: CommentInformation, ReplyDisposition: ReplyUnchanged, ExpectedRevision: &th.Card.Revision}
+	if _, e = s.appendBrowserReply(c.ID, "Keep current schedule", "unchanged", unchanged, nil, DefaultAttachmentLimits()); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.appendBrowserReply(c.ID, "stale", "stale", meta, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	if _, e = s.setUserTimezone(owner, "Asia/Tokyo", false); e != nil {
+		t.Fatal(e)
+	}
+	*clock = clock.Add(2 * time.Hour)
+	if ids, e := s.ProcessDueTimers(10); e != nil || len(ids) != 1 {
+		t.Fatal(ids, e)
+	}
+	file.Reader = strings.NewReader("abc")
+	retry, e := s.appendEventMetadataFiles(owner, c.ID, "wake and examine", false, nil, []FileInput{file}, "schedule-reply", nil, DefaultAttachmentLimits(), meta)
+	if e != nil || retry.ID != post.ID || retry.ScheduleTimerID != post.ScheduleTimerID {
+		t.Fatal(retry, e)
+	}
+	th, e = s.Get(owner, c.ID, 0, 100)
+	if e != nil || len(th.Posts) != 3 || th.Card.Status != "inbox" || th.Card.NextActor != NextAssignedAgent || th.Card.OpenActions != 1 {
+		t.Fatal(th, e)
+	}
+	if e = s.db.QueryRow("SELECT COUNT(*) FROM timed_actions WHERE card_id=?", c.ID).Scan(&n); e != nil || n != 1 {
+		t.Fatal(n, e)
+	}
+}
+
+func TestReplyScheduleBlockedAndStalePreview(t *testing.T) {
+	s, clock := newStore(t)
+	c, e := s.Put(owner, Put{Title: "Blocked prerequisite", Status: "blocked"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	prefs, e := readScheduleSettings(s.db, owner)
+	if e != nil {
+		t.Fatal(e)
+	}
+	conf := scheduleConfirmation{CardID: c.ID, Revision: c.Revision, DueMS: clock.Add(time.Hour).UnixMilli(), PreferenceVersion: prefs.Version, Zone: prefs.Zone.String(), Status: "inbox", Actor: NextOwner}
+	meta := PostMetadata{Kind: CommentInformation, ReplyDisposition: ReplySchedule, ExpectedRevision: &c.Revision, ReplySchedule: &conf}
+	if _, e = s.appendBrowserReply(c.ID, "No prerequisite proof", "bad", meta, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	conf.Status = "blocked"
+	if _, e = s.setUserTimezone(owner, "Asia/Tokyo", false); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.appendBrowserReply(c.ID, "Stale preview", "bad", meta, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	th, e := s.Get(owner, c.ID, 0, 100)
+	if e != nil || len(th.Posts) != 0 || th.Card.Schedule != nil || th.Card.Status != "blocked" {
+		t.Fatal(th, e)
+	}
+	prefs, e = readScheduleSettings(s.db, owner)
+	if e != nil {
+		t.Fatal(e)
+	}
+	conf.PreferenceVersion = prefs.Version
+	conf.Zone = prefs.Zone.String()
+	post, e := s.appendBrowserReply(c.ID, "Check without asserting success", "good", meta, nil, DefaultAttachmentLimits())
+	if e != nil || post.CardStatus != "scheduled" || post.ScheduleTimerID == "" {
+		t.Fatal(post, e)
+	}
+	th, e = s.Get(owner, c.ID, 0, 100)
+	if e != nil || th.Card.Schedule.ReturnStatus != "blocked" {
+		t.Fatal(th, e)
+	}
+	conf.Status = "inbox"
+	conf.Revision = th.Card.Revision
+	meta.ExpectedRevision = &th.Card.Revision
+	if _, e = s.appendBrowserReply(c.ID, "Do not erase block", "bad-2", meta, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	*clock = clock.Add(time.Hour)
+	if ids, e := s.ProcessDueTimers(10); e != nil || len(ids) != 1 {
+		t.Fatal(ids, e)
+	}
+	th, e = s.Get(owner, c.ID, 0, 100)
+	if e != nil || len(th.Posts) != 1 || th.Card.Status != "blocked" {
+		t.Fatal(th, e)
 	}
 }
 

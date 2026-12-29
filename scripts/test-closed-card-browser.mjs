@@ -37,6 +37,6 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
  await evaluate("document.querySelector('[data-close-next] button').click()");
  await waitDOM("location.pathname==='/'&&document.querySelector('.queue')&&!document.querySelector('.queue').textContent.includes('Close fixture A')&&!document.querySelector('.queue').textContent.includes('Close fixture B')",'last close did not return captured queue');
  await send('Page.navigate',{url:base+path});
- await waitDOM("location.pathname==="+JSON.stringify(path)+"&&document.querySelector('#reply')",'close proof return failed');
+ await waitDOM("location.pathname==="+JSON.stringify(path)+"&&document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('#reply')",'close proof return failed');
  console.log('Native folded reply draft, action focus, WSS and successful close-next/queue fallback passed');
 }

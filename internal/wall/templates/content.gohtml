@@ -13,6 +13,8 @@
 {{else if eq .View "fork"}}<section class="panel auth"><h1>Fork {{if .ForkPostID}}comment #{{.ForkPostID}}{{else}}card{{end}}</h1><p>{{.Card.Title}}</p>{{template "fork-form.gohtml" .}}</section>
 {{else if eq .View "tags"}}{{template "tags.gohtml" .}}
 {{else if eq .View "settings"}}{{template "settings.gohtml" .}}
+{{else if eq .View "schedule-settings"}}{{template "schedule-settings.gohtml" .}}
+{{else if eq .View "schedule-confirm"}}{{template "schedule-confirm.gohtml" .}}
 {{else if eq .View "schedule-audit"}}{{template "schedule-audit.gohtml" .}}
 {{else if eq .View "timezone-settings"}}{{template "timezone-settings.gohtml" .}}
 {{else if eq .View "queue-settings"}}{{template "queue-shortcuts.gohtml" .}}

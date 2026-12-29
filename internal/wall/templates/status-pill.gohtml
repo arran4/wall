@@ -8,7 +8,7 @@
 <div class="status-options">
 <button name="status" value="inbox" {{if eq .Card.Status "inbox"}}disabled aria-current="true"{{end}}>Inbox</button>
 <button name="status" value="blocked" {{if eq .Card.Status "blocked"}}disabled aria-current="true"{{end}}>Blocked</button>
-{{if not (terminalStatus .Card.Status)}}<p class="meta">Use Snooze / Schedule to set an exact wake time.</p>{{end}}
+{{if not (terminalStatus .Card.Status)}}<p class="meta">Use {{if eq .View "card"}}Actions → {{end}}Snooze / Schedule to set an exact wake time.</p>{{end}}
 <button name="status" value="hold" {{if eq .Card.Status "hold"}}disabled aria-current="true"{{end}}>Hold</button>
 <button name="status" value="planned" {{if eq .Card.Status "planned"}}disabled aria-current="true"{{end}}>Planned</button>
 <button name="status" value="backlog" {{if eq .Card.Status "backlog"}}disabled aria-current="true"{{end}}>Backlog</button>
