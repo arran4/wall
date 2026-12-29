@@ -11,6 +11,11 @@ export function zoomAround(scale,x,y,factor,px=0,py=0) {
  const next=Math.min(32,Math.max(.01,scale*factor)),ratio=next/scale;
  return {scale:next,x:px-(px-x)*ratio,y:py-(py-y)*ratio};
 }
+export function quarterTurn(turns, delta) {return ((turns+delta)%4+4)%4}
+export function fitImageScale(viewWidth,viewHeight,width,height,turns=0){
+ if(turns%2)[width,height]=[height,width];
+ return Math.min(1,viewWidth/(width||1),viewHeight/(height||1));
+}
 export function measurePointers(pointers) {
  const p=[...pointers.values()];
  if(!p.length)return null;
@@ -23,7 +28,7 @@ export function installImageViewer(doc) {
  if(!dialog)return;
  const stage=dialog.querySelector(".image-stage"),image=stage.querySelector("img"),status=dialog.querySelector("[data-image-status]");
  const title=dialog.querySelector("#wall-image-title"),original=dialog.querySelector("[data-image-original]"),download=dialog.querySelector("[data-image-download]");
- let scale=1,x=0,y=0,fitMode=true,trigger=null,generation=0,gesture=null;
+ let scale=1,x=0,y=0,turns=0,fitMode=true,trigger=null,generation=0,gesture=null;
  const pointers=new Map();
  const local=el=>attachmentImageURL(el.getAttribute("src"),location.origin);
  const linkFor=el=>{const a=el.closest("a[href]");return a&&a.href===local(el)?.href?a:null};
@@ -48,16 +53,17 @@ export function installImageViewer(doc) {
  equip(doc.body);
  new MutationObserver(records=>{for(const record of records)for(const added of record.addedNodes)equip(added)}).observe(doc.body,{childList:true,subtree:true});
  function transform(){
-  image.style.transform="translate("+x+"px,"+y+"px) scale("+scale+")";
-  status.textContent=Math.round(scale*100)+"% · "+image.naturalWidth+" × "+image.naturalHeight;
+  image.style.transform="translate("+x+"px,"+y+"px) scale("+scale+") rotate("+(turns*90)+"deg)";
+  status.textContent=Math.round(scale*100)+"% · "+image.naturalWidth+" × "+image.naturalHeight+" · "+(turns*90)+"°";
  }
  function reset(fit=true){
-  fitMode=fit;x=y=0;scale=fit?Math.min(1,stage.clientWidth/(image.naturalWidth||1),stage.clientHeight/(image.naturalHeight||1)):1;transform();
+  fitMode=fit;x=y=0;scale=fit?fitImageScale(stage.clientWidth,stage.clientHeight,image.naturalWidth,image.naturalHeight,turns):1;transform();
  }
+ function rotate(delta){turns=quarterTurn(turns,delta);if(fitMode)reset(true);else transform()}
  function zoom(factor,px=0,py=0){({scale,x,y}=zoomAround(scale,x,y,factor,px,py));fitMode=false;transform()}
  function open(el,control){
   const u=local(el);if(!u||dialog.open)return;
-  trigger=control;title.textContent=el.alt||"Image attachment";image.alt=el.alt;
+  turns=0;trigger=control;title.textContent=el.alt||"Image attachment";image.alt=el.alt;
   original.href=u.href;download.href=u.href;
   if(u.pathname.startsWith("/attachments/"))download.href=u.href+"?download=1";
   const id=++generation;image.onload=()=>{if(id===generation)reset(true)};
@@ -77,6 +83,7 @@ export function installImageViewer(doc) {
   switch(action){
   case "in":zoom(1.25);break;case "out":zoom(.8);break;
   case "fit":reset(true);break;case "actual":reset(false);break;
+  case "rotate-left":rotate(-1);break;case "rotate-right":rotate(1);break;
   case "close":dialog.close();break;
   }
  }
@@ -94,7 +101,7 @@ export function installImageViewer(doc) {
  for(const ev of ["pointerup","pointercancel","lostpointercapture"])stage.addEventListener(ev,e=>{pointers.delete(e.pointerId);gesture=measurePointers(pointers)});
  stage.addEventListener("keydown",e=>{
   if(e.ctrlKey||e.altKey||e.metaKey)return;
-  const action={"+":"in","=":"in","-":"out","f":"fit","0":"actual"}[e.key.toLowerCase()];
+  const action=e.key.toLowerCase()==="r"?(e.shiftKey?"rotate-left":"rotate-right"):{"+":"in","=":"in","-":"out","f":"fit","0":"actual"}[e.key.toLowerCase()];
   if(action){e.preventDefault();act(action);return}
   const delta={"ArrowLeft":[40,0],"ArrowRight":[-40,0],"ArrowUp":[0,40],"ArrowDown":[0,-40]}[e.key];
   if(delta){e.preventDefault();x+=delta[0];y+=delta[1];fitMode=false;transform()}
@@ -102,4 +109,4 @@ export function installImageViewer(doc) {
  dialog.addEventListener("close",()=>{generation++;pointers.clear();gesture=null;image.removeAttribute("src");if(trigger?.isConnected)trigger.focus();else doc.querySelector("a.brand")?.focus();trigger=null});
  window.addEventListener("resize",()=>{if(dialog.open&&fitMode)reset(true)});
 }
-if(typeof document!=="undefined")installImageViewer(document);
+
