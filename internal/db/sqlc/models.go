@@ -8,6 +8,20 @@ import (
 	"database/sql"
 )
 
+type AccessTagAlias struct {
+	Alias      string
+	Namespace  string
+	CurrentTag string
+}
+
+type AccessTagRenameEvent struct {
+	ID          int64
+	Source      string
+	Destination string
+	Snapshot    string
+	Created     int64
+}
+
 type AccountPasskey struct {
 	ID         string
 	Name       string

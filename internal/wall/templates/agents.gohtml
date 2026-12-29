@@ -15,13 +15,17 @@
 </form></section>
 <section class="panel agent-management"><h2>Registered agents</h2>
 <table><thead><tr><th>Name</th><th>Access tags</th><th>Permissions</th><th>Status</th><th>Action</th></tr></thead><tbody>
-{{range .Agents}}{{$agent := .}}<tr><td>{{.Name}}<p class="meta">{{if .OAuth}}OAuth{{else}}Direct bearer{{end}}</p></td>
+{{range .Agents}}{{$agent := .}}<tr><td>{{.Name}}<p class="meta">{{if .OAuth}}OAuth{{else}}Direct bearer{{end}} · Discussion name: {{.DisplayLabel}}</p></td>
 <td>{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</td><td>{{if .Write}}Read and write{{else}}Read only{{end}}</td>
 <td>{{if .Revoked}}Revoked{{else}}Active{{end}}</td><td>
 {{if not .Revoked}}
-<details><summary>Edit</summary><form method="post" action="/agents/{{.ID}}/edit">
+<details><summary>Rename display name</summary><form method="post" action="/agents/{{.ID}}/rename">
 <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="revision" value="{{.Revision}}">
-<label>Name<input name="name" maxlength="80" value="{{.Name}}" required></label>
+<label>Display name<input name="name" maxlength="80" value="{{.Name}}" required></label>
+<p class="meta">Changes attributed display names only. Existing identity, access tags, assignments, tokens and historical authors are unchanged.</p><button>Rename display name</button></form></details>
+<details><summary>Edit grants</summary><form method="post" action="/agents/{{.ID}}/edit">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="revision" value="{{.Revision}}">
+<input type="hidden" name="name" value="{{.Name}}">
 <fieldset><legend>Exact access tags</legend>{{range $.OAuthTags}}<label><input type="checkbox" name="selected_tag" value="{{.}}"{{if $agent.HasTag .}} checked{{end}}> {{.}}</label>{{end}}
 <label>New or additional exact tags (comma-separated)<input name="tags" placeholder="agent:reviewer, project:example"></label></fieldset>
 <label>Permissions<select name="permission"><option value="read"{{if not .Write}} selected{{end}}>Read only</option>{{if or (not .OAuth) .Write}}<option value="write"{{if .Write}} selected{{end}}>Read and write</option>{{end}}</select></label>

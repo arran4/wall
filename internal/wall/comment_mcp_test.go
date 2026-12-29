@@ -73,7 +73,7 @@ func TestCommentKindsMCPAndRenderedProvenance(t *testing.T) {
 	call("wall_set_post_done", map[string]any{"id": card.ID, "post_id": task.ID, "done": true}, true)
 	call("wall_set_post_done", map[string]any{"id": card.ID, "post_id": task.ID, "done": true, "evidence": "Actual merged state verified on provider"}, false)
 	summary := appendPost(map[string]any{"kind": "summary", "body": "User confirmed the reviewed changes", "source_refs": []string{"source:chat-1"}, "event_id": "summary"})
-	if summary.Done || summary.DisplayAuthor != "agent:chatgpt" || !strings.HasPrefix(summary.Author, "OAuth:") {
+	if summary.Done || summary.DisplayAuthor != "agent:OAuth: Generic Client" || !strings.HasPrefix(summary.Author, "OAuth:") {
 		t.Fatal(summary)
 	}
 	old := appendPost(map[string]any{"kind": "action", "body": "Attempt failed", "event_id": "old-attempt"})
@@ -92,7 +92,7 @@ func TestCommentKindsMCPAndRenderedProvenance(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, req)
 	body := w.Body.String()
-	for _, phrase := range []string{"User summary by agent:chatgpt", "Actual merged state verified on provider", "Resolved 2030-01-02 00:01 UTC", "Created 2030-01-02 00:00 UTC", "source:chat-1", "Superseded by", "not completed", "Corrected action"} {
+	for _, phrase := range []string{"User summary by agent:OAuth: Generic Client", "Actual merged state verified on provider", "Resolved 2030-01-02 00:01 UTC", "Created 2030-01-02 00:00 UTC", "source:chat-1", "Superseded by", "not completed", "Corrected action"} {
 		if w.Code != 200 || !strings.Contains(body, phrase) {
 			t.Fatal(w.Code, "missing", phrase)
 		}

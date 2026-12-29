@@ -9,25 +9,24 @@ func TestAgentDisplayLabel(t *testing.T) {
 	const id = "abcdef0123456789abcdef0123456789"
 	const fallback = "agent:" + id
 	tests := []struct {
-		name string
-		tags []string
-		want string
+		name  string
+		tags  []string
+		oauth bool
+		want  string
 	}{
-		{"OAuth: ChatGPT", []string{"project:private", "agent:chatgpt"}, "agent:chatgpt"},
-		{"OAuth: Gemini", []string{"agent:ChatGPT"}, "agent:ChatGPT"},
-		{"OAuth: ChatGPT", []string{"private:project"}, fallback},
-		{"OAuth: ChatGPT", []string{"agent:chatgpt", "agent:gemini"}, fallback},
-		{"OAuth: ChatGPT", []string{"agent:person@example.com", "agent:secret/path"}, fallback},
-		{"OAuth: ChatGPT", []string{"agent:chatgpt", "agent:secret/path"}, "agent:chatgpt"},
-		{"My Direct Agent", nil, "agent:my-direct-agent"},
-		{"Owner Edited", []string{"agent:one", "agent:two"}, "agent:owner-edited"},
-		{"agent:Selected", nil, "agent:selected"},
-		{"OAuth: ChatGPT", []string{"agent:chatgpt", "agent:chatgpt"}, "agent:chatgpt"},
-		{"Name With : Secret", nil, fallback},
-		{"Őwner Label", nil, fallback},
+		{"OAuth: ChatGPT", []string{"project:private", "agent:chatgpt"}, true, fallback},
+		{"OAuth: Gemini", []string{"agent:ChatGPT"}, true, fallback},
+		{"OAuth: ChatGPT", nil, true, fallback},
+		{"OAuth: ChatGPT", []string{"agent:chatgpt", "agent:gemini"}, true, fallback},
+		{"My Direct Agent", []string{"agent:other"}, false, "agent:My Direct Agent"},
+		{"Owner Edited", []string{"agent:one", "agent:two"}, true, "agent:Owner Edited"},
+		{"agent:Selected", nil, true, "agent:Selected"},
+		{"Őwner Label", nil, false, "agent:Őwner Label"},
+		{"Bad\nName", nil, false, fallback},
+		{"OAuth: Owner-defined direct label", nil, false, "agent:OAuth: Owner-defined direct label"},
 	}
 	for _, tt := range tests {
-		a := Agent{ID: id, Name: tt.name, Tags: tt.tags}
+		a := Agent{ID: id, Name: tt.name, Tags: tt.tags, OAuth: tt.oauth}
 		if got := agentDisplayLabel(a); got != tt.want {
 			t.Errorf("%q %q: got %q want %q", a.Name, a.Tags, got, tt.want)
 		}
@@ -36,7 +35,7 @@ func TestAgentDisplayLabel(t *testing.T) {
 
 func TestCanonicalAgentLabelRetainsHistoricalAttribution(t *testing.T) {
 	s, _ := newStore(t)
-	a, token, err := s.AddAgent("OAuth: ChatGPT", []string{"agent:chatgpt", "project:private"}, true)
+	a, token, err := s.AddAgent("Original name", []string{"agent:chatgpt", "project:private"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,19 +58,19 @@ func TestCanonicalAgentLabelRetainsHistoricalAttribution(t *testing.T) {
 			t.Fatalf("label=%q want=%q err=%v", got, want, err)
 		}
 		thread, err := s.Get(owner, c.ID, 0, 20)
-		if err != nil || len(thread.Posts) != 1 || thread.Posts[0].Actor != a.ID || thread.Posts[0].Author != "OAuth: ChatGPT" {
+		if err != nil || len(thread.Posts) != 1 || thread.Posts[0].Actor != a.ID || thread.Posts[0].Author != "Original name" {
 			t.Fatalf("historical actor/author altered: %+v, %v", thread, err)
 		}
 	}
-	checkLabel("agent:chatgpt")
-	if err = s.UpdateAgent(a.ID, "ChatGPT Custom", []string{"project:private"}, true, a.Revision); err != nil {
+	checkLabel("agent:Original name")
+	if err = s.RenameAgent(a.ID, "ChatGPT Custom", a.Revision); err != nil {
 		t.Fatal(err)
 	}
-	checkLabel("agent:chatgpt-custom")
+	checkLabel("agent:ChatGPT Custom")
 	if err = s.Revoke(a.ID); err != nil {
 		t.Fatal(err)
 	}
-	checkLabel("agent:chatgpt-custom")
+	checkLabel("agent:ChatGPT Custom")
 }
 
 func TestCanonicalAgentLabelDoesNotTrustHistoricalAuthor(t *testing.T) {

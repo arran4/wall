@@ -141,6 +141,11 @@ func (s *Store) saveQueueShortcuts(p Principal, shortcuts []QueueShortcut) error
 	if err := validateQueueShortcuts(shortcuts); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := validateShortcutAliases(s.db, shortcuts); err != nil {
+		return err
+	}
 	raw, err := json.Marshal(shortcuts)
 	if err != nil {
 		return err

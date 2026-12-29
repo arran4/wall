@@ -98,6 +98,7 @@ type pageData struct {
 	QueueButtons                                                []queueButton
 	AgentQueues                                                 []queueButton
 	AccessTagCatalog, LabelCatalog                              []tagCatalogEntry
+	TagRename                                                   *TagRenamePreview
 	AccountName                                                 string
 	NamedAccount                                                bool
 	Deferred                                                    bool
@@ -294,6 +295,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /agents", a.view(a.agents))
 	m.HandleFunc("GET /guidance", a.view(a.guidance))
 	m.HandleFunc("GET /tags", a.view(a.tagsPage))
+	m.HandleFunc("POST /tags/rename/preview", a.action(a.previewTagRename))
+	m.HandleFunc("POST /tags/rename/confirm", a.action(a.confirmTagRename))
 	m.HandleFunc("GET /settings", a.view(a.settings))
 	m.HandleFunc("GET /settings/queue", a.view(a.queueSettings))
 	m.HandleFunc("POST /collections/{label}/notes", a.action(a.editCollectionNote))
@@ -343,6 +346,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /agents", a.action(a.newAgent))
 	m.HandleFunc("POST /agents/{id}/revoke", a.action(a.revoke))
 	m.HandleFunc("POST /agents/{id}/edit", a.action(a.editAgent))
+	m.HandleFunc("POST /agents/{id}/rename", a.action(a.renameAgent))
 	m.HandleFunc("POST /agents/{id}/purge", a.action(a.purgeAgent))
 	m.HandleFunc("GET /images/{id}", a.image)
 	m.HandleFunc("GET /attachments/{id}", a.attachment)
@@ -1012,6 +1016,23 @@ func (a *App) newAgent(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.drawAgents(w, r, s, tok, "")
+}
+func (a *App) renameAgent(w http.ResponseWriter, r *http.Request, s Session) {
+	revision, e := strconv.ParseInt(r.PostForm.Get("revision"), 10, 64)
+	if e != nil {
+		a.drawAgents(w, r, s, "", "Refresh the agent revision before renaming.")
+		return
+	}
+	if e = a.store.RenameAgent(r.PathValue("id"), r.PostForm.Get("name"), revision); e != nil {
+		if errors.Is(e, ErrInvalid) || errors.Is(e, ErrConflict) {
+			a.drawAgents(w, r, s, "", "Choose a valid display name (not the generated OAuth prefix) and refresh the agent revision.")
+			return
+		}
+		a.browserFail(w, r, e)
+		return
+	}
+	a.changed("")
+	http.Redirect(w, r, "/agents", 303)
 }
 func (a *App) editAgent(w http.ResponseWriter, r *http.Request, s Session) {
 	revision, e := strconv.ParseInt(r.PostForm.Get("revision"), 10, 64)

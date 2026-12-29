@@ -187,7 +187,11 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 	id := item.CardID
 	exists := id != ""
 	if id == "" {
-		e = tx.QueryRow("SELECT id FROM cards WHERE namespace=? AND external_id=?", item.Namespace, item.ExternalID).Scan(&id)
+		canonical, _, aliasErr := resolveNamespace(tx, item.Namespace)
+		if aliasErr != nil {
+			return out, aliasErr
+		}
+		e = tx.QueryRow("SELECT id FROM cards WHERE namespace=? AND external_id=?", canonical, item.ExternalID).Scan(&id)
 		if e == nil {
 			exists = true
 		} else if !errors.Is(e, sql.ErrNoRows) {

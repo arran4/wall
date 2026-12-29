@@ -16,13 +16,14 @@ import (
 // is never copied or rewritten; direct card evidence has no source post.
 type CardEvidence struct {
 	AttachmentRef
-	PostID      int64  `json:"post_id,omitempty"`
-	PostURL     string `json:"post_url,omitempty"`
-	LegacyImage bool   `json:"legacy_image,omitempty"`
-	Private     bool   `json:"agent_note,omitempty"`
-	Actor       string `json:"actor"`
-	Author      string `json:"author"`
-	Created     int64  `json:"created_ms"`
+	PostID        int64  `json:"post_id,omitempty"`
+	PostURL       string `json:"post_url,omitempty"`
+	LegacyImage   bool   `json:"legacy_image,omitempty"`
+	Private       bool   `json:"agent_note,omitempty"`
+	Actor         string `json:"actor"`
+	Author        string `json:"author"`
+	DisplayAuthor string `json:"display_author,omitempty"`
+	Created       int64  `json:"created_ms"`
 }
 type CardEvidenceFilter struct {
 	ID     string `json:"id"`
@@ -108,6 +109,13 @@ func (s *Store) ListCardEvidence(p Principal, f CardEvidenceFilter) (CardEvidenc
 		out.Evidence = out.Evidence[:f.Limit]
 		next := f.Offset + f.Limit
 		out.NextOffset = &next
+	}
+	for i := range out.Evidence {
+		item := &out.Evidence[i]
+		item.DisplayAuthor, e = canonicalAgentLabel(s.db, item.Actor, item.Author)
+		if e != nil {
+			return out, e
+		}
 	}
 	return out, nil
 }

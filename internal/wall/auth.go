@@ -151,6 +151,9 @@ func (s *Store) AddAgent(name string, tags []string, permission ...bool) (Agent,
 		return a, "", e
 	}
 	defer tx.Rollback()
+	if e = currentAccessTags(tx, ts); e != nil {
+		return a, "", e
+	}
 	if _, e = tx.Exec("INSERT INTO agents(id,name,token_hash,can_write) VALUES(?,?,?,?)", id, name, hash(tok), write); e != nil {
 		return a, "", e
 	}

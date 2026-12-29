@@ -8,6 +8,45 @@ import (
 	"strings"
 )
 
+// RenameAgent changes only the owner-defined display name and its optimistic
+// administration revision. Grant membership, OAuth scope, token hashes,
+// assignment identity and cursor epoch remain unchanged.
+func (s *Store) RenameAgent(id, name string, expected int64) error {
+	name = strings.TrimSpace(name)
+	if !validAgentDisplayName(name) || expected < 1 {
+		return ErrInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var oauth, revoked bool
+	var revision int64
+	e := s.db.QueryRow(`SELECT a.revision,a.revoked,EXISTS(SELECT 1 FROM oauth_grants g WHERE g.id=a.id) FROM agents a WHERE a.id=?`, id).Scan(&revision, &revoked, &oauth)
+	if errors.Is(e, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if e != nil {
+		return e
+	}
+	if revoked || revision != expected {
+		return ErrConflict
+	}
+	if oauth && strings.HasPrefix(name, "OAuth: ") {
+		return fmt.Errorf("%w: OAuth: is reserved for the generated client name", ErrInvalid)
+	}
+	r, e := s.db.Exec("UPDATE agents SET name=?,revision=revision+1 WHERE id=? AND revision=? AND revoked=0", name, id, expected)
+	if e != nil {
+		return e
+	}
+	n, e := r.RowsAffected()
+	if e != nil {
+		return e
+	}
+	if n != 1 {
+		return ErrConflict
+	}
+	return nil
+}
+
 // Agent administration changes grant metadata, not the principal's identity
 // or the historical attribution stored with posts and observations.
 func (s *Store) UpdateAgent(id, name string, tags []string, write bool, expected int64) error {
@@ -23,6 +62,9 @@ func (s *Store) UpdateAgent(id, name string, tags []string, write bool, expected
 		return e
 	}
 	defer tx.Rollback()
+	if e = currentAccessTags(tx, tags); e != nil {
+		return e
+	}
 	var revision int64
 	var revoked, previousWrite bool
 	var oauth sql.NullString
