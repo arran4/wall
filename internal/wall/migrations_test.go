@@ -4,12 +4,30 @@ import (
 	"bytes"
 	"database/sql"
 	"fmt"
+	"io/fs"
+	"strings"
+
+	wallDB "github.com/arran4/wall/internal/db"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
 )
 
 func TestGooseAdoptEveryLegacyVersion(t *testing.T) {
+	files, err := wallDB.Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := fs.ReadDir(files, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectedHistory := 2 // initial row and adopted v18 baseline
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".sql") {
+			expectedHistory++
+		}
+	}
 	for v := 0; v <= legacySchemaVersion; v++ {
 		t.Run(fmt.Sprint(v), func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "wall.sqlite")
@@ -127,7 +145,7 @@ func TestGooseAdoptEveryLegacyVersion(t *testing.T) {
 			if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != gooseBaselineVersion {
 				t.Fatal(version, err)
 			}
-			if err := db.QueryRow("SELECT count(*) FROM goose_db_version").Scan(&count); err != nil || count != 3 {
+			if err := db.QueryRow("SELECT count(*) FROM goose_db_version").Scan(&count); err != nil || count != expectedHistory {
 				t.Fatal(count, err)
 			}
 		})

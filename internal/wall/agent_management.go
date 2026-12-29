@@ -91,11 +91,14 @@ func (s *Store) UpdateAgent(id, name string, tags []string, write bool, expected
 // Must be called with the store mutex held. Check permission under the same
 // lock as a mutation, including requests authenticated before a downgrade.
 func (s *Store) requireWrite(p Principal) error {
+	return requireWrite(s.db, p)
+}
+func requireWrite(q cardQueryer, p Principal) error {
 	if p.Owner {
 		return nil
 	}
 	var write bool
-	e := s.db.QueryRow("SELECT COALESCE(g.scope=?,a.can_write) FROM agents a LEFT JOIN oauth_grants g ON a.id=g.id WHERE a.id=? AND a.revoked=0", oauthScope, p.ID).Scan(&write)
+	e := q.QueryRow("SELECT COALESCE(g.scope=?,a.can_write) FROM agents a LEFT JOIN oauth_grants g ON a.id=g.id WHERE a.id=? AND a.revoked=0", oauthScope, p.ID).Scan(&write)
 	if errors.Is(e, sql.ErrNoRows) || e == nil && !write {
 		return ErrScope
 	}
@@ -112,6 +115,7 @@ func agentUnreferenced(q oauthQuery, id string) (bool, error) {
 		UNION ALL SELECT 1 FROM reads WHERE actor=?1
 		UNION ALL SELECT 1 FROM card_forks WHERE actor=?1
 		UNION ALL SELECT 1 FROM mutation_receipts WHERE actor=?1
+        UNION ALL SELECT 1 FROM card_batch_receipts WHERE actor=?1
 		UNION ALL SELECT 1 FROM card_changes WHERE visible_actor=?1
 		UNION ALL SELECT 1 FROM resource_observations WHERE actor=?1
 		UNION ALL SELECT 1 FROM resource_receipts WHERE actor=?1
