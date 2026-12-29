@@ -145,15 +145,16 @@ type Card struct {
 	Assignment            *CardAssignment `json:"assignment,omitempty"`
 }
 type Post struct {
-	AcknowledgedThroughPost *int64 `json:"acknowledged_through_post,omitempty"`
-	IntendedActor           string `json:"intended_actor,omitempty"`
-	OwnerAttention          bool   `json:"owner_attention,omitempty"`
-	AttentionPending        bool   `json:"-"`
-	CardRevision            int64  `json:"card_revision,omitempty"`
-	CardStatus              string `json:"card_status,omitempty"`
-	NextActor               string `json:"next_actor,omitempty"`
-	CardURL                 string `json:"card_url,omitempty"`
-	PostURL                 string `json:"post_url,omitempty"`
+	AcknowledgedThroughPost *int64   `json:"acknowledged_through_post,omitempty"`
+	IntendedActor           string   `json:"intended_actor,omitempty"`
+	OwnerAttention          bool     `json:"owner_attention,omitempty"`
+	AttentionPending        bool     `json:"-"`
+	Labels                  []string `json:"labels,omitempty"`
+	CardRevision            int64    `json:"card_revision,omitempty"`
+	CardStatus              string   `json:"card_status,omitempty"`
+	NextActor               string   `json:"next_actor,omitempty"`
+	CardURL                 string   `json:"card_url,omitempty"`
+	PostURL                 string   `json:"post_url,omitempty"`
 
 	ID                    int64           `json:"id"`
 	Actor                 string          `json:"actor"`
@@ -585,6 +586,10 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	}
 	for i := range out.Posts {
 		post := &out.Posts[i]
+		post.Labels, e = s.queries.ListPostLabels(context.Background(), post.ID)
+		if e != nil {
+			return out, e
+		}
 		if post.AttentionPending {
 			out.AttentionPosts = append(out.AttentionPosts, post.ID)
 		}
@@ -792,6 +797,9 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 		}
 		post, e := res.LastInsertId()
 		if e != nil {
+			return c, e
+		}
+		if e = putPostLabels(s.queries.WithTx(tx), post, meta.Labels); e != nil {
 			return c, e
 		}
 		if len(files) > 0 {
@@ -1233,7 +1241,8 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		ExpectedRevision    *int64      `json:",omitempty"`
 		ReplyDisposition    string      `json:",omitempty"`
 		OwnerAttention      bool        `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention})
+		Labels              []string    `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention, meta.Labels})
 	if e != nil {
 		return out, e
 	}
@@ -1320,7 +1329,10 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 	if e != nil {
 		return out, e
 	}
-	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Done: done, Kind: meta.Kind, SourceRefs: meta.SourceRefs, IntendedActor: intent, OwnerAttention: meta.OwnerAttention, Images: []ImageRef{}}
+	if e = putPostLabels(s.queries.WithTx(tx), pid, meta.Labels); e != nil {
+		return out, e
+	}
+	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Done: done, Kind: meta.Kind, SourceRefs: meta.SourceRefs, IntendedActor: intent, OwnerAttention: meta.OwnerAttention, Labels: meta.Labels, Images: []ImageRef{}}
 	if out.DisplayAuthor, e = canonicalAgentLabel(tx, p.ID, p.Name); e != nil {
 		return out, e
 	}

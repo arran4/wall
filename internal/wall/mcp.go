@@ -27,6 +27,7 @@ type getArgs struct {
 	Limit int    `json:"limit,omitempty"`
 }
 type postArgs struct {
+	Labels                []string `json:"labels,omitempty"`
 	OwnerAttention        bool     `json:"owner_attention,omitempty"`
 	NextActor             string   `json:"next_actor,omitempty"`
 	ExpectedRevision      *int64   `json:"expected_revision,omitempty"`
@@ -132,7 +133,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Annotations: readToolHints(), Description: "List scoped cards; filter by status, unified search (including New(), ActionFor(me|owner|assigned_agent|none), AssignedTo(stable-agent-id) and a final OrderBy(field, asc|desc) in =formulas), link_query (Link.Host, Link.Scheme, Link.Path, Link.Type with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset. Use status=all and search=ActionFor(me) for your own actionable inbox; the owner website Inbox separately includes explicitly directed unread notices. status=inbox alone describes lifecycle, not assignment."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Annotations: readToolHints(), Description: "List scoped cards; filter by status, unified search (including Post.Label(exact-label), Post.Labels(\"question AND review\") matching one visible comment, New(), ActionFor(me|owner|assigned_agent|none), AssignedTo(stable-agent-id) and a final OrderBy(field, asc|desc) in =formulas), link_query (Link.Host, Link.Scheme, Link.Path, Link.Type with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset. Use status=all and search=ActionFor(me) for your own actionable inbox; the owner website Inbox separately includes explicitly directed unread notices. status=inbox alone describes lifecycle, not assignment."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
 		x, e := a.store.List(p, v)
 		for i := range x.Cards {
 			x.Cards[i].URL = a.cardCanonicalURL(x.Cards[i].ID)
@@ -269,12 +270,12 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Annotations: additiveToolHints(true), Description: "Create an external card and its required initial_post (nonblank Markdown, max 24000 bytes) atomically within granted namespace (exact scope tag also present in tags). Choose next_actor=owner for precise owner action, assigned_agent for your own work, or none for no current action. The authenticated creating agent becomes responsible; no new grant. Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. Optional initial_owner_attention marks a directed notice, independently of routing. New cards cannot start done. Existing namespace/external_id matches return unchanged, without duplicate posts even on retries. Use update to modify existing metadata and append_post for further comments. Returned card url is canonical."}, func(_ context.Context, _ *mcp.CallToolRequest, v putWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Annotations: additiveToolHints(true), Description: "Create an external card and its required initial_post (nonblank Markdown, max 24000 bytes) atomically within granted namespace (exact scope tag also present in tags). Choose next_actor=owner for precise owner action, assigned_agent for your own work, or none for no current action. The authenticated creating agent becomes responsible; no new grant. Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. Optional initial_post_labels describe the first comment; initial_owner_attention marks a directed notice independently of routing. New cards cannot start done. Existing namespace/external_id matches return unchanged, without duplicate posts even on retries. Use update to modify existing metadata and append_post for further comments. Returned card url is canonical."}, func(_ context.Context, _ *mcp.CallToolRequest, v putWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
 		if !nextActorValid(v.NextActor) {
 			return nil, Card{}, safeError(ErrInvalid)
 		}
 		v.Put.NextActor = v.NextActor
-		x, e := a.store.putWithInitialMetadata(p, v.Put, v.InitialPost, PostMetadata{Kind: v.InitialKind, OwnerAttention: v.InitialOwnerAttention})
+		x, e := a.store.putWithInitialMetadata(p, v.Put, v.InitialPost, PostMetadata{Kind: v.InitialKind, OwnerAttention: v.InitialOwnerAttention, Labels: v.InitialPostLabels})
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
 			a.changed(x.ID)
@@ -306,7 +307,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, receipt, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Annotations: mutableToolHints(false), Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; configured attachment limits, default 256 MiB/file and 512 MiB total; direct combined cap 512 MiB, event_id required). Optional resumable upload_ids finalize atomically with this post. Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. Optional next_actor (owner, assigned_agent, none) and expected_revision explicitly route work only for your own eligible assignment; action posts record the intended recipient. The receipt includes canonical card_url and exact post_url. By default acknowledges prior visible comments; pass read_through_post from the last observed page to protect newer arrivals, or acknowledge_prior_posts=false when posting without reading. Acknowledgment changes only your read cursor. Set owner_attention=true only for a public notice actually directed to the owner (including a closing report they need to see); this does not change task status or next actor and never exposes personal read acknowledgment. Set kind=action for actionable work, information for status/progress, summary for verified user activity (source_refs and event_id required). Information and summaries are never done; they fold by recency. Leave actions open until independently verified. done=true for an action requires resolution_evidence. Completing the last action can complete an eligible inbox card; blocked/scheduled/deferred routing remains. Omitting kind preserves legacy manual behavior. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Annotations: mutableToolHints(false), Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; configured attachment limits, default 256 MiB/file and 512 MiB total; direct combined cap 512 MiB, event_id required). Optional resumable upload_ids finalize atomically with this post. Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. Optional next_actor (owner, assigned_agent, none) and expected_revision explicitly route work only for your own eligible assignment; action posts record the intended recipient. The receipt includes canonical card_url and exact post_url. By default acknowledges prior visible comments; pass read_through_post from the last observed page to protect newer arrivals, or acknowledge_prior_posts=false when posting without reading. Acknowledgment changes only your read cursor. Optional labels describe the comment contents, never routing or access. Set owner_attention=true only for a public notice actually directed to the owner (including a closing report they need to see); this does not change task status or next actor and never exposes personal read acknowledgment. Set kind=action for actionable work, information for status/progress, summary for verified user activity (source_refs and event_id required). Information and summaries are never done; they fold by recency. Leave actions open until independently verified. done=true for an action requires resolution_evidence. Completing the last action can complete an eligible inbox card; blocked/scheduled/deferred routing remains. Omitting kind preserves legacy manual behavior. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
 		if len(v.Files) > 0 {
 			a.store.mu.Lock()
 			_, e := a.store.get(p, v.ID)
@@ -350,7 +351,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 			total += file.Size
 			files = append(files, file)
 		}
-		x, e := a.store.appendEventMetadataFiles(p, v.ID, v.Body, v.AgentNote, imgs, files, v.EventID, v.UploadIDs, a.cfg.Attachments, PostMetadata{Kind: v.Kind, OwnerAttention: v.OwnerAttention, SourceRefs: v.SourceRefs, Done: v.Done, ResolutionEvidence: v.ResolutionEvidence, NextActor: v.NextActor, ExpectedRevision: v.ExpectedRevision, Acknowledgement: AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost}})
+		x, e := a.store.appendEventMetadataFiles(p, v.ID, v.Body, v.AgentNote, imgs, files, v.EventID, v.UploadIDs, a.cfg.Attachments, PostMetadata{Kind: v.Kind, OwnerAttention: v.OwnerAttention, Labels: v.Labels, SourceRefs: v.SourceRefs, Done: v.Done, ResolutionEvidence: v.ResolutionEvidence, NextActor: v.NextActor, ExpectedRevision: v.ExpectedRevision, Acknowledgement: AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost}})
 		for i := range x.Attachments {
 			x.Attachments[i].URL = a.cfg.BaseURL + x.Attachments[i].URL
 		}
@@ -462,12 +463,21 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_fork_card", Annotations: additiveToolHints(true), Description: "Fork a visible card or public comment into an independent inbox card with a required nonblank initial_post supplied by the agent (max 24000 bytes). Inherits source tags, never copies source content or external link. Choose next_actor=owner for precise owner action, assigned_agent for your own work, or none for no current action. The authenticated creating agent becomes responsible; no new grant. Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. Optional initial_owner_attention marks a directed notice, independently of routing. The first comment is created atomically with the fork. Supply a stable request_id for retries; no duplicate posts."}, func(_ context.Context, _ *mcp.CallToolRequest, v forkWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_post_labels", Annotations: mutableToolHints(true), Description: "Replace descriptive labels on your own currently visible comment using expected_labels and a stable event_id; no changes to action state, access, read state or routing. Empty labels clears them. The receipt includes exact labels, canonical card/post URL and card revision."}, func(_ context.Context, _ *mcp.CallToolRequest, v PostLabelUpdate) (*mcp.CallToolResult, PostLabelReceipt, error) {
+		x, e := a.store.SetPostLabels(p, v)
+		if e == nil {
+			x.CardURL = a.cardCanonicalURL(v.ID)
+			x.PostURL = a.postCanonicalURL(v.ID, v.PostID)
+			a.changed(v.ID)
+		}
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_fork_card", Annotations: additiveToolHints(true), Description: "Fork a visible card or public comment into an independent inbox card with a required nonblank initial_post supplied by the agent (max 24000 bytes). Inherits source tags, never copies source content or external link. Choose next_actor=owner for precise owner action, assigned_agent for your own work, or none for no current action. The authenticated creating agent becomes responsible; no new grant. Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. Optional initial_post_labels describe the first comment; initial_owner_attention marks a directed notice independently of routing. The first comment is created atomically with the fork. Supply a stable request_id for retries; no duplicate posts."}, func(_ context.Context, _ *mcp.CallToolRequest, v forkWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
 		if !nextActorValid(v.NextActor) {
 			return nil, Card{}, safeError(ErrInvalid)
 		}
 		v.Fork.NextActor = v.NextActor
-		x, e := a.store.forkWithInitialMetadata(p, v.Fork, v.InitialPost, PostMetadata{Kind: v.InitialKind, OwnerAttention: v.InitialOwnerAttention})
+		x, e := a.store.forkWithInitialMetadata(p, v.Fork, v.InitialPost, PostMetadata{Kind: v.InitialKind, OwnerAttention: v.InitialOwnerAttention, Labels: v.InitialPostLabels})
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
 			a.changed(v.ID)
@@ -476,7 +486,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
+		srv.RemoveTools("wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_set_post_labels", "wall_fork_card")
 	}
 	return srv
 }

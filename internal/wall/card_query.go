@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|deferred|assigned|triagepending|actionfor|attentionfor|assignedto|link\\.[a-z]+)\\s*\\(")
+var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|deferred|assigned|triagepending|actionfor|attentionfor|assignedto|post\\.(?:label|labels)|link\\.[a-z]+)\\s*\\(")
 
 func isCardQuery(input string) bool {
 	return strings.HasPrefix(strings.TrimSpace(input), "=") || cardQueryPrefix.MatchString(input) || isLinkQuery(input)
@@ -244,9 +244,13 @@ func cardAtomValue(p *tagQueryParser, token queryToken) (string, string, error) 
 		if len(parts) != 0 {
 			return "", "", ErrInvalid
 		}
-	case "tag", "label":
+	case "tag", "label", "post.label":
 		if !tagRE.MatchString(value) || strings.HasPrefix(value, "defer:") {
 			return "", "", ErrInvalid
+		}
+	case "post.labels":
+		if _, _, e := compilePostLabelQuery(owner, value, true); e != nil {
+			return "", "", e
 		}
 	case "status":
 		value = canonicalStatus(strings.ToLower(value))
@@ -315,6 +319,10 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 		case "label":
 			parser.args = append(parser.args, value)
 			return "EXISTS(SELECT 1 FROM card_labels WHERE card_id=c.id AND label=?)", nil
+		case "post.label", "post.labels":
+			q, args, e := compilePostLabelQuery(p, value, kind == "post.labels")
+			parser.args = append(parser.args, args...)
+			return q, e
 		case "text":
 			q, args := cardTextPredicate(p, value)
 			parser.args = append(parser.args, args...)
@@ -447,7 +455,7 @@ func combineLegacySearch(search, tags, labels string) (string, error) {
 func addCardSearchTerm(search, field, value string, exclude bool) (string, error) {
 	field = strings.ToLower(field)
 	switch field {
-	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "actionfor", "attentionfor", "assignedto":
+	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels":
 	case "read", "unread", "new", "deferred", "assigned", "triagepending":
 		value = ""
 	default:

@@ -13,6 +13,20 @@ CREATE TABLE post_labels (
 );
 CREATE INDEX post_labels_label ON post_labels(label,post_id);
 
+-- Keep all existing idempotency receipts and extend the operation vocabulary.
+CREATE TABLE mutation_receipts_v31 (
+ actor TEXT NOT NULL,
+ card_id TEXT NOT NULL REFERENCES cards(id),
+ operation TEXT NOT NULL CHECK(operation IN ('update','append','schedule','cancel_schedule','post_labels')),
+ event_id TEXT NOT NULL,
+ digest TEXT NOT NULL,
+ response BLOB NOT NULL,
+ PRIMARY KEY(actor,card_id,operation,event_id)
+);
+INSERT INTO mutation_receipts_v31 SELECT actor,card_id,operation,event_id,digest,response FROM mutation_receipts;
+DROP TABLE mutation_receipts;
+ALTER TABLE mutation_receipts_v31 RENAME TO mutation_receipts;
+
 -- +goose Down
 -- Restoring the pre-upgrade database is required to retain directed notices and label history.
 CREATE TEMP TABLE wall_refuse_comment_metadata_downgrade (ok INTEGER NOT NULL CHECK(ok=1));

@@ -313,6 +313,9 @@ func (s *Store) fork(p Principal, v Fork, body string, meta PostMetadata) (Card,
 		if e != nil {
 			return out, e
 		}
+		if e = putPostLabels(s.queries.WithTx(tx), post, meta.Labels); e != nil {
+			return out, e
+		}
 		if e = recordChange(tx, id, "post_appended", post, "", ""); e != nil {
 			return out, e
 		}

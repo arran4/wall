@@ -9,18 +9,20 @@ import (
 
 type putWithInitialPostArgs struct {
 	Put
-	InitialPost           string `json:"initial_post"`
-	InitialKind           string `json:"initial_kind,omitempty"`
-	InitialOwnerAttention bool   `json:"initial_owner_attention,omitempty"`
-	NextActor             string `json:"next_actor"`
+	InitialPost           string   `json:"initial_post"`
+	InitialKind           string   `json:"initial_kind,omitempty"`
+	InitialOwnerAttention bool     `json:"initial_owner_attention,omitempty"`
+	InitialPostLabels     []string `json:"initial_post_labels,omitempty"`
+	NextActor             string   `json:"next_actor"`
 }
 
 type forkWithInitialPostArgs struct {
 	Fork
-	InitialPost           string `json:"initial_post"`
-	InitialKind           string `json:"initial_kind,omitempty"`
-	InitialOwnerAttention bool   `json:"initial_owner_attention,omitempty"`
-	NextActor             string `json:"next_actor"`
+	InitialPost           string   `json:"initial_post"`
+	InitialKind           string   `json:"initial_kind,omitempty"`
+	InitialOwnerAttention bool     `json:"initial_owner_attention,omitempty"`
+	InitialPostLabels     []string `json:"initial_post_labels,omitempty"`
+	NextActor             string   `json:"next_actor"`
 }
 
 // The server requires actual content, not whitespace or invisible-only text.

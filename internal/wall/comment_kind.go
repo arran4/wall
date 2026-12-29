@@ -20,6 +20,7 @@ type PostMetadata struct {
 	// ReplyDisposition is browser-owner-only. MCP uses the existing typed routing.
 	ReplyDisposition   string
 	OwnerAttention     bool
+	Labels             []string
 	NextActor          string
 	ExpectedRevision   *int64
 	Acknowledgement    AppendAcknowledgement
@@ -33,6 +34,11 @@ func normalizePostMetadata(p Principal, private bool, eventID string, meta PostM
 	if meta.OwnerAttention && (private || p.Owner) {
 		return meta, "", false, ErrInvalid
 	}
+	labels, e := tagsValid(meta.Labels)
+	if e != nil {
+		return meta, "", false, e
+	}
+	meta.Labels = labels
 	kind := meta.Kind
 	if kind == "" {
 		kind = CommentLegacy
