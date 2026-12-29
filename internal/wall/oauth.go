@@ -67,6 +67,11 @@ func googleOAuthRedirect(raw string) bool {
 	return false
 }
 
+func chatGPTOAuthRedirect(raw string) bool {
+	u, e := url.Parse(raw)
+	return e == nil && u.Scheme == "https" && u.Host == "chatgpt.com" && u.User == nil && u.Fragment == "" && u.RawQuery == "" && u.RawPath == "" && u.Opaque == "" && (u.Path == "/connector_platform_oauth_redirect" || legacyCallback.MatchString(u.Path))
+}
+
 func (a *App) validOAuthRedirect(raw string) bool {
 	if googleOAuthRedirect(raw) {
 		return true
@@ -75,8 +80,8 @@ func (a *App) validOAuthRedirect(raw string) bool {
 	if e != nil || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.RawPath != "" || u.Opaque != "" {
 		return false
 	}
-	if u.Scheme == "https" && u.Host == "chatgpt.com" {
-		return u.Path == "/connector_platform_oauth_redirect" || legacyCallback.MatchString(u.Path)
+	if chatGPTOAuthRedirect(raw) {
+		return true
 	}
 	b, e := url.Parse(a.cfg.BaseURL)
 	return e == nil && b.Scheme == "http" && (b.Hostname() == "localhost" || b.Hostname() == "127.0.0.1" || b.Hostname() == "::1") && u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1") && u.Port() != "" && u.Path != ""
@@ -246,6 +251,17 @@ func (a *App) consentOAuthPage(w http.ResponseWriter, r *http.Request) {
 	}
 	a.drawOAuthConsent(w, r, s, v, "")
 }
+func (p pageData) OAuthSelectedTag(tag string) bool {
+	return contains(p.OAuth.ConsentTags, tag)
+}
+
+func (p pageData) OAuthDefaultAccess() string {
+	if contains(p.OAuthTags, p.OAuth.DefaultTag()) {
+		return "default_existing"
+	}
+	return "default_new"
+}
+
 func (a *App) drawOAuthConsent(w http.ResponseWriter, r *http.Request, s Session, v oauthRequest, message string) {
 	tags, e := a.store.oauthTags()
 	if e != nil {
@@ -258,17 +274,52 @@ func (a *App) drawOAuthConsent(w http.ResponseWriter, r *http.Request, s Session
 	a.draw(w, r, pageData{Title: "Authorize client", View: "oauth", CSRF: s.CSRF, OAuth: v, OAuthTags: tags, Error: message})
 }
 func (a *App) consentOAuth(w http.ResponseWriter, r *http.Request, s Session) {
-	decision := r.FormValue("decision")
-	if decision != "allow" && decision != "allow_new" && decision != "deny" {
+	decision := r.PostForm.Get("decision")
+	id := r.PostForm.Get("request")
+	tags, newTag := r.PostForm["tag"], r.PostForm.Get("new_tag")
+	create := decision == "allow_new"
+	if decision == "authorize" {
+		v, e := getOAuthRequest(a.store.db, id, a.store.stamp())
+		if e != nil {
+			a.browserError(w, r, 400, "Authorization request expired or invalid.")
+			return
+		}
+		switch r.PostForm.Get("access") {
+		case "default_new", "default_existing":
+			tag := v.DefaultTag()
+			if tag == "" {
+				a.drawOAuthConsent(w, r, s, v, "Choose access tags for this client.")
+				return
+			}
+			create = r.PostForm.Get("access") == "default_new"
+			tags, newTag = nil, ""
+			if create {
+				newTag = tag
+			} else {
+				tags = []string{tag}
+			}
+		case "existing":
+			newTag = ""
+		case "new":
+			create, tags = true, nil
+		default:
+			a.drawOAuthConsent(w, r, s, v, "Choose an access option.")
+			return
+		}
+	} else if decision != "allow" && decision != "allow_new" && decision != "deny" {
 		a.browserError(w, r, 400, "Choose authorize or deny.")
 		return
 	}
-	v, code, e := a.store.oauthConsent(r.FormValue("request"), r.PostForm["tag"], r.FormValue("new_tag"), decision == "allow_new", r.FormValue("write") == "1", decision == "deny")
+	v, code, e := a.store.oauthConsent(id, tags, newTag, create, r.PostForm.Get("write") == "1", decision == "deny")
 	if e != nil {
 		if e == ErrInvalid && v.ID != "" {
+			v.ConsentAccess = r.PostForm.Get("access")
+			v.ConsentNewTag = r.PostForm.Get("new_tag")
+			v.ConsentTags = r.PostForm["tag"]
+			v.ConsentWrite = r.PostForm.Get("write") == "1" && v.Scope == oauthScope
 			message := "Choose at least one existing access tag and a valid permission."
-			if decision == "allow_new" {
-				message = "Enter a valid, unused access tag and permission. To grant an existing tag, select it above instead."
+			if create {
+				message = "Enter a valid, unused access tag and permission. To grant an existing tag, review the updated choices."
 			}
 			a.drawOAuthConsent(w, r, s, v, message)
 			return
@@ -282,6 +333,7 @@ func (a *App) consentOAuth(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	a.oauthCallback(w, r, v, code, "")
 }
+
 func oauthForm(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if e := r.ParseForm(); e != nil || r.URL.RawQuery != "" {
