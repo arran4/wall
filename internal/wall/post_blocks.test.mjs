@@ -78,3 +78,4 @@ test("expand fallback toggles presentation without editing source", () => {
   assert.equal(togglePostExpand(block,button),false);
   assert.equal(button.textContent,"View full");
 });
+import "./discussion_fragments.test.mjs";

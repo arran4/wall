@@ -43,6 +43,11 @@ func run(args []string) error {
 		return e
 	}
 	secure := fs.Bool("cookie-secure", sd, "secure cookies")
+	rememberDuration, e := time.ParseDuration(env("WALL_REMEMBER_DURATION", wall.DefaultRememberDuration.String()))
+	if e != nil {
+		return fmt.Errorf("invalid WALL_REMEMBER_DURATION: %w", e)
+	}
+	remember := fs.Duration("remember-duration", rememberDuration, "persistent sign-in lifetime (opt-in)")
 	limits := wall.DefaultAttachmentLimits()
 	fileLimit, e := strconv.ParseInt(env("WALL_ATTACHMENT_MAX_FILE_BYTES", strconv.FormatInt(limits.MaxFileBytes, 10)), 10, 64)
 	if e != nil {
@@ -91,7 +96,7 @@ func run(args []string) error {
 			tok = strings.TrimSpace(string(b))
 		}
 	}
-	app, e := wall.NewApp(store, wall.Config{BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version, Attachments: wall.AttachmentLimits{MaxFileBytes: *fileBytes, MaxTotalBytes: *totalBytes, MaxFiles: *maxFiles, Timeout: *timeout}})
+	app, e := wall.NewApp(store, wall.Config{BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version, RememberDuration: *remember, Attachments: wall.AttachmentLimits{MaxFileBytes: *fileBytes, MaxTotalBytes: *totalBytes, MaxFiles: *maxFiles, Timeout: *timeout}})
 	if e != nil {
 		return e
 	}
