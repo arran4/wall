@@ -98,7 +98,11 @@ try {
   await submit('/cards',{title:'Synthetic browser discussion',tags:'pilot:browser',body:'```copy\necho synthetic\n```'});
   await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
   const path=await evaluate('location.pathname');
-  await evaluate("document.querySelector('.card-pills .state-pill').parentElement.open=true;document.querySelector('.status-options button[value=blocked]').click()");
+  await evaluate("document.querySelector('.card-pills .state-pill').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal')", 'status editor not modal');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('.wall-editor-dialog') && document.activeElement.matches('.state-pill')", 'Escape did not restore status pill focus');
+  await evaluate("document.querySelector('.card-pills .state-pill').click();document.querySelector('.status-options button[value=blocked]').click()");
   await waitDOM("document.querySelector('.state-pill').classList.contains('blocked') && document.querySelector('h1').textContent==='Synthetic browser discussion'",'contextual status change failed');
   await evaluate("document.querySelector('.card-pills .state-pill').parentElement.open=true;document.querySelector('.status-options button[value=inbox]').click()");
   await waitDOM("document.querySelector('.state-pill').classList.contains('inbox')",'contextual status restore failed');
