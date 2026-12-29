@@ -1,5 +1,8 @@
 // Install post controls before SPA navigation or live discussion fragments.
 import "./post-blocks.mjs";
+import {installShortcutEditor} from "./shortcut-editor.mjs";
+import {installBulkRead} from "./bulk-read.mjs";
+import {installCardCopy} from "./card-copy.mjs";
 import { installImageViewer } from "./image-viewer.mjs";
 import { installChipEditor } from "./chip-editor.mjs";
 import { patchDiscussion, patchQueue, sameServerFragment, rememberDiscussion } from "./discussion-fragments.mjs";
@@ -16,17 +19,20 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   post?.scrollIntoView({block:"nearest"});
  }
  window.addEventListener("hashchange",openPostAnchor);
+ installCardCopy(document);
  installImageViewer(document);
  installAttachmentEditor(document);
  installChipEditor(document);
  let dirty=false,generation=1,pending=null,socket=null,subscribed=null;
  const dirtyForms=new Set();
+ installShortcutEditor(document,form=>{dirtyForms.delete(form);dirty=dirtyForms.size>0});
+ installBulkRead(document);
  let opening=false,readOpening=Promise.resolve();
  function maybeReadOpenedCard(){
   if(!opening||document.visibilityState!=="visible")return;
   opening=false;
   const card=main()?.dataset.card,header=main()?.querySelector("[data-wall-frame=thread]")&&main()?.querySelector(".card-header");
-  if(!card||!header||(header.dataset.unread!=="true"&&!header.dataset.attentionPosts))return;
+  if(!card||!header||(header.dataset.unread!=="true"&&header.dataset.readRecorded==="true"&&!header.dataset.attentionPosts))return;
   const form=new URLSearchParams({csrf:header.dataset.readCsrf,read_state:"opened",through:header.dataset.readThrough});
   for(const id of (header.dataset.attentionPosts||"").split(",").filter(Boolean))form.append("attention_post",id);
   readOpening=fetch("/cards/"+card+"/read",{method:"POST",body:form,credentials:"same-origin"}).then(r=>{if(!r.ok)note("Could not mark opened card as read.")}).catch(()=>note("Could not mark opened card as read."));
@@ -111,11 +117,19 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   finally{parentLoading=false}
  });
 
+ function refreshQueueReturn(){
+  if(!main()?.dataset.composeUrl)return;
+  const valid=value=>{try{const u=new URL(value,location.origin);return u.origin===location.origin&&!u.hash&&!u.username&&!u.password&&(u.pathname==="/"||/^\/collections\/[^/]+$/.test(u.pathname)||/^\/groups\/[a-f0-9]{32}$/.test(u.pathname))&&u.searchParams.has("q")&&[...u.searchParams.keys()].every(k=>k==="q")?u.pathname+u.search:""}catch{return ""}};
+  let url=valid(main()?.dataset.queueReturn);
+  const key="wall.queueReturn:"+main().dataset.queueScope;
+  try{if(url)sessionStorage.setItem(key,url);else url=valid(sessionStorage.getItem(key))}catch{}
+  if(url)for(const link of document.querySelectorAll("[data-queue-return-link]")){if(link.getAttribute("href")!==url)link.setAttribute("href",url)}
+ }
  function refreshComposeLink(){
   const link=document.querySelector("a[data-new-discussion]"),url=main()?.dataset.composeUrl;
   if(link&&url&&link.getAttribute("href")!==url)link.setAttribute("href",url);
  }
- refreshComposeLink();
+ refreshComposeLink();refreshQueueReturn();
  function replyError(f,message){
   const composer=f.closest("details#reply");if(composer)composer.open=true;const alert=f.querySelector("[data-reply-error]");alert.textContent=message;alert.hidden=false;
   f.querySelector("[data-reply-recovery]").hidden=false;note(message);
@@ -200,7 +214,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
 
  const uploading=()=>Boolean(document.querySelector("main [data-uploading=true],#global-capture-dialog [data-uploading=true]"));
  function subscription(){
-  const path=location.pathname==="/"||location.pathname==="/guidance"||location.pathname==="/projects"||location.pathname.startsWith("/collections/")||/^\/cards\/[a-f0-9]{32}$/.test(location.pathname)?route():"";
+  const path=location.pathname==="/"||location.pathname==="/guidance"||location.pathname==="/projects"||location.pathname==="/groups"||/^\/groups\/[a-f0-9]{32}$/.test(location.pathname)||location.pathname.startsWith("/collections/")||/^\/cards\/[a-f0-9]{32}$/.test(location.pathname)?route():"";
   subscribed={path,generation};
   if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"subscribe",...subscribed}));
  }
@@ -208,7 +222,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   const doc=new DOMParser().parseFromString(html,"text/html"),next=doc.querySelector("main[data-wall]");
   if(!next)return false;
   if(live&&!forceFrames.length&&sameServerFragment(main(),next))return true;
-  if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}document.title=next.dataset.title+" · Wall";refreshComposeLink();captureReasons(main());dirty=false;dirtyForms.clear();pending=null;note("");return true;
+  if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}document.title=next.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());dirty=false;dirtyForms.clear();pending=null;note("");return true;
  }
  function offer(event){
   pending=event;note("New activity. ");
@@ -231,8 +245,8 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(!replace(html,forceFrames.length>0,forceFrames))return;if(push)history.pushState({},"",r.redirected?r.url:url);syncOrigin();if(opened)openPostAnchor();else explicitPostAnchor="";subscription();if(opened)openedCard();
   }catch(e){note(e.message);subscription()}
  }
- document.addEventListener("input",e=>{const f=e.target.closest("main form,#global-capture-dialog form");if(f&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});
- document.addEventListener("change",e=>{const f=e.target.closest("main form,#global-capture-dialog form");if(f&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});
+ document.addEventListener("input",e=>{const f=e.target.closest("main form,#global-capture-dialog form");if(f&&!f.matches("form[data-search]")&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});
+ document.addEventListener("change",e=>{const f=e.target.closest("main form,#global-capture-dialog form");if(f&&!f.matches("form[data-search]")&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});
  document.addEventListener("click",e=>{
   const reply=e.target.closest("a[data-comment-reply]");
   if(!reply||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
@@ -415,7 +429,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    finally{delete f.dataset.commentSubmitting;if(active)active.submitting=false;buttons.forEach(b=>b.disabled=false)}
    return;
   }
-  if(f.matches("form[data-search]")){e.preventDefault();const u=new URL(f.action);u.search=new URLSearchParams(new FormData(f,e.submitter));navigate(u.href,true,true);return}
+  if(f.matches("form[data-search]")){e.preventDefault();const u=new URL(f.action);const data=new FormData(f,e.submitter);if(f.matches("[data-query-compose]")){data.delete("field");data.delete("value");data.delete("add")}u.search=new URLSearchParams(data);navigate(u.href,true,true);return}
   if(!f.matches("form[data-async]"))return;
   if(f.matches("form[data-attachment-editor]")&&f.elements.attachment.files.length){
    e.preventDefault();dirty=true;dirtyForms.add(f);

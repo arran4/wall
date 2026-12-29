@@ -82,3 +82,11 @@ import "./discussion_fragments.test.mjs";
 
 import "./image_viewer.test.mjs";
 import "./chip_editor.test.mjs";
+
+
+import {canonicalCardURL} from "./templates/card-copy.mjs";
+test("canonical card link includes only the validated stable card path",()=>{
+ const path="/cards/"+"a".repeat(32),origin="https://wall.example";
+ assert.equal(canonicalCardURL(path,origin),origin+path);
+ for(const invalid of [path+"?origin=private",path+"#post-1","//other.example"+path,"https://other.example"+path,"/cards/not-a-card"])assert.equal(canonicalCardURL(invalid,origin),"");
+});

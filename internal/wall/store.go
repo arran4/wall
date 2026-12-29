@@ -140,6 +140,11 @@ type Card struct {
 	Tags                  []string        `json:"tags"`
 	Labels                []string        `json:"labels"`
 	Unread                bool            `json:"unread"`
+	ReadRecorded          bool            `json:"-"`
+	ReadState             string          `json:"read_state,omitempty"`
+	ReadStateSince        *int64          `json:"read_state_since_ms,omitempty"`
+	FirstRecordedOpen     *int64          `json:"first_recorded_open_ms,omitempty"`
+	StatusChanged         *int64          `json:"status_changed_ms,omitempty"`
 	URL                   string          `json:"url"`
 	ActionCount           int             `json:"action_count,omitempty"`
 	SkippedActions        int             `json:"skipped_actions,omitempty"`
@@ -398,7 +403,7 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if c.Schedule != nil {
 		c.DeferUntil = c.Schedule.DueMS
 	}
-	if e = q.QueryRow("SELECT COALESCE((SELECT reason FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT 1),'')", c.ID).Scan(&c.StatusReason); e != nil {
+	if e = q.QueryRow("SELECT COALESCE((SELECT reason FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT 1),''),(SELECT created FROM card_status_history WHERE card_id=? AND to_status=? AND from_status<>to_status ORDER BY revision DESC LIMIT 1)", c.ID, c.ID, c.Status).Scan(&c.StatusReason, &c.StatusChanged); e != nil {
 		return e
 	}
 	if c.ActionCount, c.OpenActions, c.OpenLegacyComments, c.SkippedActions, e = countComments(q, c.ID); e != nil {
@@ -407,7 +412,7 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if e = enrichAssignment(q, p, c); e != nil {
 		return e
 	}
-	if e := q.QueryRow("SELECT COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0)<0 OR EXISTS(SELECT 1 FROM posts p WHERE p.card_id=? AND p.actor!=? AND (? OR p.private=0 OR p.actor=?) AND p.id>COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0))", c.ID, p.ID, c.ID, p.ID, p.Owner, p.ID, c.ID, p.ID).Scan(&c.Unread); e != nil {
+	if e := enrichReadState(q, p, c); e != nil {
 		return e
 	}
 	if p.Owner {
@@ -425,6 +430,9 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 func (s *Store) List(p Principal, f Filter) (Page, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.listLocked(p, f)
+}
+func (s *Store) listLocked(p Principal, f Filter) (Page, error) {
 	out := Page{Cards: []Card{}}
 	if f.Status == "" {
 		f.Status = "inbox"
@@ -526,7 +534,7 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 		if e = s.enrich(p, &out.Cards[i]); e != nil {
 			return out, e
 		}
-		if p.Owner && out.Cards[i].Unread {
+		if p.Owner {
 			// This read watermark belongs to the list snapshot, not the durable
 			// Card representation or idempotent mutation result.
 			var through int64
@@ -1567,7 +1575,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		out.CardStatus = current.Status
 		out.NextActor = current.NextActor
 	}
-	if out.AcknowledgedThroughPost, e = acknowledgePriorPosts(tx, p, id, pid, ack); e != nil {
+	if out.AcknowledgedThroughPost, e = acknowledgePriorPosts(tx, p, id, pid, ack, s.stamp()); e != nil {
 		return out, e
 	}
 	if recordReceipt {
@@ -1578,7 +1586,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 	return out, nil
 }
 func (s *Store) MarkRead(p Principal, id string, through int64) error {
-	return s.markRead(p, id, through, through == 0, nil)
+	return s.markRead(p, id, through, through == 0, nil, false)
 }
 
 // MarkReadThrough is bounded by the card snapshot actually presented to the
@@ -1587,7 +1595,7 @@ func (s *Store) MarkReadThrough(p Principal, id string, through int64) error {
 	if through < 0 {
 		return ErrInvalid
 	}
-	return s.markRead(p, id, through, false, nil)
+	return s.markRead(p, id, through, false, nil, false)
 }
 
 // Opening a rendered page acknowledges only the explicit notice IDs it showed.
@@ -1600,19 +1608,12 @@ func (s *Store) MarkOpened(p Principal, id string, through int64, notices []int6
 			return ErrInvalid
 		}
 	}
-	return s.markRead(p, id, through, false, notices)
+	return s.markRead(p, id, through, false, notices, true)
 }
-func (s *Store) markRead(p Principal, id string, through int64, all bool, notices []int64) error {
+func (s *Store) markRead(p Principal, id string, through int64, all bool, notices []int64, opened bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e := s.requireWrite(p); e != nil {
-		return e
-	}
-	if _, e := s.get(p, id); e != nil {
-		return e
-	}
-	var last int64
-	if e := s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (? OR id<=?)", id, p.Owner, p.ID, all, through).Scan(&last); e != nil {
 		return e
 	}
 	tx, e := s.db.Begin()
@@ -1620,13 +1621,26 @@ func (s *Store) markRead(p Principal, id string, through int64, all bool, notice
 		return e
 	}
 	defer tx.Rollback()
-	if e = acknowledgeOwnerNotices(tx, p, id, notices); e != nil {
-		return e
-	}
-	if _, e = tx.Exec("INSERT INTO reads(card_id,actor,last_post) VALUES(?,?,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=MAX(last_post,excluded.last_post)", id, p.ID, last); e != nil {
+	if e = markReadTx(tx, p, id, through, all, notices, opened, s.stamp()); e != nil {
 		return e
 	}
 	return tx.Commit()
+}
+
+// Shared by single and explicit bounded bulk acknowledgment.
+func markReadTx(tx *sql.Tx, p Principal, id string, through int64, all bool, notices []int64, opened bool, stamp int64) error {
+	if _, e := getCard(tx, p, id); e != nil {
+		return e
+	}
+	var last int64
+	if e := tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (? OR id<=?)", id, p.Owner, p.ID, all, through).Scan(&last); e != nil {
+		return e
+	}
+	if e := acknowledgeOwnerNotices(tx, p, id, notices); e != nil {
+		return e
+	}
+	_, e := tx.Exec(acknowledgeReadSQL, id, p.ID, last, stamp, openedTimestamp(opened, stamp))
+	return e
 }
 
 // MarkUnread explicitly marks a card unread for this actor, even when there
@@ -1637,10 +1651,13 @@ func (s *Store) MarkUnread(p Principal, id string) error {
 	if e := s.requireWrite(p); e != nil {
 		return e
 	}
-	if _, e := s.get(p, id); e != nil {
+	return markUnreadDB(s.db, p, id, s.stamp())
+}
+func markUnreadDB(q cardQueryer, p Principal, id string, stamp int64) error {
+	if _, e := getCard(q, p, id); e != nil {
 		return e
 	}
-	_, e := s.db.Exec("INSERT INTO reads(card_id,actor,last_post) VALUES(?,?,-1) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=-1", id, p.ID)
+	_, e := q.ExecContext(context.Background(), "INSERT INTO reads(card_id,actor,last_post,marked_unread_ms) VALUES(?,?,-1,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=-1,marked_unread_ms=excluded.marked_unread_ms", id, p.ID, stamp)
 	return e
 }
 

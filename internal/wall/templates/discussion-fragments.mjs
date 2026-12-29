@@ -3,6 +3,7 @@
 const snapshots = new WeakMap();
 // Carry explicit disclosure across a temporary article/details transition.
 const disclosure = new WeakMap();
+const queueNavSkeletons = new WeakMap();
 const key = node => node.dataset.wallFrame || node.id;
 // A fresh idempotency token alone is not a changed view. Actual reply submission forces the reply frame.
 const signatureOf=node=>node.outerHTML.replace(/<input type="hidden" name="reply_event" value="[a-f0-9]{32}">/g,'<input type="hidden" name="reply_event" value="">');
@@ -17,9 +18,16 @@ function keyedChildren(parent) {
  return records;
 }
 
+function queueNavSkeleton(node){
+ if(!node.cloneNode)return null;
+ const clone=node.cloneNode(true);
+ for(const count of clone.querySelectorAll("[data-filter-count]"))count.textContent="";
+ return signatureOf(clone);
+}
 function rememberFrame(node){
  snapshots.set(node,signatureOf(node));
- if(["header","heading","pills"].includes(node.dataset.wallFrame))
+ if(node.dataset.wallFrame==="queue-nav")queueNavSkeletons.set(node,queueNavSkeleton(node));
+ if(["header","heading","pills","access-group"].includes(node.dataset.wallFrame))
   for(const child of node.children)rememberFrame(child);
 }
 
@@ -28,8 +36,8 @@ function nestedFrame(id,current,next){
  const old=keyedChildren(current),fresh=keyedChildren(next);
  if(!old||!fresh||!old.size||!fresh.size||[...old.values()].some(node=>!snapshots.has(node)))return null;
  const children=new Map();
- if(id==="header"){
-  for(const childID of ["heading","pills"]){
+ if(id==="header"||id==="pills"){
+  for(const childID of id==="header"?["heading","pills"]:["access-group"]){
    const nested=nestedFrame(childID,old.get(childID),fresh.get(childID));
    if(nested)children.set(childID,nested);
   }
@@ -67,6 +75,23 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
    applyKeyed(child.current,child.next,child.old,child.fresh,force,child.children,anchor);
    syncFrameAttributes(prior,node);
    chosen = prior;
+  } else if (id==="queue-search" && prior && !force.has(id) && prior.querySelector && node.querySelector) {
+   if(snapshots.get(prior)===signature)chosen=prior;
+   const oldForm=prior.querySelector("form[data-query-compose]"),nextForm=node.querySelector("form[data-query-compose]");
+   const oldInput=oldForm?.elements.q,nextInput=nextForm?.elements.q;
+   const oldCatalog=oldForm?.querySelector("[data-query-catalog]"),nextCatalog=nextForm?.querySelector("[data-query-catalog]");
+   // The subscription still represents the executed query, not its local
+   // draft. Refresh suggestions independently while keeping the live input,
+   // caret, operands and disclosure attached.
+   if(oldInput&&nextInput&&oldCatalog&&nextCatalog&&oldForm.getAttribute("action")===nextForm.getAttribute("action")&&oldInput.defaultValue===nextInput.defaultValue){
+    if(signatureOf(oldCatalog)!==signatureOf(nextCatalog))oldCatalog.replaceWith(nextCatalog);
+    chosen=prior;
+   }
+  } else if (id==="queue-nav" && prior && !force.has(id) && queueNavSkeletons.get(prior) && queueNavSkeletons.get(prior)===queueNavSkeleton(node)) {
+   // Counts are the only changed server data in this toolbar. Keep anchor,
+   // agent chooser, focus and disclosure state while updating numbers.
+   const currentCounts=prior.querySelectorAll("[data-filter-count]"),nextCounts=node.querySelectorAll("[data-filter-count]");
+   if(currentCounts.length===nextCounts.length){currentCounts.forEach((count,i)=>{if(count.textContent!==nextCounts[i].textContent)count.textContent=nextCounts[i].textContent});chosen=prior;}
   } else if (prior && !force.has(id) && snapshots.get(prior) === signature) {
    chosen = prior;
   }
@@ -92,7 +117,8 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
    }
   }
   snapshots.set(chosen, signature);
-  if(chosen===node&&["header","heading","pills"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
+  if(chosen===node&&id==="queue-nav")queueNavSkeletons.set(node,queueNavSkeleton(node));
+  if(chosen===node&&["header","heading","pills","access-group"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
   desired.push(chosen);keep.add(chosen);
  }
  // Remove obsolete nodes first: existing keyed nodes never need to detach

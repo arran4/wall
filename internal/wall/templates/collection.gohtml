@@ -1,4 +1,4 @@
-<section data-wall-frame="collection-heading"><p><a data-nav href="/projects">Projects</a> › Label collection</p>
+<section data-wall-frame="collection-heading"><p><a data-nav href="/groups">Groups</a> › Label group</p>
 <h1>{{.Collection.Label}}</h1>
 <p>{{.Collection.CardCount}} cards carrying this exact workflow label. The label does not grant access.</p></section>
 {{template "queue-controls.gohtml" .}}
@@ -6,7 +6,7 @@
 {{template "queue-table.gohtml" .}}<datalist id="queue-label-catalog">{{range .LabelCatalog}}<option value="{{.Name}}">{{end}}</datalist>
 {{template "pill-catalogs.gohtml" .}}<section class="panel" data-wall-frame="collection-notes">
 <h2>Working notes</h2>
-<p class="meta">Private by default. Sharing the current note requires an existing access tag and membership of this collection; sharing does not grant card access or expose older drafts.</p>
+<p class="meta">Private by default. Sharing the current note requires an existing access tag and membership of this group; sharing does not grant card access or expose older drafts.</p>
 {{if .CollectionNote.SourceURL}}<p>Source: <a href="{{.CollectionNote.SourceURL}}" rel="noopener noreferrer">{{.CollectionNote.SourceURL}}</a> {{.CollectionNote.SourceRevision}}</p>{{end}}
 {{if .CollectionNote.Body}}<div class="markdown-body">{{collectionMarkdown .CollectionNote.Body}}</div>{{end}}
 <details><summary>Edit working notes</summary>

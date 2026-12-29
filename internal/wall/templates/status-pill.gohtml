@@ -1,14 +1,14 @@
 <details class="card-menu" data-dialog-editor data-wall-frame="status">
-<summary class="pill state-pill {{.Card.Status}}"><span class="sr-only">Status: </span>{{cardStatusLabel .Card.Status}}</summary>
+<summary class="pill state-pill {{.Card.Status}}" title="{{if .Card.StatusChanged}}Changed {{time .Card.StatusChanged .Timezone}}{{else}}No recorded status change date{{end}}"><span class="sr-only">Status: </span>{{cardStatusLabel .Card.Status}}</summary>
 <div class="card-popover">
 <div class="queue-label-options"><a data-nav href="{{.QueuePredicateURL "status" .Card.Status false}}">Include status in query</a><a data-nav href="{{.QueuePredicateURL "status" .Card.Status true}}">Exclude status from query</a></div>
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
-{{template "card-revision.gohtml" .}}{{if or (eq .View "queue") (eq .View "collection")}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
+{{template "card-revision.gohtml" .}}{{if .QueueView}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
 <p class="meta">Move to</p>{{if .Card.StatusReason}}<p class="meta">Current reason: {{.Card.StatusReason}}</p>{{end}}<label>Reason (required to abandon, fail or skip; also for verified completion after waivers)<input name="status_reason" maxlength="2000"></label>
 <div class="status-options">
 <button name="status" value="inbox" {{if eq .Card.Status "inbox"}}disabled aria-current="true"{{end}}>Inbox</button>
 <button name="status" value="blocked" {{if eq .Card.Status "blocked"}}disabled aria-current="true"{{end}}>Blocked</button>
-{{if not (terminalStatus .Card.Status)}}<p class="meta">Use {{if eq .View "card"}}Actions → {{end}}Snooze / Schedule to set an exact wake time.</p>{{end}}
+{{if and (eq .View "card") (not (terminalStatus .Card.Status)) (ne .Card.Status "hold")}}<p class="meta">Use Actions → Snooze / Schedule to set an exact wake time.</p>{{end}}
 <button name="status" value="hold" {{if eq .Card.Status "hold"}}disabled aria-current="true"{{end}}>Hold</button>
 <button name="status" value="planned" {{if eq .Card.Status "planned"}}disabled aria-current="true"{{end}}>Planned</button>
 <button name="status" value="backlog" {{if eq .Card.Status "backlog"}}disabled aria-current="true"{{end}}>Backlog</button>
@@ -18,4 +18,5 @@
 <button name="status" value="done" {{if eq .Card.Status "done"}}disabled aria-current="true"{{end}}>Closed</button>
 </div><button type="reset" data-close-card-menu>Cancel</button>
 </form>
+{{if and (ne .View "card") (not (terminalStatus .Card.Status)) (ne .Card.Status "hold") (ne .Card.Status "scheduled")}}<details class="schedule-action"><summary>Snooze / Schedule</summary>{{template "schedule-fields" .}}</details>{{end}}
 </div></details>

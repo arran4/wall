@@ -39,7 +39,7 @@ func checkAcknowledgement(q cardQueryer, p Principal, cardID string, v AppendAck
 // Call only in the new post transaction, after the post ID exists. Receipt
 // replay returns before this function and therefore cannot acknowledge
 // intervening posts. No owner cursor or other agent's cursor is mutated.
-func acknowledgePriorPosts(tx *sql.Tx, p Principal, cardID string, postID int64, v AppendAcknowledgement) (*int64, error) {
+func acknowledgePriorPosts(tx *sql.Tx, p Principal, cardID string, postID int64, v AppendAcknowledgement, stamp int64) (*int64, error) {
 	if !v.enabled(p) {
 		return nil, nil
 	}
@@ -53,7 +53,7 @@ func acknowledgePriorPosts(tx *sql.Tx, p Principal, cardID string, postID int64,
 		return nil, e
 	}
 	if through > 0 {
-		if _, e := tx.Exec("INSERT INTO reads(card_id,actor,last_post) VALUES(?,?,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=MAX(last_post,excluded.last_post)", cardID, p.ID, through); e != nil {
+		if _, e := tx.Exec(acknowledgeReadSQL, cardID, p.ID, through, stamp, nil); e != nil {
 			return nil, e
 		}
 	}

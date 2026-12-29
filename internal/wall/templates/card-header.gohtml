@@ -1,8 +1,8 @@
 <p data-wall-frame="breadcrumb"><a data-nav href="{{.OriginBack}}">Back to {{.OriginName}}</a> › Card</p>
-<section class="panel card-header" data-wall-frame="header" data-read-through="{{.ReadThrough}}" data-attention-posts="{{.AttentionPostIDs}}" data-unread="{{.Card.Unread}}" data-read-csrf="{{.CSRF}}">
+<section class="panel card-header" data-wall-frame="header" data-read-through="{{.ReadThrough}}" data-attention-posts="{{.AttentionPostIDs}}" data-unread="{{.Card.Unread}}" data-read-recorded="{{if .Card.FirstRecordedOpen}}true{{else}}false{{end}}" data-read-csrf="{{.CSRF}}">
 <div class="card-heading" data-wall-frame="heading">
 <h1 data-wall-frame="title">{{.Card.Title}}</h1>
-
+{{template "copy-card-link.gohtml" .}}
 </div>
 <p class="card-description" data-wall-frame="description">{{if .Card.Description}}{{.Card.Description}}{{end}}</p>
 <div class="card-pills" aria-label="Card state" data-wall-frame="pills">
@@ -11,18 +11,8 @@
 <span data-wall-frame="skipped-actions" {{if not .Card.SkippedActions}}hidden{{end}}>{{if .Card.SkippedActions}}<a data-nav class="pill" href="{{.QueuePredicateURL "postoutcome" "skipped" false}}">Skipped actions: {{.Card.SkippedActions}}</a>{{end}}</span>
 {{if not (terminalStatus .Card.Status)}}<span class="meta" data-wall-frame="next-actor-display">Next: {{.Card.NextActor}}</span>{{end}}
 {{if .Card.Assignment}}<span class="meta" data-wall-frame="assignment-display">{{if .Card.Assignment.Pending}}Triage:{{else}}Assigned:{{end}} {{.Card.Assignment.AgentName}}{{if not .Card.Assignment.Reachable}} (unavailable){{end}}</span>{{end}}
-{{if .Card.Schedule}}<span class="meta" data-wall-frame="wake-display">Wake {{time .Card.Schedule.DueMS .Timezone}}{{if .Card.Schedule.Issue}} · {{.Card.Schedule.Issue}}{{end}}</span>{{end}}
-<details class="card-menu" data-dialog-editor data-wall-frame="read-state">
-<summary class="pill {{if .Card.Unread}}unread-pill{{end}}">{{if .Card.Unread}}New{{else}}Read{{end}}</summary>
-<div class="card-popover">
-<div class="queue-label-options">{{if .Card.Unread}}<a data-nav href="{{.QueuePredicateURL "new" "" false}}">Include New in query</a><a data-nav href="{{.QueuePredicateURL "new" "" true}}">Exclude New from query</a>{{else}}<a data-nav href="{{.QueuePredicateURL "read" "" false}}">Include Read in query</a><a data-nav href="{{.QueuePredicateURL "read" "" true}}">Exclude Read from query</a>{{end}}</div>
-{{if not .Card.Unread}}<form method="post" action="/cards/{{.Card.ID}}/read" data-async>
-<input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
-<input type="hidden" name="read_state" value="unread">
-<button>Mark unread</button><button type="reset" data-close-card-menu>Cancel</button>
-</form>{{end}}
-</div></details>
-
+{{if eq .Card.Status "scheduled"}}<span class="meta" data-wall-frame="wake-display">{{template "schedule-description" .}}</span>{{end}}
+{{template "read-state.gohtml" .}}
 <details class="card-menu" data-dialog-editor data-wall-frame="labels-editor">
 <summary class="pill">Labels +</summary>
 <div class="card-popover">
@@ -36,6 +26,7 @@
 
 {{range .Card.Labels}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . false)}}{{end}}
 
+<div class="access-group" role="group" aria-label="Access grants" data-wall-frame="access-group">
 <details class="card-menu" data-dialog-editor data-wall-frame="access-editor">
 <summary class="pill access-pill">Access +</summary>
 <div class="card-popover">
@@ -47,7 +38,8 @@
 </form>
 </div></details>
 {{range .Card.Tags}}{{if not (isDeferTag .)}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . true)}}{{end}}{{end}}
-</div>
+</div></div>
+{{template "blocker-summary.gohtml" .}}
 <p class="meta card-updated" data-wall-frame="card-updated">{{if .Card.Link}}<a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Primary record ↗</a> · {{end}}{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated $.Timezone}}</p>
 <datalist id="card-label-options">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 <datalist id="card-tag-options">{{range .AccessTagCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>

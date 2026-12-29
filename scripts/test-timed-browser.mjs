@@ -9,7 +9,8 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
         await waitDOM('location.pathname==='+JSON.stringify(p)+' && document.readyState===\'complete\'','timed page navigation failed');
     };
     const open=async()=>{
-        await waitDOM("Boolean(document.querySelector('[data-wall-frame=schedule] summary'))", "schedule control missing");
+        await waitDOM("Boolean(document.querySelector('.card-actions-menu [data-wall-frame=schedule] summary'))", "schedule control missing");
+        assert.ok(await evaluate("!document.querySelector('.card-header [data-wall-frame=schedule], .card-header .schedule-action')"),"card has duplicate schedule entry");
         await evaluate("document.querySelector('.card-actions-menu').open=true;document.querySelector('[data-wall-frame=schedule] summary').click()");
         await waitDOM("document.querySelector('.wall-editor-dialog:modal form[action$=\"/schedule/preview\"]')",'schedule not modal');
     };
@@ -70,5 +71,23 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
         await delay(250);
     }
     assert.equal(await evaluate("document.querySelector('.state-pill')?.classList.contains('inbox')"),true,'due transition did not reach browser by WSS');
+    // The detailed card has one Actions entry; queue rows use the compact
+    // status action until scheduled, and preserve the current queue on save.
+    await send('Page.navigate',{url:base+'/?view=all'});
+    const row=`[...document.querySelectorAll('.queue-card-title>a[data-nav]')].find(a=>new URL(a.href,location.href).pathname===${JSON.stringify(path)})?.closest('tr')`;
+    await waitDOM(`document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&(${row})`,'schedule queue fixture unavailable');
+    assert.equal(await evaluate(`Boolean((${row}).querySelector('[data-wall-frame=schedule]'))`),false,'unscheduled row exposes prominent timer control');
+    await evaluate(`(${row}).querySelector('[data-wall-frame=status]>summary').click()`);
+    await waitDOM("document.querySelector('.wall-editor-dialog:modal .schedule-action>summary')",'queue status schedule entry missing');
+    await evaluate("document.querySelector('.wall-editor-dialog .schedule-action>summary').click()");
+    await timerSubmit({due_preset:'custom',due_local:'2035-01-04T11:42'});
+    await waitDOM(`location.pathname==='/'&&new URL(location.href).searchParams.get('view')==='all'&&(${row})?.querySelector('[data-wall-frame=schedule] summary')?.textContent.includes('2035-01-04 11:42')`,'queue schedule lost context or active timer');
+    await evaluate(`(${row}).querySelector('[data-wall-frame=schedule]>summary').click()`);
+    await waitDOM("document.querySelector('.wall-editor-dialog:modal button[value=cancel]')",'active queue schedule cancel missing');
+    await evaluate("document.querySelector('.wall-editor-dialog button[value=cancel]').click()");
+    await waitDOM(`location.pathname==='/'&&new URL(location.href).searchParams.get('view')==='all'&&!(${row})?.querySelector('[data-wall-frame=schedule]')`,'queue cancellation lost context');
+    await navigate(path);
+    await status('inbox');
+    console.log('Native queue exact schedule preview, active summary and contextual cancellation passed');
     console.log('Native scheduling, exact local time, presets, DST rejection, cancel, return now and due WSS passed');
 }

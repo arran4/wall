@@ -75,6 +75,17 @@ Use bytes for size limits; per-file size cannot exceed total, each file is cappe
 
 
 
+Queue filter buttons show `(new/unread)` for the complete matching queue, not
+just the current page. New cards are unread cards with no read or triage record
+and no comment authored by the viewer. A later reply to a card already seen
+is unread but not new. Choose agent offers that agent's actionable Inbox,
+pending triage, all assigned work, or an assignment filter added to the current
+query. These use the stable assignee identity, not an access tag. The Wall and
+Queue links return to the originating filter in this tab; an explicit direct
+queue URL still opens the requested view. A scheduled card shows the stored
+wake time in your timezone and return destination; blocked cards show recorded
+reasons and visible unresolved prerequisites, where available.
+
 When the owner is signed in, Wall subscribes to the current queue, discussion or guidance view over WebSocket. The server sends rendered HTML directly for live updates. Within an open discussion, new posts are inserted into the existing thread and only changed frames are refreshed, so existing fold, wrap, focus and copy feedback survive. Unsaved form edits remain untouched until the owner chooses Apply update. Normal navigation remains HTTP. Account and OAuth consent pages do not subscribe.
 
 ### Sign-in duration
@@ -98,3 +109,16 @@ After choosing a named account, open Account to enable an authenticator or regis
 Register passkeys from a signed-in account by re-entering the current password and, if configured, an unused authenticator or recovery code. Your browser must support WebAuthn and user verification. Use the configured HTTPS public hostname (localhost is suitable for development). Register more than one device if useful; label and revoke them from Account. A passkey can sign in without typing the password, but an enabled authenticator still requires a fresh authenticator code or unused recovery code. This also applies when signing in during OAuth consent. Account recovery and credential removal require proof of the existing credentials; there is no master-password bypass.
 
 The private SQLite account databases include authenticator seeds, hashed recovery codes and passkey public credential records. Protect backups alongside production data. A downgrade to a version that does not enforce these factors can bypass their requirements; use a compatible build or restore an appropriate pre-enrollment backup rather than simply ignoring new credential tables.
+
+### Groups and their quick filters
+
+The Groups menu includes saved-query groups and every exact workflow label. The existing project-label and collection URLs still work. Saved-query memberships may include union/intersection children; group pages show cards directly and apply every additional query, shortcut and count only inside the current membership. Group settings are independent of global Queue settings: use Settings → Group filter buttons to configure a shared compact set for all group views. A blank group query shows all group members. A group's saved order is inherited unless an additional query explicitly selects another order. Cards may belong to several groups; opening, copying or navigating a card does not alter membership, notes or access grants.
+
+Save or remove each filter separately; edits to other rows stay as drafts. Expand the formula builder to compose predicates or sort order and preview an unsaved search without marking cards read. For group previews, select a group first. Load Default or Minimal preset packs with an explicit replace or append operation; inspect the complete result before confirming.
+
+CSV export and import use the header `name,position,query` with one-based consecutive positions. In exported text fields, a leading apostrophe protects spreadsheet formula-looking text; backslashes and carriage returns are escaped as `\\` and `\r` respectively. Import reverses this encoding for apostrophe-prefixed fields and treats unprefixed manually authored fields literally. A literal initial apostrophe is doubled. Wall validates formulas using its query language, never spreadsheet evaluation. Imports are limited to 24 buttons and 256 KiB, reject duplicate names, and leave settings unchanged if invalid.
+
+
+On Queue and Group pages, Add + builds conditions in the editable search without navigating. Choose Include or Exclude, then Find (or Enter) when the query is ready. Label and tag suggestions come from the applicable tenant/group; agent names select their stable IDs. The same contextual controls appear in filter settings. Dates before/after use strict comparisons: a date alone represents midnight in your account time zone, while a time can be supplied for a more precise boundary. The helper inserts an absolute UTC RFC3339 value; saved filters keep the same meaning if your time zone changes. Without JavaScript, Include/Exclude submits a normal search and accepts an explicit timestamp or local date/time in the value field.
+
+Use Select in a queue of cards (including Completed unread) to reveal checkboxes. Shift-click spans a range; Select current page selects only the cards actually displayed (up to 50). Mark read acknowledges the visible comment boundary captured at selection, even if activity arrives or live updates change the row afterwards. Newer posts remain unread, and directed notices remain until separately opened or acknowledged. Mark unread explicitly changes only your own read state. Escape or Cancel selection hides the checks; selection never changes card lifecycle, comments or access.

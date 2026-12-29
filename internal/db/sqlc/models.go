@@ -374,9 +374,12 @@ type QueueSetting struct {
 }
 
 type Read struct {
-	CardID   string
-	Actor    string
-	LastPost int64
+	CardID         string
+	Actor          string
+	LastPost       int64
+	AcknowledgedMs sql.NullInt64
+	MarkedUnreadMs sql.NullInt64
+	FirstOpenedMs  sql.NullInt64
 }
 
 type RelationCreateReceipt struct {

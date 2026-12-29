@@ -32,13 +32,18 @@ func loginDestination(raw string) string {
 		keys = []string{"offset", "q"}
 	case "/new":
 		keys = []string{"context"}
-	case "/groups", "/account", "/agents", "/guidance", "/tags", "/settings", "/settings/queue":
+	case "/groups":
+		keys = []string{"q", "prefix", "offset"}
+	case "/account", "/agents", "/guidance", "/tags", "/settings", "/settings/queue":
+	case "/settings/groups":
+		keys = []string{"group"}
 	default:
 		if collection {
 			keys = []string{"q", "offset", "view"}
 			break
 		}
 		if loginGroupPath.MatchString(u.Path) {
+			keys = []string{"q", "offset", "view"}
 			break
 		}
 		if loginReplacementPath.MatchString(u.Path) {

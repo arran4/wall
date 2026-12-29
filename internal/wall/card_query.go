@@ -4,9 +4,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
-var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|deferred|assigned|triagepending|postoutcome|actionfor|attentionfor|assignedto|post\\.(?:label|labels)|link\\.[a-z]+)\\s*\\(")
+var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|readstate|deferred|assigned|triagepending|postoutcome|(?:updated|created)\\.(?:before|after)|actionfor|attentionfor|assignedto|post\\.(?:label|labels)|link\\.[a-z]+)\\s*\\(")
 
 func isCardQuery(input string) bool {
 	return strings.HasPrefix(strings.TrimSpace(input), "=") || cardQueryPrefix.MatchString(input) || isLinkQuery(input)
@@ -205,6 +206,22 @@ func cardUnreadPredicate(p Principal) (string, []any) {
 	return "(COALESCE((SELECT last_post FROM reads WHERE card_id=c.id AND actor=?),0)<0 OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND x.actor!=? AND (? OR x.private=0 OR x.actor=?) AND x.id>COALESCE((SELECT last_post FROM reads WHERE card_id=c.id AND actor=?),0)))", []any{p.ID, p.ID, p.Owner, p.ID, p.ID}
 }
 
+func cardFreshPredicate(p Principal) (string, []any) {
+	return "(NOT EXISTS(SELECT 1 FROM reads WHERE card_id=c.id AND actor=?) AND NOT EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND x.actor=?))", []any{p.ID, p.ID}
+}
+
+func cardReadStatePredicate(p Principal, state string) (string, []any) {
+	unread, args := cardUnreadPredicate(p)
+	if state == "read" {
+		return "(NOT " + unread + ")", args
+	}
+	fresh, freshArgs := cardFreshPredicate(p)
+	if state == "unread" {
+		fresh = "NOT " + fresh
+	}
+	return "(" + unread + " AND " + fresh + ")", append(args, freshArgs...)
+}
+
 func cardAssignmentPredicate(p Principal, pending bool) (string, []any) {
 	filter := "EXISTS(SELECT 1 FROM card_assignments x WHERE x.card_id=c.id"
 	if pending {
@@ -248,6 +265,11 @@ func cardAtomValue(p *tagQueryParser, token queryToken) (string, string, error) 
 		if !tagRE.MatchString(value) || strings.HasPrefix(value, "defer:") {
 			return "", "", ErrInvalid
 		}
+	case "readstate":
+		value = strings.ToLower(value)
+		if value != "new" && value != "unread" && value != "read" {
+			return "", "", ErrInvalid
+		}
 	case "postoutcome":
 		value = strings.ToLower(value)
 		if value != "completed" && value != "superseded" && value != "skipped" {
@@ -275,6 +297,12 @@ func cardAtomValue(p *tagQueryParser, token queryToken) (string, string, error) 
 		if len(value) != 32 || !regexp.MustCompile(`^[0-9a-f]+$`).MatchString(value) {
 			return "", "", ErrInvalid
 		}
+	case "updated.before", "updated.after", "created.before", "created.after":
+		instant, e := parseQueryInstant(value)
+		if e != nil {
+			return "", "", e
+		}
+		value = instant.UTC().Format(time.RFC3339Nano)
 	case "text":
 		if strings.TrimSpace(value) == "" || len(value) > 2048 {
 			return "", "", ErrInvalid
@@ -315,6 +343,20 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 			return "", err
 		}
 		switch kind {
+		case "updated.before", "updated.after", "created.before", "created.after":
+			instant, e := parseQueryInstant(value)
+			if e != nil {
+				return "", e
+			}
+			column, op := "c.updated", "<"
+			if strings.HasPrefix(kind, "created.") {
+				column = "c.created"
+			}
+			if strings.HasSuffix(kind, ".after") {
+				op = ">"
+			}
+			parser.args = append(parser.args, instant.UnixMilli())
+			return column + op + "?", nil
 		case "postoutcome":
 			parser.args = append(parser.args, p.Owner, p.ID, value)
 			return "EXISTS(SELECT 1 FROM posts x JOIN post_done d ON d.post_id=x.id WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND d.outcome=?)", nil
@@ -341,6 +383,10 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 			if kind == "read" {
 				return "(NOT " + q + ")", nil
 			}
+			return q, nil
+		case "readstate":
+			q, args := cardReadStatePredicate(p, value)
+			parser.args = append(parser.args, args...)
 			return q, nil
 		case "assigned", "triagepending":
 			q, args := cardAssignmentPredicate(p, kind == "triagepending")
@@ -463,7 +509,7 @@ func combineLegacySearch(search, tags, labels string) (string, error) {
 func addCardSearchTerm(search, field, value string, exclude bool) (string, error) {
 	field = strings.ToLower(field)
 	switch field {
-	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels", "postoutcome":
+	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels", "postoutcome", "updated.before", "updated.after", "created.before", "created.after", "readstate":
 	case "read", "unread", "new", "deferred", "assigned", "triagepending":
 		value = ""
 	default:
