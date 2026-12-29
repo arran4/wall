@@ -23,6 +23,7 @@ sql:
       - internal/wall/schema-attachment-staging.sql
       - internal/wall/schema-v16.sql
       - internal/wall/schema-v17.sql
+      - internal/db/migrations
     queries: internal/db/queries
     gen:
       go:
