@@ -111,6 +111,7 @@ export function submitAttachmentEditor(form){
  return new Promise((resolve,reject)=>{
   const xhr=new XMLHttpRequest();let settled=false;
   xhr.open("POST",form.action);
+  const reply=form.hasAttribute("data-reply");if(reply)xhr.setRequestHeader("X-Wall-Reply","1");
   xhr.upload.onprogress=event=>{
    if(event.lengthComputable){
     progress.value=Math.round(event.loaded/event.total*100);tell(form,"Uploading attachments: "+progress.value+"%.");
@@ -120,11 +121,12 @@ export function submitAttachmentEditor(form){
   function finish(message,success=false){
    if(settled)return;settled=true;
    controls.forEach(v=>v.disabled=false);delete form.dataset.uploading;progress.hidden=true;tell(form,message);
-   if(success)resolve(xhr.responseURL);else reject(Error(message));
+   if(success)resolve(reply?new URL(xhr.getResponseHeader("X-Wall-Reply-Location"),form.action).href:xhr.responseURL);else reject(Error(message));
   }
   xhr.onload=()=>{
    if(xhr.status>=200&&xhr.status<300){
     if(new URL(xhr.responseURL).pathname==="/login"){finish("Session expired. Your staged draft is retained; sign in before retrying.");return}
+    if(reply&&(xhr.status!==204||!xhr.getResponseHeader("X-Wall-Reply-Location")||!xhr.getResponseHeader("X-Wall-Reply-Post"))){finish("No save receipt received. Draft and files retained; check the thread or retry the same submission.");return}
     finish("Comment and attachments saved.",true);return;
    }
    const doc=new DOMParser().parseFromString(xhr.responseText,"text/html");

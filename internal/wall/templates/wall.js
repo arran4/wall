@@ -54,6 +54,26 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(link&&url&&link.getAttribute("href")!==url)link.setAttribute("href",url);
  }
  refreshComposeLink();
+ function replyError(f,message){
+  const alert=f.querySelector("[data-reply-error]");alert.textContent=message;alert.hidden=false;
+  f.querySelector("[data-reply-recovery]").hidden=false;note(message);
+ }
+ document.addEventListener("click",async e=>{
+  const button=e.target.closest("[data-reply-refresh]");if(!button)return;
+  const f=button.closest("form[data-reply]");if(!f||f.dataset.replySubmitting==="true"||f.dataset.uploading==="true")return;
+  button.disabled=true;
+  try{
+   // Fetch a fresh same-origin authenticated form without replacing the
+   // draft, changing its original revision, or consuming its event token.
+   const path=new URL(f.action);path.pathname=path.pathname.replace(/\/posts$/,"");
+   const r=await fetch(path.href,{headers:{"X-Wall-Fragment":"1"},credentials:"same-origin"});
+   if(!r.ok||new URL(r.url).pathname==="/login")throw Error("Sign in separately, then refresh the security token.");
+   const doc=new DOMParser().parseFromString(await r.text(),"text/html"),fresh=doc.querySelector("form[data-reply]");
+   if(!fresh||new URL(fresh.getAttribute("action"),location.href).href!==f.action)throw Error("Could not refresh the exact card form.");
+   f.elements.csrf.value=fresh.elements.csrf.value;
+   replyError(f,"Security token refreshed. Your original draft, revision and event ID are unchanged; retry after reviewing the card.");
+  }catch(err){replyError(f,err.message)}finally{button.disabled=false}
+ });
  function captureError(message){
   if(!globalCapture){note(message);return}
   const alert=globalCapture.dialog.querySelector("[data-capture-error]");alert.textContent=message;alert.hidden=false;
@@ -183,17 +203,26 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(f.matches("form[data-search]")){e.preventDefault();const u=new URL(f.action);u.search=new URLSearchParams(new FormData(f,e.submitter));navigate(u.href,true,true);return}
   if(!f.matches("form[data-async]"))return;
   if(f.matches("form[data-attachment-editor]")&&f.elements.attachment.files.length){
-   e.preventDefault();dirty=true;
+   e.preventDefault();dirty=true;dirtyForms.add(f);
    if(f.dataset.uploading==="true")return;
    try{
     const url=await submitAttachmentEditor(f);
     if(globalCapture?.form===f)closeCapture(false);
     dirty=false;dirtyForms.clear();navigate(url,url!==location.href,true,false,f.closest("#reply")?["reply"]:[]);
-   }catch(e){if(globalCapture?.form===f)captureError(e.message);else note(e.message)}
+   }catch(e){if(globalCapture?.form===f)captureError(e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}
    return;
   }
-  e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header,.queue-label-editor")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
-  try{const r=await fetch(f.getAttribute("action"),{method:"POST",body:new FormData(f,e.submitter),credentials:"same-origin"});if(!r.ok)throw Error(await responseError(r));const frame=f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);dirty=false;dirtyForms.clear();navigate(r.url,r.url!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[])}catch(e){if(globalCapture?.form===f)captureError(e.message);else note(e.message)}
+  e.preventDefault();if(f.dataset.replySubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header,.queue-label-editor")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
+  try{const reply=f.matches("[data-reply]");if(reply){f.dataset.replySubmitting="true";dirtyForms.add(f)}
+    const r=await fetch(f.getAttribute("action"),{method:"POST",body:new FormData(f,e.submitter),credentials:"same-origin",headers:reply?{"X-Wall-Reply":"1"}:{}});
+    if(!r.ok)throw Error(await responseError(r));
+    let dest=r.url;
+    if(reply){
+      if(r.url&&new URL(r.url).pathname==="/login")throw Error("Session expired. Your draft is retained; sign in separately before retrying.");
+      if(r.status!==204||!r.headers.get("X-Wall-Reply-Location")||!r.headers.get("X-Wall-Reply-Post"))throw Error("No save receipt received. Draft retained. Check the card or retry the same submission.");
+      dest=new URL(r.headers.get("X-Wall-Reply-Location"),location.href).href;
+    }
+    const frame=f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);dirty=false;dirtyForms.clear();navigate(dest,dest!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[])}catch(e){if(globalCapture?.form===f)captureError(e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}finally{delete f.dataset.replySubmitting}
  });
  function closeCardMenu(menu){
   if(editor?.details===menu){closeEditor();return}
