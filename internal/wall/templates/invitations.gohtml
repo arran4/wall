@@ -1,0 +1,9 @@
+<section class="panel auth">
+<h1>Invitations</h1><p>Invite a separate user. They receive their own account, cards, agents, settings and files; no access to yours.</p>
+{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
+{{if .InviteLink}}<p>Copy this one-use link now. It expires in 24 hours.</p><input readonly value="{{.InviteLink}}" aria-label="Invitation link">{{end}}
+<form method="post" action="/invitations"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Invite</button></form>
+<table><thead><tr><th>Created</th><th>Expires</th><th>Status</th></tr></thead><tbody>
+{{range .Invites}}<tr><td>{{time .Created}}</td><td>{{time .Expires}}</td><td>{{if .AcceptedTenant}}Accepted{{else if .Revoked}}Revoked{{else if lt .Expires $.Now}}Expired{{else}}Pending <form method="post" action="/invitations/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke</button></form>{{end}}</td></tr>{{else}}<tr><td colspan="3">No invitations.</td></tr>{{end}}
+</tbody></table><a href="/account">Return to account</a>
+</section>

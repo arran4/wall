@@ -575,6 +575,31 @@ try {
   await submit('/login',{username:'fixture',password:newPassword});
   await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))",'Named login failed');
   console.log('Native credential enrollment and named login passed');
+  await send('Page.navigate',{url:base+'/invitations'});
+  await submit('/invitations',{});
+  await waitDOM("Boolean(document.querySelector('input[aria-label=\"Invitation link\"]'))",'invitation link not shown');
+  const inviteLink=await evaluate("document.querySelector('input[aria-label=\"Invitation link\"]').value");
+  assert.ok(/^#[a-f0-9]{64}$/.test(new URL(inviteLink).hash));
+  await submit('/logout',{});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))",'owner logout before invite failed');
+  await send('Page.navigate',{url:inviteLink});
+  await waitDOM("document.querySelector('#invite-token')?.value.length===64 && location.hash===''",'fragment token not loaded/removed');
+  await delay(1100);
+  const invitedPassword='synthetic-invited-password-123';
+  await submit('/invite',{username:'independent-browser-user',password:invitedPassword,confirm:invitedPassword});
+  await waitDOM("location.pathname==='/' && document.body.textContent.includes('independent-browser-user') && document.body.textContent.includes('No cards in this view.')",'invited account not independent');
+  await send('Page.navigate',{url:base+path});
+  await waitDOM("Boolean(document.querySelector('[data-wall-error]')) && document.body.textContent.includes('404')",'foreign card did not return not found');
+  await send('Page.navigate',{url:base+'/agents'});
+  await waitDOM("document.body.textContent.includes('MCP endpoint:')",'tenant agents page missing');
+  assert.match(await evaluate("document.querySelector('main code').textContent"),/\/t\/[a-f0-9]{32}\/mcp$/);
+  await submit('/logout',{});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))",'invited logout failed');
+  await delay(1100);
+  await submit('/login',{username:'independent-browser-user',password:invitedPassword});
+  await waitDOM("location.pathname==='/' && document.body.textContent.includes('independent-browser-user')",'independent login failed');
+  console.log('Native invitation, independent account and foreign card denial passed');
+
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     await Promise.race([send('Browser.close').catch(() => {}), delay(1500)]);
