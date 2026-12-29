@@ -282,3 +282,40 @@ To update just the note, call `wall_update_card_reference` with `{"id":"card-id"
 Use `wall_add_card_evidence` with `id`, stable `event_id`, and either `files` (array of name and base64 content) or `upload_ids` from the existing resumable `wall_begin_attachment` / `wall_upload_attachment_chunk` tools. The existing attachment limits apply. No dummy comment is created. Exact retries return the original attachment IDs; reusing an event ID for different files conflicts. The upload advances card revision and sync activity but does not edit the note, workflow status, assignment, or read/completed state.
 
 `wall_list_card_evidence` accepts `id`, optional `search` (filename or stored safe MIME), `limit` and `offset`. It returns direct card attachments and attachments of visible comments, with uploader, timestamp, and original `post_id`/`post_url` for comment evidence. A private agent-note attachment remains visible only to its author and owner (including through search and download); it is never promoted to shared evidence. Use the existing `wall_get_attachment` for authenticated byte ranges. External references are ordinary typed card links, not downloadable bytes; add them using `wall_set_card_link`. Browser Evidence is also accessible from the card tabs.
+
+### Groups
+
+A group is an optional saved card query with a name and optional kind.
+Groups do not replace exact workflow-label collections, card labels, or
+workflow dependencies. Cards need not belong to a group.
+
+Open Projects → Groups to create a group. Use the existing search expression
+language, for example `=Label("project:example")`. The count is the number of
+distinct matching cards. Open the filtered queue to use its existing search,
+sort, labels and actions. A group may link to an existing exact-label working
+note; that note keeps its own revision and sharing rules.
+
+You can add the same child to more than one group, with explicit edge modes.
+A parent membership is **(its own filter OR every union child) AND every
+intersection child**; the child's effective query is used recursively.
+Child sort directives are ignored; the parent's sort is retained.
+Cycles and expressions exceeding the existing query complexity limit are
+rejected without changing the graph.
+
+Groups are private by default. An owner may share a group using an existing
+access tag. Each group in a relationship must be shared independently. An
+agent evaluates only the independently accessible group graph, and every
+card still passes its normal current access-tag check. A group or its note
+never grants card access. Agents do not see private group neighbors or
+private note labels. Private union children are omitted from the agent projection. If an
+intersection condition is private or otherwise inaccessible, the affected
+parent is not exposed to that agent: silently removing the condition would
+broaden membership. Actor-specific query terms are evaluated for the caller. Separate tenant databases contain separate group records.
+
+MCP clients can use `wall_list_groups` and `wall_get_group` to locate explicitly
+shared groups and obtain their effective query. To retrieve cards use
+`wall_list_cards` with `status: "all"` and that expression in `search`.
+Group creation and relationship edits are currently owner UI operations.
+No external catalogue is fetched or written.
+
+The owner can remove a group without removing cards, labels, or working notes.
