@@ -41,6 +41,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   const {details,summary,dialog,content}=editor;editor=null;
   if(reset)for(const f of content.querySelectorAll("form")){f.reset();dirtyForms.delete(f)}
   if(details.hasAttribute("data-comment-menu"))for(const section of content.querySelectorAll("details"))section.open=false;
+  for(const picker of content.querySelectorAll("[data-supersede-picker]")){picker.querySelector("[data-supersede-result]").replaceChildren();picker.querySelector("p").hidden=false;picker.querySelector("[data-supersede-error]").hidden=true;}
   dialog.close();for(const node of [...content.childNodes])details.insertBefore(node,dialog);
   dialog.remove();details.open=false;dirty=dirtyForms.size>0;summary.focus();
  }
@@ -270,6 +271,37 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(trigger?.isConnected)trigger.focus();
  },true);
  document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav]");if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(dirty&&!confirm("Discard unsaved edit?"))return;const menu=a.closest("details.account-menu");if(menu)menu.open=false;if(editor)closeEditor();dirty=false;dirtyForms.clear();navigate(a.href,true,true)});
+ function prepareReplacementPicker(form){
+  if(!form)return;
+  const reason=form.querySelector("[data-replacement-reason]"),chosen=Boolean(form.elements.follow_up_post_id.value);
+  if(reason){reason.hidden=!chosen;for(const input of reason.querySelectorAll("input,button"))input.disabled=!chosen;}
+ }
+ document.addEventListener("change",e=>{
+  const form=e.target.closest("[data-replacement-form]");
+  if(form&&e.target.name==="follow_up_post_id")prepareReplacementPicker(form);
+ });
+ document.addEventListener("toggle",e=>{
+  const picker=e.target;
+  if(picker.matches?.("[data-supersede-picker]")&&picker.open&&editor?.content.contains(picker)&&!picker.dataset.loading&&!picker.querySelector("[data-replacement-content]"))picker.querySelector("a[data-supersede-load]")?.click();
+ },true);
+ document.addEventListener("click",async e=>{
+  const link=e.target.closest("a[data-supersede-load]");
+  const picker=link?.closest("[data-supersede-picker]");
+  if(!picker||!editor?.content.contains(picker)||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+  e.preventDefault();
+  if(picker.dataset.loading)return;
+  const active=editor,output=picker.querySelector("[data-supersede-result]"),error=picker.querySelector("[data-supersede-error]");
+  if(output.querySelector("form")&&dirtyForms.has(output.querySelector("form"))&&!confirm("Choose another page and discard this unsaved replacement selection?"))return;
+  picker.dataset.loading="true";error.hidden=true;error.textContent="";
+  try{
+   const r=await fetch(link.href,{headers:{"X-Wall-Fragment":"1"},credentials:"same-origin"});
+   if(!r.ok||r.redirected)throw Error(await responseError(r));
+   const form=new DOMParser().parseFromString(await r.text(),"text/html").querySelector("[data-replacement-content]");
+   if(!form)throw Error("No replacement choices returned.");
+   if(editor===active){const old=output.querySelector("form");if(old)dirtyForms.delete(old);const replacementForm=form.querySelector("[data-replacement-form]");replacementForm?.setAttribute("data-comment-action","");prepareReplacementPicker(replacementForm);form.querySelector("[data-replacement-back]")?.remove();output.replaceChildren(form);dirty=dirtyForms.size>0;picker.querySelector("p").hidden=true;output.querySelector("select, a")?.focus();}
+  }catch(err){if(editor===active){error.hidden=false;error.textContent=err.message}}
+  finally{delete picker.dataset.loading}
+ });
  document.addEventListener("submit",async e=>{
   const f=e.target;
   if(globalCapture?.form===f&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits and open the new card?")){e.preventDefault();return}
@@ -295,7 +327,8 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(f.dataset.commentSubmitting==="true"||editor?.submitting)return;
    if(uploading()){note("Wait for the attachment upload to finish.");return}
    if([...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits and apply this comment action?"))return;
-   const menu=f.closest("[data-comment-menu]"),post=f.closest(".post")?.closest("[id^=post-]"),postID=post?.id;
+   const menu=f.closest("[data-comment-menu],[data-comment-label-editor]"),post=f.closest(".post")?.closest("[id^=post-]"),postID=post?.id;
+   const labelEditor=Boolean(menu?.hasAttribute("data-comment-label-editor"));
    const index=menu&&post?Array.from(post.querySelectorAll("[data-comment-menu]")).indexOf(menu):0;
    const active=editor?.details===menu?editor:null;
    let alert=active?.dialog.querySelector("[data-comment-error]");
@@ -315,7 +348,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
     await navigate(dest.href,dest.href!==location.href,true,false,postID?[postID]:[]);
     const fresh=postID&&document.getElementById(postID);
     if(fresh){
-     const target=fresh.matches("details:not([open])")?fresh.querySelector(":scope > summary"):fresh.querySelectorAll("[data-comment-menu] > summary")[Math.max(0,index)];
+     const target=fresh.matches("details:not([open])")?fresh.querySelector(":scope > summary"):labelEditor?fresh.querySelector("[data-comment-label-editor] > summary"):fresh.querySelectorAll("[data-comment-menu] > summary")[Math.max(0,index)];
      target?.focus();
     }
    }catch(error){if(alert){alert.textContent=error.message;alert.hidden=false}note(error.message)}

@@ -11,9 +11,9 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
  }
  const queue='/'+ '?' + new URLSearchParams({q:'=Text("Close fixture") Status(inbox) OrderBy(title,asc)'});
  await send('Page.navigate',{url:base+queue});
- await waitDOM("document.querySelector('.queue')?.textContent.includes('Close fixture A')&&document.querySelector('.queue')?.textContent.includes('Close fixture B')",'close fixture queue missing');
+ await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.queue')?.textContent.includes('Close fixture A')&&document.querySelector('.queue')?.textContent.includes('Close fixture B')",'close fixture queue missing');
  await evaluate("Array.from(document.querySelectorAll('.queue a[data-nav]')).find(a=>a.textContent==='Close fixture A').click()");
- await waitDOM("document.querySelector('h1')?.textContent==='Close fixture A'&&document.querySelector('details#reply')",'close fixture A navigation failed');
+ await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('h1')?.textContent==='Close fixture A'&&document.querySelector('details#reply')",'close fixture A navigation failed');
  const first=await evaluate('location.pathname');
  assert.ok(await evaluate("!document.querySelector('details#reply').open"),'reply opens before requested');
  await evaluate("document.querySelector('.post [data-comment-menu]>summary').click()");

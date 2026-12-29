@@ -117,6 +117,7 @@ type pageData struct {
 	AssignmentChoices                                                 []assignmentChoice
 	MaxPostBytes                                                      int
 	PostLabelCatalog                                                  []string
+	Replacement                                                       *replacementView
 	AttentionPostIDs                                                  string
 	ReplyEventID, ReplyBody, ReplyKind, ReplyDisposition, ReplyLabels string
 	ReplyRetryURL, ReplyFileNotice                                    string
@@ -299,6 +300,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /{$}", a.view(a.list))
 	m.HandleFunc("GET /new", a.view(a.composePage))
 	m.HandleFunc("GET /cards/{id}", a.view(a.card))
+	m.HandleFunc("GET /cards/{id}/posts/{post}/replacement", a.view(a.replacementPage))
 	m.HandleFunc("GET /account", a.view(a.accountPage))
 	m.HandleFunc("POST /account", a.action(a.updateAccount))
 	m.HandleFunc("POST /account/passkeys/begin", a.passkeyRegistrationBegin)
