@@ -96,6 +96,9 @@ func enrichAssignment(q cardQueryer, p Principal, c *Card) error {
 // Capture uses one card/post transaction so an invalid assignment never
 // leaves an orphaned or accidentally exposed initial post.
 func (s *Store) Capture(v Put, body string, assignment *CardAssignment) (Card, error) {
+	return s.CaptureWithDone(v, body, assignment, false)
+}
+func (s *Store) CaptureWithDone(v Put, body string, assignment *CardAssignment, done bool) (Card, error) {
 	body = strings.TrimSpace(body)
 	if len(body) > 24000 {
 		return Card{}, ErrInvalid
@@ -121,7 +124,7 @@ func (s *Store) Capture(v Put, body string, assignment *CardAssignment) (Card, e
 	if assignment != nil && !contains(v.Tags, assignment.Tag) {
 		v.Tags = append(v.Tags, assignment.Tag)
 	}
-	return s.put(owner, v, body, assignment)
+	return s.put(owner, v, body, assignment, done)
 }
 
 func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment *CardAssignment, complete bool) (Card, error) {

@@ -44,6 +44,9 @@ type pageData struct {
 	NextAfter                                                 int64
 	Parent                                                    *ForkLink
 	Children                                                  []ForkLink
+	ForkPostID                                                int64
+	ForkPrivate                                               bool
+	ForkCancelURL, ForkTitle                                  string
 	Agents                                                    []Agent
 	HasOwner                                                  bool
 	NextOffset                                                *int
@@ -92,7 +95,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postBlocks": postBlocks, "time": func(t int64) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "time": func(t int64) string {
 		if t == 0 {
 			return ""
 		}
@@ -126,7 +129,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"wall.css", "wall.js", "post-blocks.css", "post-blocks.mjs"} {
+	for _, name := range []string{"wall.css", "wall.js", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -166,6 +169,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
+	m.HandleFunc("GET /cards/{id}/fork", a.view(a.forkPage))
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
 	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
 	m.HandleFunc("POST /cards/{id}/relations", a.action(a.createRelation))
@@ -507,7 +511,7 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	c, e := a.store.Capture(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment)
+	c, e := a.store.CaptureWithDone(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment, r.FormValue("post_done") == "1")
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
@@ -544,7 +548,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
 	if r.MultipartForm != nil {
 		files := append(r.MultipartForm.File["attachment"], r.MultipartForm.File["image"]...)
-		if _, e := a.store.AppendAttachments(owner, id, r.FormValue("body"), files, a.cfg.Attachments); e != nil {
+		if _, e := a.store.AppendAttachmentsWithDone(owner, id, r.FormValue("body"), files, a.cfg.Attachments, r.FormValue("post_done") == "1"); e != nil {
 			if errors.Is(e, errAttachmentLimit) {
 				a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
 				return
@@ -552,7 +556,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			a.browserFail(w, r, e)
 			return
 		}
-	} else if _, e := a.store.Append(owner, id, r.FormValue("body"), false, nil); e != nil {
+	} else if _, e := a.store.AppendEventWithDone(owner, id, r.FormValue("body"), false, nil, "", r.FormValue("post_done") == "1"); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
@@ -718,7 +722,7 @@ func (a *App) fork(w http.ResponseWriter, r *http.Request, s Session) {
 	title := strings.TrimSpace(r.FormValue("title"))
 	c, e := a.store.Fork(owner, Fork{ID: id, PostID: postID, Title: title, RequestID: "web:" + hash(title)})
 	if e != nil {
-		a.browserFail(w, r, e)
+		a.drawForkForm(w, r, s, id, postID, title, e)
 		return
 	}
 	a.changed(id)

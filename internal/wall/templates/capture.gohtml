@@ -2,6 +2,7 @@
 <form method="post" action="/cards" data-async>
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Initial post<textarea rows="6" name="body" maxlength="24000" placeholder="Capture the thought, task or issue here."></textarea></label>
+<label><input type="checkbox" name="post_done" value="1"> Initial comment is done</label>
 <label>Title (optional)<input name="title" maxlength="200" placeholder="Defaults to the first line of your post"></label>
 <label>Assign for triage<select name="assignment">
 <option value="">No agent (keep unassigned)</option>

@@ -607,9 +607,9 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	return out, nil
 }
 func (s *Store) Put(p Principal, v Put) (Card, error) {
-	return s.put(p, v, "", nil)
+	return s.put(p, v, "", nil, false)
 }
-func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment) (Card, error) {
+func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment, done bool) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var c Card
@@ -714,6 +714,14 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment)
 		}
 		if e = recordChange(tx, id, "post_appended", post, "", ""); e != nil {
 			return c, e
+		}
+		if done {
+			if _, e = tx.Exec("INSERT INTO post_done(post_id) VALUES(?)", post); e != nil {
+				return c, e
+			}
+			if e = recordChange(tx, id, "post_resolved", post, "", ""); e != nil {
+				return c, e
+			}
 		}
 	}
 	if e = tx.Commit(); e != nil {
@@ -940,6 +948,12 @@ func (s *Store) Append(p Principal, id, body string, private bool, images []Imag
 
 // AppendEvent appends once for an optional source event ID, including images.
 func (s *Store) AppendEvent(p Principal, id, body string, private bool, images []ImageInput, eventID string) (Post, error) {
+	return s.AppendEventWithDone(p, id, body, private, images, eventID, false)
+}
+
+// AppendEventWithDone sets the initial resolution in the same transaction as
+// the new post. A retry cannot change a subsequent owner resolution.
+func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Post
@@ -962,7 +976,8 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 		Body    string
 		Private bool
 		Images  []ImageInput
-	}{body, private, images})
+		Done    bool `json:",omitempty"` // Preserve the digest for legacy unresolved events.
+	}{body, private, images, done})
 	if e != nil {
 		return out, e
 	}
@@ -983,7 +998,7 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 	if e != nil {
 		return out, e
 	}
-	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Images: []ImageRef{}}
+	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Done: done, Images: []ImageRef{}}
 	for _, im := range images {
 		mime, name, e := validImage(im)
 		if e != nil {
@@ -1010,6 +1025,14 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 	}
 	if e = recordChange(tx, id, "post_appended", pid, actor, ""); e != nil {
 		return out, e
+	}
+	if done {
+		if _, e = tx.Exec("INSERT INTO post_done(post_id) VALUES(?)", pid); e != nil {
+			return out, e
+		}
+		if e = recordChange(tx, id, "post_resolved", pid, actor, ""); e != nil {
+			return out, e
+		}
 	}
 	if e = recordMutation(tx, p, id, "append", eventID, digest, out); e != nil {
 		return out, e

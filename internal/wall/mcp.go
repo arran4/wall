@@ -30,6 +30,7 @@ type postArgs struct {
 	EventID   string `json:"event_id,omitempty"`
 	Body      string `json:"body,omitempty"`
 	AgentNote bool   `json:"agent_note,omitempty"`
+	Done      bool   `json:"done,omitempty"`
 	Images    []struct {
 		Name   string `json:"name"`
 		Base64 string `json:"base64"`
@@ -138,7 +139,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). Supply event_id for idempotent retry."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). Supply event_id for idempotent retry. Set done=true for informational or resolved comments; leave actionable comments unresolved. This never marks the parent card done. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
 		var imgs []ImageInput
 		if len(v.Images) > 3 {
 			return nil, Post{}, ErrInvalid
@@ -153,7 +154,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 			}
 			imgs = append(imgs, ImageInput{im.Name, data})
 		}
-		x, e := a.store.AppendEvent(p, v.ID, v.Body, v.AgentNote, imgs, v.EventID)
+		x, e := a.store.AppendEventWithDone(p, v.ID, v.Body, v.AgentNote, imgs, v.EventID, v.Done)
 		for i := range x.Images {
 			x.Images[i].URL = a.cfg.BaseURL + x.Images[i].URL
 		}
@@ -165,9 +166,14 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_complete_triage", Description: "Mark your own assigned card as triaged, without changing card status, assignment or access tags. Supply current expected_revision after reviewing and updating the card."}, func(_ context.Context, _ *mcp.CallToolRequest, v struct {
 		ID               string `json:"id"`
 		ExpectedRevision int64  `json:"expected_revision"`
-	}) (*mcp.CallToolResult, Card, error) { x, e := a.store.SetAssignment(p, v.ID, v.ExpectedRevision, nil, true); if e == nil {
-		a.changed(x.ID)
-	}; x.URL = a.cfg.BaseURL + x.URL; return nil, x, safeError(e) })
+	}) (*mcp.CallToolResult, Card, error) {
+		x, e := a.store.SetAssignment(p, v.ID, v.ExpectedRevision, nil, true)
+		if e == nil {
+			a.changed(x.ID)
+		}
+		x.URL = a.cfg.BaseURL + x.URL
+		return nil, x, safeError(e)
+	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_mark_read", Description: "Mark visible posts read through optional post ID (zero = latest)."}, func(_ context.Context, _ *mcp.CallToolRequest, v readArgs) (*mcp.CallToolResult, map[string]bool, error) {
 		e := a.store.MarkRead(p, v.ID, v.Through)
 		if e == nil {

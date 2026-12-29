@@ -142,7 +142,7 @@ func TestCaptureNoJSOwnerForm(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Title (optional)") || !strings.Contains(w.Body.String(), "Advanced fields") || !strings.Contains(w.Body.String(), a.ID+"|agent:review") {
 		t.Fatal(w.Code, w.Body)
 	}
-	values := url.Values{"body": {"Quick capture\nFurther text"}, "assignment": {a.ID + "|agent:review"}, "labels": {"triage"}}
+	values := url.Values{"body": {"Quick capture\nFurther text"}, "assignment": {a.ID + "|agent:review"}, "labels": {"triage"}, "post_done": {"1"}}
 	if w = req("POST", "/cards", values, false); w.Code != 401 {
 		t.Fatal(w.Code)
 	}
@@ -154,6 +154,10 @@ func TestCaptureNoJSOwnerForm(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	location := w.Header().Get("Location")
+	thread, e := s.Get(owner, strings.TrimPrefix(location, "/cards/"), 0, 10)
+	if e != nil || len(thread.Posts) != 1 || !thread.Posts[0].Done {
+		t.Fatal(thread, e)
+	}
 	if w = req("GET", location, nil, true); w.Code != 200 || !strings.Contains(w.Body.String(), "Awaiting triage by") || !strings.Contains(w.Body.String(), "Quick capture") {
 		t.Fatal(w.Code, w.Body)
 	}

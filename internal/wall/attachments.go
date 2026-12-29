@@ -118,6 +118,11 @@ func (s *Store) postAttachments(postID int64) ([]AttachmentRef, error) {
 // same transaction as the post. Multipart files are already bounded and
 // spooled to temporary storage; no complete large file is loaded into memory.
 func (s *Store) AppendAttachments(p Principal, id, body string, files []*multipart.FileHeader, limits AttachmentLimits) (Post, error) {
+	return s.AppendAttachmentsWithDone(p, id, body, files, limits, false)
+}
+
+// AppendAttachmentsWithDone commits the initial resolution with the comment and files.
+func (s *Store) AppendAttachmentsWithDone(p Principal, id, body string, files []*multipart.FileHeader, limits AttachmentLimits, done bool) (Post, error) {
 	var out Post
 	body = strings.TrimSpace(body)
 	if len(body) > 24000 || len(body) == 0 && len(files) == 0 {
@@ -161,7 +166,7 @@ func (s *Store) AppendAttachments(p Principal, id, body string, files []*multipa
 	if e != nil {
 		return out, e
 	}
-	out = Post{ID: pid, Actor: p.ID, Author: p.Name, Body: body, Created: now, Images: []ImageRef{}}
+	out = Post{ID: pid, Actor: p.ID, Author: p.Name, Body: body, Created: now, Done: done, Images: []ImageRef{}}
 	buf := make([]byte, attachmentChunkBytes)
 	for _, fh := range files {
 		a, e := insertAttachment(tx, pid, fh, buf)
@@ -175,6 +180,14 @@ func (s *Store) AppendAttachments(p Principal, id, body string, files []*multipa
 	}
 	if e = recordChange(tx, id, "post_appended", pid, "", ""); e != nil {
 		return out, e
+	}
+	if done {
+		if _, e = tx.Exec("INSERT INTO post_done(post_id) VALUES(?)", pid); e != nil {
+			return out, e
+		}
+		if e = recordChange(tx, id, "post_resolved", pid, "", ""); e != nil {
+			return out, e
+		}
 	}
 	return out, tx.Commit()
 }
