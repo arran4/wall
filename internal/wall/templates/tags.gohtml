@@ -1,0 +1,16 @@
+<h1>Tags &amp; labels</h1>
+<p>Choose a name to search matching cards in all queue states.</p>
+<section class="panel">
+<h2>Access tags</h2>
+<p>Registered access tags appear even before any card has that tag. Access tags control which cards agents may access.</p>
+<table><thead><tr><th>Tag</th><th>Cards</th><th>Active agents / registrations</th></tr></thead><tbody>
+{{range .AccessTagCatalog}}<tr><td><a data-nav href="{{.URL}}">{{.Name}}</a></td><td>{{.Cards}}</td><td>{{.ActiveAgents}} / {{.Agents}}</td></tr>{{else}}<tr><td colspan="3">No access tags yet.</td></tr>{{end}}
+</tbody></table>
+</section>
+<section class="panel">
+<h2>Workflow labels</h2>
+<p>Workflow labels describe work and can be used in filters and actions. They do not grant access.</p>
+<table><thead><tr><th>Label</th><th>Cards</th></tr></thead><tbody>
+{{range .LabelCatalog}}<tr><td><a data-nav href="{{.URL}}">{{.Name}}</a></td><td>{{.Cards}}</td></tr>{{else}}<tr><td colspan="2">No workflow labels yet.</td></tr>{{end}}
+</tbody></table>
+</section>

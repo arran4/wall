@@ -8,7 +8,7 @@ import (
 )
 
 // Increment this when changing the built-in operating guidance. Installations
-// append their own explicitly shared guidance rather than replace these basics.
+// append their own owner-approved guidance rather than replace these basics.
 const defaultGuidanceVersion = "wall-basics-v2"
 const defaultGuidance = `Wall is a discussion and work queue. Use the inbox for actionable work and the blocked or scheduled views for work that cannot proceed yet. Mark a card done only when its required outcome is completed; reopen it when work is needed again. Deferred inbox cards return when due.
 
@@ -71,7 +71,7 @@ func (s *Store) GetGuidance(p Principal) (Guidance, error) {
 			"Read scoped cards, visible discussions and attachments, linked actions, and change feed",
 			"Create cards only in granted namespaces; update visible card metadata within scope",
 			"Append replies or private notes, mark visible posts read or done, and fork visible discussions",
-			"Read shared guidance; discover exact callable operations via MCP tools/list",
+			"Read shared guidance and propose updates for owner review; discover exact callable operations via MCP tools/list",
 		}
 	}
 	r, e := currentGuidance(s.db)
@@ -104,6 +104,14 @@ func (s *Store) SetGuidance(p Principal, expected, body string, shared bool) (Gu
 		return GuidanceRevision{}, e
 	}
 	defer tx.Rollback()
+	r, e := s.setGuidance(tx, p, expected, body, shared)
+	if e != nil {
+		return GuidanceRevision{}, e
+	}
+	return r, tx.Commit()
+}
+
+func (s *Store) setGuidance(tx *sql.Tx, p Principal, expected, body string, shared bool) (GuidanceRevision, error) {
 	prior, e := currentGuidance(tx)
 	if e != nil {
 		return GuidanceRevision{}, e
@@ -129,5 +137,5 @@ func (s *Store) SetGuidance(p Principal, expected, body string, shared bool) (Gu
 	if _, e = tx.Exec("INSERT INTO guidance_current(id,revision_id) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET revision_id=excluded.revision_id", r.ID); e != nil {
 		return GuidanceRevision{}, e
 	}
-	return r, tx.Commit()
+	return r, nil
 }

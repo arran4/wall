@@ -175,13 +175,13 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 		t.Fatal("native same-origin forms must preserve Origin")
 	}
 	for _, origin := range []string{"null", "", "https://example.com"} {
-		r := post("/bootstrap", url.Values{"token": {"synthetic-bootstrap-value-12345"}, "password": {"synthetic-test-password"}}, origin)
+		r := post("/bootstrap", url.Values{"token": {"synthetic-bootstrap-value-12345"}, "password": {"synthetic-test-password"}, "confirm": {"synthetic-test-password"}, "username": {"fixture"}}, origin)
 		r.Body.Close()
 		if r.StatusCode != 403 {
 			t.Fatalf("bootstrap accepted origin %q: %d", origin, r.StatusCode)
 		}
 	}
-	r := post("/bootstrap", url.Values{"token": {"synthetic-bootstrap-value-12345"}, "password": {"synthetic-test-password"}}, base)
+	r := post("/bootstrap", url.Values{"token": {"synthetic-bootstrap-value-12345"}, "password": {"synthetic-test-password"}, "confirm": {"synthetic-test-password"}, "username": {"fixture"}}, base)
 	if r.StatusCode != 200 {
 		b, _ := io.ReadAll(r.Body)
 		t.Fatalf("bootstrap %d %s", r.StatusCode, b)
@@ -253,7 +253,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	for _, v := range list.Tools {
 		names = append(names, v.Name)
 	}
-	want := []string{"wall_append_post", "wall_fork_card", "wall_get_card", "wall_get_guidance", "wall_get_image", "wall_identity", "wall_list_cards", "wall_list_changes", "wall_list_due_resource_checks", "wall_list_relations", "wall_list_resources", "wall_mark_read", "wall_observe_resource", "wall_set_post_done", "wall_update_card", "wall_upsert_card"}
+	want := []string{"wall_append_post", "wall_fork_card", "wall_get_card", "wall_get_guidance", "wall_get_image", "wall_identity", "wall_list_cards", "wall_list_changes", "wall_list_due_resource_checks", "wall_list_relations", "wall_list_resources", "wall_mark_read", "wall_observe_resource", "wall_propose_guidance", "wall_set_post_done", "wall_update_card", "wall_upsert_card"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("tool list %v", names)
 	}

@@ -49,12 +49,19 @@ type pageData struct {
 	NextOffset                                                *int
 	Relations                                                 []RelationView
 	Guidance                                                  Guidance
+	GuidanceProposals                                         []GuidanceProposal
 	ErrorStatus                                               int
 	Resources                                                 []ResourceView
 	TagQuery, LabelQuery, FilterError                         string
 	OAuth                                                     oauthRequest
 	OAuthTags                                                 []string
 	OAuthLogin                                                string
+	QueueShortcuts                                            []queueShortcutRow
+	QueueViews                                                []string
+	QueueButtons                                              []queueButton
+	AccessTagCatalog, LabelCatalog                            []tagCatalogEntry
+	AccountName                                               string
+	NamedAccount                                              bool
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -140,8 +147,13 @@ func (a *App) Handler() http.Handler {
 	}))
 	m.HandleFunc("GET /{$}", a.view(a.list))
 	m.HandleFunc("GET /cards/{id}", a.view(a.card))
+	m.HandleFunc("GET /account", a.view(a.accountPage))
+	m.HandleFunc("POST /account", a.action(a.updateAccount))
 	m.HandleFunc("GET /agents", a.view(a.agents))
 	m.HandleFunc("GET /guidance", a.view(a.guidance))
+	m.HandleFunc("GET /tags", a.view(a.tagsPage))
+	m.HandleFunc("GET /settings", a.view(a.settings))
+	m.HandleFunc("POST /settings", a.action(a.saveSettings))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.action(a.newCard))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
@@ -192,6 +204,9 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 	d.BaseURL = a.cfg.BaseURL
 	d.Version = a.cfg.Version
 	name := "page.gohtml"
+	if d.CSRF != "" {
+		d.AccountName = a.store.AccountName()
+	}
 	if r.Header.Get("X-Wall-Fragment") == "1" && status == http.StatusOK && d.View != "login" && d.Token == "" {
 		name = "content.gohtml"
 	}
@@ -267,7 +282,7 @@ func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", 303)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Sign in", View: "login", HasOwner: a.store.HasOwner(), OAuthLogin: oauth})
+	a.draw(w, r, pageData{Title: "Sign in", View: "login", HasOwner: a.store.HasOwner(), NamedAccount: a.store.AccountName() != "", OAuthLogin: oauth})
 }
 func (a *App) cookie(w http.ResponseWriter, tok string) {
 	http.SetCookie(w, &http.Cookie{Name: "wall_session", Value: tok, Path: "/", HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime / time.Second)})
@@ -301,11 +316,15 @@ func (a *App) bootstrap(w http.ResponseWriter, r *http.Request) {
 		a.browserError(w, r, http.StatusForbidden, "Setup token is invalid or setup is complete. Open the sign-in page.")
 		return
 	}
-	if e := a.store.Bootstrap(r.FormValue("password")); e != nil {
+	if r.FormValue("password") != r.FormValue("confirm") || r.FormValue("password") == a.cfg.BootstrapToken {
+		a.browserError(w, r, http.StatusBadRequest, "Choose a password different from the bootstrap token and repeat it exactly.")
+		return
+	}
+	if e := a.store.BootstrapAccount(r.FormValue("username"), r.FormValue("password")); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
-	tok, _, e := a.store.Login(r.FormValue("password"))
+	tok, _, e := a.store.LoginAccount(r.FormValue("username"), r.FormValue("password"))
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
@@ -317,13 +336,13 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	if !a.authForm(w, r) {
 		return
 	}
-	tok, _, e := a.store.Login(r.FormValue("password"))
+	tok, _, e := a.store.LoginAccount(r.FormValue("username"), r.FormValue("password"))
 	if e != nil {
 		if !errors.Is(e, ErrInvalid) {
 			a.browserFail(w, r, e)
 			return
 		}
-		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect password", HasOwner: true, OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth"))}, http.StatusUnauthorized)
+		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect sign-in credentials", HasOwner: true, NamedAccount: a.store.AccountName() != "", OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth"))}, http.StatusUnauthorized)
 		return
 	}
 	a.cookie(w, tok)
@@ -339,6 +358,12 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 	if v == "" {
 		v = "inbox"
 	}
+	shortcuts, e := a.store.queueShortcuts(owner)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	buttons := queueButtons(shortcuts, v, q.Get("q"), q.Get("tags"), q.Get("labels"))
 	off, _ := strconv.Atoi(q.Get("offset"))
 	f := Filter{Status: v, Search: q.Get("q"), TagQuery: q.Get("tags"), LabelQuery: q.Get("labels"), Limit: 50, Offset: off}
 	if v == "deferred" {
@@ -354,7 +379,13 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		labels           bool
 	}{{"Access tag", f.TagQuery, false}, {"Workflow label", f.LabelQuery, true}} {
 		if _, _, e := compileTagQuery(filter.expression, filter.labels); e != nil {
-			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, FilterError: filter.name + " expression is invalid. Use exact names, AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
+			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, QueueButtons: buttons, FilterError: filter.name + " expression is invalid. Use exact names, AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
+			return
+		}
+	}
+	if isLinkQuery(f.Search) {
+		if _, _, e := compileLinkQuery(f.Search); e != nil {
+			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, QueueButtons: buttons, FilterError: "Link expression is invalid. Use Link.Host(github.com), Link.Scheme(https), Link.Path(/example), AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
 			return
 		}
 	}
@@ -363,7 +394,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, NextOffset: x.NextOffset, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery})
+	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)

@@ -10,11 +10,15 @@ export WALL_BOOTSTRAP_TOKEN="$(openssl rand -hex 32)"
 ./wall serve
 ```
 
-Open http://127.0.0.1:8080/login, enter the token from your local environment and choose an owner password (at least 12 characters). Do not share the token or password. Once the owner exists the bootstrap token is no longer accepted. Restart with the same data directory; no bootstrap token is needed after enrollment.
+Open http://127.0.0.1:8080/login, enter the token from your local environment and choose an owner username and password (at least 12 characters). Do not share the token or password. Once the owner exists the bootstrap token is no longer accepted. Restart with the same data directory; no bootstrap token is needed after enrollment.
+
+For existing password-only installations, open **Account** from the menu after signing in. Enter your current password, choose a username and a different password, and repeat the new password. Save the new credentials in your password manager first. Saving replaces the password-only sign-in, signs out other browser sessions, and leaves existing agent grants intact. Subsequent sign-in requires both username and password; a retained bootstrap token cannot reset the account. There is no online recovery bypass. Keep a verified private database backup before upgrading or changing credentials; restoring an older backup may discard later changes and should be performed offline with the service stopped. This release still supports a single owner; tenant isolation and additional factors are separate work.
 
 ## Using Wall
 
 - **Inbox** contains due and undeferred inbox cards. **Deferred** shows future-deferred cards; **Unread** highlights replies not yet marked read.
+- The header **Inbox** link returns there from any signed-in page. Use **Menu → Settings** to rename, reorder, add or remove queue filter buttons. A button can retain the current search when switching views or contain a fixed search with tag and label expressions. Restore the default buttons at any time.
+- **Tags & labels** lists access tags, including registered agent tags not yet used by a card, separately from workflow labels. Choose a name to search cards with that exact tag or label across queue states.
 - Open a discussion to see its chronological posts, reply with text or images, mark individual comments done (expand or reopen them at any time), mark read, set status, update tags or choose a deferral date.
 - Fork a discussion or specific comment into an independent inbox card, with backlinks to its original discussion. Normal forks inherit tags; owner forks of private notes start untagged. No original posts or attachments are copied.
 - For a hosted OAuth MCP client, enter the MCP URL and follow the owner consent screen; review the recommended exact access tag or choose other tags and optional writes under Advanced options. Direct bearer clients can create an agent from **Agents** and privately copy its token once. Revocation stops access immediately. See [MCP integration](mcp.md).
