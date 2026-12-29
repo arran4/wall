@@ -22,6 +22,7 @@ For existing password-only installations, open **Account** from the menu after s
 - Open a discussion to see its chronological posts, reply with text or images, mark individual comments done (expand or reopen them at any time), mark read, set status, update tags or choose a deferral date.
 - Fork a discussion or specific comment into an independent inbox card, with backlinks to its original discussion. Normal forks inherit tags; owner forks of private notes start untagged. No original posts or attachments are copied.
 - For a hosted OAuth MCP client, enter the MCP URL and follow the owner consent screen; review the recommended exact access tag or choose other tags and optional writes under Advanced options. Direct bearer clients can create an agent from **Agents** and privately copy its token once. Revocation stops access immediately. See [MCP integration](mcp.md).
+- Quick capture accepts an initial post with an optional title (the first line is used if omitted). Choose an agent and one of its existing exact access tags to assign triage without invoking an external service. The Triage queue shows pending assignments; shared tags still allow all agents granted them to read the card.
 - Each card has its own stable URL under `/cards/{id}`. Linking a public external issue/repository is optional; the Wall discussion itself requires authentication.
 
 ## Docker

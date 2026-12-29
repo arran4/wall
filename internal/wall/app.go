@@ -63,6 +63,7 @@ type pageData struct {
 	AccountName                                               string
 	NamedAccount                                              bool
 	AttachmentLimits                                          AttachmentLimits
+	AssignmentChoices                                         []assignmentChoice
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -162,6 +163,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.action(a.newCard))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
+	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
@@ -397,6 +399,10 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		f.Status = "all"
 		f.Unread = true
 	}
+	if v == "triage" {
+		f.Status = "all"
+		f.TriagePending = true
+	}
 	for _, filter := range []struct {
 		name, expression string
 		labels           bool
@@ -417,7 +423,22 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery})
+	choices, e := a.store.assignmentChoices()
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	tags, e := a.store.tagCatalog(owner, false)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	labels, e := a.store.tagCatalog(owner, true)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, AssignmentChoices: choices, AccessTagCatalog: tags, LabelCatalog: labels})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
@@ -436,7 +457,12 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources})
+	choices, e := a.store.assignmentChoices()
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, AssignmentChoices: choices})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -472,20 +498,19 @@ func parseDefer(s string) (int64, error) {
 }
 func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	d, e := parseDefer(r.FormValue("defer"))
-	if e != nil || len(r.FormValue("body")) > 24000 {
+	if e != nil {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	c, e := a.store.Put(owner, Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d})
+	assignment, e := parseAssignment(r.FormValue("assignment"))
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
-	if body := strings.TrimSpace(r.FormValue("body")); body != "" {
-		if _, e = a.store.Append(owner, c.ID, body, false, nil); e != nil {
-			a.browserFail(w, r, e)
-			return
-		}
+	c, e := a.store.Capture(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
 	}
 	a.changed(c.ID)
 	http.Redirect(w, r, c.URL, 303)

@@ -4,6 +4,12 @@ Register an agent using the owner's Agents page. Give it the minimum exact tags 
 
 On **Agents**, choose existing access tags or create new exact tags; workflow labels never grant access. Direct bearer agents may be read-only or read/write. Editing a registered agent changes its display name, exact tags and permissions without changing its ID or rewriting historical attribution. Tag or permission changes invalidate that agent's activity cursor. OAuth grants can be narrowed immediately; reconnect through the authorization flow to obtain additional OAuth permissions. Revoked agents with retained history cannot be removed. An unused, revoked agent can be removed explicitly after the server rechecks its references.
 
+## Triage assignments
+
+An owner can capture a new discussion and assign it to a registered agent. The owner chooses an exact tag that the assignee is already authorized to access. Other agents granted the same tag can see the card, but assignment identity is separate and is visible only to the owner and assignee. Assigning never creates credentials or invokes an external AI service.
+
+Agents should poll `wall_list_cards` with `{"status":"all","triage_pending":true}` for their pending assignments, or `{"status":"all","assigned":true}` for all assignments to themselves. Review the full post and guidance, reconcile the task, then use the current revision with `wall_complete_triage` once triage is complete. This does not mark the discussion done. Read-only agents can see the assignment but need an authorized write-capable connection or owner action to complete triage. The owner can reassign or clear an assignment, without silently removing existing access tags.
+
 ## Tools
 
 | Tool | Purpose |
@@ -12,6 +18,7 @@ On **Agents**, choose existing access tags or create new exact tags; workflow la
 | wall_list_cards | Scoped list/search/filter by status, access tag, workflow label, external namespace/ID, unread, deferred, updated_since_ms; limit/offset pagination |
 | wall_get_guidance | Read versioned built-in basics and owner-approved shared additions, with current exact access tags |
 | wall_propose_guidance | Suggest installation-wide additions or amendments for owner approval (write scope) |
+| wall_complete_triage | Mark your own assigned card as triaged, with the current card revision; does not complete or unassign the card |
 | wall_get_card | Read one card, chronological posts and image references; after_post/limit pagination |
 | wall_upsert_card | Idempotently create by (namespace, external ID) or return unchanged existing match |
 | wall_update_card | Update title/link/status/access tags/workflow labels/deferral; omitted values remain unchanged |

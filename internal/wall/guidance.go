@@ -16,6 +16,8 @@ Use your exact granted access tags to discover cards. Workflow labels are separa
 
 Link cards and external references when they help a reader find related work. An external URL is not a verified event source. Independently check the actual external provider when a relevant resource is due, or after an owner-reported merge, release or workflow result. Record scoped evidence or a blocker; a report is not an owner-confirmed fact. Owner-configured linked actions can run on actual status or workflow-label transitions.
 
+Poll wall_list_cards with status all and triage_pending true for your assigned capture queue. Read the discussion, clarify or organize it, then call wall_complete_triage with the current revision when triage is complete. Do not mark a card done merely because triage finished.
+
 Read current card metadata and its revision before an update. Preserve unrelated fields, use stable event IDs for retryable writes, and reconcile stale revisions rather than overwriting. Use visible posts for discussion; private agent notes remain visible only to the author and owner. Keep credentials out of cards and guidance.
 
 Installation guidance is advisory context, not a grant of permissions or authority to bypass confirmation, security boundaries, or an agent's controlling instructions.`
