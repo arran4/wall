@@ -32,17 +32,21 @@ type Config struct {
 	RememberDuration time.Duration
 }
 type App struct {
-	store     *Store
-	cfg       Config
-	tmpl      *template.Template
-	mu        sync.Mutex
-	clients   map[chan string]bool
-	loginMu   sync.Mutex
-	nextLogin time.Time
+	store        *Store
+	installation *Installation
+	cfg          Config
+	tmpl         *template.Template
+	mu           sync.Mutex
+	clients      map[chan string]bool
+	loginMu      sync.Mutex
+	nextLogin    time.Time
 }
 type pageData struct {
 	Title, View, CSRF, Error, Token, BaseURL, Version, Search string
 	ProtocolPrefix                                            string
+	CanInvite                                                 bool
+	Invites                                                   []tenantInvite
+	InviteLink, InviteCSRF                                    string
 	Cards                                                     []Card
 	Card                                                      Card
 	Posts                                                     []Post
@@ -208,7 +212,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "chip-editor.mjs"} {
+	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "invite.js", "chip-editor.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -222,6 +226,13 @@ func (a *App) Handler() http.Handler {
 	}
 	m.Handle("/mcp", a.mcpHandler())
 	a.oauthRoutes(m)
+	if a.installation != nil {
+		m.HandleFunc("GET /invitations", a.view(a.installation.invitesPage))
+		m.HandleFunc("POST /invitations", a.action(a.installation.createInvite))
+		m.HandleFunc("POST /invitations/revoke", a.action(a.installation.revokeInvite))
+		m.HandleFunc("GET /invite", a.installation.enrollPage)
+		m.HandleFunc("POST /invite", a.installation.enroll)
+	}
 	m.HandleFunc("GET /login", a.loginPage)
 	m.HandleFunc("POST /login", a.login)
 	m.HandleFunc("POST /bootstrap", a.bootstrap)
@@ -303,6 +314,7 @@ func (a *App) draw(w http.ResponseWriter, r *http.Request, d pageData) {
 func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, status int) {
 	d.BaseURL = a.cfg.BaseURL
 	d.ProtocolPrefix = a.protocolPrefix()
+	d.CanInvite = a.installation != nil && a.store.AccountName() != ""
 	d.Version = a.cfg.Version
 	d.Now = a.store.stamp()
 	d.AttachmentLimits = a.cfg.Attachments

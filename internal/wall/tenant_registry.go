@@ -46,6 +46,9 @@ func openTenantRegistry(dir string) (*tenantRegistry, error) {
 		return nil, e
 	}
 	path := filepath.Join(dir, "tenant-catalog.sqlite")
+	if e := privateSQLiteFile(path); e != nil {
+		return nil, e
+	}
 	db, e := sql.Open("sqlite", path)
 	if e != nil {
 		return nil, e
@@ -191,6 +194,9 @@ func (r *tenantRegistry) redeem(token, username, password string, available func
 }
 func openTenantStore(dir string) (*Store, error) {
 	path := filepath.Join(dir, "wall.sqlite")
+	if e := privateSQLiteFile(path); e != nil {
+		return nil, e
+	}
 	db, e := sql.Open("sqlite", path)
 	if e != nil {
 		return nil, e
@@ -205,4 +211,24 @@ func openTenantStore(dir string) (*Store, error) {
 		return nil, e
 	}
 	return s, nil
+}
+
+// Create before opening SQLite so a permissive process umask cannot expose
+// credential or invitation hashes. Existing file must not be a symlink.
+func privateSQLiteFile(path string) error {
+	f, e := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+	if e == nil {
+		return f.Close()
+	}
+	if !errors.Is(e, os.ErrExist) {
+		return e
+	}
+	info, e := os.Lstat(path)
+	if e != nil {
+		return e
+	}
+	if !info.Mode().IsRegular() {
+		return ErrInvalid
+	}
+	return os.Chmod(path, 0600)
 }

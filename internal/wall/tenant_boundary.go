@@ -23,13 +23,13 @@ func newTenantBoundary(first *App, others map[string]*App) (*tenantBoundary, err
 		return nil, ErrInvalid
 	}
 	b := &tenantBoundary{first: first, apps: make(map[string]*App), handlers: map[*App]http.Handler{first: first.Handler()}}
-	names := map[string]bool{first.store.AccountName(): true}
+	names := map[string]bool{strings.ToLower(first.store.AccountName()): true}
 	for id, app := range others {
 		if !tenantKeyPattern.MatchString(id) || app == nil || app == first || app.cfg.BaseURL != first.cfg.BaseURL || app.cfg.TenantID != id {
 			return nil, ErrInvalid
 		}
 		name := app.store.AccountName()
-		if name == "" || names[name] {
+		if name == "" || names[strings.ToLower(name)] {
 			return nil, ErrConflict
 		}
 		for previous := range b.handlers {
@@ -37,7 +37,7 @@ func newTenantBoundary(first *App, others map[string]*App) (*tenantBoundary, err
 				return nil, ErrConflict
 			}
 		}
-		names[name] = true
+		names[strings.ToLower(name)] = true
 		b.apps[id] = app
 		b.handlers[app] = app.Handler()
 	}
