@@ -37,7 +37,7 @@ func TestQueueSettingsAndTagCatalog(t *testing.T) {
 	}
 	for _, path := range []string{"/agents", "/guidance", "/settings", "/settings/queue", "/tags"} {
 		w := request("GET", path, nil, true)
-		for _, want := range []string{`data-nav href="/">Queue</a>`, `href="/settings"`, `☰ Menu`} {
+		for _, want := range []string{`data-nav data-queue-return-link href="/">Queue</a>`, `href="/settings"`, `☰ Menu`} {
 			if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 				t.Fatalf("%s: %d missing %q", path, w.Code, want)
 			}
@@ -72,7 +72,7 @@ func TestQueueSettingsAndTagCatalog(t *testing.T) {
 		t.Fatal(u, e)
 	}
 	w = request("GET", buttons[1].URL, nil, true)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Inbox replacement") || !strings.Contains(w.Body.String(), ">Review</a>") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Inbox replacement") || !strings.Contains(w.Body.String(), `data-filter-name="Review" title="Open this saved filter">Review <span`) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	form.Set("0-tags", "project:alpha AND")

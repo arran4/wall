@@ -140,6 +140,7 @@ type Card struct {
 	Tags                  []string        `json:"tags"`
 	Labels                []string        `json:"labels"`
 	Unread                bool            `json:"unread"`
+	ReadRecorded          bool            `json:"-"`
 	URL                   string          `json:"url"`
 	ActionCount           int             `json:"action_count,omitempty"`
 	SkippedActions        int             `json:"skipped_actions,omitempty"`
@@ -406,7 +407,7 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if e = enrichAssignment(q, p, c); e != nil {
 		return e
 	}
-	if e := q.QueryRow("SELECT COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0)<0 OR EXISTS(SELECT 1 FROM posts p WHERE p.card_id=? AND p.actor!=? AND (? OR p.private=0 OR p.actor=?) AND p.id>COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0))", c.ID, p.ID, c.ID, p.ID, p.Owner, p.ID, c.ID, p.ID).Scan(&c.Unread); e != nil {
+	if e := q.QueryRow("SELECT COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0)<0 OR EXISTS(SELECT 1 FROM posts p WHERE p.card_id=? AND p.actor!=? AND (? OR p.private=0 OR p.actor=?) AND p.id>COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0)), EXISTS(SELECT 1 FROM reads WHERE card_id=? AND actor=?)", c.ID, p.ID, c.ID, p.ID, p.Owner, p.ID, c.ID, p.ID, c.ID, p.ID).Scan(&c.Unread, &c.ReadRecorded); e != nil {
 		return e
 	}
 	if p.Owner {

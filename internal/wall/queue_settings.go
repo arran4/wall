@@ -31,8 +31,10 @@ type queueShortcutRow struct {
 }
 
 type queueButton struct {
-	Name, URL string
-	Current   bool
+	Name, URL                           string
+	Help, AgentID, AgentName, MenuLabel string
+	Current                             bool
+	Count                               *queueCount
 }
 
 var queueViews = []string{"inbox", "agent-queues", "blocked", "scheduled", "hold", "planned", "backlog", "done", "abandoned", "failed", "skipped", "all", "triage", "completed-unread"}
@@ -177,7 +179,7 @@ func queueButtons(shortcuts []QueueShortcut, view, search, tags, labels string) 
 		}
 		predicate, order, e := canonicalCardSearch(q)
 		selected := !active && currentErr == nil && e == nil && predicate == current && order == currentOrder
-		buttons = append(buttons, queueButton{Name: shortcut.Name, URL: queueSearchURL(q), Current: selected})
+		buttons = append(buttons, queueButton{Name: shortcut.Name, URL: queueSearchURL(q), Current: selected, Help: queueButtonHelp(q)})
 		active = active || selected
 	}
 	return buttons
@@ -266,4 +268,19 @@ func (a *App) saveSettings(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	a.changed("")
 	http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
+}
+
+func queueButtonHelp(q string) string {
+	t, order, e := canonicalCardSearch(q)
+	if e != nil {
+		return "Open this saved filter"
+	}
+	for _, v := range []struct{ view, help string }{{"inbox", "Owner's actionable Inbox and pending owner notices"}, {"agent-queues", "Actionable Inbox cards routed to active assigned agents"}, {"triage", "Cards with an assignment pending triage"}} {
+		query, _ := queueViewSearch(v.view, "")
+		pred, sort, e := canonicalCardSearch(query)
+		if e == nil && t == pred && order == sort {
+			return v.help
+		}
+	}
+	return "Open this saved filter"
 }

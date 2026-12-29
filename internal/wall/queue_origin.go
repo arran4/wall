@@ -269,19 +269,61 @@ func (a *App) agentQueueButtons(search, path string) ([]queueButton, error) {
 	var buttons []queueButton
 	current, order, err := canonicalCardSearch(search)
 	for _, agent := range agents {
-		if agent.Revoked || !agent.Write {
-			continue
+		name := "Agent " + agent.Name
+		availability := agent.Name
+		if agent.Revoked {
+			availability += " (revoked)"
+		} else if !agent.Write {
+			availability += " (read only)"
 		}
-		q, e := queueViewSearch("agent-queues", "")
+		add := func(query, name, label, help string, quick bool) {
+			pred, sort, e := canonicalCardSearch(query)
+			buttons = append(buttons, queueButton{Name: name, URL: path + "?" + url.Values{"q": {query}}.Encode(), Current: quick && err == nil && e == nil && pred == current && sort == order, Help: help, AgentID: agent.ID, AgentName: availability, MenuLabel: label})
+		}
+		assigned, e := addCardSearchTerm("", "assignedto", agent.ID, false)
 		if e != nil {
 			return nil, e
 		}
-		q, e = addCardSearchTerm(q, "assignedto", agent.ID, false)
-		if e != nil {
-			return nil, e
+		if agent.Write && !agent.Revoked {
+			q, e := queueViewSearch("agent-queues", "")
+			if e != nil {
+				return nil, e
+			}
+			q, e = addCardSearchTerm(q, "assignedto", agent.ID, false)
+			if e != nil {
+				return nil, e
+			}
+			add(q, name, "Inbox", "Only actionable cards routed to this active assigned agent", true)
 		}
-		pred, sort, e := canonicalCardSearch(q)
-		buttons = append(buttons, queueButton{Name: "Agent " + agent.Name, URL: path + "?" + (url.Values{"q": {q}}).Encode(), Current: err == nil && e == nil && pred == current && sort == order})
+		if !agent.Revoked {
+			q, e := addCardSearchTerm(assigned, "triagepending", "", false)
+			if e != nil {
+				return nil, e
+			}
+			add(q, name+" · Triage", "Triage", "Pending assignments for this exact agent (not a shared tag)", true)
+		}
+		add(assigned, name+" · Assigned", "All assigned work", "All cards assigned to this exact agent, including blocked and scheduled", true)
+		if q, e := addCardSearchTerm(search, "assignedto", agent.ID, false); e == nil {
+			add(q, name+" · Filter current", "Add assignment filter to current search", "Keep the existing query, sort and collection; add this exact assignee", false)
+		}
 	}
 	return buttons, nil
+}
+
+type agentQueueGroup struct {
+	Name    string
+	Buttons []queueButton
+}
+
+func (p pageData) AgentQueueGroups() []agentQueueGroup {
+	groups := []agentQueueGroup{}
+	last := ""
+	for _, b := range p.AgentQueues {
+		if b.AgentID != last || len(groups) == 0 {
+			groups = append(groups, agentQueueGroup{Name: b.AgentName})
+			last = b.AgentID
+		}
+		groups[len(groups)-1].Buttons = append(groups[len(groups)-1].Buttons, b)
+	}
+	return groups
 }
