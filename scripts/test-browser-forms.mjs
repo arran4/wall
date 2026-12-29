@@ -133,6 +133,25 @@ try {
   await evaluate("document.querySelector('.account-options a[href=\\\"/agents\\\"]').click()");
   await waitDOM("location.pathname==='/agents' && !document.querySelector('.account-menu').open && document.body.textContent.includes('Agent access')",'account navigation failed');
   console.log('Native queue status filter context and account menu passed');
+  await evaluate("document.querySelector('.header-inbox').click()");
+  await waitDOM("new URL(location.href).searchParams.get('view')==='inbox' && document.querySelector('.queue-nav [aria-current=page]').textContent==='Inbox'",'explicit Inbox navigation failed');
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/settings\"]').click()");
+  await waitDOM("location.pathname==='/settings' && document.querySelector('form.queue-shortcuts')",'settings navigation failed');
+  await evaluate(`(() => {
+    const form=document.querySelector('form.queue-shortcuts');
+    form.elements.namedItem('7-name').value='Browser pilot filter';
+    form.elements.namedItem('7-tags').value='pilot:browser';
+    form.querySelector('button[value=save]').click();
+  })()`).catch(error => { if (!String(error).includes('context') && !String(error).includes('target')) throw error; });
+  await waitDOM("document.querySelector('legend') && document.body.textContent.includes('Browser pilot filter')",'settings save failed');
+  await evaluate("document.querySelector('.header-inbox').click()");
+  await waitDOM("Array.from(document.querySelectorAll('.queue-nav a')).some(a=>a.textContent==='Browser pilot filter')",'saved queue button missing');
+  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.textContent==='Browser pilot filter').click()");
+  await waitDOM("new URL(location.href).searchParams.get('tags')==='pilot:browser' && document.body.textContent.includes('Synthetic browser discussion')",'saved queue filter failed');
+  await evaluate("document.querySelector('.queue-nav a[href=\"/tags\"]').click()");
+  await waitDOM("location.pathname==='/tags' && document.body.textContent.includes('pilot:browser') && document.body.textContent.includes('Workflow labels')",'tag catalog missing');
+  console.log('Native configurable queue buttons, tag catalog, and explicit Inbox passed');
+
   await send('Page.navigate',{url:base+'/?view=all&labels='+encodeURIComponent('pilot:browser')});
   await waitDOM("document.querySelector('input[name=\\\"labels\\\"]').value==='pilot:browser' && document.body.textContent.includes('No cards in this view.')",'label incorrectly matched access tag');
   await send('Page.navigate',{url:base+'/?view=all&tags='+encodeURIComponent('pilot:browser AND')});
@@ -160,7 +179,7 @@ try {
   await delay(1100);
   await submit('/login',{username:'initial-fixture',password});
   await waitDOM("Boolean(document.querySelector('form[action=\"/oauth/consent\"]'))", 'OAuth consent missing');
-  await evaluate(`(() => {const form=document.querySelector('form[action="/oauth/consent"]');form.querySelector('input[name="tag"][value="pilot:browser"]').checked=true;form.querySelector('input[name="write"]').checked=true;form.requestSubmit(form.querySelector('button[value="allow"]'));return true;})()`).catch(error=>{if(!String(error).includes('context')&&!String(error).includes('target'))throw error;});
+  await evaluate(`(() => {const form=document.querySelector('form[action="/oauth/consent"]');form.querySelector('details').open=true;form.querySelector('input[name="access"][value="existing"]').checked=true;form.querySelector('input[name="tag"][value="pilot:browser"]').checked=true;form.querySelector('input[name="write"]').checked=true;form.requestSubmit(form.querySelector('button[value="authorize"]'));return true;})()`).catch(error=>{if(!String(error).includes('context')&&!String(error).includes('target'))throw error;});
   await waitFor(()=>callbackURL?.searchParams.get('code'),'native OAuth callback missing');
   assert.equal(callbackURL.searchParams.get('state'),'browser-state');
   assert.equal(callbackURL.searchParams.get('iss'),base);
