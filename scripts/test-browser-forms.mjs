@@ -98,7 +98,11 @@ try {
   await submit('/cards',{title:'Synthetic browser discussion',tags:'pilot:browser',body:'```copy\necho synthetic\n```'});
   await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
   const path=await evaluate('location.pathname');
-  await evaluate("document.querySelector('.card-pills .state-pill').parentElement.open=true;document.querySelector('.status-options button[value=blocked]').click()");
+  await evaluate("document.querySelector('.card-pills .state-pill').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal')", 'status editor not modal');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('.wall-editor-dialog') && document.activeElement.matches('.state-pill')", 'Escape did not restore status pill focus');
+  await evaluate("document.querySelector('.card-pills .state-pill').click();document.querySelector('.status-options button[value=blocked]').click()");
   await waitDOM("document.querySelector('.state-pill').classList.contains('blocked') && document.querySelector('h1').textContent==='Synthetic browser discussion'",'contextual status change failed');
   await evaluate("document.querySelector('.card-pills .state-pill').parentElement.open=true;document.querySelector('.status-options button[value=inbox]').click()");
   await waitDOM("document.querySelector('.state-pill').classList.contains('inbox')",'contextual status restore failed');
@@ -122,6 +126,27 @@ try {
   await submit(path+'/posts',{body:'Synthetic browser reply'});
   await waitDOM("document.body.textContent.includes('Synthetic browser reply')", 'native thread reply rejected');
   console.log('Native card and thread forms passed');
+  const longCommand=Array.from({length:100},(_,i)=>'echo synthetic line '+i).join('\n')+'\n';
+  await submit(path+'/posts',{body:'```copy\n'+longCommand+'```'});
+  await waitDOM("Array.from(document.querySelectorAll('[data-post-block]')).some(b=>b.querySelector('[data-post-text]')?.textContent.includes('echo synthetic line 99'))",'long code block missing');
+  await evaluate(`(() => {
+    const block=Array.from(document.querySelectorAll('[data-post-block]')).find(b=>b.querySelector('[data-post-text]')?.textContent.includes('echo synthetic line 99'));
+    const source=block.querySelector('[data-post-text]');
+    const scroll=source.closest('.post-block-scroll');
+    if(!scroll||scroll.scrollHeight<=scroll.clientHeight)throw Error('long code block is not height bounded');
+    window.fullTextTrigger=block.querySelector('[data-post-expand]');
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.expandedCopied=text}}});
+    window.fullTextTrigger.click();
+  })()`);
+  await waitDOM("document.querySelector('.post-block-dialog').open && document.activeElement.hasAttribute('data-post-dialog-close')",'full code dialog or initial focus missing');
+  await evaluate("document.querySelector('.post-block-dialog [data-post-copy]').click()");
+  await waitDOM("window.expandedCopied?.includes('echo synthetic line 99')",'dialog copy omitted full text');
+  assert.equal(await evaluate('window.expandedCopied'),longCommand);
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('.post-block-dialog') && document.activeElement===window.fullTextTrigger",'Escape did not close dialog and restore focus');
+  console.log('Native long code pop-out, full copy and keyboard focus passed');
+
   // Paste and drop arbitrary files, then resolve the two unique references.
   await evaluate(`(() => {
     const textarea=document.querySelector('#reply textarea');
