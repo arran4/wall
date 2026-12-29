@@ -310,3 +310,30 @@ func TestTimerRestartAndAssignedQueue(t *testing.T) {
 		t.Fatal(ids, e)
 	}
 }
+
+func TestCancelDoesNotExecuteScheduledLabels(t *testing.T) {
+	s, now := newStore(t)
+	c, e := s.Put(owner, Put{Title: "Cancel is not execution", Labels: []string{"retain"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	schedule := func(event string) (ScheduleReceipt, error) {
+		return s.ScheduleCard(owner, ScheduleInput{CardID: c.ID, ExpectedRevision: c.Revision, EventID: event, DueMS: now.Add(time.Hour).UnixMilli(), Action: RelationAction{Status: "inbox", NextActor: NextOwner, Add: []string{"fired"}, Remove: []string{"retain"}}})
+	}
+	x, e := schedule("first")
+	if e != nil {
+		t.Fatal(e)
+	}
+	c, e = s.CancelSchedule(owner, CancelScheduleInput{CardID: c.ID, ExpectedRevision: x.Card.Revision, EventID: "cancel"})
+	if e != nil || !contains(c.Labels, "retain") || contains(c.Labels, "fired") || c.Status != "inbox" {
+		t.Fatal(c, e)
+	}
+	x, e = schedule("second")
+	if e != nil {
+		t.Fatal(e)
+	}
+	c, e = s.CancelSchedule(owner, CancelScheduleInput{CardID: c.ID, ExpectedRevision: x.Card.Revision, EventID: "return", ReturnNow: true})
+	if e != nil || contains(c.Labels, "retain") || !contains(c.Labels, "fired") || c.Status != "inbox" {
+		t.Fatal(c, e)
+	}
+}

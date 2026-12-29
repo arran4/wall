@@ -102,7 +102,7 @@ func pendingTimer(tx *sql.Tx, cardID string) (TimedAction, error) {
 	return v, e
 }
 func checkScheduleAuthority(p Principal, a RelationAction) error {
-	if a.Status == "" || a.Status == "scheduled" {
+	if a.Status == "" || a.Status == "scheduled" || terminalStatus(a.Status) {
 		return ErrInvalid
 	}
 	if !p.Owner && ownerStatus(a.Status) {
@@ -159,6 +159,9 @@ func (s *Store) ScheduleCard(p Principal, in ScheduleInput) (ScheduleReceipt, er
 		in.Action.NextActor = before.NextActor
 	}
 	if e = checkTimerEditor(tx, p, in.CardID); e != nil {
+		return out, e
+	}
+	if e = validateNextActor(tx, p, before, in.Action.NextActor); e != nil {
 		return out, e
 	}
 	if e = cancelPendingTimer(tx, before.ID, "rescheduled", s.stamp()); e != nil {
@@ -308,6 +311,11 @@ func (s *Store) CancelSchedule(p Principal, in CancelScheduleInput) (Card, error
 	outcome := "cancelled by actor"
 	if in.ReturnNow {
 		outcome = "returned now by actor"
+	} else {
+		// Cancelling the timer restores its guarded return destination but
+		// must not perform the scheduled additions/removals.
+		in.Action.Add = nil
+		in.Action.Remove = nil
 	}
 	if e = cancelPendingTimer(tx, before.ID, outcome, s.stamp()); e != nil {
 		return out, e

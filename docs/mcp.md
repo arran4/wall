@@ -248,8 +248,8 @@ identical request is safe to retry. A blocked card cannot be woken into the
 inbox by a timer alone. The card remains scheduled and in need of owner review
 if a condition, assignment or permission changes before execution.
 
-Use `wall_cancel_schedule` to remove a pending timer, or set
-`return_now:true` to return immediately using the stored action. If the
+Use `wall_cancel_schedule` to remove a pending timer and restore its guarded workflow destination without executing scheduled label changes, or set
+`return_now:true` to execute the complete stored action immediately. If the
 stored action cannot safely run, the owner must explicitly select the recovery
 destination. Inspect `wall_list_timed_actions` for history and error outcomes.
 Use indefinite Hold for work the owner will manually awaken. Do not invent a

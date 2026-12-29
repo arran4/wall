@@ -123,7 +123,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_cancel_schedule", Annotations: mutableToolHints(true), Description: "Cancel or return a scheduled card now using its persisted action. Requires current revision and stable event_id. An explicit alternative is allowed only for owner recovery of a needs_review timer; never fabricate completion."}, func(_ context.Context, _ *mcp.CallToolRequest, v CancelScheduleInput) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_cancel_schedule", Annotations: mutableToolHints(true), Description: "Cancel a scheduled card without executing scheduled label changes, or return now using its complete persisted action. Requires current revision and stable event_id. An explicit alternative is allowed only for owner recovery of a needs_review timer; never fabricate completion."}, func(_ context.Context, _ *mcp.CallToolRequest, v CancelScheduleInput) (*mcp.CallToolResult, Card, error) {
 		x, e := a.store.CancelSchedule(p, v)
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
