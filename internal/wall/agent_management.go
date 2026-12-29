@@ -118,6 +118,7 @@ func agentUnreferenced(q oauthQuery, id string) (bool, error) {
 		UNION ALL SELECT 1 FROM guidance_proposals WHERE agent_id=?1
 		UNION ALL SELECT 1 FROM guidance_revisions WHERE author=?1
 		UNION ALL SELECT 1 FROM oauth_grants WHERE id=?1
+ UNION ALL SELECT 1 FROM card_assignments WHERE agent_id=?1
 	)`, id).Scan(&free)
 	return free, e
 }

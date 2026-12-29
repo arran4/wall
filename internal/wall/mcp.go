@@ -93,7 +93,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Description: "List scoped cards; filter by status, title/post/URL search, link_query (Link.Host, Link.Scheme, Link.Path, Link.Type with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, updated_since_ms and limit/offset."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Description: "List scoped cards; filter by status, unified search, link_query (Link.Host, Link.Scheme, Link.Path, Link.Type with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
 		x, e := a.store.List(p, v)
 		for i := range x.Cards {
 			x.Cards[i].URL = a.cardCanonicalURL(x.Cards[i].ID)
@@ -240,6 +240,17 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_complete_triage", Description: "Mark your own assigned card as triaged, without changing card status, assignment or access tags. Supply current expected_revision after reviewing and updating the card."}, func(_ context.Context, _ *mcp.CallToolRequest, v struct {
+		ID               string `json:"id"`
+		ExpectedRevision int64  `json:"expected_revision"`
+	}) (*mcp.CallToolResult, Card, error) {
+		x, e := a.store.SetAssignment(p, v.ID, v.ExpectedRevision, nil, true)
+		if e == nil {
+			a.changed(x.ID)
+		}
+		x.URL = a.cfg.BaseURL + x.URL
+		return nil, x, safeError(e)
+	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_mark_read", Description: "Mark visible posts read through optional post ID (zero = latest)."}, func(_ context.Context, _ *mcp.CallToolRequest, v readArgs) (*mcp.CallToolResult, readReceipt, error) {
 		e := a.store.MarkRead(p, v.ID, v.Through)
 		var receipt readReceipt
@@ -276,7 +287,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
+		srv.RemoveTools("wall_complete_triage", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
 	}
 	return srv
 }

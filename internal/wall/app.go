@@ -73,6 +73,7 @@ type pageData struct {
 	ReturnTo                                                  string
 	Remember                                                  bool
 	AttachmentLimits                                          AttachmentLimits
+	AssignmentChoices                                         []assignmentChoice
 }
 
 // Queue state links retain existing text and tag/label expressions.
@@ -204,6 +205,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.action(a.newCard))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
+	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
 	m.HandleFunc("GET /cards/{id}/fork", a.view(a.forkPage))
@@ -486,6 +488,10 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		f.Status = "all"
 		f.Unread = true
 	}
+	if v == "triage" {
+		f.Status = "all"
+		f.TriagePending = true
+	}
 	buttons := queueButtons(shortcuts, v, search, "", "")
 	x, e := a.store.List(owner, f)
 	if e != nil {
@@ -496,7 +502,22 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: search})
+	choices, e := a.store.assignmentChoices()
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	accessCatalog, e := a.store.tagCatalog(owner, false)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	labelCatalog, e := a.store.tagCatalog(owner, true)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: search, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
@@ -515,7 +536,12 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links})
+	choices, e := a.store.assignmentChoices()
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -551,20 +577,19 @@ func parseDefer(s string) (int64, error) {
 }
 func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	d, e := parseDefer(r.FormValue("defer"))
-	if e != nil || len(r.FormValue("body")) > 24000 {
+	if e != nil {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	c, e := a.store.Put(owner, Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d})
+	assignment, e := parseAssignment(r.FormValue("assignment"))
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
-	if body := strings.TrimSpace(r.FormValue("body")); body != "" {
-		if _, e = a.store.AppendEventWithDone(owner, c.ID, body, false, nil, "", r.FormValue("post_done") == "1"); e != nil {
-			a.browserFail(w, r, e)
-			return
-		}
+	c, e := a.store.CaptureWithDone(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment, r.FormValue("post_done") == "1")
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
 	}
 	a.changed(c.ID)
 	http.Redirect(w, r, c.URL, 303)
