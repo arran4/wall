@@ -1,6 +1,6 @@
 // Install post controls before SPA navigation or live discussion fragments.
 import "./post-blocks.mjs";
-import "./image-viewer.mjs";
+import { installImageViewer } from "./image-viewer.mjs";
 import { installChipEditor } from "./chip-editor.mjs";
 import { patchDiscussion, patchQueue, sameServerFragment, rememberDiscussion } from "./discussion-fragments.mjs";
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
@@ -8,6 +8,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
  if(!status()||location.pathname==="/oauth/consent")return;
  rememberDiscussion(main());
+ installImageViewer(document);
  installAttachmentEditor(document);
  installChipEditor(document);
  let dirty=false,generation=1,pending=null,socket=null,subscribed=null;
