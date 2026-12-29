@@ -1,3 +1,7 @@
+// Install post controls before SPA navigation or live discussion fragments.
+import "./post-blocks.mjs";
+import "./image-viewer.mjs";
+import { installChipEditor } from "./chip-editor.mjs";
 import { patchDiscussion, rememberDiscussion } from "./discussion-fragments.mjs";
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
 (() => {
@@ -5,6 +9,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  if(!status()||location.pathname==="/oauth/consent")return;
  installAttachmentEditor(document);
  rememberDiscussion(main());
+ installChipEditor(document);
  let dirty=false,generation=1,pending=null,socket=null,subscribed=null;
  const dirtyForms=new Set();
  let opening=false,readOpening=Promise.resolve();
@@ -125,7 +130,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(f.dataset.uploading==="true")return;
    try{
     const url=await submitAttachmentEditor(f);
-    dirty=false;dirtyForms.clear();navigate(url,url!==location.href,true,false,["reply"]);
+    dirty=false;dirtyForms.clear();navigate(url,url!==location.href,true,false,f.closest("#reply")?["reply"]:[]);
    }catch(e){note(e.message)}
    return;
   }

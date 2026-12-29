@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"mime/multipart"
 	"net/http"
 	"strconv"
 	"strings"
@@ -99,7 +100,19 @@ func (s *Store) Capture(v Put, body string, assignment *CardAssignment) (Card, e
 	return s.CaptureWithDone(v, body, assignment, false)
 }
 func (s *Store) CaptureWithDone(v Put, body string, assignment *CardAssignment, done bool) (Card, error) {
+	return s.CaptureAttachments(v, body, assignment, done, nil, DefaultAttachmentLimits())
+}
+func (s *Store) CaptureAttachments(v Put, body string, assignment *CardAssignment, done bool, files []*multipart.FileHeader, limits AttachmentLimits) (Card, error) {
+	if e := validateAttachmentFiles(files, limits); e != nil {
+		return Card{}, e
+	}
 	body = strings.TrimSpace(body)
+	if body == "" && len(files) > 0 && strings.TrimSpace(v.Title) == "" {
+		v.Title = "Attachment: " + files[0].Filename
+		if len(v.Title) > 200 {
+			v.Title = "New attachment"
+		}
+	}
 	if len(body) > 24000 {
 		return Card{}, ErrInvalid
 	}
@@ -124,7 +137,7 @@ func (s *Store) CaptureWithDone(v Put, body string, assignment *CardAssignment, 
 	if assignment != nil && !contains(v.Tags, assignment.Tag) {
 		v.Tags = append(v.Tags, assignment.Tag)
 	}
-	return s.put(owner, v, body, assignment, done)
+	return s.put(owner, v, body, assignment, done, files)
 }
 
 func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment *CardAssignment, complete bool) (Card, error) {
