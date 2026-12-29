@@ -23,3 +23,7 @@
 <datalist id="formula-link-types"><option value="primary"><option value="resource"><option value="source"><option value="reference"><option value="dependency"></datalist>
 </div>
 {{end}}
+
+{{define "query-sort"}}
+<div class="shortcut-fields query-sort-fields"><label>Sort by<select data-formula-sort>{{range .QuerySortOptions}}<option value="{{.Value}}">{{.Name}}</option>{{end}}</select></label><label>Direction<select data-formula-direction><option value="desc">Descending</option><option value="asc">Ascending</option></select></label></div>
+{{end}}

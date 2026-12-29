@@ -78,20 +78,92 @@ export function installShortcutEditor(doc,saved=()=>{}){
   const field=event.target.closest?.("[data-formula-field]");if(!field)return;
   const fields=field.closest("[data-query-fields]");fields.querySelector("[data-formula-value]").value="";setupOperands(doc,fields);
  },true);
- doc.addEventListener("submit",async event=>{
-  const form=event.target;if(!form.matches("form[data-query-compose]"))return;
-  const add=event.submitter?.name==="add"?event.submitter.value:"";
-  if(!add)return;
-  event.preventDefault();event.stopImmediatePropagation();
+ const inspections=new WeakMap();
+ const queueForm=node=>node.closest?.("form[data-query-compose]");
+ function visualButton(text,op,path,label){
+  const b=doc.createElement("button");b.type="button";b.textContent=text;b.dataset.queryComposeOp=op;
+  if(path!==undefined)b.dataset.queryNodePath=path;
+  if(label)b.setAttribute("aria-label",label);
+  return b;
+ }
+ function renderVisual(form,result,priorSort){
+  const tray=form.querySelector("[data-query-tree]"),field=form.querySelector("[data-formula-sort]"),direction=form.querySelector("[data-formula-direction]");
+  const summary=form.querySelector("[data-query-summary]"),order=form.querySelector("[data-query-order]");
+  const names=new Map([...form.elements.field.options].map(o=>[o.value,o.textContent]));
+  function nodeView(node,path=[]){
+   const group=["AND","OR","NOT"].includes(node.op);
+   const wrap=doc.createElement("div");wrap.className=group?"query-visual-group query-"+node.op.toLowerCase():"query-visual-leaf";
+   const head=doc.createElement("span"),label=doc.createElement("span");
+   head.className="query-node-head";label.className="pill";label.textContent=group?node.op:(names.get(node.op)||node.op)+(node.value?": "+node.value:"");
+   head.append(label,visualButton("¬","negate",path.join("."),"Negate "+label.textContent),visualButton("×","remove",path.join("."),"Remove "+label.textContent));wrap.append(head);
+   if(group){const children=doc.createElement("div");children.className="query-node-children";for(const [i,child] of node.children.entries())children.append(nodeView(child,[...path,i]));wrap.append(children)}
+   return wrap;
+  }
+  tray.replaceChildren();if(result.tree)tray.append(nodeView(result.tree));else tray.textContent="No conditions.";
+  const count=n=>!n?0:n.children?.length?n.children.reduce((v,c)=>v+count(c),0):1;
+  summary.textContent=count(result.tree)?"("+count(result.tree)+")":"";
+  if(field.value===priorSort[0]&&direction.value===priorSort[1]){
+   field.value=result.sort_field||"updated";direction.value=result.sort_direction||"desc";
+  }
+  order.textContent=result.sort_field?"· "+([...field.options].find(o=>o.value===result.sort_field)?.textContent||result.sort_field)+" "+(result.sort_direction==="asc"?"↑":"↓"):"· default";
+ }
+ async function inspectQueue(form){
+  if(!form.querySelector(".queue-query-picker")?.open)return;
+  const query=form.elements.q,initial=query.value,status=form.querySelector("[data-query-inspect-status]"),tree=form.querySelector("[data-query-tree]");
+  const priorSort=[form.querySelector("[data-formula-sort]").value,form.querySelector("[data-formula-direction]").value];
+  const previous=inspections.get(form);previous?.abort();const controller=new AbortController();inspections.set(form,controller);
+  tree.replaceChildren();status.textContent="Checking expression…";
+  try{
+   const body=new URLSearchParams({csrf:form.dataset.queryCsrf,query:initial,op:"inspect"});
+   const result=await payload(await fetch(form.dataset.queryCompose,{method:"POST",body,credentials:"same-origin",signal:controller.signal}));
+   if(!controller.signal.aborted&&query.value===initial&&form.isConnected){renderVisual(form,result,priorSort);status.textContent=""}
+  }catch(error){if(!controller.signal.aborted&&query.value===initial){status.textContent=error.message;form.querySelector("[data-query-summary]").textContent="";form.querySelector("[data-query-order]").textContent="";}}
+ }
+ function exposeVisual(form){
+  form.querySelector("[data-query-visual]").hidden=false;
+  form.querySelector("[data-query-sort-tray]").hidden=false;
+  form.querySelector("[data-query-compose-op=or]").hidden=false;
+ }
+ const inspectionTimers=new WeakMap();
+ doc.addEventListener("toggle",event=>{
+  const tray=event.target;if(!tray.matches?.(".queue-query-picker"))return;
+  const form=queueForm(tray);if(!form)return;
+  if(tray.open){exposeVisual(form);inspectQueue(form)}
+  else{clearTimeout(inspectionTimers.get(form));inspections.get(form)?.abort()}
+ },true);
+ doc.addEventListener("input",event=>{
+  const form=queueForm(event.target);if(!form||event.target!==form.elements.q||!form.querySelector(".queue-query-picker")?.open)return;
+  clearTimeout(inspectionTimers.get(form));inspections.get(form)?.abort();
+  form.querySelector("[data-query-tree]").replaceChildren();
+  inspectionTimers.set(form,setTimeout(()=>inspectQueue(form),180));
+ });
+ async function composeQueue(form,op,field,value){
   if(form.dataset.composing==="true")return;
   const query=form.elements.q,initial=query.value,status=form.querySelector("[data-query-status]");
-  const body=new URLSearchParams({csrf:form.dataset.queryCsrf,query:initial,op:add==="exclude"?"not":"and",field:form.elements.field.value,value:operand(form)});
-  form.dataset.composing="true";status.textContent="Adding condition…";
+  const body=new URLSearchParams({csrf:form.dataset.queryCsrf,query:initial,op,field,value});
+  form.dataset.composing="true";status.textContent="Updating expression…";
   try{const result=await payload(await fetch(form.dataset.queryCompose,{method:"POST",body,credentials:"same-origin"}));
+   if(!form.isConnected)return;
    if(query.value!==initial){status.textContent="Search changed while composing; try again.";return}
-   query.value=result.query;query.dispatchEvent(new Event("input",{bubbles:true}));status.textContent="Condition added. Find to search.";query.focus();
+   query.value=result.query;query.dispatchEvent(new Event("input",{bubbles:true}));status.textContent="Expression updated. Find to search.";
+   // Keep the tray open and focus the canonical field after changing a node.
+   query.focus();
   }catch(error){status.textContent=error.message}finally{delete form.dataset.composing}
+ }
+ doc.addEventListener("submit",event=>{
+  const form=event.target;if(!form.matches("form[data-query-compose]"))return;
+  const add=event.submitter?.name==="add"?event.submitter.value:"";if(!add)return;
+  event.preventDefault();event.stopImmediatePropagation();
+  composeQueue(form,add==="exclude"?"not":"and",form.elements.field.value,operand(form));
  },true);
+ doc.addEventListener("click",event=>{
+  const button=event.target.closest?.("[data-query-compose-op]"),form=button&&queueForm(button);if(!form)return;
+  const op=button.dataset.queryComposeOp;
+  const field=op==="order"?form.querySelector("[data-formula-sort]").value:op==="or"?form.elements.field.value:button.dataset.queryNodePath||"";
+  const value=op==="order"?form.querySelector("[data-formula-direction]").value:op==="or"?operand(form):"";
+  composeQueue(form,op,field,value);
+ });
+
 
  doc.addEventListener('submit',async event=>{
   const form=event.target;if(!form.matches('form[data-shortcut-row]'))return;

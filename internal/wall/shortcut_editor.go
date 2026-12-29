@@ -319,7 +319,7 @@ func composeShortcutQuery(query, op, field, value string) (string, error) {
 		return "", e
 	}
 	if op == "order" {
-		if !slices.Contains([]string{"updated", "created", "title", "status", "deferred"}, field) || !slices.Contains([]string{"asc", "desc"}, value) {
+		if !validCardSortField(field) || !slices.Contains([]string{"asc", "desc"}, value) {
 			return "", ErrInvalid
 		}
 		x := "=OrderBy(" + field + "," + value + ")"
@@ -352,6 +352,11 @@ func composeShortcutQuery(query, op, field, value string) (string, error) {
 	}
 }
 func (a *App) composeShortcut(w http.ResponseWriter, r *http.Request, _ Session) {
+	if op := r.PostForm.Get("op"); op == "inspect" || op == "remove" || op == "negate" || op == "clear-order" {
+		result, e := visualQueryOperation(r.PostForm.Get("query"), op, r.PostForm.Get("field"))
+		shortcutJSON(w, result, e)
+		return
+	}
 	field := r.PostForm.Get("field")
 	value, e := a.store.queryOperand(field, r.PostForm.Get("value"))
 	if e != nil {

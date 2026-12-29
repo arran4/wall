@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 import {testGroupBrowser} from './test-group-browser.mjs';
+import {testQueryTrayBrowser} from './test-query-tray-browser.mjs';
 import {testShortcutEditorBrowser} from './test-shortcut-editor-browser.mjs';
 
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
@@ -866,14 +867,16 @@ try {
   await waitDOM("document.body.textContent.includes('Access tag expression is invalid')",'malformed query feedback missing');
   console.log('Native exact tag/label filter and malformed query feedback passed');
   await send('Page.navigate',{url:base+'/?view=all'});
-  await waitDOM("document.querySelector('.queue-query-picker') && document.querySelector('[data-wall-frame=queue-search] h1.sr-only')",'unified picker or accessible hidden heading missing');
+  await waitDOM("document.readyState==='complete' && document.querySelector('.queue-query-picker') && document.querySelector('[data-wall-frame=queue-search] h1.sr-only')",'unified picker or accessible hidden heading missing');
+  await evaluate("window.queryPickerRoute=location.href;window.queryPickerDocument=true");
   await evaluate("document.querySelector('.queue-query-picker').open=true;document.querySelector('.queue-query-picker input[name=value]').value='pilot:browser';document.querySelector('.queue-query-picker button[value=include]').click()");
-  await waitDOM("document.querySelector('input[name=q]').value.includes('tag(\"pilot:browser\")') && new URL(location.href).searchParams.get('q')===null",'unified picker navigated instead of editing formula');
+  await waitDOM("document.querySelector('input[name=q]').value.includes('tag(\"pilot:browser\")') && location.href===window.queryPickerRoute && window.queryPickerDocument===true",'unified picker navigated instead of editing formula');
   await evaluate("const f=document.querySelector('form[data-query-compose]');f.elements.field.value='created.before';f.elements.field.dispatchEvent(new Event('change',{bubbles:true}));f.querySelector('[data-query-day]').value='2099-12-31';f.querySelector('button[value=include]').click()");
-  await waitDOM("document.querySelector('input[name=q]').value.includes('created.before') && new URL(location.href).searchParams.get('q')===null",'date helper did not append locally');
+  await waitDOM("document.querySelector('input[name=q]').value.includes('created.before') && location.href===window.queryPickerRoute && window.queryPickerDocument===true",'date helper did not append locally');
   await evaluate("document.querySelector('form[data-query-compose] button:not([name])').click()");
   await waitDOM("new URL(location.href).searchParams.get('q')?.includes('tag(\"pilot:browser\")') && new URL(location.href).searchParams.get('q')?.includes('created.before') && document.body.textContent.includes('Synthetic browser discussion')",'explicit Find did not apply composed filters');
   console.log('Native unified query picker passed');
+  await testQueryTrayBrowser({base,send,evaluate,waitDOM});
   // Start authorization from a different loopback origin; verify the browser
   // navigates the real consent form to the registered callback.
   let callbackURL;

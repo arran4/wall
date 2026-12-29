@@ -16,7 +16,7 @@
 <p class="meta">Use a plain text search or an expression beginning with =. Compose AND, OR and NOT, group terms with parentheses, and add OrderBy(title,asc). Quoted values can contain spaces. This edits the formula, not card permissions.</p>
 {{template "query-fields" $}}
 <button type="button" data-formula-op="and">AND</button><button type="button" data-formula-op="or">OR</button><button type="button" data-formula-op="not">AND NOT</button>
-<div class="shortcut-fields"><label>Sort by<select data-formula-sort><option value="updated">Updated</option><option value="created">Created</option><option value="title">Title</option><option value="status">Status</option><option value="deferred">Scheduled time</option></select></label><label>Direction<select data-formula-direction><option value="desc">Descending</option><option value="asc">Ascending</option></select></label></div>
+{{template "query-sort" $}}
 <button type="button" data-formula-op="order">Apply order</button>
 </details>
 <div class="shortcut-actions"><button name="operation" value="{{if .New}}add-one{{else}}save-one{{end}}">{{if .New}}Add button{{else}}Save{{end}}</button>{{if not .New}}<button name="operation" value="remove-one" formnovalidate>Remove</button>{{end}}<button type="button" data-shortcut-preview>Preview search</button></div>
