@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 // Use the actual capture, origin-sorted queue, folded reply and close form.
 // The successor's lifecycle remains untouched by navigation.
 export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,submit}){
- for(const title of ['Close fixture A','Close fixture B']){
+ let preferenceFixture;
+ for(const title of ['Preference fixture','Close fixture A','Close fixture B']){
   await send('Page.navigate',{url:base+'/'});
   await waitDOM("document.readyState==='complete' && document.querySelector('form[action=\"/cards\"]')",'close fixture capture missing');
   await submit('/cards',{title,body:'Synthetic context only',post_kind:'information'});
   await waitDOM("document.querySelector('h1')?.textContent==="+JSON.stringify(title),'close fixture missing');
+  if(title==='Preference fixture')preferenceFixture=await evaluate('location.pathname');
  }
  const queue='/'+ '?' + new URLSearchParams({q:'=Text("Close fixture") Status(inbox) OrderBy(title,asc)'});
  await send('Page.navigate',{url:base+queue});
@@ -15,6 +17,10 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
  await evaluate("Array.from(document.querySelectorAll('.queue a[data-nav]')).find(a=>a.textContent==='Close fixture A').click()");
  await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('h1')?.textContent==='Close fixture A'&&document.querySelector('details#reply')",'close fixture A navigation failed');
  const first=await evaluate('location.pathname');
+ // Simulate another tab successfully committing a different footer preference.
+ // The already visible Next must remain navigation, not become a mutation.
+ const other=await send('Runtime.evaluate',{expression:`(async()=>{const h=await fetch(${JSON.stringify(preferenceFixture)}).then(r=>r.text());const f=new DOMParser().parseFromString(h,'text/html').querySelector('.footer-menu form');const body=new URLSearchParams({csrf:f.elements.csrf.value,expected_revision:f.elements.expected_revision.value,origin:f.elements.origin.value,footer_action:'close-back'});return (await fetch(f.getAttribute('action'),{method:'POST',body})).ok})()`,awaitPromise:true,returnByValue:true});assert.equal(other.result.value,true);
+ await waitDOM("document.querySelector('.footer-actions')?.dataset.footerFrozen==='true'&&document.querySelector('.footer-primary')?.tagName==='A'",'other tab changed visible safe Next into a mutation');
  assert.ok(await evaluate("!document.querySelector('details#reply').open"),'reply opens before requested');
  await evaluate("document.querySelector('.post [data-comment-menu]>summary').click()");
  await waitDOM("document.querySelector('.wall-editor-dialog:modal [data-comment-reply]')",'reply on card action missing');
@@ -26,17 +32,52 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&window.foldProof===document.querySelector('#reply form')",'live update destroyed folded draft');
  await evaluate("document.querySelector('details#reply>summary').click()");
  assert.ok(await evaluate("window.foldProof.elements.body.value==='Unsubmitted folded reply'&&window.foldProof.elements.reply_disposition.value==='unchanged'"),'reopening lost draft/disposition');
+ // The safe initial primary is pure navigation. Denying a deliberate close
+ // must keep the folded draft and current card without any mutation.
+ assert.ok(await evaluate("document.querySelector('.footer-primary').tagName==='A'&&!document.querySelector('.footer-primary').textContent.includes('Close')"));
+ await evaluate("window.footerConfirmCount=0;window.oldConfirm=window.confirm;window.confirm=()=>{window.footerConfirmCount++;return false};document.querySelector('.footer-menu>summary').click();document.querySelector('.footer-menu button[value=close-next]').click();window.confirm=window.oldConfirm");
+ assert.equal(await evaluate('window.footerConfirmCount'),1);
+ assert.ok(await evaluate("document.querySelector('#reply textarea').value==='Unsubmitted folded reply'&&document.querySelector('.state-pill.inbox')"),'cancelled footer action discarded draft or mutated card');
  // Discard only the test draft through a deliberate reload, then close.
  await send('Page.reload',{ignoreCache:true});
- await waitDOM("document.readyState==='complete'&&document.querySelector('#reply textarea').value===''&&document.querySelector('[data-close-next] button')",'fresh close action missing');
- await evaluate("document.querySelector('[data-close-next] button').click()");
+ await waitDOM("document.readyState==='complete'&&document.querySelector('#reply textarea').value===''&&document.querySelector('.footer-menu button[value=close-next]')",'fresh close action missing');
+ await evaluate("document.querySelector('.footer-menu>summary').click();document.querySelector('.footer-menu button[value=close-next]').click()");
  await waitDOM("document.querySelector('h1')?.textContent==='Close fixture B'&&document.querySelector('.state-pill.inbox')",'close did not navigate to eligible next card');
  assert.equal(await evaluate("document.querySelector('.state-pill').classList.contains('done')"),false);
  const firstClosed=await send('Runtime.evaluate',{expression:`fetch(${JSON.stringify(first)}).then(r=>r.text()).then(h=>new DOMParser().parseFromString(h,'text/html').querySelector('.state-pill').textContent)`,awaitPromise:true,returnByValue:true});
  assert.match(firstClosed.result.value,/Closed/);
- await evaluate("document.querySelector('[data-close-next] button').click()");
+ await waitDOM("document.querySelector('button.footer-primary[value=close-next]')",'successful close did not become primary');
+ await evaluate("document.querySelector('button.footer-primary[value=close-next]').click()");
  await waitDOM("location.pathname==='/'&&document.querySelector('.queue')&&!document.querySelector('.queue').textContent.includes('Close fixture A')&&!document.querySelector('.queue').textContent.includes('Close fixture B')",'last close did not return captured queue');
+ // Create an independent writable agent and two assigned owner tasks.
+ await send('Page.navigate',{url:base+'/agents'});
+ await submit('/agents',{name:'Footer fixture writer',tags:'access:footer-fixture',permission:'write'});
+ await waitDOM("location.pathname==='/agents' && document.body.textContent.includes('Footer fixture writer')",'footer fixture agent missing');
+ for(const title of ['Handoff fixture A','Handoff fixture B']){
+  await send('Page.navigate',{url:base+'/'});
+  await waitDOM("document.querySelector('form[action=\"/cards\"] select[name=assignment]')",'handoff capture missing');
+  const assignment=await evaluate("Array.from(document.querySelector('form[action=\"/cards\"] select[name=assignment]').options).find(o=>o.textContent.includes('Footer fixture writer')).value");
+  await submit('/cards',{title,body:'Synthetic context only',post_kind:'information',assignment});
+  await waitDOM("document.querySelector('h1')?.textContent==="+JSON.stringify(title),'handoff fixture missing');
+ }
+ const handoffQueue='/?'+new URLSearchParams({q:'=Text("Handoff fixture") ActionFor(owner) OrderBy(title,asc)'});
+ await send('Page.navigate',{url:base+handoffQueue});
+ await waitDOM("document.querySelector('.queue')?.textContent.includes('Handoff fixture A')&&document.querySelector('.queue')?.textContent.includes('Handoff fixture B')",'handoff queue missing');
+ await evaluate("Array.from(document.querySelectorAll('.queue a[data-nav]')).find(a=>a.textContent==='Handoff fixture A').click()");
+ await waitDOM("document.querySelector('h1')?.textContent==='Handoff fixture A'",'handoff origin missing');
+ const handoffFirst=await evaluate('location.pathname');
+ await evaluate("document.querySelector('.footer-menu>summary').click();document.querySelector('.footer-menu button[value=agent-next]').click()");
+ await waitDOM("document.querySelector('h1')?.textContent==='Handoff fixture B'&&document.querySelector('button.footer-primary[value=agent-next]')",'agent handoff next or remembered primary failed');
+ assert.ok(await evaluate("document.querySelector('[data-wall-frame=next-actor] summary').textContent.includes('owner')"),'next card was routed too');
+ const handed=await send('Runtime.evaluate',{expression:`fetch(${JSON.stringify(handoffFirst)}).then(r=>r.text()).then(h=>new DOMParser().parseFromString(h,'text/html').querySelector('[data-wall-frame=next-actor] summary').textContent)`,awaitPromise:true,returnByValue:true});assert.match(handed.result.value,/assigned_agent/);
+ await evaluate("document.querySelector('.footer-menu>summary').click();document.querySelector('.footer-menu button[value=agent-back]').click()");
+ await waitDOM("location.pathname==='/'&&document.querySelector('.queue')&&!document.querySelector('.queue').textContent.includes('Handoff fixture A')&&!document.querySelector('.queue').textContent.includes('Handoff fixture B')",'agent handoff back failed');
+ await send('Page.navigate',{url:base+handoffFirst});
+ await waitDOM("document.querySelector('.footer-reason')?.textContent.includes('Already queued')",'remembered ineligible handoff should explain safe fallback');
+ await evaluate("document.querySelector('.footer-menu>summary').click();document.querySelector('.footer-menu button[value=next]').click()");
+ await waitDOM("location.pathname!=="+JSON.stringify(handoffFirst),'safe default reset did not navigate');
  await send('Page.navigate',{url:base+path});
  await waitDOM("location.pathname==="+JSON.stringify(path)+"&&document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('#reply')",'close proof return failed');
- console.log('Native folded reply draft, action focus, WSS and successful close-next/queue fallback passed');
+ assert.ok(await evaluate("!document.querySelector('button.footer-primary')"),'explicit safe Next preference reset failed');
+ console.log('Native folded reply draft, denied footer action, close and agent handoff, remembered action and safe reset passed');
 }

@@ -36,6 +36,6 @@
 {{else}}<section class="thread" data-wall-frame="thread">{{range .Posts}}{{template "discussion-post.gohtml" (postView . $.Card.ID $.CSRF $.OriginToken $.DiscussionAfter)}}{{else}}<p data-wall-frame="thread-empty">No comments yet. Add a comment below.</p>{{end}}</section>{{if .NextAfter}}<a data-wall-frame="pagination" data-nav href="{{.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter)}}">Next posts →</a>{{end}}
 
 {{template "reply.gohtml" .}}
-{{if .CanCloseCardNext}}<section class="panel close-next-panel" data-wall-frame="close-next"><form method="post" action="/cards/{{.Card.ID}}/update" data-async data-close-next>{{template "card-revision.gohtml" .}}<input type="hidden" name="close_next" value="1"><input type="hidden" name="status" value="closed"><button>Close card &amp; next</button> <small>Record successful closure and continue in {{.OriginName}}.</small></form></section>{{end}}
+
 {{end}}{{template "origin-navigation.gohtml" .}}<dialog id="fork-dialog" aria-labelledby="fork-heading"><h2 id="fork-heading">Fork card</h2>{{template "fork-form.gohtml" .}}</dialog>
 {{else}}{{template "queue-controls.gohtml" .}}{{template "queue-table.gohtml" .}}<datalist id="queue-label-catalog">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>{{template "pill-catalogs.gohtml" .}}{{template "capture.gohtml" .}}{{end}}</main>

@@ -24,7 +24,7 @@ func (d pageData) ReplyQueueReason() string {
 }
 
 func canCloseCardNext(card Card) bool {
-	return card.OpenActions == 0 && card.SkippedActions == 0 && card.Status != "hold" && !terminalStatus(card.Status)
+	return footerCloseReason(card) == ""
 }
 func (d pageData) CanCloseCardNext() bool {
 	o, e := parseQueueOrigin(d.OriginToken)

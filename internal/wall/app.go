@@ -113,6 +113,7 @@ type pageData struct {
 	Remember                                                          bool
 	AttachmentLimits                                                  AttachmentLimits
 	OriginToken, OriginName, OriginBack, OriginPrev, OriginNext       string
+	FooterPreference                                                  string
 	ComposeContext                                                    string
 	CardTab                                                           string
 	LinksCount                                                        int
@@ -340,6 +341,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
+	m.HandleFunc("POST /cards/{id}/footer-action", a.action(a.footerAction))
 	m.HandleFunc("POST /cards/{id}/reference", a.action(a.saveCardReference))
 	m.HandleFunc("POST /cards/{id}/evidence", a.actionBounded(a.uploadCardEvidence, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/schedule/preview", a.action(a.previewSchedule))
@@ -432,6 +434,12 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 				d.ScheduleSettings = &prefs
 			} else {
 				slog.Error("schedule preferences", "error", err)
+			}
+		}
+		if d.View == "card" {
+			d.FooterPreference, err = a.store.footerPreference(owner)
+			if err != nil {
+				slog.Error("footer preference", "error", err)
 			}
 		}
 	}
@@ -981,21 +989,19 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		}
 		closeOrigin = &o
 	}
-	c, e := a.store.Update(owner, v)
+	var c Card
+	if closeOrigin != nil {
+		c, e = a.store.applyFooterAction(owner, v.ID, revision, footerCloseNext)
+	} else {
+		c, e = a.store.Update(owner, v)
+	}
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
 	a.changed("")
 	if closeOrigin != nil {
-		// The origin is anchored to the pre-mutation sort key, not the newly
-		// closed card's updated time. Query again after the commit so a stale
-		// neighbor cannot be advanced to. A lookup error returns the safe queue.
-		dest := closeOrigin.BackURL()
-		if next, err := a.store.adjacentQueueCard(owner, *closeOrigin, false); err == nil && next.ID != "" {
-			dest = originCardURL(next, *closeOrigin)
-		}
-		http.Redirect(w, r, dest, http.StatusSeeOther)
+		http.Redirect(w, r, a.footerDestination(*closeOrigin, footerCloseNext), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, cardActionDestination(r, c.ID), 303)
