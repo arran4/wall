@@ -53,6 +53,7 @@ type pageData struct {
 	Agents                                                    []Agent
 	HasOwner                                                  bool
 	NextOffset                                                *int
+	QueueOffset                                               int
 	Relations                                                 []RelationView
 	Guidance                                                  Guidance
 	GuidanceProposals                                         []GuidanceProposal
@@ -151,7 +152,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
 		if t == 0 {
 			return ""
 		}
@@ -222,6 +223,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
+	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
 	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
@@ -540,7 +542,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: search, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, QueueOffset: off, Search: search, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	tab := r.URL.Query().Get("tab")
