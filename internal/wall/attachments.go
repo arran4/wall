@@ -123,7 +123,15 @@ func (s *Store) AppendAttachments(p Principal, id, body string, files []*multipa
 
 // AppendAttachmentsWithDone commits the initial resolution with the comment and files.
 func (s *Store) AppendAttachmentsWithDone(p Principal, id, body string, files []*multipart.FileHeader, limits AttachmentLimits, done bool) (Post, error) {
+	return s.AppendAttachmentsWithMetadata(p, id, body, files, limits, PostMetadata{Done: &done})
+}
+
+func (s *Store) AppendAttachmentsWithMetadata(p Principal, id, body string, files []*multipart.FileHeader, limits AttachmentLimits, meta PostMetadata) (Post, error) {
 	var out Post
+	meta, refs, done, e := normalizePostMetadata(p, false, "", meta)
+	if e != nil {
+		return out, e
+	}
 	body = strings.TrimSpace(body)
 	if len(body) > 24000 || len(body) == 0 && len(files) == 0 {
 		return out, ErrInvalid
@@ -145,7 +153,7 @@ func (s *Store) AppendAttachmentsWithDone(p Principal, id, body string, files []
 	}
 	defer tx.Rollback()
 	now := s.stamp()
-	res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created) VALUES(?,?,?,?,0,?)", id, p.ID, p.Name, body, now)
+	res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs) VALUES(?,?,?,?,0,?,?,?)", id, p.ID, p.Name, body, now, meta.Kind, refs)
 	if e != nil {
 		return out, e
 	}
@@ -153,7 +161,7 @@ func (s *Store) AppendAttachmentsWithDone(p Principal, id, body string, files []
 	if e != nil {
 		return out, e
 	}
-	out = Post{ID: pid, Actor: p.ID, Author: p.Name, Body: body, Created: now, Done: done, Images: []ImageRef{}}
+	out = Post{ID: pid, Actor: p.ID, Author: p.Name, Body: body, Created: now, Done: done, Kind: meta.Kind, SourceRefs: meta.SourceRefs, Images: []ImageRef{}}
 	buf := make([]byte, attachmentChunkBytes)
 	for _, fh := range files {
 		a, e := insertAttachment(tx, pid, fh, buf)
@@ -169,10 +177,25 @@ func (s *Store) AppendAttachmentsWithDone(p Principal, id, body string, files []
 		return out, e
 	}
 	if done {
-		if _, e = tx.Exec("INSERT INTO post_done(post_id) VALUES(?)", pid); e != nil {
+		if _, e = writePostResolutionOutcome(tx, p, pid, true, now, meta.ResolutionEvidence, initialResolutionOutcome(meta.Kind), 0); e != nil {
 			return out, e
 		}
+		out.ResolvedAt, out.ResolvedBy, out.ResolvedAuthor = now, p.ID, p.Name
+		out.ResolvedEvidence = meta.ResolutionEvidence
+		out.ResolutionOutcome = initialResolutionOutcome(meta.Kind)
+		out.Folded = true
 		if e = recordChange(tx, id, "post_resolved", pid, "", ""); e != nil {
+			return out, e
+		}
+	}
+	if out.DisplayAuthor, e = canonicalAgentLabel(tx, p.ID, p.Name); e != nil {
+		return out, e
+	}
+	if done {
+		out.ResolvedDisplayAuthor = out.DisplayAuthor
+	}
+	if meta.Kind == CommentAction {
+		if e = s.applyCommentAggregate(tx, p, id); e != nil {
 			return out, e
 		}
 	}

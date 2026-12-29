@@ -71,6 +71,9 @@ var schemaCardAssignments string
 
 //go:embed schema-v14.sql
 var schemaV14 string
+
+//go:embed schema-v17.sql
+var schemaCommentKind string
 var ErrNotFound = errors.New("card or attachment not found")
 var ErrInvalid = errors.New("invalid request")
 var ErrScope = errors.New("outside allowed scope")
@@ -100,7 +103,7 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if e := db.QueryRow("PRAGMA user_version").Scan(&v); e != nil {
 		return nil, e
 	}
-	if v > 16 {
+	if v > 17 {
 		return nil, fmt.Errorf("unsupported schema %d", v)
 	}
 	if _, e := db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"); e != nil {
@@ -210,16 +213,21 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if _, e = tx.Exec(schemaCardAssignments); e != nil {
 		return nil, e
 	}
+	if v < 16 {
+		if _, e = tx.Exec(schemaV16); e != nil {
+			return nil, e
+		}
+	}
+	if v < 17 {
+		if _, e = tx.Exec(schemaCommentKind); e != nil {
+			return nil, e
+		}
+	}
 	if _, e = tx.Exec(schemaAttachmentStaging); e != nil {
 		return nil, e
 	}
 	if _, e = tx.Exec("DELETE FROM staged_attachments WHERE expires<=?", s.stamp()); e != nil {
 		return nil, e
-	}
-	if v < 16 {
-		if _, e = tx.Exec(schemaV16); e != nil {
-			return nil, e
-		}
 	}
 	if e = tx.Commit(); e != nil {
 		return nil, e
@@ -238,35 +246,51 @@ func randomID(n int) (string, error) {
 func hash(v string) string { h := sha256.Sum256([]byte(v)); return hex.EncodeToString(h[:]) }
 
 type Card struct {
-	ID         string          `json:"id"`
-	Title      string          `json:"title"`
-	Status     string          `json:"status"`
-	Link       string          `json:"link,omitempty"`
-	Namespace  string          `json:"namespace,omitempty"`
-	ExternalID string          `json:"external_id,omitempty"`
-	Created    int64           `json:"created_ms"`
-	Updated    int64           `json:"updated_ms"`
-	Revision   int64           `json:"revision"`
-	DeferUntil int64           `json:"defer_until_ms"`
-	Tags       []string        `json:"tags"`
-	Labels     []string        `json:"labels"`
-	Unread     bool            `json:"unread"`
-	URL        string          `json:"url"`
-	Assignment *CardAssignment `json:"assignment,omitempty"`
+	ID                 string          `json:"id"`
+	Title              string          `json:"title"`
+	Status             string          `json:"status"`
+	Link               string          `json:"link,omitempty"`
+	Namespace          string          `json:"namespace,omitempty"`
+	ExternalID         string          `json:"external_id,omitempty"`
+	Created            int64           `json:"created_ms"`
+	Updated            int64           `json:"updated_ms"`
+	Revision           int64           `json:"revision"`
+	DeferUntil         int64           `json:"defer_until_ms"`
+	Tags               []string        `json:"tags"`
+	Labels             []string        `json:"labels"`
+	Unread             bool            `json:"unread"`
+	URL                string          `json:"url"`
+	ActionCount        int             `json:"action_count,omitempty"`
+	OpenActions        int             `json:"open_actions,omitempty"`
+	OpenLegacyComments int             `json:"open_legacy_comments,omitempty"`
+	Assignment         *CardAssignment `json:"assignment,omitempty"`
 }
 type Post struct {
-	AcknowledgedThroughPost *int64          `json:"acknowledged_through_post,omitempty"`
-	CardURL                 string          `json:"card_url,omitempty"`
-	PostURL                 string          `json:"post_url,omitempty"`
-	ID                      int64           `json:"id"`
-	Actor                   string          `json:"actor"`
-	Author                  string          `json:"author"`
-	Body                    string          `json:"body"`
-	Private                 bool            `json:"agent_note"`
-	Created                 int64           `json:"created_ms"`
-	Done                    bool            `json:"done"`
-	Images                  []ImageRef      `json:"images"`
-	Attachments             []AttachmentRef `json:"attachments,omitempty"`
+	AcknowledgedThroughPost *int64 `json:"acknowledged_through_post,omitempty"`
+	CardURL                 string `json:"card_url,omitempty"`
+	PostURL                 string `json:"post_url,omitempty"`
+
+	ID                    int64           `json:"id"`
+	Actor                 string          `json:"actor"`
+	Author                string          `json:"author"`
+	Body                  string          `json:"body"`
+	Private               bool            `json:"agent_note"`
+	Created               int64           `json:"created_ms"`
+	Done                  bool            `json:"done"`
+	Kind                  string          `json:"kind,omitempty"`
+	SourceRefs            []string        `json:"source_refs,omitempty"`
+	ResolvedAt            int64           `json:"resolved_ms,omitempty"`
+	ResolvedBy            string          `json:"resolved_by,omitempty"`
+	ResolvedAuthor        string          `json:"resolved_author,omitempty"`
+	ResolvedEvidence      string          `json:"resolved_evidence,omitempty"`
+	ResolutionOutcome     string          `json:"resolution_outcome,omitempty"`
+	FollowUpPostID        int64           `json:"follow_up_post_id,omitempty"`
+	FollowUpPostURL       string          `json:"follow_up_post_url,omitempty"`
+	DisplayAuthor         string          `json:"display_author,omitempty"`
+	ResolvedDisplayAuthor string          `json:"resolved_display_author,omitempty"`
+	Folded                bool            `json:"-"`
+	Images                []ImageRef      `json:"images"`
+	Attachments           []AttachmentRef `json:"attachments,omitempty"`
 }
 type ImageRef struct {
 	ID   string `json:"id"`
@@ -463,6 +487,9 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if c.DeferUntil > 0 {
 		c.Tags = append(c.Tags, "defer:"+time.UnixMilli(c.DeferUntil).UTC().Format("2006-01-02"))
 	}
+	if c.ActionCount, c.OpenActions, c.OpenLegacyComments, e = countComments(q, c.ID); e != nil {
+		return e
+	}
 	if e = enrichAssignment(q, p, c); e != nil {
 		return e
 	}
@@ -611,13 +638,19 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	if limit > 200 || after < 0 {
 		return out, ErrInvalid
 	}
-	rows, e := s.db.Query("SELECT id,actor,author,body,private,created,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id) FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
+	rows, e := s.db.Query("SELECT id,actor,author,body,private,created,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),kind,summary_refs,COALESCE((SELECT resolved_ms FROM post_done WHERE post_id=posts.id),0),COALESCE((SELECT resolved_by FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT resolved_author FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT evidence FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT outcome FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT follow_up_post_id FROM post_done WHERE post_id=posts.id),0) FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
 	if e != nil {
 		return out, e
 	}
 	for rows.Next() {
 		var v Post
-		if e = rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created, &v.Done); e != nil {
+		var refs string
+		if e = rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created, &v.Done, &v.Kind, &refs, &v.ResolvedAt, &v.ResolvedBy, &v.ResolvedAuthor, &v.ResolvedEvidence, &v.ResolutionOutcome, &v.FollowUpPostID); e != nil {
+			rows.Close()
+			return out, e
+		}
+		v.SourceRefs, e = parseSummaryRefs(refs)
+		if e != nil {
 			rows.Close()
 			return out, e
 		}
@@ -634,6 +667,24 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		out.NextAfter = out.Posts[len(out.Posts)-1].ID
 	}
 	for i := range out.Posts {
+		post := &out.Posts[i]
+		if post.FollowUpPostID != 0 {
+			post.FollowUpPostURL = postURL(id, post.FollowUpPostID)
+		}
+		if post.DisplayAuthor, e = canonicalAgentLabel(s.db, post.Actor, post.Author); e != nil {
+			return out, e
+		}
+		if post.ResolvedBy != "" {
+			if post.ResolvedDisplayAuthor, e = canonicalAgentLabel(s.db, post.ResolvedBy, post.ResolvedAuthor); e != nil {
+				return out, e
+			}
+		}
+		post.Folded = post.Kind == CommentInformation || post.Kind == CommentSummary
+		if post.Folded {
+			post.Folded = i < len(out.Posts)-1 || out.NextAfter != 0
+		} else {
+			post.Folded = post.Done
+		}
 		rows, e = s.db.Query("SELECT id,name,mime FROM images WHERE post_id=? ORDER BY id", out.Posts[i].ID)
 		if e != nil {
 			return out, e
@@ -660,9 +711,9 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	return out, nil
 }
 func (s *Store) Put(p Principal, v Put) (Card, error) {
-	return s.put(p, v, "", nil, false, nil, false)
+	return s.put(p, v, "", nil, PostMetadata{}, nil, false)
 }
-func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment, done bool, files []*multipart.FileHeader, requireInitial bool) (Card, error) {
+func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment, meta PostMetadata, files []*multipart.FileHeader, requireInitial bool) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var c Card
@@ -763,7 +814,14 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 		}
 	}
 	if body != "" || len(files) > 0 {
-		res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created) VALUES(?,?,?,?,0,?)", id, p.ID, p.Name, body, now)
+		meta, refs, done, e := normalizePostMetadata(p, false, "", meta)
+		if e != nil {
+			return c, e
+		}
+		if meta.Kind == CommentAction && !done && v.Status == "done" {
+			return c, ErrOpenActions
+		}
+		res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs) VALUES(?,?,?,?,0,?,?,?)", id, p.ID, p.Name, body, now, meta.Kind, refs)
 		if e != nil {
 			return c, e
 		}
@@ -783,10 +841,15 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 			return c, e
 		}
 		if done {
-			if _, e = tx.Exec("INSERT INTO post_done(post_id) VALUES(?)", post); e != nil {
+			if _, e = writePostResolutionOutcome(tx, p, post, true, now, meta.ResolutionEvidence, initialResolutionOutcome(meta.Kind), 0); e != nil {
 				return c, e
 			}
 			if e = recordChange(tx, id, "post_resolved", post, "", ""); e != nil {
+				return c, e
+			}
+		}
+		if meta.Kind == CommentAction {
+			if e = s.applyCommentAggregate(tx, p, id); e != nil {
 				return c, e
 			}
 		}
@@ -837,6 +900,9 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 	if v.Status != nil {
 		if !statusValid(*v.Status) {
 			return c, ErrInvalid
+		}
+		if *v.Status == "done" && c.OpenActions > 0 {
+			return c, ErrOpenActions
 		}
 		c.Status = *v.Status
 	}
@@ -1026,13 +1092,20 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 // AppendEventWithDone sets the initial resolution in the same transaction as
 // the new post. A retry cannot change a subsequent owner resolution.
 func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool) (Post, error) {
-	return s.AppendEventAcknowledging(p, id, body, private, images, eventID, done, AppendAcknowledgement{})
+	return s.AppendEventWithMetadata(p, id, body, private, images, eventID, PostMetadata{Done: &done})
 }
 
 func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool, ack AppendAcknowledgement) (Post, error) {
-	return s.appendEventFiles(p, id, body, private, images, nil, eventID, done, nil, DefaultAttachmentLimits(), ack)
+	return s.AppendEventWithMetadata(p, id, body, private, images, eventID, PostMetadata{Done: &done, Acknowledgement: ack})
+}
+
+func (s *Store) AppendEventWithMetadata(p Principal, id, body string, private bool, images []ImageInput, eventID string, meta PostMetadata) (Post, error) {
+	return s.appendEventMetadataFiles(p, id, body, private, images, nil, eventID, nil, DefaultAttachmentLimits(), meta)
 }
 func (s *Store) appendEventFiles(p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, done bool, uploadIDs []string, limits AttachmentLimits, ack AppendAcknowledgement) (Post, error) {
+	return s.appendEventMetadataFiles(p, id, body, private, images, files, eventID, uploadIDs, limits, PostMetadata{Done: &done, Acknowledgement: ack})
+}
+func (s *Store) appendEventMetadataFiles(p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, uploadIDs []string, limits AttachmentLimits, meta PostMetadata) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Post
@@ -1065,10 +1138,15 @@ func (s *Store) appendEventFiles(p Principal, id, body string, private bool, ima
 		}
 		total += f.Size
 	}
+	ack := meta.Acknowledgement
 	if e := ack.validate(p); e != nil {
 		return out, e
 	}
 	skipAck := ack.AcknowledgePriorPosts != nil && !*ack.AcknowledgePriorPosts
+	meta, refs, done, e := normalizePostMetadata(p, private, eventID, meta)
+	if e != nil {
+		return out, e
+	}
 	digest, e := mutationDigest(eventID, struct {
 		Body                string
 		Private             bool
@@ -1078,11 +1156,20 @@ func (s *Store) appendEventFiles(p Principal, id, body string, private bool, ima
 		ReadThroughPost     *int64      `json:",omitempty"`
 		Files               []FileInput `json:",omitempty"`
 		UploadIDs           []string    `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs})
+		Kind                string      `json:",omitempty"`
+		SourceRefs          []string    `json:",omitempty"`
+		ResolutionEvidence  string      `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence})
 	if e != nil {
 		return out, e
 	}
 	if found, err := s.lookupMutation(p, id, "append", eventID, digest, &out); found || err != nil {
+		if err == nil {
+			if out.Kind == "" {
+				out.Kind = CommentLegacy
+			}
+			out.DisplayAuthor, err = canonicalAgentLabel(s.db, out.Actor, out.Author)
+		}
 		return out, err
 	}
 	if e = s.checkAcknowledgement(p, id, ack); e != nil {
@@ -1112,7 +1199,7 @@ func (s *Store) appendEventFiles(p Principal, id, body string, private bool, ima
 	}
 	defer tx.Rollback()
 	now := s.stamp()
-	res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created) VALUES(?,?,?,?,?,?)", id, p.ID, p.Name, body, private, now)
+	res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs) VALUES(?,?,?,?,?,?,?,?)", id, p.ID, p.Name, body, private, now, meta.Kind, refs)
 	if e != nil {
 		return out, e
 	}
@@ -1120,7 +1207,10 @@ func (s *Store) appendEventFiles(p Principal, id, body string, private bool, ima
 	if e != nil {
 		return out, e
 	}
-	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Done: done, Images: []ImageRef{}}
+	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Done: done, Kind: meta.Kind, SourceRefs: meta.SourceRefs, Images: []ImageRef{}}
+	if out.DisplayAuthor, e = canonicalAgentLabel(tx, p.ID, p.Name); e != nil {
+		return out, e
+	}
 	for _, im := range images {
 		mime, name, e := validImage(im)
 		if e != nil {
@@ -1166,10 +1256,19 @@ func (s *Store) appendEventFiles(p Principal, id, body string, private bool, ima
 		return out, e
 	}
 	if done {
-		if _, e = tx.Exec("INSERT INTO post_done(post_id) VALUES(?)", pid); e != nil {
+		if _, e = writePostResolutionOutcome(tx, p, pid, true, now, meta.ResolutionEvidence, initialResolutionOutcome(meta.Kind), 0); e != nil {
 			return out, e
 		}
+		out.ResolvedAt, out.ResolvedBy, out.ResolvedAuthor = now, p.ID, p.Name
+		out.ResolvedEvidence, out.ResolvedDisplayAuthor = meta.ResolutionEvidence, out.DisplayAuthor
+		out.ResolutionOutcome = initialResolutionOutcome(meta.Kind)
+		out.Folded = true
 		if e = recordChange(tx, id, "post_resolved", pid, actor, ""); e != nil {
+			return out, e
+		}
+	}
+	if !private && meta.Kind == CommentAction {
+		if e = s.applyCommentAggregate(tx, p, id); e != nil {
 			return out, e
 		}
 	}

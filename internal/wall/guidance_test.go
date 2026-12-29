@@ -173,8 +173,14 @@ func TestGuidanceOwnerFormsAndMCP(t *testing.T) {
 		}
 		return g
 	}
-	if g := get(); g.Owner != nil || g.EffectiveRevision != defaultGuidanceVersion {
+	if g := get(); g.Owner != nil || g.EffectiveRevision != defaultGuidanceVersion || g.DefaultVersion != "wall-basics-v5" {
 		t.Fatal(g)
+	} else {
+		for _, phrase := range []string{"general project and task tracking", "project:<human-readable-id>", "repo:owner/repository", "flexible conventions, not fixed types", "indefinite manual parking", "Never invent a wake date", "Abandoned means the owner intentionally stops", "never terminalize a transient error", "simple ungrouped tasks need no project label", "Keep agent-only work and internal notes out of the owner's actionable inbox", "Action for owner:", "exact machine/host, repository", "self-contained, copy-pasteable verification", "observed independent evidence", "one concrete question", "Do not mark it completed from the failed attempt"} {
+			if !strings.Contains(g.Defaults, phrase) {
+				t.Fatalf("live guidance missing %q", phrase)
+			}
+		}
 	}
 	current, e := s.GetGuidance(owner)
 	if e != nil || current.Owner == nil {
@@ -268,7 +274,7 @@ func TestGuidanceV5MigrationKeepsCardWorkflowAndChangeFeed(t *testing.T) {
 		t.Fatal("guidance leaked into card feed", after, e)
 	}
 	var revision int
-	if e = db.QueryRow("PRAGMA user_version").Scan(&revision); e != nil || revision != 16 {
+	if e = db.QueryRow("PRAGMA user_version").Scan(&revision); e != nil || revision != 17 {
 		t.Fatal(revision, e)
 	}
 }

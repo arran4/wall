@@ -27,13 +27,16 @@ type getArgs struct {
 	Limit int    `json:"limit,omitempty"`
 }
 type postArgs struct {
-	AcknowledgePriorPosts *bool  `json:"acknowledge_prior_posts,omitempty"`
-	ReadThroughPost       *int64 `json:"read_through_post,omitempty"`
-	ID                    string `json:"id"`
-	EventID               string `json:"event_id,omitempty"`
-	Body                  string `json:"body,omitempty"`
-	AgentNote             bool   `json:"agent_note,omitempty"`
-	Done                  bool   `json:"done,omitempty"`
+	AcknowledgePriorPosts *bool    `json:"acknowledge_prior_posts,omitempty"`
+	ReadThroughPost       *int64   `json:"read_through_post,omitempty"`
+	ID                    string   `json:"id"`
+	EventID               string   `json:"event_id,omitempty"`
+	Body                  string   `json:"body,omitempty"`
+	AgentNote             bool     `json:"agent_note,omitempty"`
+	Done                  *bool    `json:"done,omitempty"`
+	Kind                  string   `json:"kind,omitempty"`
+	SourceRefs            []string `json:"source_refs,omitempty"`
+	ResolutionEvidence    string   `json:"resolution_evidence,omitempty"`
 	Images                []struct {
 		Name   string `json:"name"`
 		Base64 string `json:"base64"`
@@ -49,9 +52,12 @@ type readArgs struct {
 	Through int64  `json:"through_post,omitempty"`
 }
 type postDoneArgs struct {
-	ID     string `json:"id"`
-	PostID int64  `json:"post_id"`
-	Done   bool   `json:"done"`
+	Outcome        string `json:"outcome,omitempty"`
+	FollowUpPostID int64  `json:"follow_up_post_id,omitempty"`
+	Evidence       string `json:"evidence,omitempty"`
+	ID             string `json:"id"`
+	PostID         int64  `json:"post_id"`
+	Done           bool   `json:"done"`
 }
 type readReceipt struct {
 	Read    bool   `json:"read"`
@@ -165,6 +171,8 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_create_relation_rule", Description: "Create a scoped linked-card rule using the validated if/then DSL. Requires a stable event_id, source_id, target_id, source_revision and target_revision. Current write grant must cover both cards at creation and execution; no replay or scope extension."}, func(_ context.Context, _ *mcp.CallToolRequest, v AgentRelationInput) (*mcp.CallToolResult, Relation, error) {
 		x, e := a.store.CreateAgentRelation(p, v)
 		if e == nil {
+			x.SourceCardURL = a.cardCanonicalURL(x.SourceID)
+			x.TargetCardURL = a.cardCanonicalURL(x.TargetID)
 			a.changed("")
 		}
 		return nil, x, safeError(e)
@@ -195,6 +203,9 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		for i := range x.Posts {
 			a.postURLs(x.Card.ID, &x.Posts[i])
+			if x.Posts[i].FollowUpPostURL != "" {
+				x.Posts[i].FollowUpPostURL = a.cfg.BaseURL + x.Posts[i].FollowUpPostURL
+			}
 			for j := range x.Posts[i].Attachments {
 				x.Posts[i].Attachments[j].URL = a.cfg.BaseURL + x.Posts[i].Attachments[j].URL
 			}
@@ -204,8 +215,8 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Description: "Create an external card and its required initial_post (nonblank Markdown, max 24000 bytes) atomically within granted namespace (exact scope tag also present in tags). The first comment is unresolved; new cards cannot start done. Existing namespace/external_id matches return unchanged, without duplicate posts even on retries. Use update to modify existing metadata and append_post for further comments. Returned card url is canonical."}, func(_ context.Context, _ *mcp.CallToolRequest, v putWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
-		x, e := a.store.PutWithInitialPost(p, v.Put, v.InitialPost)
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Description: "Create an external card and its required initial_post (nonblank Markdown, max 24000 bytes) atomically within granted namespace (exact scope tag also present in tags). Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. New cards cannot start done. Existing namespace/external_id matches return unchanged, without duplicate posts even on retries. Use update to modify existing metadata and append_post for further comments. Returned card url is canonical."}, func(_ context.Context, _ *mcp.CallToolRequest, v putWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
+		x, e := a.store.PutWithInitialPostKind(p, v.Put, v.InitialPost, v.InitialKind)
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
 			a.changed(x.ID)
@@ -237,7 +248,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, receipt, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; configured attachment limits, default 256 MiB/file and 512 MiB total; direct combined cap 512 MiB, event_id required). Optional resumable upload_ids finalize with this post. Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. The receipt includes canonical card_url and post_url. By default acknowledges prior visible comments; pass read_through_post to protect newer arrivals or acknowledge_prior_posts=false when posting without reading. Set done=true for informational or resolved comments; leave actionable comments unresolved. This never marks the parent card done. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; configured attachment limits, default 256 MiB/file and 512 MiB total; direct combined cap 512 MiB, event_id required). Optional resumable upload_ids finalize atomically with this post. Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. The receipt includes canonical card_url and exact post_url. By default acknowledges prior visible comments; pass read_through_post from the last observed page to protect newer arrivals, or acknowledge_prior_posts=false when posting without reading. Acknowledgment changes only your read cursor. Set kind=action for actionable work, information for status/progress, summary for verified user activity (source_refs and event_id required). Information and summaries are never done; they fold by recency. Leave actions open until independently verified. done=true for an action requires resolution_evidence. Completing the last action can complete an eligible inbox discussion; blocked/scheduled/deferred routing remains. Omitting kind preserves legacy manual behavior. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
 		if len(v.Files) > 0 {
 			a.store.mu.Lock()
 			_, e := a.store.get(p, v.ID)
@@ -281,7 +292,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 			total += file.Size
 			files = append(files, file)
 		}
-		x, e := a.store.appendEventFiles(p, v.ID, v.Body, v.AgentNote, imgs, files, v.EventID, v.Done, v.UploadIDs, a.cfg.Attachments, AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost})
+		x, e := a.store.appendEventMetadataFiles(p, v.ID, v.Body, v.AgentNote, imgs, files, v.EventID, v.UploadIDs, a.cfg.Attachments, PostMetadata{Kind: v.Kind, SourceRefs: v.SourceRefs, Done: v.Done, ResolutionEvidence: v.ResolutionEvidence, Acknowledgement: AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost}})
 		for i := range x.Attachments {
 			x.Attachments[i].URL = a.cfg.BaseURL + x.Attachments[i].URL
 		}
@@ -354,20 +365,23 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		next := v.Offset + int64(len(b))
 		return nil, attachmentResult{ref, v.Offset, next, next == ref.Size, base64.StdEncoding.EncodeToString(b)}, nil
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_post_done", Description: "Mark or reopen a visible comment by card ID and post ID. Changes shared resolution state, never comment content."}, func(_ context.Context, _ *mcp.CallToolRequest, v postDoneArgs) (*mcp.CallToolResult, resolutionReceipt, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_post_done", Description: "Mark or reopen a visible actionable or legacy comment by card ID and post ID. Verify the specific action actually completed; for actionable completion include evidence of the observed result. If a failed attempt is replaced, first append an unresolved action, then resolve the older comment with outcome=superseded, follow_up_post_id pointing to the newer action and evidence explaining the replacement. This is not successful completion of the old action. Never close from intentions, acknowledgement, pending commands, read/fold or a summary. Information and summary posts cannot be marked done."}, func(_ context.Context, _ *mcp.CallToolRequest, v postDoneArgs) (*mcp.CallToolResult, PostResolution, error) {
 		if v.PostID <= 0 {
-			return nil, resolutionReceipt{}, ErrInvalid
+			return nil, PostResolution{}, ErrInvalid
 		}
-		e := a.store.SetPostDone(p, v.ID, v.PostID, v.Done)
-		var receipt resolutionReceipt
+		x, e := a.store.SetPostResolution(p, v.ID, v.PostID, ResolutionInput{Done: v.Done, Evidence: v.Evidence, Outcome: v.Outcome, FollowUpPostID: v.FollowUpPostID})
 		if e == nil {
-			receipt = resolutionReceipt{Done: v.Done, CardURL: a.cardCanonicalURL(v.ID), PostURL: a.postCanonicalURL(v.ID, v.PostID)}
+			x.CardURL = a.cardCanonicalURL(v.ID)
+			x.PostURL = a.postCanonicalURL(v.ID, v.PostID)
+			if x.FollowUpPostURL != "" {
+				x.FollowUpPostURL = a.cfg.BaseURL + x.FollowUpPostURL
+			}
 			a.changed(v.ID)
 		}
-		return nil, receipt, safeError(e)
+		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_fork_card", Description: "Fork a visible card or public comment into an independent inbox discussion with a required nonblank initial_post supplied by the agent (max 24000 bytes). Inherits source tags, never copies source content or external link. The first comment is unresolved and atomically created with the fork. Supply a stable request_id for retries; no duplicate posts."}, func(_ context.Context, _ *mcp.CallToolRequest, v forkWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
-		x, e := a.store.ForkWithInitialPost(p, v.Fork, v.InitialPost)
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_fork_card", Description: "Fork a visible card or public comment into an independent inbox discussion with a required nonblank initial_post supplied by the agent (max 24000 bytes). Inherits source tags, never copies source content or external link. Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. The first comment is created atomically with the fork. Supply a stable request_id for retries; no duplicate posts."}, func(_ context.Context, _ *mcp.CallToolRequest, v forkWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
+		x, e := a.store.ForkWithInitialPostKind(p, v.Fork, v.InitialPost, v.InitialKind)
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
 			a.changed(v.ID)

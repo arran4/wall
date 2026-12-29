@@ -26,6 +26,8 @@ type RelationAction struct {
 }
 
 type Relation struct {
+	SourceCardURL   string         `json:"source_card_url,omitempty"`
+	TargetCardURL   string         `json:"target_card_url,omitempty"`
 	ID              int64          `json:"id,omitempty"`
 	CreatorID       string         `json:"creator_id,omitempty"`
 	SourceID        string         `json:"source_id"`
@@ -41,8 +43,6 @@ type ConditionChip struct {
 	Matched bool   `json:"matched"`
 }
 type RelationView struct {
-	SourceCardURL string `json:"source_card_url,omitempty"`
-	TargetCardURL string `json:"target_card_url,omitempty"`
 	Relation
 	SourceTitle   string          `json:"source_title"`
 	CreatorName   string          `json:"creator_name,omitempty"`
@@ -470,7 +470,9 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 			}
 			if outcome != "scope_denied" && r.TargetCondition.matches(target) {
 				next, changed, e := s.applyWorkflowAction(tx, target, r.Action)
-				if errors.Is(e, ErrInvalid) {
+				if errors.Is(e, ErrOpenActions) {
+					outcome = "open_actions"
+				} else if errors.Is(e, ErrInvalid) {
 					outcome = "invalid_target_labels"
 				} else if e != nil {
 					return e
@@ -503,6 +505,15 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 	}
 	next := target
 	if action.Status != "" {
+		if action.Status == "done" {
+			_, n, _, e := countComments(tx, target.ID)
+			if e != nil {
+				return target, false, e
+			}
+			if n > 0 {
+				return target, false, ErrOpenActions
+			}
+		}
 		next.Status = action.Status
 	}
 	labelsChanged := !slices.Equal(labels, target.Labels)

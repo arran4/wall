@@ -207,17 +207,46 @@ type Owner struct {
 }
 
 type Post struct {
-	ID      int64
-	CardID  string
-	Actor   string
-	Author  string
-	Body    string
-	Private int64
-	Created int64
+	ID          int64
+	CardID      string
+	Actor       string
+	Author      string
+	Body        string
+	Private     int64
+	Created     int64
+	Kind        string
+	SummaryRefs string
 }
 
 type PostDone struct {
-	PostID int64
+	PostID         int64
+	ResolvedMs     int64
+	ResolvedBy     string
+	ResolvedAuthor string
+	Evidence       string
+	Outcome        string
+	FollowUpPostID sql.NullInt64
+}
+
+type PostKindEdit struct {
+	ID      int64
+	PostID  int64
+	Actor   string
+	OldKind string
+	NewKind string
+	Created int64
+}
+
+type PostResolutionHistory struct {
+	ID             int64
+	PostID         int64
+	Actor          string
+	Author         string
+	Done           int64
+	Evidence       string
+	Outcome        string
+	FollowUpPostID sql.NullInt64
+	Created        int64
 }
 
 type QueueSetting struct {
