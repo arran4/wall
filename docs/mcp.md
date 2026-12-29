@@ -25,6 +25,10 @@ On **Agents**, choose existing access tags or create new exact tags; workflow la
 | wall_set_post_done | Set a visible comment's shared done state by card ID and post ID, or reopen |
 | wall_fork_card | Create a separate discussion from a visible card or public comment with a stable idempotency key |
 | wall_get_image | Return one visible raster image as base64 |
+| wall_begin_attachment | Reserve a resumable, scoped attachment upload with expected byte count and SHA256 |
+| wall_upload_attachment_chunk | Append an exact-offset bounded chunk or replay identical chunk |
+| wall_attachment_upload_status | Check current progress for a staged upload |
+| wall_abort_attachment | Discard your scoped unfinished upload |
 | wall_get_attachment | Return a visible general attachment in bounded base64 byte ranges |
 
 Use `wall_identity` and then `wall_list_cards` to see assigned work. Use `status:"all"` when reconciling existing external IDs (the default list is the active inbox). Future-deferred inbox cards are hidden until due; list them explicitly using `deferred:true, status:"all"`. Timestamps are UTC Unix milliseconds. For example:
@@ -54,7 +58,13 @@ MCP image inputs remain limited to PNG, JPEG and GIF, 4 MiB each, up to three pe
 
 To attach a PDF, log or other file to a comment through MCP, send `files: [{"name":"proof.pdf","base64":"..."}]` with `wall_append_post`, a stable `event_id` and optional comment text. The general-file limit is three files and 3 MiB of decoded data total per call; the configured browser attachment caps may be lower. Mixed general files and images cannot exceed 12 MiB decoded total. Existing image input behavior is unchanged. The same attachment tables and private-note scope are used for browser and MCP. Retry with the same event ID and exact contents; a changed request conflicts rather than duplicating files.
 
-Use `wall_get_attachment` with its attachment ID, optional `offset_bytes` (default 0) and `limit_bytes` (default and max 3 MiB). Decode the returned base64 bytes, then repeat at `next_offset_bytes` until `eof` is true. The response includes total `size_bytes` and filename; check the full decoded size and expected checksum. Scope is rechecked for every range. Large file uploads still use the authenticated browser path; large downloads can use MCP ranges or the authenticated HTTP URL with a bearer header, never a token in the URL.
+Use `wall_get_attachment` with its attachment ID, optional `offset_bytes` (default 0) and `limit_bytes` (default and max 3 MiB). Decode the returned base64 bytes, then repeat at `next_offset_bytes` until `eof` is true. The response includes total `size_bytes` and filename; check the full decoded size and expected checksum. Scope is rechecked for every range. Large downloads can use MCP ranges or the authenticated HTTP URL with a bearer header, never a token in the URL.
+
+### Resumable large uploads
+
+For a file larger than 3 MiB, calculate its full SHA256 and byte count locally. Call `wall_begin_attachment` with `card_id`, `event_id` (stable for this reservation), `name`, `size_bytes` and `sha256`. It returns an `upload_id` and `received_bytes`. Repeating the exact reservation returns the same handle. Use `wall_upload_attachment_chunk` with `upload_id`, `offset_bytes`, and base64 data (64 KiB minimum except the last chunk, 3 MiB maximum). An identical chunk retry returns the current offset; a different or out-of-order chunk is rejected. Use `wall_attachment_upload_status` to resume.
+
+When all bytes have been received, call `wall_append_post` with the card ID, body, stable new post `event_id`, and `upload_ids: ["..."]`. It verifies the full SHA256, inserts the existing attachment chunks, and commits the post and receipt atomically. A failed checksum does not create a post. Retry with the same event ID and upload IDs even after staging has been consumed. Do not combine inline general files and staged upload IDs in one call. Existing browser limits configure each file, the final staged total and maximum file count; reservations across the instance are bounded by the configured total bytes and 64 uploads. Reservations expire 24 hours after creation (no sliding expiry), are pruned on startup, hourly and on staging operations, and can be explicitly discarded with `wall_abort_attachment`. Every operation checks current card access and write permission. The server accepts bytes, never fetches an arbitrary URL.
 
 No external notifications, per-agent user interface, or multi-owner accounts are included in the initial version. The owner uses the web queue; agents consume unread/deferred/scoped lists by MCP.
 

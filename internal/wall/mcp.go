@@ -39,6 +39,7 @@ type postArgs struct {
 		Name   string `json:"name"`
 		Base64 string `json:"base64"`
 	} `json:"files,omitempty"`
+	UploadIDs []string `json:"upload_ids,omitempty"`
 }
 type readArgs struct {
 	ID      string `json:"id"`
@@ -170,7 +171,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, map[string]bool{"removed": e == nil}, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; max 3 MiB total per call, at most 3, event_id required; mixed image/file total 12 MiB). Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. Set done=true for informational or resolved comments; leave actionable comments unresolved. This never marks the parent card done. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; max 3 MiB total per call, at most 3, event_id required; mixed image/file total 12 MiB). Large files use upload_ids from wall_begin_attachment and wall_upload_attachment_chunk; finalize in this same atomic post with event_id. Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. Set done=true for informational or resolved comments; leave actionable comments unresolved. This never marks the parent card done. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
 		var imgs []ImageInput
 		if len(v.Images) > 3 {
 			return nil, Post{}, ErrInvalid
@@ -204,7 +205,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 			}
 			files = append(files, FileInput{f.Name, b})
 		}
-		x, e := a.store.appendEventFiles(p, v.ID, v.Body, v.AgentNote, imgs, files, v.EventID, v.Done)
+		x, e := a.store.appendEventFiles(p, v.ID, v.Body, v.AgentNote, imgs, files, v.EventID, v.Done, v.UploadIDs, a.cfg.Attachments)
 		for i := range x.Attachments {
 			x.Attachments[i].URL = a.cfg.BaseURL + x.Attachments[i].URL
 		}
@@ -227,6 +228,32 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		im, b, e := a.store.Image(p, v.ID)
 		im.URL = a.cfg.BaseURL + im.URL
 		return nil, imageResult{im, base64.StdEncoding.EncodeToString(b)}, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_begin_attachment", Description: "Reserve a resumable upload for a scoped card with card_id, event_id, name, size_bytes and SHA256 of complete file. Configured attachment limits apply, reservations expire after 24 hours. Does not create a post."}, func(_ context.Context, _ *mcp.CallToolRequest, v stageBeginArgs) (*mcp.CallToolResult, stageStatus, error) {
+		x, e := a.store.beginStage(p, v, a.cfg.Attachments)
+		if errors.Is(e, errAttachmentLimit) {
+			e = ErrInvalid
+		}
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upload_attachment_chunk", Description: "Append base64 chunk to upload_id at exact offset_bytes, max 3 MiB decoded, min 64 KiB unless final. Identical retries return current received_bytes. Scope/write rechecked, no post until final append."}, func(_ context.Context, _ *mcp.CallToolRequest, v stageChunkArgs) (*mcp.CallToolResult, stageStatus, error) {
+		if len(v.Base64) > base64.StdEncoding.EncodedLen(MaxMCPFileBytes) {
+			return nil, stageStatus{}, ErrInvalid
+		}
+		data, e := base64.StdEncoding.DecodeString(v.Base64)
+		if e != nil {
+			return nil, stageStatus{}, ErrInvalid
+		}
+		x, e := a.store.uploadStage(p, v.ID, v.Offset, data)
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_attachment_upload_status", Description: "Get your scoped staged upload progress, expiration and expected checksum. Use received_bytes to resume; no contents returned."}, func(_ context.Context, _ *mcp.CallToolRequest, v stageIDArgs) (*mcp.CallToolResult, stageStatus, error) {
+		x, e := a.store.stageStatus(p, v.ID)
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_abort_attachment", Description: "Delete an unfinished staged upload owned by this agent in current card scope. No committed post or attachment is affected."}, func(_ context.Context, _ *mcp.CallToolRequest, v stageIDArgs) (*mcp.CallToolResult, map[string]bool, error) {
+		e := a.store.abortStage(p, v.ID)
+		return nil, map[string]bool{"aborted": e == nil}, safeError(e)
 	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_attachment", Description: "Read visible attachment bytes by ID in bounded base64 ranges (offset_bytes, limit_bytes; maximum 3 MiB per call). Includes exact size/name, next_offset_bytes and eof. No inline executable content; each range rechecks scope."}, func(_ context.Context, _ *mcp.CallToolRequest, v attachmentReadArgs) (*mcp.CallToolResult, attachmentResult, error) {
 		ref, b, e := a.store.attachmentRange(p, v)
@@ -257,7 +284,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
+		srv.RemoveTools("wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
 	}
 	return srv
 }

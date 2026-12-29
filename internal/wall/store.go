@@ -187,6 +187,12 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 			return nil, e
 		}
 	}
+	if _, e = tx.Exec(schemaAttachmentStaging); e != nil {
+		return nil, e
+	}
+	if _, e = tx.Exec("DELETE FROM staged_attachments WHERE expires<=?", s.stamp()); e != nil {
+		return nil, e
+	}
 	if e = tx.Commit(); e != nil {
 		return nil, e
 	}
@@ -915,10 +921,10 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 // AppendEventWithDone sets the initial resolution in the same transaction as
 // the new post. A retry cannot change a subsequent owner resolution.
 func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool) (Post, error) {
-	return s.appendEventFiles(p, id, body, private, images, nil, eventID, done)
+	return s.appendEventFiles(p, id, body, private, images, nil, eventID, done, nil, DefaultAttachmentLimits())
 }
 
-func (s *Store) appendEventFiles(p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, done bool) (Post, error) {
+func (s *Store) appendEventFiles(p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, done bool, uploadIDs []string, limits AttachmentLimits) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Post
@@ -929,7 +935,7 @@ func (s *Store) appendEventFiles(p Principal, id, body string, private bool, ima
 		return out, e
 	}
 	body = strings.TrimSpace(body)
-	if len(body) > 24000 || (body == "" && len(images) == 0 && len(files) == 0) || len(images) > 3 || p.Owner && private {
+	if len(body) > 24000 || (body == "" && len(images) == 0 && len(files) == 0 && len(uploadIDs) == 0) || len(images) > 3 || p.Owner && private {
 		return out, ErrInvalid
 	}
 	for _, im := range images {
@@ -937,7 +943,7 @@ func (s *Store) appendEventFiles(p Principal, id, body string, private bool, ima
 			return out, e
 		}
 	}
-	if len(files) > 3 || len(files) > 0 && eventID == "" {
+	if len(files) > 3 || len(files)+len(uploadIDs) > limits.MaxFiles || len(uploadIDs) > 0 && len(files) > 0 || (len(files) > 0 || len(uploadIDs) > 0) && eventID == "" {
 		return out, ErrInvalid
 	}
 	var total int
@@ -955,17 +961,36 @@ func (s *Store) appendEventFiles(p Principal, id, body string, private bool, ima
 		return out, ErrInvalid
 	}
 	digest, e := mutationDigest(eventID, struct {
-		Body    string
-		Private bool
-		Images  []ImageInput
-		Done    bool        `json:",omitempty"` // Preserve legacy unresolved event digest.
-		Files   []FileInput `json:",omitempty"`
-	}{body, private, images, done, files})
+		Body      string
+		Private   bool
+		Images    []ImageInput
+		Done      bool        `json:",omitempty"` // Preserve legacy unresolved event digest.
+		Files     []FileInput `json:",omitempty"`
+		UploadIDs []string    `json:",omitempty"`
+	}{body, private, images, done, files, uploadIDs})
 	if e != nil {
 		return out, e
 	}
 	if found, err := s.lookupMutation(p, id, "append", eventID, digest, &out); found || err != nil {
 		return out, err
+	}
+	var staged []stageStatus
+	var stagedBytes int64
+	seen := map[string]bool{}
+	for _, uid := range uploadIDs {
+		if seen[uid] {
+			return out, ErrInvalid
+		}
+		seen[uid] = true
+		v, e := s.stageForAgent(p, uid)
+		if e != nil {
+			return out, e
+		}
+		if v.CardID != id || v.Received != v.Size || v.Size > limits.MaxFileBytes || v.Size > limits.MaxTotalBytes-stagedBytes {
+			return out, ErrInvalid
+		}
+		stagedBytes += v.Size
+		staged = append(staged, v)
 	}
 	tx, e := s.db.Begin()
 	if e != nil {
@@ -1005,6 +1030,13 @@ func (s *Store) appendEventFiles(p Principal, id, body string, private bool, ima
 			}
 			out.Attachments = append(out.Attachments, ref)
 		}
+	}
+	for _, v := range staged {
+		ref, e := insertStagedAttachment(tx, p, id, pid, v, s.stamp())
+		if e != nil {
+			return Post{}, e
+		}
+		out.Attachments = append(out.Attachments, ref)
 	}
 	// A private note must not advance the shared card timestamp or revision.
 	if !private {
