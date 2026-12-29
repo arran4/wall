@@ -55,7 +55,7 @@ Generate the secret locally with `openssl rand -hex 32`, store it in the named f
 
 For remote use behind an HTTPS reverse proxy, set `WALL_BASE_URL=https://wall.example.com` and `WALL_COOKIE_SECURE=true`; expose port 8080 only to the proxy, forward WebSocket Upgrade and Authorization unmodified, and use the same origin throughout. Do not strip paths. The health endpoint is `/healthz`. Wall does not trust forwarded headers to establish its public origin.
 
-Back up the SQLite data using a SQLite-consistent online backup or stop the service and copy its data directory. Keep an independent protected backup. Database schema version is checked at startup.
+Back up the SQLite data using a SQLite-consistent online backup or stop the service and copy its data directory. Keep an independent protected backup. Database schema version is checked at startup. Schema v15 normalizes primary external URLs into the reference table in one transaction, checking the copied values before removing the redundant legacy column. It preserves card identifiers and URLs. A version-14-or-earlier executable cannot open a v15 database. Keep a verified pre-upgrade backup, and restore it offline if a binary downgrade is necessary; do not merely lower the SQLite schema version.
 
 ### Browser attachments
 
