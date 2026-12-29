@@ -92,7 +92,7 @@ The experimental [parallel metadata reconciliation package](reconciliation.md) d
 
 ## Linked card actions
 
-See [linked card actions](relations.md) for owner-configured conditions, label semantics, action execution and scope. Use `wall_list_relations` with `{"id":"card-id"}` to discover applicable visible rules; agents cannot create or disable rules. Use `wall_validate_relation_rule` with `{"rule_text":"if\n - Source: Status(done)\nthen\n - Target.SetStatus(inbox)"}` to validate and format a proposed rule, then ask the owner to configure it. `wall_update_card` accepts `labels` as an exact list, independently of `tags`.
+See [linked card actions](relations.md) for owner-configured conditions, label semantics, action execution and scope. Use `wall_list_relations` with `{"id":"card-id"}` to discover applicable visible rules; agents can create scoped rules and disable their own rules. Use `wall_validate_relation_rule` with `{"rule_text":"if\n - Source: Status(done)\nthen\n - Target.SetStatus(inbox)"}` to validate and format a proposed rule. `wall_create_relation_rule` requires `source_id`, `target_id`, `source_revision`, `target_revision`, `event_id` and `rule_text`; retain the event ID for an identical retry. The returned rule ID can be passed to `wall_disable_own_relation`. Both endpoints must remain covered by the creator’s current write grant when a rule executes, including cascades. Owner-only management remains unavailable to agents. `wall_update_card` accepts `labels` as an exact list, independently of `tags`.
 
 ## Agent guidance
 

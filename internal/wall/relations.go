@@ -27,6 +27,7 @@ type RelationAction struct {
 
 type Relation struct {
 	ID              int64          `json:"id,omitempty"`
+	CreatorID       string         `json:"creator_id,omitempty"`
 	SourceID        string         `json:"source_id"`
 	TargetID        string         `json:"target_id"`
 	Condition       Condition      `json:"condition"`
@@ -42,6 +43,7 @@ type ConditionChip struct {
 type RelationView struct {
 	Relation
 	SourceTitle   string          `json:"source_title"`
+	CreatorName   string          `json:"creator_name,omitempty"`
 	TargetTitle   string          `json:"target_title"`
 	SourceMatches bool            `json:"source_matches"`
 	TargetMatches bool            `json:"target_matches"`
@@ -196,12 +198,12 @@ func relationCard(q cardQueryer, p Principal, id string) (Card, error) {
 	return c, e
 }
 
-const relationCols = "id,source_id,target_id,condition_json,target_condition_json,action_json,enabled"
+const relationCols = "id,source_id,target_id,condition_json,target_condition_json,action_json,enabled,COALESCE(creator,'')"
 
 func scanRelation(r scanner) (Relation, error) {
 	var v Relation
 	var c, t, a string
-	if e := r.Scan(&v.ID, &v.SourceID, &v.TargetID, &c, &t, &a, &v.Enabled); e != nil {
+	if e := r.Scan(&v.ID, &v.SourceID, &v.TargetID, &c, &t, &a, &v.Enabled, &v.CreatorID); e != nil {
 		return v, e
 	}
 	for _, x := range []struct {
@@ -299,6 +301,9 @@ func insertRelation(tx *sql.Tx, p Principal, v Relation) (Relation, error) {
 		return Relation{}, e
 	}
 	var e error
+	if e = checkRelationGrant(tx, p, v.SourceID, v.TargetID); e != nil {
+		return Relation{}, e
+	}
 	if _, e = relationCard(tx, p, v.SourceID); e != nil {
 		return Relation{}, e
 	}
@@ -323,7 +328,11 @@ func insertRelation(tx *sql.Tx, p Principal, v Relation) (Relation, error) {
 	c, _ := json.Marshal(v.Condition)
 	t, _ := json.Marshal(v.TargetCondition)
 	a, _ := json.Marshal(v.Action)
-	res, e := tx.Exec("INSERT INTO card_relations(source_id,target_id,condition_json,target_condition_json,action_json) VALUES(?,?,?,?,?)", v.SourceID, v.TargetID, string(c), string(t), string(a))
+	v.CreatorID = ""
+	if !p.Owner {
+		v.CreatorID = p.ID
+	}
+	res, e := tx.Exec("INSERT INTO card_relations(source_id,target_id,condition_json,target_condition_json,action_json,creator) VALUES(?,?,?,?,?,NULLIF(?,''))", v.SourceID, v.TargetID, string(c), string(t), string(a), v.CreatorID)
 	if e != nil {
 		return Relation{}, e
 	}
@@ -383,10 +392,16 @@ func (s *Store) ListRelations(p Principal, cardID string) (RelationList, error) 
 			continue
 		}
 		v := RelationView{Relation: r, SourceTitle: source.Title, TargetTitle: target.Title, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target), RuleText: formatRuleDSL(r.Condition, r.TargetCondition, r.Action)}
-		if !p.Owner {
+		if !p.Owner && r.CreatorID != p.ID {
 			v.ID = 0
+			v.CreatorID = ""
 		}
 		if p.Owner {
+			if r.CreatorID != "" {
+				if e = s.db.QueryRow("SELECT name FROM agents WHERE id=?", r.CreatorID).Scan(&v.CreatorName); e != nil {
+					return out, e
+				}
+			}
 			e = s.db.QueryRow("SELECT outcome FROM relation_runs WHERE rule_id=? ORDER BY source_revision DESC LIMIT 1", r.ID).Scan(&v.LastOutcome)
 			if e != nil && !errors.Is(e, sql.ErrNoRows) {
 				return out, e
@@ -413,8 +428,8 @@ type cardTransition struct{ before, after Card }
 // network calls or new privileges enter the predicate.
 func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) error {
 	attempts := 0
-	var visit func(cardTransition) error
-	visit = func(event cardTransition) error {
+	var visit func(cardTransition, []Principal) error
+	visit = func(event cardTransition, restrictions []Principal) error {
 		rules, e := readRelations(tx, "source_id=? AND enabled=1", event.after.ID)
 		if e != nil {
 			return e
@@ -432,15 +447,20 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 				return e
 			}
 			outcome := "target_condition_not_met"
-			if !p.Owner {
-				if _, e = relationCard(tx, p, r.SourceID); errors.Is(e, ErrNotFound) {
+			// A rule creator and every agent earlier in the cascade constrain
+			// later actions. An owner-triggered transition cannot launder the
+			// creator's scope into an owner-authored downstream rule.
+			nextRestrictions := slices.Clone(restrictions)
+			if r.CreatorID != "" {
+				nextRestrictions = append(nextRestrictions, Principal{ID: r.CreatorID})
+			}
+			for _, actor := range nextRestrictions {
+				e = checkRelationGrant(tx, actor, r.SourceID, r.TargetID)
+				if errors.Is(e, ErrNotFound) || errors.Is(e, ErrScope) {
 					outcome = "scope_denied"
-				} else if e != nil {
-					return e
+					break
 				}
-				if _, e = relationCard(tx, p, r.TargetID); errors.Is(e, ErrNotFound) {
-					outcome = "scope_denied"
-				} else if e != nil {
+				if e != nil {
 					return e
 				}
 			}
@@ -451,7 +471,7 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 				} else if e != nil {
 					return e
 				} else if changed {
-					if e = visit(cardTransition{target, next}); e != nil {
+					if e = visit(cardTransition{target, next}, nextRestrictions); e != nil {
 						return e
 					}
 					target = next
@@ -466,7 +486,7 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 		}
 		return nil
 	}
-	return visit(cardTransition{before, after})
+	return visit(cardTransition{before, after}, []Principal{p})
 }
 
 // applyWorkflowAction is the common transactional status/label mutation for
