@@ -1,0 +1,26 @@
+<p><a data-nav href="/groups">Groups</a> › {{.Group.Name}}</p>
+<h1>{{.Group.Name}}</h1>{{if .Group.Kind}}<p>Kind: {{.Group.Kind}}</p>{{end}}
+<p>{{.Group.Count}} matching cards (distinct). <a data-nav href="{{.Group.QueueURL}}">Open filtered queue</a></p>
+<p><code>{{.Group.EffectiveQuery}}</code></p>
+{{if .Group.NoteLabel}}<p><a data-nav href="{{collectionURL .Group.NoteLabel}}">Working notes ({{.Group.NoteLabel}})</a></p>{{end}}
+<section class="panel"><h2>Related groups</h2>
+<h3>Parents</h3><ul>{{range .Group.Parents}}<li><a data-nav href="{{.URL}}">{{.Name}}</a> · {{.Mode}}</li>{{else}}<li>None</li>{{end}}</ul>
+<h3>Children</h3><ul>{{range .Group.Children}}<li><a data-nav href="{{.URL}}">{{.Name}}</a> · {{.Mode}}
+<form method="post" action="{{$.Group.Link}}/edges"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="child" value="{{.ID}}"><input type="hidden" name="remove" value="1"><button>Remove link</button></form></li>{{else}}<li>None</li>{{end}}</ul>
+<p>Group membership is (this filter OR union children) AND intersection children. Group links never grant card or group access.</p>
+<details><summary>Add or change child link</summary><form method="post" action="{{.Group.Link}}/edges">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Child group<select name="child" required>{{range .Groups}}{{if ne .ID $.Group.ID}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}</select></label>
+<label>Membership<select name="mode"><option value="union">Union: include child matches</option><option value="intersection">Intersection: require child matches</option></select></label><button>Save link</button></form></details>
+</section>
+<details><summary>Edit group</summary><form method="post" action="{{.Group.Link}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="{{.Group.Revision}}">
+<label>Name<input name="name" required maxlength="120" value="{{.Group.Name}}"></label>
+<label>Kind<input name="kind" maxlength="80" value="{{.Group.Kind}}"></label>
+<label>Card query<input name="query" required value="{{.Group.Query}}"></label>
+<label>Working notes label<input name="note_label" value="{{.Group.NoteLabel}}"></label>
+<label>Share group using existing access tag<input name="share_tag" value="{{.Group.ShareTag}}"></label>
+<button>Save group</button></form></details>
+<details><summary>Remove group</summary>
+<form method="post" action="{{.Group.Link}}/delete"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="{{.Group.Revision}}">
+<label><input type="checkbox" name="confirm" value="1" required> Remove this saved group and its links, leaving cards and notes unchanged</label><button>Remove group</button></form></details>

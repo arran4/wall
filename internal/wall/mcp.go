@@ -145,6 +145,26 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_groups", Annotations: readToolHints(), Description: "List explicitly shared groups with distinct counts of currently scoped cards. Group links never grant access. Use effective_query with wall_list_cards status=all."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, struct {
+		Groups []GroupView `json:"groups"`
+	}, error) {
+		out, e := a.store.listGroups(p)
+		for i := range out {
+			a.canonicalGroupURLs(&out[i])
+		}
+		return nil, struct {
+			Groups []GroupView `json:"groups"`
+		}{out}, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_group", Annotations: readToolHints(), Description: "Read a group and independently visible neighboring groups, distinct scoped card count and effective query for wall_list_cards."}, func(_ context.Context, _ *mcp.CallToolRequest, v struct {
+		ID string `json:"id"`
+	}) (*mcp.CallToolResult, GroupView, error) {
+		out, e := a.store.getGroup(p, v.ID)
+		if e == nil {
+			a.canonicalGroupURLs(&out)
+		}
+		return nil, out, safeError(e)
+	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_changes", Annotations: readToolHints(), Description: "List scoped activity in durable cursor order; omit cursor for a baseline. Use next_cursor, has_more and resync_required; get referenced cards for current authorized content."}, func(_ context.Context, _ *mcp.CallToolRequest, v ChangeFilter) (*mcp.CallToolResult, ChangePage, error) {
 		x, e := a.store.ListChanges(p, v)
 		if e == nil {
