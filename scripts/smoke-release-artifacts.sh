@@ -19,7 +19,7 @@ file "$scratch/arm/wall" | grep -q 'ARM aarch64'
 expected="$(jq -er '.tag | strings | select(length>0)' metadata.json)"
 [[ "$("$scratch/amd/wall" version)" == "$expected" ]]
 WALL_BOOTSTRAP_TOKEN=synthetic-ci-only-bootstrap-token "$scratch/amd/wall" serve \
-  -data-dir "$scratch/data" -listen 127.0.0.1:18089 -base-url http://127.0.0.1:18089 >"$scratch/server.log" 2>&1 &
+  -data-dir "$scratch/data" -listen 127.0.0.1:18089 -base-url http://localhost:18089 >"$scratch/server.log" 2>&1 &
 pid=$!
 for _ in $(seq 1 40); do
   if curl -fsS http://127.0.0.1:18089/healthz | grep -qx ok; then
@@ -31,7 +31,7 @@ for _ in $(seq 1 40); do
       grep -Fq ">Wall</a> $expected</footer>" <<< "$page"
     fi
     if [[ "${1:-}" == --browser ]]; then
-      node ../scripts/test-browser-forms.mjs http://127.0.0.1:18089
+      node ../scripts/test-browser-forms.mjs http://localhost:18089
     fi
     exit 0
   fi

@@ -141,14 +141,14 @@ func (i *Installation) Handler() http.Handler {
 		// Only potentially identity-changing operations hold the routing lock.
 		// Browser/WSS and arbitrary attachment streams never hold it.
 		path := r.URL.Path
-		if r.Method == "POST" && (path == "/login" || path == "/account" || path == "/bootstrap" || path == "/invite" || strings.HasPrefix(path, "/invitations") || strings.HasPrefix(path, "/t/") && strings.HasSuffix(path, "/login")) {
+		if r.Method == "POST" && (path == "/login" || passkeyLoginRoute(path) || tenantPasskeyLoginRoute(path) || path == "/account" || path == "/bootstrap" || path == "/invite" || strings.HasPrefix(path, "/invitations") || strings.HasPrefix(path, "/t/") && strings.HasSuffix(path, "/login")) {
 			defer i.mu.Unlock()
-			if path == "/login" || strings.HasSuffix(path, "/login") || path == "/invite" {
+			if path == "/login" || strings.HasSuffix(path, "/login") || passkeyLoginRoute(path) || tenantPasskeyLoginRoute(path) || path == "/invite" {
 				if !i.loginAllowed(w) {
 					return
 				}
 			}
-			if path == "/login" {
+			if path == "/login" || path == "/login/passkey/begin" {
 				if !i.first.sameOrigin(r) {
 					http.Error(w, "Invalid origin", 403)
 					return
@@ -202,7 +202,7 @@ func (i *Installation) Handler() http.Handler {
 		switch {
 		case strings.HasPrefix(path, "/t/"), strings.HasPrefix(path, "/.well-known/oauth-protected-resource/t/"), strings.HasPrefix(path, "/.well-known/oauth-authorization-server/t/"):
 			b.serveProtocol(w, r)
-		case path == "/login", path == "/bootstrap", path == "/mcp", path == "/invite", strings.HasPrefix(path, "/invitations"), strings.HasPrefix(path, "/oauth/"), strings.HasPrefix(path, "/.well-known/"), strings.HasPrefix(path, "/assets/"), path == "/healthz":
+		case path == "/login", passkeyLoginRoute(path), path == "/bootstrap", path == "/mcp", path == "/invite", strings.HasPrefix(path, "/invitations"), strings.HasPrefix(path, "/oauth/"), strings.HasPrefix(path, "/.well-known/"), strings.HasPrefix(path, "/assets/"), path == "/healthz":
 			if path == "/login" && r.Method == "GET" && r.URL.Query().Get("oauth") == "" {
 				if app, e := b.selectSession(r); e == nil {
 					b.handlers[app].ServeHTTP(w, r)

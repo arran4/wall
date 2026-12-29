@@ -48,6 +48,8 @@ type pageData struct {
 	Invites                                                   []tenantInvite
 	InviteLink, InviteCSRF                                    string
 	TOTPEnabled                                               bool
+	PasskeyAvailable                                          bool
+	Passkeys                                                  []passkeyInfo
 	TOTPSecret                                                string
 	RecoveryCodes                                             []string
 	Cards                                                     []Card
@@ -215,7 +217,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "invite.js", "chip-editor.mjs"} {
+	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "invite.js", "chip-editor.mjs", "passkey.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -238,6 +240,8 @@ func (a *App) Handler() http.Handler {
 	}
 	m.HandleFunc("GET /login", a.loginPage)
 	m.HandleFunc("POST /login", a.login)
+	m.HandleFunc("POST /login/passkey/begin", a.passkeyLoginBegin)
+	m.HandleFunc("POST /login/passkey/finish", a.passkeyLoginFinish)
 	m.HandleFunc("POST /bootstrap", a.bootstrap)
 	m.HandleFunc("POST /logout", a.action(func(w http.ResponseWriter, r *http.Request, s Session) {
 		c, _ := r.Cookie("wall_session")
@@ -251,6 +255,9 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /cards/{id}", a.view(a.card))
 	m.HandleFunc("GET /account", a.view(a.accountPage))
 	m.HandleFunc("POST /account", a.action(a.updateAccount))
+	m.HandleFunc("POST /account/passkeys/begin", a.passkeyRegistrationBegin)
+	m.HandleFunc("POST /account/passkeys/finish", a.passkeyRegistrationFinish)
+	m.HandleFunc("POST /account/passkeys/revoke", a.passkeyRevoke)
 	m.HandleFunc("POST /account/totp/begin", a.action(a.beginTOTPForm))
 	m.HandleFunc("POST /account/totp/activate", a.action(a.activateTOTPForm))
 	m.HandleFunc("POST /account/totp/disable", a.action(a.disableTOTPForm))
@@ -322,6 +329,11 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 	d.ProtocolPrefix = a.protocolPrefix()
 	d.CanInvite = a.installation != nil && a.store.AccountName() != ""
 	d.TOTPEnabled = d.CSRF != "" && a.store.hasTOTP()
+	_, rpErr := passkeyRP(a.cfg.BaseURL)
+	d.PasskeyAvailable = rpErr == nil
+	if d.CSRF != "" && d.View == "account" {
+		d.Passkeys, _ = a.store.passkeys()
+	}
 	d.Version = a.cfg.Version
 	d.Now = a.store.stamp()
 	d.AttachmentLimits = a.cfg.Attachments

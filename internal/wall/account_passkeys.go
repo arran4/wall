@@ -1,7 +1,6 @@
 package wall
 
 import (
-	"bytes"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -223,7 +222,7 @@ func (s *Store) beginPasskeyLogin(rp *webauthn.WebAuthn, username, binding strin
 	if e != nil || u.username != username || len(u.credentials) == 0 {
 		return nil, "", ErrInvalid
 	}
-	options, data, e := rp.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
+	options, data, e := rp.BeginLogin(u, webauthn.WithUserVerification(protocol.VerificationRequired))
 	if e != nil {
 		return nil, "", e
 	}
@@ -249,18 +248,7 @@ func (s *Store) finishPasskeyLogin(rp *webauthn.WebAuthn, username, binding, id,
 	if e != nil {
 		return "", e
 	}
-	lookup := func(rawID, handle []byte) (webauthn.User, error) {
-		if !bytes.Equal(handle, u.handle) {
-			return nil, ErrScope
-		}
-		for _, c := range u.credentials {
-			if bytes.Equal(rawID, c.ID) {
-				return u, nil
-			}
-		}
-		return nil, ErrScope
-	}
-	cred, e := rp.FinishDiscoverableLogin(lookup, v, request)
+	cred, e := rp.FinishLogin(u, v, request)
 	if e != nil || !cred.Flags.UserVerified || cred.Authenticator.CloneWarning {
 		return "", ErrInvalid
 	}

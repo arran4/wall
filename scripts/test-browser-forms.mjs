@@ -1,6 +1,6 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
@@ -9,7 +9,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const base = process.argv[2];
-assert.equal(new URL(base).hostname, '127.0.0.1', 'synthetic loopback instance only');
+assert.ok(['localhost','127.0.0.1'].includes(new URL(base).hostname), 'synthetic loopback instance only');
 const profile = await mkdtemp(join(tmpdir(), 'wall-chrome-'));
 const browser = spawn(process.env.CHROME_PATH || 'google-chrome', [
   '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--no-first-run',
@@ -491,6 +491,47 @@ try {
   await submit('/login',{username:'fixture',password:newPassword});
   await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))",'Named login failed');
   console.log('Native credential enrollment and named login passed');
+  await send('WebAuthn.enable');
+  const virtual=await send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
+  await send('Page.navigate',{url:base+'/account'});
+  await waitDOM("document.querySelector('form[data-passkey-register]') && !document.querySelector('form[data-passkey-register]').hidden",'passkey registration UI missing');
+  await delay(1100);
+  await evaluate(`(() => {const f=document.querySelector('form[data-passkey-register]');f.elements.name.value='Browser fixture key';f.elements.current.value=${JSON.stringify(newPassword)};f.requestSubmit();return true;})()`);
+  await waitDOM("location.pathname==='/account' && document.body.textContent.includes('Browser fixture key')",'native passkey registration failed').catch(async e=>{throw Error(e.message+': '+await evaluate("document.querySelector('[data-passkey-status]')?.textContent"))});
+  await submit('/logout',{});
+  await waitDOM("document.querySelector('[data-passkey-login]') && !document.querySelector('[data-passkey-login]').hidden",'passkey login UI missing');
+  await delay(1100);
+  await evaluate("document.querySelector('[data-passkey-login]').form.elements.username.value='fixture';document.querySelector('[data-passkey-login]').click()");
+  await waitDOM("location.pathname==='/' && document.body.textContent.includes('fixture') && document.querySelector('form[action=\"/logout\"]')",'native passkey login failed');
+  console.log('Native WebAuthn registration and sign in passed');
+  // Verify a passkey does not bypass an already enabled TOTP factor.
+  await send('Page.navigate',{url:base+'/account'});
+  await delay(1100);
+  await submit('/account/totp/begin',{current:newPassword});
+  await waitDOM("document.querySelector('form[action=\"/account/totp/activate\"]') && document.querySelector('main code')",'TOTP enrollment missing');
+  const setupKey=await evaluate("document.querySelector('main code').textContent");
+  function totp(secret){
+    const symbols='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567',bytes=[];let bits=0,acc=0;
+    for(const c of secret.toUpperCase().replace(/=+$/,'')){acc=(acc<<5)|symbols.indexOf(c);bits+=5;if(bits>=8){bits-=8;bytes.push((acc>>>bits)&255)}}
+    const counter=Buffer.alloc(8);counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));
+    const digest=createHmac('sha1',Buffer.from(bytes)).update(counter).digest(),off=digest[digest.length-1]&15;
+    return String((digest.readUInt32BE(off)&0x7fffffff)%1000000).padStart(6,'0');
+  }
+  await delay(1100);
+  await submit('/account/totp/activate',{factor:totp(setupKey)});
+  await waitDOM("document.querySelector('main h1')?.textContent==='Recovery codes'",'TOTP activation failed');
+  const recovery=await evaluate("document.querySelector('main li code').textContent");
+  await submit('/logout',{});
+  await waitDOM("document.querySelector('[data-passkey-login]') && !document.querySelector('[data-passkey-login]').hidden",'MFA passkey login UI missing');
+  await delay(1100);
+  await evaluate("document.querySelector('[data-passkey-login]').form.elements.username.value='fixture';document.querySelector('[data-passkey-login]').click()");
+  await waitDOM("location.pathname==='/login' && document.querySelector('[data-passkey-status]').textContent.includes('could not be verified')",'passkey bypassed TOTP');
+  await delay(1100);
+  await evaluate(`(() => {const b=document.querySelector('[data-passkey-login]');b.form.elements.factor.value=${JSON.stringify(recovery)};b.click();return true})()`);
+  await waitDOM("location.pathname==='/' && document.body.textContent.includes('fixture') && document.querySelector('form[action=\"/logout\"]')",'TOTP recovery with passkey failed');
+  console.log('Native passkey requires configured TOTP or recovery code');
+
+
   await send('Page.navigate',{url:base+'/invitations'});
   await submit('/invitations',{});
   await waitDOM("Boolean(document.querySelector('input[aria-label=\"Invitation link\"]'))",'invitation link not shown');
@@ -515,6 +556,24 @@ try {
   await submit('/login',{username:'independent-browser-user',password:invitedPassword});
   await waitDOM("location.pathname==='/' && document.body.textContent.includes('independent-browser-user')",'independent login failed');
   console.log('Native invitation, independent account and foreign card denial passed');
+  await send('Page.navigate',{url:base+'/account'});
+  await waitDOM("document.querySelector('form[data-passkey-register]') && !document.querySelector('form[data-passkey-register]').hidden",'second tenant passkey registration UI missing');
+  await delay(1100);
+  await evaluate(`(() => {const f=document.querySelector('form[data-passkey-register]');f.elements.name.value='Second tenant key';f.elements.current.value=${JSON.stringify(invitedPassword)};f.requestSubmit();return true;})()`);
+  await waitDOM("location.pathname==='/account' && document.body.textContent.includes('Second tenant key') && !document.body.textContent.includes('Browser fixture key')",'second tenant passkey registration failed or leaked first key');
+  await submit('/logout',{});
+  await waitDOM("document.querySelector('[data-passkey-login]') && !document.querySelector('[data-passkey-login]').hidden",'second tenant sign in missing');
+  await delay(1100);
+  await evaluate("document.querySelector('[data-passkey-login]').form.elements.username.value='independent-browser-user';document.querySelector('[data-passkey-login]').click()");
+  await waitDOM("location.pathname==='/' && document.body.textContent.includes('independent-browser-user') && document.querySelector('form[action=\"/logout\"]')",'second tenant passkey login failed');
+  await send('Page.navigate',{url:base+'/account'});
+  await waitDOM("document.querySelector('form[action=\"/account/passkeys/revoke\"]')",'passkey revoke form missing');
+  await delay(1100);
+  await submit('/account/passkeys/revoke',{current:invitedPassword});
+  await waitDOM("location.pathname==='/account' && !document.body.textContent.includes('Second tenant key')",'passkey revoke failed');
+  await send('WebAuthn.removeVirtualAuthenticator',{authenticatorId:virtual.authenticatorId});
+  console.log('Native two-tenant passkey isolation and revocation passed');
+
 
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
