@@ -1,16 +1,36 @@
 package wall
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
+	"io"
+	"os"
+	"strings"
 )
 
 // General attachments share the browser attachment tables and chunk encoding.
-const MaxMCPFileBytes = 3 << 20
+const MaxMCPFileBytes = 3 << 20 // default range and optional upload chunk size
+const maxMCPDirectBytes = 512 << 20
+
+func mcpDirectLimits(l AttachmentLimits) AttachmentLimits {
+	l.MaxTotalBytes = min(l.MaxTotalBytes, maxMCPDirectBytes)
+	l.MaxFileBytes = min(l.MaxFileBytes, l.MaxTotalBytes)
+	return l
+}
+func mcpRequestLimit(l AttachmentLimits) int64 {
+	l = mcpDirectLimits(l)
+	raw := max(l.MaxTotalBytes, int64(3*MaxImageBytes))
+	return int64(base64.StdEncoding.EncodedLen(int(raw))) + (1 << 20)
+}
 
 type FileInput struct {
-	Name string
-	Data []byte
+	Name   string
+	Size   int64
+	SHA256 string
+	Reader io.ReadSeeker `json:"-"`
 }
 type attachmentReadArgs struct {
 	ID     string `json:"id"`
@@ -26,12 +46,15 @@ type attachmentResult struct {
 }
 
 func (s *Store) attachmentRange(p Principal, v attachmentReadArgs) (AttachmentRef, []byte, error) {
+	return s.attachmentRangeLimit(p, v, maxMCPDirectBytes)
+}
+func (s *Store) attachmentRangeLimit(p Principal, v attachmentReadArgs, maxBytes int) (AttachmentRef, []byte, error) {
 	var a AttachmentRef
-	if v.Offset < 0 || v.Limit < 0 || v.Limit > MaxMCPFileBytes {
+	if v.Offset < 0 || v.Limit < 0 || v.Limit > maxBytes {
 		return a, nil, ErrInvalid
 	}
 	if v.Limit == 0 {
-		v.Limit = MaxMCPFileBytes
+		v.Limit = min(MaxMCPFileBytes, maxBytes)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -83,4 +106,30 @@ func (s *Store) attachmentRange(p Principal, v attachmentReadArgs) (AttachmentRe
 		return a, nil, errors.New("incomplete stored attachment")
 	}
 	return a, out, nil
+}
+
+// Decode once into private temporary storage while hashing; receipt metadata
+// uses the content digest rather than a second complete base64 copy.
+func spoolMCPFile(name, encoded string, limit int64) (FileInput, func(), error) {
+	var out FileInput
+	name, e := attachmentName(name)
+	if e != nil || limit <= 0 || len(encoded) > base64.StdEncoding.EncodedLen(int(limit)) {
+		return out, nil, ErrInvalid
+	}
+	f, e := os.CreateTemp("", "wall-upload-*")
+	if e != nil {
+		return out, nil, e
+	}
+	cleanup := func() { f.Close(); os.Remove(f.Name()) }
+	h := sha256.New()
+	n, e := io.Copy(io.MultiWriter(f, h), io.LimitReader(base64.NewDecoder(base64.StdEncoding, strings.NewReader(encoded)), limit+1))
+	if e != nil || n == 0 || n > limit {
+		cleanup()
+		return out, nil, ErrInvalid
+	}
+	if _, e = f.Seek(0, io.SeekStart); e != nil {
+		cleanup()
+		return out, nil, e
+	}
+	return FileInput{Name: name, Size: n, SHA256: hex.EncodeToString(h.Sum(nil)), Reader: f}, cleanup, nil
 }

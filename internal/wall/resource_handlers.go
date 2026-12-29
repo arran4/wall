@@ -43,7 +43,7 @@ func formRevision(r *http.Request, name string) (int64, error) {
 }
 func (a *App) resourceRedirect(w http.ResponseWriter, r *http.Request) {
 	a.changed("")
-	http.Redirect(w, r, "/cards/"+r.PathValue("id"), http.StatusSeeOther)
+	http.Redirect(w, r, "/cards/"+r.PathValue("id")+"?tab=external", http.StatusSeeOther)
 }
 func (a *App) resourceObserve(w http.ResponseWriter, r *http.Request, s Session) {
 	v, e := a.resourceRoute(r)

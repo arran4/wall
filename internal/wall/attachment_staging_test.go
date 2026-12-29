@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"net/http/httptest"
@@ -15,28 +14,6 @@ import (
 	"time"
 )
 
-func largeSyntheticPDF() []byte {
-	var out bytes.Buffer
-	out.WriteString("%PDF-1.4\n")
-	offsets := []int{0}
-	objects := []string{"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>"}
-	for i, o := range objects {
-		offsets = append(offsets, out.Len())
-		fmt.Fprintf(&out, "%d 0 obj\n%s\nendobj\n", i+1, o)
-	}
-	offsets = append(offsets, out.Len())
-	padding := bytes.Repeat([]byte("% synthetic PDF padding\n"), 1331000)
-	fmt.Fprintf(&out, "4 0 obj\n<< /Length %d >>\nstream\n", len(padding))
-	out.Write(padding)
-	out.WriteString("endstream\nendobj\n")
-	xref := out.Len()
-	fmt.Fprintf(&out, "xref\n0 %d\n0000000000 65535 f \n", len(offsets))
-	for _, o := range offsets[1:] {
-		fmt.Fprintf(&out, "%010d 00000 n \n", o)
-	}
-	fmt.Fprintf(&out, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets), xref)
-	return out.Bytes()
-}
 func TestMCPResumableLargeAttachment(t *testing.T) {
 	s, now := newStore(t)
 	if e := s.Bootstrap("synthetic-owner-password"); e != nil {

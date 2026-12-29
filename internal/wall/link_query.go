@@ -10,7 +10,7 @@ import (
 	"modernc.org/sqlite"
 )
 
-const maxCardSearch = 2048
+const maxCardSearch = 8192
 
 const resourceURLExpression = "wall_resource_url(r.provider,r.origin,r.repository,r.kind,r.identifier,r.parent_id)"
 
@@ -78,7 +78,7 @@ func linkPredicate(p *tagQueryParser, token queryToken) (string, error) {
 		value = strings.ToLower(value)
 		switch value {
 		case "primary":
-			return "(c.link!='')", nil
+			return "EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND l.relationship='primary')", nil
 		case "resource":
 			return "EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id)", nil
 		}
@@ -104,10 +104,10 @@ func linkPredicate(p *tagQueryParser, token queryToken) (string, error) {
 	default:
 		return "", ErrInvalid
 	}
-	p.args = append(p.args, component, value, component, value, component, value)
-	// COALESCE ensures NOT also matches cards without a URL. Each predicate
+	p.args = append(p.args, component, value, component, value)
+	// EXISTS ensures NOT also matches cards without a URL. Each predicate
 	// examines one component of any explicitly attached link.
-	return "(COALESCE(wall_link_component(c.link,?)=?,0) OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND wall_link_component(" + resourceURLExpression + ",?)=?) OR EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND wall_link_component(l.url,?)=?))", nil
+	return "(EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND wall_link_component(" + resourceURLExpression + ",?)=?) OR EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND wall_link_component(l.url,?)=?))", nil
 }
 
 func compileLinkQuery(input string) (string, []any, error) {
