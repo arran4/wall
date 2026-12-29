@@ -241,17 +241,18 @@ type Card struct {
 	Assignment *CardAssignment `json:"assignment,omitempty"`
 }
 type Post struct {
-	CardURL     string          `json:"card_url,omitempty"`
-	PostURL     string          `json:"post_url,omitempty"`
-	ID          int64           `json:"id"`
-	Actor       string          `json:"actor"`
-	Author      string          `json:"author"`
-	Body        string          `json:"body"`
-	Private     bool            `json:"agent_note"`
-	Created     int64           `json:"created_ms"`
-	Done        bool            `json:"done"`
-	Images      []ImageRef      `json:"images"`
-	Attachments []AttachmentRef `json:"attachments,omitempty"`
+	AcknowledgedThroughPost *int64          `json:"acknowledged_through_post,omitempty"`
+	CardURL                 string          `json:"card_url,omitempty"`
+	PostURL                 string          `json:"post_url,omitempty"`
+	ID                      int64           `json:"id"`
+	Actor                   string          `json:"actor"`
+	Author                  string          `json:"author"`
+	Body                    string          `json:"body"`
+	Private                 bool            `json:"agent_note"`
+	Created                 int64           `json:"created_ms"`
+	Done                    bool            `json:"done"`
+	Images                  []ImageRef      `json:"images"`
+	Attachments             []AttachmentRef `json:"attachments,omitempty"`
 }
 type ImageRef struct {
 	ID   string `json:"id"`
@@ -1002,6 +1003,10 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 // AppendEventWithDone sets the initial resolution in the same transaction as
 // the new post. A retry cannot change a subsequent owner resolution.
 func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool) (Post, error) {
+	return s.AppendEventAcknowledging(p, id, body, private, images, eventID, done, AppendAcknowledgement{})
+}
+
+func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool, ack AppendAcknowledgement) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Post
@@ -1020,17 +1025,26 @@ func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, 
 			return out, e
 		}
 	}
+	if e := ack.validate(p); e != nil {
+		return out, e
+	}
+	skipAck := ack.AcknowledgePriorPosts != nil && !*ack.AcknowledgePriorPosts
 	digest, e := mutationDigest(eventID, struct {
-		Body    string
-		Private bool
-		Images  []ImageInput
-		Done    bool `json:",omitempty"` // Preserve the digest for legacy unresolved events.
-	}{body, private, images, done})
+		Body                string
+		Private             bool
+		Images              []ImageInput
+		Done                bool   `json:",omitempty"` // Preserve the digest for legacy unresolved events.
+		SkipAcknowledgement bool   `json:",omitempty"`
+		ReadThroughPost     *int64 `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost})
 	if e != nil {
 		return out, e
 	}
 	if found, err := s.lookupMutation(p, id, "append", eventID, digest, &out); found || err != nil {
 		return out, err
+	}
+	if e = s.checkAcknowledgement(p, id, ack); e != nil {
+		return out, e
 	}
 	tx, e := s.db.Begin()
 	if e != nil {
@@ -1081,6 +1095,9 @@ func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, 
 		if e = recordChange(tx, id, "post_resolved", pid, actor, ""); e != nil {
 			return out, e
 		}
+	}
+	if out.AcknowledgedThroughPost, e = acknowledgePriorPosts(tx, p, id, pid, ack); e != nil {
+		return out, e
 	}
 	if e = recordMutation(tx, p, id, "append", eventID, digest, out); e != nil {
 		return out, e

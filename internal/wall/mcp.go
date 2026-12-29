@@ -26,12 +26,14 @@ type getArgs struct {
 	Limit int    `json:"limit,omitempty"`
 }
 type postArgs struct {
-	ID        string `json:"id"`
-	EventID   string `json:"event_id,omitempty"`
-	Body      string `json:"body,omitempty"`
-	AgentNote bool   `json:"agent_note,omitempty"`
-	Done      bool   `json:"done,omitempty"`
-	Images    []struct {
+	AcknowledgePriorPosts *bool  `json:"acknowledge_prior_posts,omitempty"`
+	ReadThroughPost       *int64 `json:"read_through_post,omitempty"`
+	ID                    string `json:"id"`
+	EventID               string `json:"event_id,omitempty"`
+	Body                  string `json:"body,omitempty"`
+	AgentNote             bool   `json:"agent_note,omitempty"`
+	Done                  bool   `json:"done,omitempty"`
+	Images                []struct {
 		Name   string `json:"name"`
 		Base64 string `json:"base64"`
 	} `json:"images,omitempty"`
@@ -213,7 +215,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, receipt, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). Supply event_id for idempotent retry. The receipt includes canonical card_url and exact post_url. Set done=true for informational or resolved comments; leave actionable comments unresolved. This never marks the parent card done. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). Supply event_id for idempotent retry. The receipt includes canonical card_url and exact post_url. By default acknowledges your prior visible comments on that card; pass read_through_post from your last observed page to protect newer arrivals, or acknowledge_prior_posts=false when posting without reading. Acknowledgment changes only your read cursor, never resolution or another principal. Set done=true for informational or resolved comments; leave actionable comments unresolved. This never marks the parent card done. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
 		var imgs []ImageInput
 		if len(v.Images) > 3 {
 			return nil, Post{}, ErrInvalid
@@ -228,7 +230,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 			}
 			imgs = append(imgs, ImageInput{im.Name, data})
 		}
-		x, e := a.store.AppendEventWithDone(p, v.ID, v.Body, v.AgentNote, imgs, v.EventID, v.Done)
+		x, e := a.store.AppendEventAcknowledging(p, v.ID, v.Body, v.AgentNote, imgs, v.EventID, v.Done, AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost})
 		for i := range x.Images {
 			x.Images[i].URL = a.cfg.BaseURL + x.Images[i].URL
 		}

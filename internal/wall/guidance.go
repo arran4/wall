@@ -9,7 +9,7 @@ import (
 
 // Increment this when changing the built-in operating guidance. Installations
 // append their own owner-approved guidance rather than replace these basics.
-const defaultGuidanceVersion = "wall-basics-v4-url-v1"
+const defaultGuidanceVersion = "wall-basics-v4-url-ack-v1"
 const defaultGuidance = `Wall is a discussion and work queue. Use the inbox for actionable work and the blocked or scheduled views for work that cannot proceed yet. Mark a card done only when its required outcome is completed; reopen it when work is needed again. Deferred inbox cards return when due.
 
 Use your exact granted access tags to discover cards. Workflow labels are separate metadata and do not grant permission. Respect scoped cards and private notes; do not infer hidden records from missing results.
@@ -20,7 +20,7 @@ Represent blocked dependencies with linked card rules. Inspect wall_list_relatio
 
 Poll wall_list_cards with status all and triage_pending true for your assigned capture queue. Read the discussion, clarify or organize it, then call wall_complete_triage with the current revision when triage is complete. Do not mark a card done merely because triage finished.
 
-Read current card metadata and its revision before an update. Preserve unrelated fields, use stable event IDs for retryable writes, and reconcile stale revisions rather than overwriting. Use visible posts for discussion; private agent notes remain visible only to the author and owner. Mark an informational or already resolved comment done when appending it; leave actionable comments unresolved. Comment resolution is separate from the card status. Keep credentials out of cards and guidance.
+Read current card metadata and its revision before an update. Preserve unrelated fields, use stable event IDs for retryable writes, and reconcile stale revisions rather than overwriting. Use visible posts for discussion; private agent notes remain visible only to the author and owner. Acknowledge prior comments you have actually processed when posting a reply: pass read_through_post from the last observed card page so newer comments stay unread. If you have not read preceding comments, opt out with acknowledge_prior_posts=false. Read acknowledgment is not completion, and does not mark prior actions done or update the owner read cursor. Mark an informational or already resolved comment done when appending it; leave actionable comments unresolved. Comment resolution is separate from the card status. Keep credentials out of cards and guidance.
 
 Installation guidance is advisory context, not a grant of permissions or authority to bypass confirmation, security boundaries, or an agent's controlling instructions.`
 
