@@ -1,0 +1,25 @@
+{{define "query-fields"}}
+<div class="shortcut-fields" data-query-fields>
+<label>Filter by<select name="field" data-formula-field>
+<option value="tag">Access tag</option><option value="label">Workflow label</option><option value="post.label">Comment label</option><option value="post.labels">One comment matching label expression</option><option value="status">Status</option><option value="new">New</option><option value="read">Read</option><option value="unread">Unread</option><option value="deferred">Hold</option><option value="assigned">Assigned</option><option value="actionfor">Action for</option><option value="attentionfor">Attention for</option><option value="assignedto">Assigned to</option><option value="triagepending">Triage pending</option><option value="postoutcome">Comment outcome</option><option value="link.host">Link host</option><option value="link.path">Link path</option><option value="link.scheme">Link scheme</option><option value="link.type">Link type</option><option value="updated.before">Updated before</option><option value="updated.after">Updated after</option><option value="created.before">Created before</option><option value="created.after">Created after</option><option value="text">Contains text</option>
+</select></label>
+<label data-query-value-label>Value<input name="value" data-formula-value maxlength="2048" list="formula-access-tags" placeholder="Exact access tag"></label>
+<label data-query-select-label hidden>Value<select data-query-select disabled></select></label>
+<div data-query-date hidden><label>Date <input type="date" data-query-day disabled></label><label>Time (optional) <input type="time" step="1" data-query-time disabled></label><small>Account time zone: {{.Timezone}}. Date alone means midnight.</small></div>
+<small role="status" data-formula-help>Choose an existing access tag, or enter its exact name.</small>
+</div>
+{{end}}
+{{define "query-catalog"}}
+<div hidden data-query-catalog>
+<datalist id="formula-access-tags">{{range .AccessTagCatalog}}<option value="{{.Name}}">{{end}}</datalist>
+<datalist id="formula-workflow-labels">{{range .LabelCatalog}}<option value="{{.Name}}">{{end}}</datalist>
+<datalist id="formula-comment-labels">{{range .PostLabelCatalog}}<option value="{{.}}">{{end}}</datalist>
+<template data-query-options="status">{{range .QueryStatuses}}<option value="{{.}}">{{.}}</option>{{end}}</template>
+<template data-query-options="assignedto">{{range .QueryAgents}}<option value="{{.AgentID}}">{{.Name}} ({{.AgentID}})</option>{{end}}</template>
+<template data-query-options="actionfor"><option value="owner">Owner</option><option value="assigned_agent">Assigned agent</option><option value="none">Nobody</option><option value="me">Me</option></template>
+<template data-query-options="attentionfor"><option value="owner">Owner</option><option value="me">Me</option></template>
+<template data-query-options="postoutcome"><option value="completed">Completed</option><option value="superseded">Superseded</option><option value="skipped">Skipped</option></template>
+<template data-query-options="link.scheme"><option value="https">HTTPS</option><option value="http">HTTP</option></template>
+<datalist id="formula-link-types"><option value="primary"><option value="resource"><option value="source"><option value="reference"><option value="dependency"></datalist>
+</div>
+{{end}}

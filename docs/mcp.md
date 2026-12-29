@@ -221,6 +221,8 @@ Search includes reference labels and exact URLs in ordinary text queries and the
 
 ### Sorting the unified search
 
+Date boundaries use `Updated.before("2026-12-29T00:00:00Z")`, `Updated.after(...)`, `Created.before(...)` and `Created.after(...)`. They compare stored timestamps strictly before (<) or after (>), excluding equality. Supply absolute RFC3339 with an explicit UTC offset and up to three fractional digits; offsets are normalized to UTC. The browser's date/time helper uses the account time zone, treating date-only input as local midnight and rejecting nonexistent or ambiguous daylight-saving times. Saved queries contain UTC instants and are not reinterpreted when time zones change. No relative dates are implied. These predicates operate within the existing card scope and can be combined with other conditions or sorting.
+
 A formula can end with a single `OrderBy(field, direction)` clause, outside Boolean predicates. For example, `=AND(Label(review), NOT(New())) OrderBy(Updated, desc)`. Functional groups accept either commas or the original space-separated predicates; `New()` is an alias for `Unread()`. The sort can also stand alone as `=OrderBy(Title, asc)`. Available fields: Updated, Created, Title (case-insensitive), Status and Deferred (timestamp, zero for no deferral). Use asc or desc. The unique card ID breaks ties consistently. Omitting the clause preserves the existing updated-newest-first order.
 
 The `Assigned()` and `TriagePending()` predicates match the existing principal-scoped assignment filters; agents only see their own qualifying assignments.

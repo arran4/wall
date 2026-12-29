@@ -1,3 +1,30 @@
+// Both queue and settings use the exact server composer. The basic text
+// operand remains usable with a non-JS GET, including explicit UTC timestamps.
+const noOperand=new Set(["read","unread","new","deferred","assigned","triagepending"]);
+const dateOperand=new Set(["updated.before","updated.after","created.before","created.after"]);
+const lists={tag:"formula-access-tags",label:"formula-workflow-labels","post.label":"formula-comment-labels","link.type":"formula-link-types"};
+const hints={tag:"Choose an existing access tag, or enter its exact name.",label:"Choose an existing workflow label.", "post.label":"Choose an existing comment label.", "post.labels":"Expression over labels on one comment.", "link.host":"Host only, for example github.com.", "link.path":"Exact URL path beginning with /.", "link.type":"Primary, resource, or a named relationship type.",text:"Literal text (quotes are escaped for you)."};
+function setupOperands(doc,fields){
+ const field=fields.querySelector("[data-formula-field]").value,
+ input=fields.querySelector("[data-formula-value]"),select=fields.querySelector("[data-query-select]"),
+ day=fields.querySelector("[data-query-day]"),clock=fields.querySelector("[data-query-time]");
+ const choices=doc.querySelector('template[data-query-options="'+field+'"]'),date=dateOperand.has(field),none=noOperand.has(field);
+ fields.querySelector("[data-query-value-label]").hidden=!!choices||date||none;
+ fields.querySelector("[data-query-select-label]").hidden=!choices;
+ fields.querySelector("[data-query-date]").hidden=!date;
+ input.disabled=!!choices||date||none;select.disabled=!choices;day.disabled=clock.disabled=!date;
+ if(choices){select.replaceChildren(choices.content.cloneNode(true));select.required=false}else select.required=false;
+ if(lists[field])input.setAttribute("list",lists[field]);else input.removeAttribute("list");
+ input.placeholder=hints[field]||"Exact value";
+ fields.querySelector("[data-formula-help]").textContent=none?"No value required.":date?"Before and after use strict boundaries. Local time is converted to UTC.":hints[field]||"Choose the matching value.";
+}
+function operand(form){
+ const fields=form.querySelector("[data-query-fields]"),field=fields.querySelector("[data-formula-field]").value,select=fields.querySelector("[data-query-select]");
+ if(noOperand.has(field))return "";
+ if(dateOperand.has(field)){const day=fields.querySelector("[data-query-day]").value,time=fields.querySelector("[data-query-time]").value;return day+(time?"T"+time:"")}
+ if(!select.disabled)return select.value;
+ return fields.querySelector("[data-formula-value]").value;
+}
 // A saved row is refreshed in place. Unrelated forms keep their live nodes,
 // unsaved formulas, focus and original optimistic revision.
 function changed(form) {
@@ -47,6 +74,25 @@ function refreshRows(doc,html,acted,saved,replaceAll=false){
 export function installShortcutEditor(doc,saved=()=>{}){
  let busy=false,trigger=null,previewGeneration=0,loadPlan=null,loadForm=null;
  const endpoint=(editor,op)=>editor.dataset.settingsPath+'/'+op;
+ doc.addEventListener("change",event=>{
+  const field=event.target.closest?.("[data-formula-field]");if(!field)return;
+  const fields=field.closest("[data-query-fields]");fields.querySelector("[data-formula-value]").value="";setupOperands(doc,fields);
+ },true);
+ doc.addEventListener("submit",async event=>{
+  const form=event.target;if(!form.matches("form[data-query-compose]"))return;
+  const add=event.submitter?.name==="add"?event.submitter.value:"";
+  if(!add)return;
+  event.preventDefault();event.stopImmediatePropagation();
+  if(form.dataset.composing==="true")return;
+  const query=form.elements.q,initial=query.value,status=form.querySelector("[data-query-status]");
+  const body=new URLSearchParams({csrf:form.dataset.queryCsrf,query:initial,op:add==="exclude"?"not":"and",field:form.elements.field.value,value:operand(form)});
+  form.dataset.composing="true";status.textContent="Adding condition…";
+  try{const result=await payload(await fetch(form.dataset.queryCompose,{method:"POST",body,credentials:"same-origin"}));
+   if(query.value!==initial){status.textContent="Search changed while composing; try again.";return}
+   query.value=result.query;query.dispatchEvent(new Event("input",{bubbles:true}));status.textContent="Condition added. Find to search.";query.focus();
+  }catch(error){status.textContent=error.message}finally{delete form.dataset.composing}
+ },true);
+
  doc.addEventListener('submit',async event=>{
   const form=event.target;if(!form.matches('form[data-shortcut-row]'))return;
   event.preventDefault();event.stopImmediatePropagation();
@@ -90,7 +136,7 @@ export function installShortcutEditor(doc,saved=()=>{}){
   if(button.hasAttribute('data-formula-op')){
    const op=button.dataset.formulaOp;body.set('op',op);
    body.set('field',form.querySelector(op==='order'?'[data-formula-sort]':'[data-formula-field]').value);
-   body.set('value',form.querySelector(op==='order'?'[data-formula-direction]':'[data-formula-value]').value);
+   body.set('value',op==='order'?form.querySelector('[data-formula-direction]').value:operand(form));
    try{const response=await fetch(endpoint(editor,'compose'),{method:'POST',body,credentials:'same-origin'});const result=await payload(response);form.elements.query.value=result.query;form.elements.query.dispatchEvent(new Event('input',{bubbles:true}));form.elements.query.focus();status(form,'Formula updated; Save to keep it.')}catch(error){status(form,error.message)}
    return;
   }

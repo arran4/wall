@@ -4,9 +4,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
-var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|deferred|assigned|triagepending|postoutcome|actionfor|attentionfor|assignedto|post\\.(?:label|labels)|link\\.[a-z]+)\\s*\\(")
+var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|deferred|assigned|triagepending|postoutcome|(?:updated|created)\\.(?:before|after)|actionfor|attentionfor|assignedto|post\\.(?:label|labels)|link\\.[a-z]+)\\s*\\(")
 
 func isCardQuery(input string) bool {
 	return strings.HasPrefix(strings.TrimSpace(input), "=") || cardQueryPrefix.MatchString(input) || isLinkQuery(input)
@@ -275,6 +276,12 @@ func cardAtomValue(p *tagQueryParser, token queryToken) (string, string, error) 
 		if len(value) != 32 || !regexp.MustCompile(`^[0-9a-f]+$`).MatchString(value) {
 			return "", "", ErrInvalid
 		}
+	case "updated.before", "updated.after", "created.before", "created.after":
+		instant, e := parseQueryInstant(value)
+		if e != nil {
+			return "", "", e
+		}
+		value = instant.UTC().Format(time.RFC3339Nano)
 	case "text":
 		if strings.TrimSpace(value) == "" || len(value) > 2048 {
 			return "", "", ErrInvalid
@@ -315,6 +322,20 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 			return "", err
 		}
 		switch kind {
+		case "updated.before", "updated.after", "created.before", "created.after":
+			instant, e := parseQueryInstant(value)
+			if e != nil {
+				return "", e
+			}
+			column, op := "c.updated", "<"
+			if strings.HasPrefix(kind, "created.") {
+				column = "c.created"
+			}
+			if strings.HasSuffix(kind, ".after") {
+				op = ">"
+			}
+			parser.args = append(parser.args, instant.UnixMilli())
+			return column + op + "?", nil
 		case "postoutcome":
 			parser.args = append(parser.args, p.Owner, p.ID, value)
 			return "EXISTS(SELECT 1 FROM posts x JOIN post_done d ON d.post_id=x.id WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND d.outcome=?)", nil
@@ -463,7 +484,7 @@ func combineLegacySearch(search, tags, labels string) (string, error) {
 func addCardSearchTerm(search, field, value string, exclude bool) (string, error) {
 	field = strings.ToLower(field)
 	switch field {
-	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels", "postoutcome":
+	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels", "postoutcome", "updated.before", "updated.after", "created.before", "created.after":
 	case "read", "unread", "new", "deferred", "assigned", "triagepending":
 		value = ""
 	default:

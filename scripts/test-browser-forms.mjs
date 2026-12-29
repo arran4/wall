@@ -683,11 +683,21 @@ try {
     window.draftInput=input;return true;
   })()`);
   assert.ok(await evaluate("document.activeElement===window.draftInput&&window.draftInput.value==='draft preserve'&&window.draftInput.selectionStart===1&&window.draftInput.selectionEnd===6&&!document.getElementById('updates').textContent.includes('Apply update')"),'identical frame disturbed focused draft or emitted false update');
-  await evaluate("window.draftInput.value=window.draftInput.defaultValue;window.draftInput.form.requestSubmit()");
-  await waitDOM("document.querySelector('input[name=q]')!==window.draftInput && document.querySelector('input[name=q]').value.includes('Tag(\"pilot:browser\")')",'return to exact queue failed');
-  console.log('Native identical and unrelated live queue frames preserve selected text, URL and draft passed');
-  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.dataset.filterName==='All').click()");
+  await evaluate("window.draftInput.form.querySelector('.queue-query-picker').open=true;window.queryDraftPicker=window.draftInput.form.querySelector('.queue-query-picker')");
+  const catalogUpdate=await send("Runtime.evaluate",{expression:`(async()=>{
+    const target=${JSON.stringify(capturePath)},response=await fetch(target),doc=new DOMParser().parseFromString(await response.text(),'text/html');
+    const revision=doc.querySelector('input[name=expected_revision]').value,csrf=doc.querySelector('input[name=csrf]').value;
+    return (await fetch(target+'/update',{method:'POST',body:new URLSearchParams({csrf,expected_revision:revision,labels:'needs-triage,wss-query-draft'})})).ok;
+  })()`,awaitPromise:true,returnByValue:true});
+  assert.equal(catalogUpdate.result.value,true);
+  await waitDOM("document.querySelector('#formula-workflow-labels option[value=wss-query-draft]')",'live suggestions did not refresh');
+  assert.ok(await evaluate("document.activeElement===window.draftInput&&window.draftInput.value==='draft preserve'&&window.draftInput.selectionStart===1&&window.draftInput.selectionEnd===6&&window.queryDraftPicker.open&&window.queryDraftPicker.isConnected&&!document.getElementById('updates').textContent.includes('Apply update')"),'changed catalog disturbed search draft or deferred live update');
+  console.log('Native identical and changed live queue frames preserve search draft, caret, Add and suggestions');
+  await evaluate("window.originalConfirm=window.confirm;window.queryDiscardPrompts=0;window.confirm=()=>{window.queryDiscardPrompts++;return false};Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.dataset.filterName==='All').click()");
+
   await waitDOM("document.querySelector('.queue-nav [aria-current=page]').dataset.filterName==='All' && document.body.textContent.includes('Unrelated card updated again')",'all queue missing fixture');
+  assert.equal(await evaluate('window.queryDiscardPrompts'),0,'navigating from non-mutating search caused discard warning');
+  await evaluate('window.confirm=window.originalConfirm');
   await evaluate(`(()=>{
     const main=document.querySelector('main[data-wall]'),link=Array.from(main.querySelectorAll('.queue td:first-child a[data-nav]')).find(a=>a.textContent==='Synthetic browser discussion'),row=link.closest('tr');
     const range=document.createRange();range.setStart(link.firstChild,0);range.setEnd(link.firstChild,link.firstChild.length);getSelection().removeAllRanges();getSelection().addRange(range);
@@ -856,9 +866,13 @@ try {
   await waitDOM("document.body.textContent.includes('Access tag expression is invalid')",'malformed query feedback missing');
   console.log('Native exact tag/label filter and malformed query feedback passed');
   await send('Page.navigate',{url:base+'/?view=all'});
-  await waitDOM("document.querySelector('.queue-query-picker')",'unified picker missing');
+  await waitDOM("document.querySelector('.queue-query-picker') && document.querySelector('[data-wall-frame=queue-search] h1.sr-only')",'unified picker or accessible hidden heading missing');
   await evaluate("document.querySelector('.queue-query-picker').open=true;document.querySelector('.queue-query-picker input[name=value]').value='pilot:browser';document.querySelector('.queue-query-picker button[value=include]').click()");
-  await waitDOM("new URL(location.href).searchParams.get('q')?.includes('tag(\"pilot:browser\")') && document.body.textContent.includes('Synthetic browser discussion')",'unified picker did not apply exact tag filter');
+  await waitDOM("document.querySelector('input[name=q]').value.includes('tag(\"pilot:browser\")') && new URL(location.href).searchParams.get('q')===null",'unified picker navigated instead of editing formula');
+  await evaluate("const f=document.querySelector('form[data-query-compose]');f.elements.field.value='created.before';f.elements.field.dispatchEvent(new Event('change',{bubbles:true}));f.querySelector('[data-query-day]').value='2099-12-31';f.querySelector('button[value=include]').click()");
+  await waitDOM("document.querySelector('input[name=q]').value.includes('created.before') && new URL(location.href).searchParams.get('q')===null",'date helper did not append locally');
+  await evaluate("document.querySelector('form[data-query-compose] button:not([name])').click()");
+  await waitDOM("new URL(location.href).searchParams.get('q')?.includes('tag(\"pilot:browser\")') && new URL(location.href).searchParams.get('q')?.includes('created.before') && document.body.textContent.includes('Synthetic browser discussion')",'explicit Find did not apply composed filters');
   console.log('Native unified query picker passed');
   // Start authorization from a different loopback origin; verify the browser
   // navigates the real consent form to the registered callback.

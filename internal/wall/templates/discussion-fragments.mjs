@@ -74,6 +74,18 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
    applyKeyed(child.current,child.next,child.old,child.fresh,force,child.children,anchor);
    syncFrameAttributes(prior,node);
    chosen = prior;
+  } else if (id==="queue-search" && prior && !force.has(id) && prior.querySelector && node.querySelector) {
+   if(snapshots.get(prior)===signature)chosen=prior;
+   const oldForm=prior.querySelector("form[data-query-compose]"),nextForm=node.querySelector("form[data-query-compose]");
+   const oldInput=oldForm?.elements.q,nextInput=nextForm?.elements.q;
+   const oldCatalog=oldForm?.querySelector("[data-query-catalog]"),nextCatalog=nextForm?.querySelector("[data-query-catalog]");
+   // The subscription still represents the executed query, not its local
+   // draft. Refresh suggestions independently while keeping the live input,
+   // caret, operands and disclosure attached.
+   if(oldInput&&nextInput&&oldCatalog&&nextCatalog&&oldForm.getAttribute("action")===nextForm.getAttribute("action")&&oldInput.defaultValue===nextInput.defaultValue){
+    if(signatureOf(oldCatalog)!==signatureOf(nextCatalog))oldCatalog.replaceWith(nextCatalog);
+    chosen=prior;
+   }
   } else if (id==="queue-nav" && prior && !force.has(id) && queueNavSkeletons.get(prior) && queueNavSkeletons.get(prior)===queueNavSkeleton(node)) {
    // Counts are the only changed server data in this toolbar. Keep anchor,
    // agent chooser, focus and disclosure state while updating numbers.

@@ -352,6 +352,12 @@ func composeShortcutQuery(query, op, field, value string) (string, error) {
 	}
 }
 func (a *App) composeShortcut(w http.ResponseWriter, r *http.Request, _ Session) {
-	q, e := composeShortcutQuery(r.PostForm.Get("query"), r.PostForm.Get("op"), r.PostForm.Get("field"), r.PostForm.Get("value"))
+	field := r.PostForm.Get("field")
+	value, e := a.store.queryOperand(field, r.PostForm.Get("value"))
+	if e != nil {
+		shortcutJSON(w, nil, e)
+		return
+	}
+	q, e := composeShortcutQuery(r.PostForm.Get("query"), r.PostForm.Get("op"), field, value)
 	shortcutJSON(w, map[string]string{"query": q}, e)
 }

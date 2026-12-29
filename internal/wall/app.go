@@ -124,6 +124,8 @@ type pageData struct {
 	AssignmentChoices                                                 []assignmentChoice
 	MaxPostBytes                                                      int
 	PostLabelCatalog                                                  []string
+	QueryStatuses                                                     []string
+	QueryAgents                                                       []assignmentChoice
 	AttentionPostIDs                                                  string
 	ReplyEventID, ReplyBody, ReplyKind, ReplyDisposition, ReplyLabels string
 	ReplyRetryURL, ReplyFileNotice                                    string
@@ -464,6 +466,10 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 			slog.Error("timezone preference", "error", err)
 		}
 		d.Timezone, d.TimezoneSet = loc, set
+		if d.View == "queue" || d.View == "group" || d.View == "collection" || d.View == "queue-settings" {
+			a.queryCatalog(&d)
+		}
+
 	}
 	if r.Header.Get("X-Wall-Fragment") == "1" && status == http.StatusOK && d.View != "login" && d.Token == "" {
 		name = "content.gohtml"
@@ -687,7 +693,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 			badQuery("Unknown filter action.")
 			return
 		}
-		search, e = addCardSearchTerm(search, q.Get("field"), q.Get("value"), action == "exclude")
+		search, e = a.store.addQueryOperand(search, q.Get("field"), q.Get("value"), action == "exclude")
 		if e != nil {
 			badQuery("Invalid filter value.")
 			return

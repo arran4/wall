@@ -53,3 +53,7 @@ input[type=checkbox][name=post_done]{width:auto}
 #shortcut-editor form[data-shortcut-row]{margin-block:1rem}
 .shortcut-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-block:.5rem}
 .formula-picker{margin-block:.5rem}
+[data-query-fields] small{grid-column:1/-1}
+[data-query-date]:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
+[data-query-fields] [hidden]{display:none!important}
+[data-query-status]{font-size:.85rem;min-height:1em}

@@ -219,8 +219,8 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(!replace(html,forceFrames.length>0,forceFrames))return;if(push)history.pushState({},"",r.redirected?r.url:url);syncOrigin();if(opened)openPostAnchor();else explicitPostAnchor="";subscription();if(opened)openedCard();
   }catch(e){note(e.message);subscription()}
  }
- document.addEventListener("input",e=>{const f=e.target.closest("main form,#global-capture-dialog form");if(f&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});
- document.addEventListener("change",e=>{const f=e.target.closest("main form,#global-capture-dialog form");if(f&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});
+ document.addEventListener("input",e=>{const f=e.target.closest("main form,#global-capture-dialog form");if(f&&!f.matches("form[data-search]")&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});
+ document.addEventListener("change",e=>{const f=e.target.closest("main form,#global-capture-dialog form");if(f&&!f.matches("form[data-search]")&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});
  document.addEventListener("click",e=>{
   const trigger=e.target.closest("a[data-fork-trigger]");
   if(trigger&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&e.button===0){
@@ -265,7 +265,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    finally{forkSubmitting=false;buttons.forEach(b=>b.disabled=false)}
    return;
   }
-  if(f.matches("form[data-search]")){e.preventDefault();const u=new URL(f.action);u.search=new URLSearchParams(new FormData(f,e.submitter));navigate(u.href,true,true);return}
+  if(f.matches("form[data-search]")){e.preventDefault();const u=new URL(f.action);const data=new FormData(f,e.submitter);if(f.matches("[data-query-compose]")){data.delete("field");data.delete("value");data.delete("add")}u.search=new URLSearchParams(data);navigate(u.href,true,true);return}
   if(!f.matches("form[data-async]"))return;
   if(f.matches("form[data-attachment-editor]")&&f.elements.attachment.files.length){
    e.preventDefault();dirty=true;dirtyForms.add(f);

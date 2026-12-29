@@ -105,7 +105,7 @@ func (a *App) groupQueue(w http.ResponseWriter, r *http.Request, s Session) {
 			a.browserFail(w, r, ErrInvalid)
 			return
 		}
-		search, e = addCardSearchTerm(search, q.Get("field"), q.Get("value"), action == "exclude")
+		search, e = a.store.addQueryOperand(search, q.Get("field"), q.Get("value"), action == "exclude")
 		if e != nil {
 			a.browserFail(w, r, e)
 			return
