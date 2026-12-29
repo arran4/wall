@@ -330,10 +330,10 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /settings/timezone", a.action(a.saveTimezone))
 	m.HandleFunc("POST /settings/timezone/auto", a.action(a.detectTimezone))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
-	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
+	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.browserRequestLimit(), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
 	m.HandleFunc("POST /cards/{id}/reference", a.action(a.saveCardReference))
-	m.HandleFunc("POST /cards/{id}/evidence", a.actionBounded(a.uploadCardEvidence, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
+	m.HandleFunc("POST /cards/{id}/evidence", a.actionBounded(a.uploadCardEvidence, a.cfg.Attachments.browserRequestLimit(), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/schedule", a.action(a.scheduleFromBrowser))
 	m.HandleFunc("POST /cards/{id}/schedule/cancel", a.action(a.cancelScheduleFromBrowser))
 	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
@@ -462,7 +462,7 @@ func (a *App) action(next func(http.ResponseWriter, *http.Request, Session)) htt
 	return a.actionBounded(next, 13<<20, 13<<20, false)
 }
 func (a *App) postAction() http.HandlerFunc {
-	return a.actionBounded(a.post, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true)
+	return a.actionBounded(a.post, a.cfg.Attachments.browserRequestLimit(), 1<<20, true)
 }
 func (a *App) actionBounded(next func(http.ResponseWriter, *http.Request, Session), limit, memory int64, attachment bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

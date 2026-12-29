@@ -79,7 +79,7 @@ func (s *Store) beginStage(p Principal, v stageBeginArgs, limits AttachmentLimit
 	name, e := attachmentName(v.Name)
 	checksum := strings.ToLower(v.SHA256)
 	b, hashErr := hex.DecodeString(checksum)
-	if e != nil || hashErr != nil || len(b) != 32 || v.Size <= 0 || v.Size > limits.MaxFileBytes || v.Size > limits.MaxTotalBytes || v.EventID == "" {
+	if e != nil || hashErr != nil || len(b) != 32 || v.Size <= 0 || v.Size > limits.MaxFileBytes || v.Size > limits.remaining(0) || v.EventID == "" {
 		return out, ErrInvalid
 	}
 	if _, e = mutationDigest(v.EventID, v); e != nil {
@@ -106,12 +106,12 @@ func (s *Store) beginStage(p Principal, v stageBeginArgs, limits AttachmentLimit
 	if !errors.Is(e, ErrNotFound) {
 		return out, e
 	}
-	var count, own int
+	var count int
 	var total int64
-	if e = s.db.QueryRow("SELECT COUNT(*),COALESCE(SUM(size),0),COALESCE(SUM(actor=?),0) FROM staged_attachments", p.ID).Scan(&count, &total, &own); e != nil {
+	if e = s.db.QueryRow("SELECT COUNT(*),COALESCE(SUM(size),0) FROM staged_attachments").Scan(&count, &total); e != nil {
 		return out, e
 	}
-	if count >= maxStagedUploads || own >= limits.MaxFiles || v.Size > limits.MaxTotalBytes-total {
+	if count >= maxStagedUploads || v.Size > limits.MaxStagedBytes-total {
 		return out, errAttachmentLimit
 	}
 	id, e := randomID(16)

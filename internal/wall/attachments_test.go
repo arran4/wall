@@ -202,7 +202,7 @@ func TestAttachmentSettings(t *testing.T) {
 	if e != nil || d != DefaultAttachmentLimits() {
 		t.Fatal(d, e)
 	}
-	for _, v := range []AttachmentLimits{{MaxFileBytes: -1}, {MaxFileBytes: 10, MaxTotalBytes: 9}, {MaxTotalBytes: 2 << 30}, {MaxFiles: 101}, {Timeout: 1}} {
+	for _, v := range []AttachmentLimits{{MaxFileBytes: -1}, {MaxFileBytes: 10, MaxTotalBytes: 9}, {MaxTotalBytes: -1}, {MaxFiles: -1}, {MaxStagedBytes: 1}, {Timeout: 1}} {
 		if _, e = v.normalized(); e == nil {
 			t.Fatal(v)
 		}

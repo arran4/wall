@@ -52,7 +52,7 @@ function addFiles(form,files){
  let total=staged.reduce((sum,item)=>sum+item.file.size,0);
  const next=[...staged],references=[],failures=[];
  for(const incoming of files){
-  if(next.length>=Number(form.dataset.maxFiles)||incoming.size<=0||incoming.size>Number(form.dataset.maxFileBytes)||total+incoming.size>Number(form.dataset.maxTotalBytes)){
+  if((Number(form.dataset.maxFiles)>0&&next.length>=Number(form.dataset.maxFiles))||incoming.size<=0||incoming.size>Number(form.dataset.maxFileBytes)||(Number(form.dataset.maxTotalBytes)>0&&total+incoming.size>Number(form.dataset.maxTotalBytes))){
    failures.push(incoming.name||"Unnamed file");continue;
   }
   const name=uniqueFileName(incoming.name,used);

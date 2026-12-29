@@ -16,9 +16,7 @@ const MaxMCPFileBytes = 3 << 20 // default range and optional upload chunk size
 const maxMCPDirectBytes = 512 << 20
 
 func mcpDirectLimits(l AttachmentLimits) AttachmentLimits {
-	l.MaxTotalBytes = min(l.MaxTotalBytes, maxMCPDirectBytes)
-	l.MaxFileBytes = min(l.MaxFileBytes, l.MaxTotalBytes)
-	return l
+	return l.boundedTotal(maxMCPDirectBytes)
 }
 func mcpRequestLimit(l AttachmentLimits) int64 {
 	l = mcpDirectLimits(l)

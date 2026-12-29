@@ -1350,17 +1350,20 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 	}
 	directLimits := mcpDirectLimits(limits)
 	if meta.ReplyDisposition != "" && p.Owner {
-		directLimits = limits // Browser uploads already have their configured multipart bound.
+		directLimits = limits.browserLimits() // Browser uploads already have their configured multipart bound.
 	}
-	if len(files)+len(uploadIDs) > limits.MaxFiles || len(uploadIDs) > 0 && len(files) > 0 || (len(files) > 0 || len(uploadIDs) > 0) && eventID == "" {
+	if limits.exceedsCount(len(images)+len(files)+len(uploadIDs)) || len(uploadIDs) > 0 && len(files) > 0 || (len(files) > 0 || len(uploadIDs) > 0) && eventID == "" {
 		return out, ErrInvalid
 	}
 	var total int64
 	for _, im := range images {
 		total += int64(len(im.Data))
 	}
+	if total > directLimits.remaining(0) {
+		return out, ErrInvalid
+	}
 	for _, f := range files {
-		if _, e := attachmentName(f.Name); e != nil || f.Reader == nil || f.Size <= 0 || f.Size > directLimits.MaxFileBytes || f.Size > directLimits.MaxTotalBytes-total {
+		if _, e := attachmentName(f.Name); e != nil || f.Reader == nil || f.Size <= 0 || f.Size > directLimits.MaxFileBytes || f.Size > directLimits.remaining(total) {
 			return out, ErrInvalid
 		}
 		total += f.Size
@@ -1453,7 +1456,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		if e != nil {
 			return out, e
 		}
-		if v.CardID != id || v.Received != v.Size || v.Size > limits.MaxFileBytes || v.Size > limits.MaxTotalBytes-stagedBytes {
+		if v.CardID != id || v.Received != v.Size || v.Size > limits.MaxFileBytes || v.Size > limits.remaining(stagedBytes) {
 			return out, ErrInvalid
 		}
 		stagedBytes += v.Size

@@ -153,12 +153,12 @@ func (s *Store) referenceEvidence(p Principal, id, body string) (Post, error) {
 
 func (s *Store) AddCardEvidence(p Principal, id, eventID string, files []FileInput, uploadIDs []string, limits AttachmentLimits) (CardEvidenceReceipt, error) {
 	var out CardEvidenceReceipt
-	if eventID == "" || len(files)+len(uploadIDs) == 0 || len(files)+len(uploadIDs) > limits.MaxFiles || len(files) > 0 && len(uploadIDs) > 0 {
+	if eventID == "" || len(files)+len(uploadIDs) == 0 || limits.exceedsCount(len(files)+len(uploadIDs)) || len(files) > 0 && len(uploadIDs) > 0 {
 		return out, ErrInvalid
 	}
 	var total int64
 	for _, f := range files {
-		if _, e := attachmentName(f.Name); e != nil || f.Reader == nil || f.Size <= 0 || f.Size > limits.MaxFileBytes || f.Size > limits.MaxTotalBytes-total {
+		if _, e := attachmentName(f.Name); e != nil || f.Reader == nil || f.Size <= 0 || f.Size > limits.MaxFileBytes || f.Size > limits.remaining(total) {
 			return out, ErrInvalid
 		}
 		total += f.Size
@@ -198,7 +198,7 @@ func (s *Store) AddCardEvidence(p Principal, id, eventID string, files []FileInp
 		if e != nil {
 			return out, e
 		}
-		if v.CardID != id || v.Received != v.Size || v.Size > limits.MaxFileBytes || v.Size > limits.MaxTotalBytes-total {
+		if v.CardID != id || v.Received != v.Size || v.Size > limits.MaxFileBytes || v.Size > limits.remaining(total) {
 			return out, ErrInvalid
 		}
 		total += v.Size
@@ -324,13 +324,13 @@ func (a *App) addCardEvidenceMCP(_ context.Context, p Principal, v cardEvidenceA
 		return out, e
 	}
 	limits := mcpDirectLimits(a.cfg.Attachments)
-	if v.EventID == "" || len(v.Files)+len(v.UploadIDs) > limits.MaxFiles || len(v.Files) > 0 && len(v.UploadIDs) > 0 {
+	if v.EventID == "" || limits.exceedsCount(len(v.Files)+len(v.UploadIDs)) || len(v.Files) > 0 && len(v.UploadIDs) > 0 {
 		return out, ErrInvalid
 	}
 	var files []FileInput
 	var total int64
 	for _, input := range v.Files {
-		file, cleanup, e := spoolMCPFile(input.Name, input.Base64, min(limits.MaxFileBytes, limits.MaxTotalBytes-total))
+		file, cleanup, e := spoolMCPFile(input.Name, input.Base64, min(limits.MaxFileBytes, limits.remaining(total)))
 		if e != nil {
 			return out, e
 		}

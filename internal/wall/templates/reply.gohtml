@@ -2,7 +2,7 @@
 {{if .ReplyRetryURL}}
 <p>Review the current <a href="{{.ReplyRetryURL}}" target="_blank" rel="noopener">card in a separate tab</a> before retrying. Your draft is below.{{if ne .ReplyExpectedRevision .Card.Revision}} The card changed. Copy your draft into the current card after confirming that the previous reply was not already saved.{{end}}</p>
 {{if .ReplyFileNotice}}<p role="status">{{.ReplyFileNotice}}</p>{{end}}{{end}}
-<form id="reply-form" method="post" enctype="multipart/form-data" action="/cards/{{.Card.ID}}/posts" data-async data-reply data-attachment-editor data-max-files="{{.AttachmentLimits.MaxFiles}}" data-max-file-bytes="{{.AttachmentLimits.MaxFileBytes}}" data-max-total-bytes="{{.AttachmentLimits.MaxTotalBytes}}">
+<form id="reply-form" method="post" enctype="multipart/form-data" action="/cards/{{.Card.ID}}/posts" data-async data-reply data-attachment-editor data-max-files="{{.AttachmentLimits.MaxFiles}}" data-max-file-bytes="{{.AttachmentLimits.MaxFileBytes}}" data-max-total-bytes="{{.AttachmentLimits.BrowserTransferBytes}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
 <input type="hidden" name="discussion_after" value="{{.DiscussionAfter}}">
 <input type="hidden" name="reply_event" value="{{.ReplyEventID}}">

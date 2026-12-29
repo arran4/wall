@@ -66,13 +66,18 @@ func run(args []string) error {
 	if e != nil {
 		return fmt.Errorf("invalid WALL_ATTACHMENT_MAX_FILES: %w", e)
 	}
+	stagedLimit, e := strconv.ParseInt(env("WALL_ATTACHMENT_MAX_STAGED_BYTES", strconv.FormatInt(limits.MaxStagedBytes, 10)), 10, 64)
+	if e != nil {
+		return fmt.Errorf("invalid WALL_ATTACHMENT_MAX_STAGED_BYTES: %w", e)
+	}
 	attachmentTimeout, e := time.ParseDuration(env("WALL_ATTACHMENT_TIMEOUT", limits.Timeout.String()))
 	if e != nil {
 		return fmt.Errorf("invalid WALL_ATTACHMENT_TIMEOUT: %w", e)
 	}
 	fileBytes := fs.Int64("attachment-max-file-bytes", fileLimit, "max bytes per browser attachment")
-	totalBytes := fs.Int64("attachment-max-total-bytes", totalLimit, "max total attachment bytes per browser post")
-	maxFiles := fs.Int("attachment-max-files", countLimit, "max files per browser post")
+	totalBytes := fs.Int64("attachment-max-total-bytes", totalLimit, "optional total attachment bytes per post (0 disables)")
+	maxFiles := fs.Int("attachment-max-files", countLimit, "optional maximum files per post (0 disables)")
+	stagedBytes := fs.Int64("attachment-max-staged-bytes", stagedLimit, "global bytes reserved by resumable uploads")
 	timeout := fs.Duration("attachment-timeout", attachmentTimeout, "browser attachment transfer deadline")
 	if e = fs.Parse(args); e != nil {
 		return e
@@ -101,7 +106,7 @@ func run(args []string) error {
 			tok = strings.TrimSpace(string(b))
 		}
 	}
-	app, e := wall.NewInstallation(store, wall.Config{MaxPostBytes: *maxPostBytes, BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version, RememberDuration: *remember, Attachments: wall.AttachmentLimits{MaxFileBytes: *fileBytes, MaxTotalBytes: *totalBytes, MaxFiles: *maxFiles, Timeout: *timeout}}, *data)
+	app, e := wall.NewInstallation(store, wall.Config{MaxPostBytes: *maxPostBytes, BaseURL: *public, CookieSecure: *secure, BootstrapToken: tok, Version: version, RememberDuration: *remember, Attachments: wall.AttachmentLimits{MaxFileBytes: *fileBytes, MaxTotalBytes: *totalBytes, MaxFiles: *maxFiles, MaxStagedBytes: *stagedBytes, Timeout: *timeout}}, *data)
 	if e != nil {
 		return e
 	}

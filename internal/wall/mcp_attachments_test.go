@@ -199,9 +199,12 @@ func TestMCPDirectAttachmentBounds(t *testing.T) {
 		t.Fatal("accepted over-hard file limit")
 	}
 	invalid.MaxFileBytes = 512 << 20
-	invalid.MaxTotalBytes = 769 << 20
-	if _, e := invalid.normalized(); e == nil {
-		t.Fatal("accepted over-hard total limit")
+	invalid.MaxTotalBytes = 2 << 30
+	if _, e := invalid.normalized(); e != nil {
+		t.Fatal("optional total quota must not be limited by direct transport", e)
+	}
+	if invalid.browserLimits().MaxTotalBytes != 768<<20 || mcpDirectLimits(invalid).MaxTotalBytes != 512<<20 {
+		t.Fatal("transport bounds lost")
 	}
 	if mcpRequestLimit(defaults) < int64(base64.StdEncoding.EncodedLen(256<<20)) {
 		t.Fatal("base64 request overhead too small")
