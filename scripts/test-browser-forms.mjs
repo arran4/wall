@@ -168,7 +168,7 @@ try {
   await waitDOM("!document.querySelector('.wall-editor-dialog') && Array.from(document.querySelectorAll('.workflow-pill')).some(e=>e.textContent==='project:retained'&&e.classList.contains('category-0'))",'modal chip did not persist');
   const captureFile=await send('Runtime.evaluate',{expression:`fetch(document.querySelector('.markdown-body a[href^="/attachments/"]').href).then(r=>r.text())`,awaitPromise:true,returnByValue:true});
   assert.equal(captureFile.result.value,'capture contents');
-  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[data-queue-return-link]').click()");
   await waitDOM("location.pathname==='/' && document.querySelector('form[action=\"/cards\"] .chip-editor')",'return to queue failed');
   // Edit labels from the queue without navigating into the card.
   await evaluate("document.querySelector('.queue-label-editor summary').click()");
@@ -192,8 +192,8 @@ try {
   await waitDOM("document.querySelector('.wall-editor-dialog:modal a[data-nav]')",'pill filter actions missing');
   await evaluate("document.querySelector('.wall-editor-dialog a[data-nav]').click()");
   await waitDOM("location.pathname==='/' && !document.querySelector('.wall-editor-dialog') && document.querySelector('input[name=q]').value.includes('project:retained')",'pill filter failed to close modal and navigate');
-  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(e=>e.textContent==='Inbox').click()");
-  await waitDOM("document.querySelector('.queue-nav [aria-current=page]').textContent==='Inbox'",'could not return from pill filter');
+  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(e=>e.dataset.filterName==='Inbox').click()");
+  await waitDOM("document.querySelector('.queue-nav [aria-current=page]').dataset.filterName==='Inbox'",'could not return from pill filter');
   console.log('Native capture chips and initial attachment passed');
   await evaluate("document.querySelector('form[action=\"/cards\"]').closest('details').open=true");
   await submit('/cards',{title:'Synthetic browser discussion',tags:'pilot:browser',body:'```copy\necho synthetic\n```'});
@@ -212,7 +212,7 @@ try {
   await waitDOM("document.querySelector('.state-pill').classList.contains('inbox')",'contextual status restore failed');
   await evaluate("document.querySelector('.card-pills form[action$=\"/read\"]').closest('details').open=true;document.querySelector('.card-pills form[action$=\"/read\"] button').click()");
   await waitDOM("document.querySelector('.card-pills .unread-pill')",'contextual mark unread failed');
-  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[data-queue-return-link]').click()");
   await waitDOM("location.pathname==='/' && document.querySelector('.queue-pills .unread-pill')",'unread queue pill missing');
   await evaluate("Array.from(document.querySelectorAll('.queue td:first-child a[data-nav]')).find(a=>a.textContent==='Synthetic browser discussion').click()");
   await waitDOM("location.pathname.startsWith('/cards/') && !document.querySelector('.card-pills .unread-pill')",'visible card opening did not dismiss unread');
@@ -220,7 +220,7 @@ try {
   await waitDOM("document.querySelector('.card-pills .unread-pill')",'explicit unread was cleared on the same page');
 
   assert.equal(await evaluate("Boolean(document.querySelector('.card-pills form[action$=\"/read\"]'))"),false,'opening is the only automatic read in discussion; no redundant Mark read form');
-  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[data-queue-return-link]').click()");
   await waitDOM("document.querySelector('.queue-pills .unread-pill')",'New menu missing');
   const menuQueries=await evaluate(`Array.from(document.querySelector('.queue-pills .unread-pill').parentElement.querySelectorAll('a')).map(a=>new URL(a.href).searchParams.get('q'))`);
   assert.ok(menuQueries[0].includes('new()') && menuQueries[0].includes('actionfor("owner")'));
@@ -684,8 +684,8 @@ try {
   await evaluate("window.draftInput.value=window.draftInput.defaultValue;window.draftInput.form.requestSubmit()");
   await waitDOM("document.querySelector('input[name=q]')!==window.draftInput && document.querySelector('input[name=q]').value.includes('Tag(\"pilot:browser\")')",'return to exact queue failed');
   console.log('Native identical and unrelated live queue frames preserve selected text, URL and draft passed');
-  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.textContent==='All').click()");
-  await waitDOM("document.querySelector('.queue-nav [aria-current=page]').textContent==='All' && document.body.textContent.includes('Unrelated card updated again')",'all queue missing fixture');
+  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.dataset.filterName==='All').click()");
+  await waitDOM("document.querySelector('.queue-nav [aria-current=page]').dataset.filterName==='All' && document.body.textContent.includes('Unrelated card updated again')",'all queue missing fixture');
   await evaluate(`(()=>{
     const main=document.querySelector('main[data-wall]'),link=Array.from(main.querySelectorAll('.queue td:first-child a[data-nav]')).find(a=>a.textContent==='Synthetic browser discussion'),row=link.closest('tr');
     const range=document.createRange();range.setStart(link.firstChild,0);range.setEnd(link.firstChild,link.firstChild.length);getSelection().removeAllRanges();getSelection().addRange(range);
@@ -734,8 +734,8 @@ try {
 
 
 
-  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.textContent==='Blocked').click()");
-  await waitDOM("new URL(location.href).searchParams.get('q')==='=status(\"blocked\")' && !new URL(location.href).searchParams.has('view') && document.querySelector('.queue-nav [aria-current=page]').textContent==='Blocked'",'preset did not quick-fill the search formula');
+  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.dataset.filterName==='Blocked').click()");
+  await waitDOM("new URL(location.href).searchParams.get('q')==='=status(\"blocked\")' && !new URL(location.href).searchParams.has('view') && document.querySelector('.queue-nav [aria-current=page]').dataset.filterName==='Blocked'",'preset did not quick-fill the search formula');
   assert.equal(await evaluate('document.title'),'Blocked · Wall');
   await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('a[data-new-discussion]').click()");
   await waitDOM("document.querySelector('#global-capture-dialog:modal #global-capture-title')?.textContent==='New card' && document.activeElement.name==='body'",'global new discussion did not open focused modal');
@@ -798,8 +798,10 @@ try {
   await waitDOM("document.querySelector('h1').textContent==='Collection fixture B'",'collection next did not stay within exact label');
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Back to')).click()");
   await waitDOM("location.pathname==="+JSON.stringify(collectionURL)+" && document.querySelector('input[name=q]').value==="+JSON.stringify(collQuery),'collection back lost query');
-  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
-  await waitDOM("location.pathname==='/'",'collection return to main queue failed');
+  await evaluate("document.querySelector('.brand').click()");
+  await waitDOM("location.pathname==="+JSON.stringify(collectionURL)+" && document.querySelector('input[name=q]').value==="+JSON.stringify(collQuery),'brand lost collection filter');
+  await send('Page.navigate',{url:base+'/'});
+  await waitDOM("location.pathname==='/' && document.querySelector('.queue-nav [aria-current=page]')?.dataset.filterName==='Inbox'",'explicit root did not retain default Inbox');
   console.log('Native exact label collection, origin Next/Back and global composer passed');
 
 
@@ -823,8 +825,8 @@ try {
   await waitDOM("Array.from(document.querySelectorAll('tr')).some(r=>r.textContent.includes('Browser Renamed') && r.textContent.includes('agent:browser-renamed-tag') && r.textContent.includes('Read only'))",'tag rename changed display name or permission');
   console.log('Native whole-account tag rename preview and confirm passed');
   console.log('Native queue status filter context and account menu passed');
-  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
-  await waitDOM("location.pathname==='/' && document.querySelector('.queue-nav [aria-current=page]').textContent==='Inbox'",'explicit Queue navigation failed');
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[data-queue-return-link]').click()");
+  await waitDOM("location.pathname==='/' && document.querySelector('.queue-nav [aria-current=page]').dataset.filterName==='Inbox'",'explicit Queue navigation failed');
   await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/settings\"]').click()");
   await waitDOM("location.pathname==='/settings' && document.querySelector('a[href=\"/settings/queue\"]')",'settings navigation failed');
   await evaluate("document.querySelector('a[href=\"/settings/queue\"]').click()");
@@ -836,9 +838,9 @@ try {
     form.querySelector('button[value=save]').click();
   })()`).catch(error => { if (!String(error).includes('context') && !String(error).includes('target')) throw error; });
   await waitDOM("document.querySelector('legend') && document.body.textContent.includes('Browser pilot filter')",'settings save failed');
-  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
-  await waitDOM("Array.from(document.querySelectorAll('.queue-nav a')).some(a=>a.textContent==='Browser pilot filter')",'saved queue button missing');
-  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.textContent==='Browser pilot filter').click()");
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[data-queue-return-link]').click()");
+  await waitDOM("Array.from(document.querySelectorAll('.queue-nav a')).some(a=>a.dataset.filterName==='Browser pilot filter')",'saved queue button missing');
+  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.dataset.filterName==='Browser pilot filter').click()");
   await waitDOM("new URL(location.href).searchParams.get('q')==='=Tag(pilot:browser)' && document.body.textContent.includes('Synthetic browser discussion')",'saved queue filter failed');
   await evaluate("document.querySelector('.queue-nav a[href=\"/tags\"]').click()");
   await waitDOM("location.pathname==='/tags' && document.body.textContent.includes('pilot:browser') && document.body.textContent.includes('Workflow labels')",'tag catalog missing');
@@ -904,8 +906,8 @@ try {
   console.log('Native OAuth owner consent and callback passed');
   await send('Page.navigate',{url:base+'/'});
   await waitDOM("Boolean(document.querySelector('footer')) && location.pathname==='/'",'Wall navigation after consent failed');
-  await waitDOM("document.readyState==='complete' && Array.from(document.querySelectorAll('.queue-nav details a')).some(a=>a.textContent==='Agent OAuth: Synthetic browser OAuth')",'owner agent queue picker missing registered writer');
-  await evaluate("Array.from(document.querySelectorAll('.queue-nav details a')).find(a=>a.textContent==='Agent OAuth: Synthetic browser OAuth').click()");
+  await waitDOM("document.readyState==='complete' && Array.from(document.querySelectorAll('.queue-nav details a')).some(a=>a.dataset.filterName==='Agent OAuth: Synthetic browser OAuth')",'owner agent queue picker missing registered writer');
+  await evaluate("Array.from(document.querySelectorAll('.queue-nav details a')).find(a=>a.dataset.filterName==='Agent OAuth: Synthetic browser OAuth').click()");
   await waitDOM("document.title==='Agent OAuth: Synthetic browser OAuth · Wall' && /assignedto/i.test(document.querySelector('input[name=q]').value) && /actionfor/i.test(document.querySelector('input[name=q]').value)",'agent quick fill did not use stable assignment and semantic title');
   console.log('Native owner agent queue picker and semantic title passed');
   // The normal OAuth grant supplies a real agent, not an impersonated owner.
@@ -943,6 +945,67 @@ try {
   await waitDOM(`document.getElementById(${JSON.stringify(ownerID)})?.matches('details.history-post[open]')`,'explicit permalink failed to expand paginated history');
   assert.ok(await evaluate("document.querySelector('[data-wall-frame=thread]') && document.getElementById("+JSON.stringify(ownerID)+")"),'deep-link lost historical post');
   console.log('Native owner history runs, real MCP agent boundaries, WSS expansion, unresolved action and paginated anchor passed');
+
+  // New counts are a subset of unread, not an alias. Test actual live MCP
+  // creation/first opening/later reply against the named saved pilot filter.
+  const pilotQ='=Tag(pilot:browser)';
+  await send('Page.navigate',{url:base+'/?q='+encodeURIComponent(pilotQ)});
+  const pilotLink="document.querySelector('[data-filter-name=\"Browser pilot filter\"]')";
+  const pilotCounts=()=>evaluate(`${pilotLink}.querySelector('[data-filter-count]').textContent.match(/\\d+/g).map(Number)`);
+  await waitDOM(`${pilotLink}?.querySelector('[data-filter-count]') && window.wallFragments?.some(f=>f.path===location.pathname+location.search)`,'named filter count/live subscription missing');
+  const baseline=await pilotCounts();
+  await evaluate(`window.countFilterLink=${pilotLink};window.countFilterLink.focus();document.querySelector('.queue-nav details.queue-label').open=true`);
+  const counted=await mcpCall('wall_upsert_card',{title:'Queue count new fixture',namespace:'pilot:browser',external_id:'queue-count-116',tags:['pilot:browser'],labels:['project:long-alpha-label','project:long-beta-label','project:long-gamma-label','project:long-delta-label','project:long-epsilon-label','project:long-zeta-label'],initial_post:'New work from agent',initial_kind:'information',next_actor:'owner',event_id:'queue-count-116'});
+  assert.ok(counted.id);
+  await mcpCall('wall_update_card_reference',{id:counted.id,expected_revision:0,event_id:'queue-count-reference-116',description:'Actual card description for queue row'});
+  const row=`document.querySelector('[data-wall-frame=row-${counted.id}]')`;
+  await waitDOM(`${row}?.querySelector('.queue-card-description')?.textContent==='Actual card description for queue row'`,'card description missing from queue row');
+  await waitFor(async()=>JSON.stringify(await pilotCounts())===JSON.stringify(baseline.map(v=>v+1)),'new and unread count did not increase');
+  assert.ok(await evaluate(`window.countFilterLink===${pilotLink} && document.activeElement===window.countFilterLink && document.querySelector('.queue-nav details.queue-label').open`),'count-only WSS replaced focused filter or closed chooser');
+  assert.ok(await evaluate(`${row}.cells.length===2 && ${row}.cells[0].contains(${row}.querySelector('.queue-pills')) && ${row}.cells[0].contains(${row}.querySelector('.queue-card-title')) && Array.from(document.querySelectorAll('.queue tbody tr')).some(r=>r!==${row}&&!r.querySelector('.queue-card-description'))`),'queue title/description/chips layout invalid');
+  await send('Emulation.setDeviceMetricsOverride',{width:380,height:800,deviceScaleFactor:1,mobile:false});
+  await waitDOM(`${row}.querySelector('.queue-pills').getBoundingClientRect().width>0 && new Set(Array.from(${row}.querySelector('.queue-pills').children,p=>p.getBoundingClientRect().top)).size>1`,'queue chips did not wrap in compact layout');
+  await send('Emulation.clearDeviceMetricsOverride');
+  await evaluate(`${row}.querySelector('.queue-card-title a[data-nav]').click()`);
+  await waitDOM("document.querySelector('h1')?.textContent==='Queue count new fixture' && !document.querySelector('.card-pills .unread-pill')",'opening counted card did not acknowledge its unread state');
+  await evaluate("document.querySelector('.brand').click()");
+  await waitDOM("location.pathname==='/' && document.querySelector('input[name=q]')?.value==="+JSON.stringify(pilotQ),'brand forgot exact saved filter');
+  await waitFor(async()=>JSON.stringify(await pilotCounts())===JSON.stringify(baseline),'opening did not decrement both counts');
+  await mcpCall('wall_append_post',{id:counted.id,body:'Later reply only',kind:'information',event_id:'queue-count-later'});
+  await waitFor(async()=>JSON.stringify(await pilotCounts())===JSON.stringify([baseline[0],baseline[1]+1]),'later reply was counted as a new card');
+  await waitDOM(`${row}?.querySelector('.unread-pill')`,'later reply unread pill missing');
+  await evaluate(`${row}.querySelector('.unread-pill').parentElement.open=true;${row}.querySelector('.unread-pill').parentElement.querySelector('button').click()`);
+  await waitFor(async()=>JSON.stringify(await pilotCounts())===JSON.stringify(baseline),'explicit dismissal did not update full-query counts');
+  // The agent menu distinguishes adding a filter from opening that queue.
+  await evaluate("document.querySelector('.queue-nav details.queue-label').open=true");
+  const existingFilter="document.querySelector('[data-filter-name=\"Agent OAuth: Synthetic browser OAuth · Filter current\"]')";
+  await evaluate(`${existingFilter}.click()`);
+  await waitDOM("location.pathname==='/' && /Tag\\(.*pilot:browser/i.test(document.querySelector('input[name=q]').value) && /assignedto/i.test(document.querySelector('input[name=q]').value) && !/actionfor/i.test(document.querySelector('input[name=q]').value)",'adding assignment discarded current filter or silently restricted to agent inbox');
+  const firstTabReturn=await evaluate("document.querySelector('.brand').getAttribute('href')");
+  // A second real tab uses direct root default and can select a different
+  // filter without affecting the first tab's return link.
+  const second=await fetch('http://127.0.0.1:'+port+'/json/new?'+encodeURIComponent(base+'/'),{method:'PUT'}).then(r=>r.json());
+  const otherSocket=new WebSocket(second.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{otherSocket.addEventListener('open',resolve,{once:true});otherSocket.addEventListener('error',reject,{once:true})});
+  let otherSeq=0;const otherPending=new Map();otherSocket.addEventListener('message',event=>{const m=JSON.parse(event.data),pending=otherPending.get(m.id);if(pending){otherPending.delete(m.id);clearTimeout(pending.timer);if(m.error)pending.reject(Error(m.error.message));else pending.resolve(m.result)}});
+  const otherEvaluate=expression=>new Promise((resolve,reject)=>{const id=++otherSeq;const timer=setTimeout(()=>{otherPending.delete(id);reject(Error('second tab timed out'))},10000);otherPending.set(id,{timer,reject,resolve:r=>r.exceptionDetails?reject(Error(r.exceptionDetails.text)):resolve(r.result?.value)});otherSocket.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,returnByValue:true}}))});
+  try{
+    await waitFor(()=>otherEvaluate("document.readyState==='complete' && document.querySelector('.queue-nav [aria-current=page]')?.dataset.filterName==='Inbox'"),'second direct root did not open default Inbox');
+    await otherEvaluate("document.querySelector('[data-filter-name=\"Blocked\"]').click()");
+    await waitFor(()=>otherEvaluate("document.querySelector('.queue-nav [aria-current=page]')?.dataset.filterName==='Blocked' && new URL(document.querySelector('.brand').href).searchParams.get('q')?.includes('blocked')"),'second tab filter did not update its own brand');
+    assert.equal(await evaluate("document.querySelector('.brand').getAttribute('href')"),firstTabReturn,'second tab overwrote first tab return context');
+  }finally{otherSocket.close();await fetch('http://127.0.0.1:'+port+'/json/close/'+second.id);await send('Page.bringToFront')}
+  console.log('Native full filter counts, real new vs unread, focus, compact row wrap, saved origin and independent tab navigation passed');
+  const currentCounted=await mcpCall('wall_get_card',{id:counted.id});
+  const blockedFixture=await mcpCall('wall_upsert_card',{title:'Queue blocked fixture',namespace:'pilot:browser',external_id:'queue-blocked-116',tags:['pilot:browser'],initial_post:'Wait for real dependency',initial_kind:'information',next_actor:'owner',event_id:'queue-blocked-116',prerequisites:{operation:'create',all:[{id:counted.id,expected_revision:currentCounted.card.revision}],on_success:{status:'inbox',next_actor:'owner'}}});
+  assert.equal(blockedFixture.status,'blocked');
+  await send('Page.navigate',{url:base+'/?q='+encodeURIComponent('=Status(blocked)')});
+  await waitDOM(`document.querySelector('[data-wall-frame=row-${blockedFixture.id}] .blocker-summary a')?.textContent==='Queue count new fixture'`,'real scoped blocked reason not visible in list');
+  await evaluate(`document.querySelector('[data-wall-frame=row-${blockedFixture.id}] .queue-card-title a[data-nav]').click()`);
+  await waitDOM("document.querySelector('.card-header .blocker-summary a')?.textContent==='Queue count new fixture'",'real linked blocker absent on primary Card tab');
+  assert.ok(await evaluate(`new URL(document.querySelector('.card-header .blocker-summary a').href).pathname==='/cards/${counted.id}'`),'blocker link wrong card');
+  console.log('Native actual prerequisite blocker summary and canonical link passed');
+
+
 
   const footer=await evaluate("document.querySelector('footer').textContent");
   await send('Page.navigate',{url:base+'/synthetic-missing-page'});

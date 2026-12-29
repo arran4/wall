@@ -75,6 +75,17 @@ Use bytes for size limits; per-file size cannot exceed total, each file is cappe
 
 
 
+Queue filter buttons show `(new/unread)` for the complete matching queue, not
+just the current page. New cards are unread cards with no read or triage record
+and no comment authored by the viewer. A later reply to a card already seen
+is unread but not new. Choose agent offers that agent's actionable Inbox,
+pending triage, all assigned work, or an assignment filter added to the current
+query. These use the stable assignee identity, not an access tag. The Wall and
+Queue links return to the originating filter in this tab; an explicit direct
+queue URL still opens the requested view. A scheduled card shows the stored
+wake time in your timezone and return destination; blocked cards show recorded
+reasons and visible unresolved prerequisites, where available.
+
 When the owner is signed in, Wall subscribes to the current queue, discussion or guidance view over WebSocket. The server sends rendered HTML directly for live updates. Within an open discussion, new posts are inserted into the existing thread and only changed frames are refreshed, so existing fold, wrap, focus and copy feedback survive. Unsaved form edits remain untouched until the owner chooses Apply update. Normal navigation remains HTTP. Account and OAuth consent pages do not subscribe.
 
 ### Sign-in duration

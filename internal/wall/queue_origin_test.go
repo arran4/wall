@@ -163,7 +163,7 @@ func TestAgentQueueQuickFillUsesActiveID(t *testing.T) {
 		t.Fatal(e)
 	}
 	buttons, e := a.agentQueueButtons(q, "/")
-	if e != nil || len(buttons) != 2 {
+	if e != nil || len(buttons) != 8 {
 		t.Fatal(buttons, e)
 	}
 	for _, b := range buttons {
@@ -181,6 +181,54 @@ func TestAgentQueueQuickFillUsesActiveID(t *testing.T) {
 	}
 	if queueTitle(buttons, q) != "Agent Writer" {
 		t.Fatal(buttons)
+	}
+	reader, _, e := s.AddAgent("Read only", []string{"agent:shared"}, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	revoked, _, e := s.AddAgent("Revoked", []string{"agent:shared"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Revoke(revoked.ID); e != nil {
+		t.Fatal(e)
+	}
+	custom := `=AND(Tag(agent:shared) Status(blocked)) OrderBy(Created,asc)`
+	expanded, e := a.agentQueueButtons(custom, collectionURL("project:fixture"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	found := map[string]bool{}
+	for _, b := range expanded {
+		if b.AgentID != p.ID && b.AgentID != reader.ID && b.AgentID != revoked.ID {
+			continue
+		}
+		u, e := url.Parse(b.URL)
+		if e != nil {
+			t.Fatal(e)
+		}
+		actual := u.Query().Get("q")
+		if b.AgentID == reader.ID || b.AgentID == revoked.ID {
+			if b.MenuLabel == "Inbox" {
+				t.Fatal("non-writer offered actionable inbox", b)
+			}
+		}
+		if b.MenuLabel == "Add assignment filter to current search" {
+			want, e := addCardSearchTerm(custom, "assignedto", b.AgentID, false)
+			if e != nil || want != actual {
+				t.Fatal("lost current query", b, e)
+			}
+			found[b.AgentID] = true
+		}
+		if b.MenuLabel == "All assigned work" {
+			want, e := addCardSearchTerm("", "assignedto", b.AgentID, false)
+			if e != nil || want != actual {
+				t.Fatal("all assigned was not identity filter", b, e)
+			}
+		}
+	}
+	if len(found) != 3 {
+		t.Fatal("agent registry incomplete", found)
 	}
 	collectionButtons, e := a.agentQueueButtons(q, collectionURL("project:fixture"))
 	if e != nil || !strings.HasPrefix(collectionButtons[0].URL, collectionURL("project:fixture")+"?") {

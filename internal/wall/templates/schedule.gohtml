@@ -1,6 +1,6 @@
 {{if and (not (terminalStatus .Card.Status)) (ne .Card.Status "hold")}}
 <details class="card-menu" data-dialog-editor data-wall-frame="schedule">
-<summary class="pill {{if .Card.Schedule}}deferred-pill{{end}}">{{if .Card.Schedule}}{{if eq .Card.Schedule.State "needs_review"}}Schedule review needed{{if .Card.Schedule.DueMS}} · Due {{time .Card.Schedule.DueMS .Timezone}}{{end}}{{else}}Wake {{time .Card.Schedule.DueMS .Timezone}}{{end}}{{if .Card.Schedule.ReturnStatus}} · Return to {{.Card.Schedule.ReturnStatus}} / {{.Card.Schedule.ReturnActor}}{{end}}{{else if eq .Card.Status "scheduled"}}Schedule review needed{{else}}Snooze / Schedule{{end}}</summary>
+<summary class="pill {{if .Card.Schedule}}deferred-pill{{end}}">{{if .Card.Schedule}}{{if eq .Card.Schedule.State "needs_review"}}Schedule review needed{{if .Card.Schedule.Issue}} · {{.Card.Schedule.Issue}}{{end}}{{if .Card.Schedule.DueMS}} · Due {{time .Card.Schedule.DueMS .Timezone}}{{end}}{{else}}Wake {{time .Card.Schedule.DueMS .Timezone}}{{end}}{{if .Card.Schedule.ReturnStatus}} · Return to {{.Card.Schedule.ReturnStatus}} / {{.Card.Schedule.ReturnActor}}{{end}}{{else if eq .Card.Status "scheduled"}}Schedule review needed (no active timer){{else}}Snooze / Schedule{{end}}</summary>
 <div class="card-popover">
 {{if .Card.Schedule}}<p class="meta">Return to {{.Card.Schedule.ReturnStatus}} · {{.Card.Schedule.ReturnActor}}{{if .Card.Schedule.Issue}} · {{.Card.Schedule.Issue}}{{end}}</p>{{end}}
 <form method="post" action="/cards/{{.Card.ID}}/schedule" data-async>
