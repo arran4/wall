@@ -163,4 +163,6 @@ Search includes reference labels and exact URLs in ordinary text queries and the
 
 A formula can end with a single `OrderBy(field, direction)` clause, outside Boolean predicates. For example, `=AND(Label(review), NOT(New())) OrderBy(Updated, desc)`. Functional groups accept either commas or the original space-separated predicates; `New()` is an alias for `Unread()`. The sort can also stand alone as `=OrderBy(Title, asc)`. Available fields: Updated, Created, Title (case-insensitive), Status and Deferred (timestamp, zero for no deferral). Use asc or desc. The unique card ID breaks ties consistently. Omitting the clause preserves the existing updated-newest-first order.
 
+The `Assigned()` and `TriagePending()` predicates match the existing principal-scoped assignment filters; agents only see their own qualifying assignments.
+
 The clause travels with the search string, so a bookmarked URL, a saved queue filter and the MCP `search` argument use the same sorting semantics. Adding another predicate preserves the sort. Sorting never changes card access or the set of matching cards.

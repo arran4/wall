@@ -100,3 +100,36 @@ func TestStructuredCardSort(t *testing.T) {
 	}
 }
 func sortedIDs(ids ...string) []string { sort.Strings(ids); return ids }
+
+func TestAssignmentFormulaParity(t *testing.T) {
+	s, _ := newStore(t)
+	a, _ := agent(t, s, "alpha", "agent:shared")
+	b, _ := agent(t, s, "beta", "agent:shared")
+	card, e := s.Capture(Put{}, "Assignment", &CardAssignment{AgentID: a.ID, Tag: "agent:shared"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, p := range []Principal{owner, a, b} {
+		for _, pending := range []bool{false, true} {
+			query := "=Assigned()"
+			if pending {
+				query = "=TriagePending()"
+			}
+			legacy, e := s.List(p, Filter{Status: "all", Assigned: !pending, TriagePending: pending})
+			if e != nil {
+				t.Fatal(e)
+			}
+			formula, e := s.List(p, Filter{Status: "all", Search: query + " OrderBy(Updated,desc)"})
+			if e != nil || !reflect.DeepEqual(formula, legacy) {
+				t.Fatal(p, query, formula, legacy, e)
+			}
+		}
+	}
+	if _, e = s.SetAssignment(a, card.ID, card.Revision, nil, true); e != nil {
+		t.Fatal(e)
+	}
+	page, e := s.List(a, Filter{Status: "all", Search: "=AND(Assigned(),NOT(TriagePending()))"})
+	if e != nil || len(page.Cards) != 1 || page.Cards[0].ID != card.ID {
+		t.Fatal(page, e)
+	}
+}

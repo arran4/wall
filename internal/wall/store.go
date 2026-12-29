@@ -477,16 +477,8 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 		add("c.status=?", f.Status)
 	}
 	if f.Assigned || f.TriagePending {
-		filter := "EXISTS(SELECT 1 FROM card_assignments x WHERE x.card_id=c.id"
-		if f.TriagePending {
-			filter += " AND x.pending=1"
-		}
-		if !p.Owner {
-			filter += " AND x.agent_id=? AND EXISTS(SELECT 1 FROM agent_tags a JOIN agents g ON g.id=a.agent_id JOIN tags t ON t.tag=a.tag WHERE a.agent_id=x.agent_id AND a.tag=x.tag AND g.revoked=0 AND t.card_id=x.card_id)"
-			add(filter+")", p.ID)
-		} else {
-			add(filter + ")")
-		}
+		query, args := cardAssignmentPredicate(p, f.TriagePending)
+		add(query, args...)
 	}
 	if f.Label != "" {
 		add("EXISTS(SELECT 1 FROM card_labels WHERE card_id=c.id AND label=?)", f.Label)
