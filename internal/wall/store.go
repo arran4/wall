@@ -93,7 +93,7 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if e := db.QueryRow("PRAGMA user_version").Scan(&v); e != nil {
 		return nil, e
 	}
-	if v > 14 {
+	if v > 15 {
 		return nil, fmt.Errorf("unsupported schema %d", v)
 	}
 	if _, e := db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"); e != nil {
@@ -179,12 +179,27 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 			return nil, e
 		}
 	}
-	if _, e = tx.Exec(schemaCardLinks); e != nil {
-		return nil, e
-	}
 	if v < 14 {
 		if _, e = tx.Exec(schemaV14); e != nil {
 			return nil, e
+		}
+	}
+	if v < 15 {
+		if _, e = tx.Exec(schemaCardLinks); e != nil {
+			return nil, e
+		}
+		if e = migratePrimaryLinks(tx); e != nil {
+			return nil, e
+		}
+	} else {
+		// After normalization the links table is authoritative; do not silently
+		// recreate a missing table and lose the primary URL projection.
+		var objects int
+		if e = tx.QueryRow("SELECT count(*) FROM sqlite_master WHERE (type='table' AND name='card_links') OR (type='index' AND name='card_primary_link')").Scan(&objects); e != nil {
+			return nil, e
+		}
+		if objects != 2 {
+			return nil, fmt.Errorf("primary reference schema incomplete")
 		}
 	}
 	if e = tx.Commit(); e != nil {
@@ -353,7 +368,7 @@ func (s *Store) grants(p Principal) ([]string, error) {
 	return out, rows.Err()
 }
 
-const cols = "c.id,c.title,c.status,c.link,c.namespace,c.external_id,c.created,c.updated,c.defer_until,c.revision"
+const cols = "c.id,c.title,c.status,COALESCE((SELECT l.url FROM card_links l WHERE l.card_id=c.id AND l.relationship='primary'),''),c.namespace,c.external_id,c.created,c.updated,c.defer_until,c.revision"
 
 type scanner interface{ Scan(...any) error }
 
@@ -665,7 +680,10 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 		return c, e
 	}
 	defer tx.Rollback()
-	if _, e = tx.Exec("INSERT INTO cards(id,title,status,link,namespace,external_id,created,updated,defer_until) VALUES(?,?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Link, v.Namespace, v.ExternalID, now, now, v.DeferUntil); e != nil {
+	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,defer_until) VALUES(?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Namespace, v.ExternalID, now, now, v.DeferUntil); e != nil {
+		return c, e
+	}
+	if e = setPrimaryLink(tx, id, v.Link); e != nil {
 		return c, e
 	}
 	for _, t := range ts {
@@ -808,7 +826,7 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 	defer tx.Rollback()
 	if changed {
 		c.Updated = s.stamp()
-		res, err := tx.Exec("UPDATE cards SET title=?,status=?,link=?,defer_until=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.Link, c.DeferUntil, c.Updated, c.ID, before.Revision)
+		res, err := tx.Exec("UPDATE cards SET title=?,status=?,defer_until=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.DeferUntil, c.Updated, c.ID, before.Revision)
 		if err != nil {
 			return c, err
 		}
@@ -818,6 +836,11 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 		}
 		if n != 1 {
 			return c, fmt.Errorf("%w: card revision changed; refresh the card", ErrConflict)
+		}
+		if c.Link != before.Link {
+			if e = setPrimaryLink(tx, c.ID, c.Link); e != nil {
+				return c, e
+			}
 		}
 		c.Revision++
 	} else {

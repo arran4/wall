@@ -65,7 +65,7 @@ func scanCardLink(row scanner) (CardLink, error) {
 
 // Caller has checked card visibility under the store lock.
 func (s *Store) cardLinks(id string) ([]CardLink, error) {
-	rows, e := s.db.Query("SELECT "+cardLinkColumns+" FROM card_links WHERE card_id=? ORDER BY relationship,label,url,id", id)
+	rows, e := s.db.Query("SELECT "+cardLinkColumns+" FROM card_links WHERE card_id=? AND relationship!='primary' ORDER BY relationship,label,url,id", id)
 	if e != nil {
 		return nil, e
 	}
@@ -106,7 +106,7 @@ func (s *Store) PutLink(p Principal, in SetCardLink) (CardLink, error) {
 			return CardLink{}, e
 		}
 		var count int
-		if e = s.db.QueryRow("SELECT count(*) FROM card_links WHERE card_id=?", in.CardID).Scan(&count); e != nil {
+		if e = s.db.QueryRow("SELECT count(*) FROM card_links WHERE card_id=? AND relationship!='primary'", in.CardID).Scan(&count); e != nil {
 			return CardLink{}, e
 		}
 		if count >= maxCardLinks {
@@ -118,7 +118,7 @@ func (s *Store) PutLink(p Principal, in SetCardLink) (CardLink, error) {
 		}
 		out.Revision = 1
 	} else {
-		old, e := scanCardLink(s.db.QueryRow("SELECT "+cardLinkColumns+" FROM card_links WHERE card_id=? AND id=?", in.CardID, in.ID))
+		old, e := scanCardLink(s.db.QueryRow("SELECT "+cardLinkColumns+" FROM card_links WHERE card_id=? AND id=? AND relationship!='primary'", in.CardID, in.ID))
 		if errors.Is(e, sql.ErrNoRows) {
 			return CardLink{}, ErrNotFound
 		}
@@ -149,7 +149,7 @@ func (s *Store) PutLink(p Principal, in SetCardLink) (CardLink, error) {
 	if in.ID == "" {
 		_, e = tx.Exec("INSERT INTO card_links("+cardLinkColumns+") VALUES(?,?,?,?,?,?)", out.ID, out.CardID, out.Relationship, out.URL, out.Label, out.Revision)
 	} else {
-		_, e = tx.Exec("UPDATE card_links SET relationship=?,url=?,label=?,revision=? WHERE card_id=? AND id=?", out.Relationship, out.URL, out.Label, out.Revision, out.CardID, out.ID)
+		_, e = tx.Exec("UPDATE card_links SET relationship=?,url=?,label=?,revision=? WHERE card_id=? AND id=? AND relationship!='primary'", out.Relationship, out.URL, out.Label, out.Revision, out.CardID, out.ID)
 	}
 	if e != nil {
 		return CardLink{}, e
@@ -173,7 +173,7 @@ func (s *Store) DeleteLink(p Principal, in RemoveCardLink) error {
 		return e
 	}
 	var revision int64
-	e := s.db.QueryRow("SELECT revision FROM card_links WHERE card_id=? AND id=?", in.CardID, in.ID).Scan(&revision)
+	e := s.db.QueryRow("SELECT revision FROM card_links WHERE card_id=? AND id=? AND relationship!='primary'", in.CardID, in.ID).Scan(&revision)
 	if errors.Is(e, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -188,7 +188,7 @@ func (s *Store) DeleteLink(p Principal, in RemoveCardLink) error {
 		return e
 	}
 	defer tx.Rollback()
-	if _, e = tx.Exec("DELETE FROM card_links WHERE card_id=? AND id=?", in.CardID, in.ID); e != nil {
+	if _, e = tx.Exec("DELETE FROM card_links WHERE card_id=? AND id=? AND relationship!='primary'", in.CardID, in.ID); e != nil {
 		return e
 	}
 	if e = s.recordCardLinkChange(tx, in.CardID); e != nil {
