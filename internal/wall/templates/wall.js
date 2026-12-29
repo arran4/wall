@@ -26,8 +26,9 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(!opening||document.visibilityState!=="visible")return;
   opening=false;
   const card=main()?.dataset.card,header=main()?.querySelector("[data-wall-frame=thread]")&&main()?.querySelector(".card-header");
-  if(!card||!header||header.dataset.unread!=="true")return;
+  if(!card||!header||(header.dataset.unread!=="true"&&!header.dataset.attentionPosts))return;
   const form=new URLSearchParams({csrf:header.dataset.readCsrf,read_state:"opened",through:header.dataset.readThrough});
+  for(const id of (header.dataset.attentionPosts||"").split(",").filter(Boolean))form.append("attention_post",id);
   readOpening=fetch("/cards/"+card+"/read",{method:"POST",body:form,credentials:"same-origin"}).then(r=>{if(!r.ok)note("Could not mark opened card as read.")}).catch(()=>note("Could not mark opened card as read."));
  }
  function openedCard(){opening=Boolean(main()?.dataset.card);maybeReadOpenedCard()}
@@ -134,7 +135,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(!globalCapture)return;
   const {dialog,trigger,form}=globalCapture;
   if(discard&&form.dataset.uploading==="true"){captureError("Wait for the attachment upload to finish.");return}
-  if(discard&&dirtyForms.has(form)&&!confirm("Discard the new discussion draft?"))return;
+  if(discard&&dirtyForms.has(form)&&!confirm("Discard the new card draft?"))return;
   globalCapture=null;dirtyForms.delete(form);dirty=dirtyForms.size>0;
   dialog.close();dialog.remove();
   if(trigger.isConnected)trigger.focus();
@@ -234,10 +235,10 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav]");if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(dirty&&!confirm("Discard unsaved edit?"))return;const menu=a.closest("details.account-menu");if(menu)menu.open=false;if(editor)closeEditor();dirty=false;dirtyForms.clear();navigate(a.href,true,true)});
  document.addEventListener("submit",async e=>{
   const f=e.target;
-  if(globalCapture?.form===f&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits and open the new discussion?")){e.preventDefault();return}
+  if(globalCapture?.form===f&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits and open the new card?")){e.preventDefault();return}
   if(f.matches("#fork-dialog form[data-fork-form]")){
    e.preventDefault();if(forkSubmitting)return;
-   if(dirty&&!confirm("Fork and leave the unsaved edit on this discussion?"))return;
+   if(dirty&&!confirm("Fork and leave the unsaved edit on this card?"))return;
    const dialog=forkDialog(),error=dialog.querySelector("[data-fork-error]");
    forkSubmitting=true;error.hidden=true;error.textContent="";
    const buttons=Array.from(f.querySelectorAll("button"));buttons.forEach(b=>b.disabled=true);

@@ -2,6 +2,7 @@ package wall
 
 import (
 	"errors"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"strconv"
@@ -52,6 +53,10 @@ func (a *App) replyFail(w http.ResponseWriter, r *http.Request, s Session, after
 		status = http.StatusConflict
 		message = "Resolve the remaining actionable comments before completing this card."
 	}
+	if errors.Is(err, ErrPostBodyLimit) {
+		status = http.StatusRequestEntityTooLarge
+		message = fmt.Sprintf("Comment text exceeds the configured maximum of %d UTF-8 bytes. Your draft is retained.", a.cfg.MaxPostBytes)
+	}
 	if errors.Is(err, errAttachmentLimit) {
 		status = http.StatusRequestEntityTooLarge
 		message = a.cfg.Attachments.Description()
@@ -86,7 +91,7 @@ func (a *App) replyFail(w http.ResponseWriter, r *http.Request, s Session, after
 	if len(files) > 0 {
 		notice = "For privacy, browsers cannot restore selected files after a full page navigation. Select the same files again before retrying."
 	}
-	data := pageData{View: "error", Title: http.StatusText(status), Error: message, ErrorStatus: status, CSRF: s.CSRF, Card: thread.Card, AssignmentChoices: choices, DiscussionAfter: after, ReplyEventID: event, ReplyExpectedRevision: revision, ReplyBody: r.FormValue("body"), ReplyKind: r.FormValue("post_kind"), ReplyDisposition: r.FormValue("reply_disposition"), ReplyFileNotice: notice, ReplyRetryURL: discussionPageURL(id, after, "reply")}
+	data := pageData{View: "error", Title: http.StatusText(status), Error: message, ErrorStatus: status, CSRF: s.CSRF, Card: thread.Card, AssignmentChoices: choices, DiscussionAfter: after, ReplyEventID: event, ReplyExpectedRevision: revision, ReplyBody: r.FormValue("body"), ReplyLabels: r.FormValue("post_labels"), ReplyKind: r.FormValue("post_kind"), ReplyDisposition: r.FormValue("reply_disposition"), ReplyFileNotice: notice, ReplyRetryURL: discussionPageURL(id, after, "reply")}
 	if token := r.PostForm.Get("origin"); token != "" {
 		if _, e := parseQueueOrigin(token); e == nil {
 			data.OriginToken = token

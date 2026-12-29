@@ -318,16 +318,18 @@ type Owner struct {
 }
 
 type Post struct {
-	ID            int64
-	CardID        string
-	Actor         string
-	Author        string
-	Body          string
-	Private       int64
-	Created       int64
-	Kind          string
-	SummaryRefs   string
-	IntendedActor sql.NullString
+	ID                int64
+	CardID            string
+	Actor             string
+	Author            string
+	Body              string
+	Private           int64
+	Created           int64
+	Kind              string
+	SummaryRefs       string
+	IntendedActor     sql.NullString
+	OwnerAttention    int64
+	OwnerAttentionAck int64
 }
 
 type PostDone struct {
@@ -347,6 +349,11 @@ type PostKindEdit struct {
 	OldKind string
 	NewKind string
 	Created int64
+}
+
+type PostLabel struct {
+	PostID int64
+	Label  string
 }
 
 type PostResolutionHistory struct {

@@ -284,6 +284,21 @@ try {
   await waitDOM("document.querySelector('#reply form')?.elements.reply_disposition.querySelector('[value=complete]')?.disabled===false",'explicit completion fixture unavailable');
   await submit(completionPath+'/posts',{body:'Verified objective complete',reply_disposition:'complete',post_kind:'information'});
   await waitDOM("document.querySelector('.state-pill.done')&&document.body.textContent.includes('Verified objective complete')",'explicit complete reply did not commit card transition');
+
+  await evaluate(`(()=>{const f=document.querySelector('#reply form');window.longReplyForm=f;window.longReplyEvent=f.elements.reply_event.value;
+    f.elements.body.value='漢'.repeat(40000);f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
+    f.elements.post_labels.value='question, review';f.elements.reply_disposition.value='unchanged';f.requestSubmit();return true;})()`);
+  await waitDOM("document.querySelector('[data-reply-error]')?.textContent.includes('UTF-8 bytes')",'long Unicode rejection missing byte-specific feedback');
+  assert.ok(await evaluate("window.longReplyForm===document.querySelector('#reply form')&&window.longReplyForm.elements.body.value.length===40000&&window.longReplyForm.elements.post_labels.value==='question, review'&&window.longReplyForm.elements.reply_event.value===window.longReplyEvent"),'long rejected draft was lost');
+  await evaluate(`(()=>{const f=window.longReplyForm;f.elements.body.value=${JSON.stringify("Native long comment proof\n\n")}+'漢'.repeat(30000)+${JSON.stringify("\n\n```copy\necho native-long-proof\n```")};f.requestSubmit();return true;})()`);
+  await waitDOM("[...document.querySelectorAll('.post-body')].some(p=>p.textContent.includes('Native long comment proof')&&p.textContent.includes('漢'.repeat(30000))&&p.textContent.includes('echo native-long-proof'))",'long Unicode markdown comment did not render completely');
+  const labeledPost=await evaluate("[...document.querySelectorAll('.thread > [id^=post-]')].find(p=>p.textContent.includes('Native long comment proof')).id");
+  assert.ok(await evaluate(`document.getElementById(${JSON.stringify(labeledPost)}).textContent.includes('question')&&document.getElementById(${JSON.stringify(labeledPost)}).textContent.includes('review')`),'mixed comment labels not rendered');
+  await submit(completionPath+'/posts/'+labeledPost.slice(5)+'/labels',{post_labels:'question, report'});
+  await waitDOM(`document.getElementById(${JSON.stringify(labeledPost)})?.querySelector('input[name=expected_post_labels]')?.value.includes('report')`,'owner comment labels edit not persisted');
+  await send('Page.navigate',{url:base+'/?q='+encodeURIComponent('Post.Labels("question AND report")')});
+  await waitDOM("document.querySelector('.queue')?.textContent.includes('Reply explicit completion fixture')",'same-comment label query failed in native queue');
+  console.log('Native long Unicode Markdown, rejected draft retention, comment labels and same-post filter passed');
   await send('Page.navigate',{url:base+path});
   await waitDOM("document.querySelector('#reply form')&&location.pathname==="+JSON.stringify(path),'return from completion fixture failed');
   console.log('Native explicit completed-card disposition preserves closing report');
@@ -509,17 +524,17 @@ try {
   await evaluate("document.querySelector('.card-tabs a[href*=\"tab=relationships\"]').click()");
   await waitDOM("document.querySelector('[data-wall-frame=relationships]') && document.body.textContent.includes('Synthetic fallback fork') && !document.querySelector('#reply')",'relationships tab did not show visible fork without discussion clutter');
 
-  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
   await waitDOM("document.querySelector('#reply')",'return to parent discussion failed');
   console.log('Native fork dialog, focus, error, live update, backlink and fallback passed');
 
-  await waitDOM("document.querySelector('.card-tabs [aria-current=page]').textContent==='Discussion' && !document.querySelector('[data-wall-frame=rules]') && !document.querySelector('[data-wall-frame=external]')",'secondary panels crowd discussion');
+  await waitDOM("document.querySelector('.card-tabs [aria-current=page]').textContent==='Comments' && !document.querySelector('[data-wall-frame=rules]') && !document.querySelector('[data-wall-frame=external]')",'secondary panels crowd discussion');
   await evaluate("document.querySelector('.card-tabs a[href*=\"tab=rules\"]').click()");
   await waitDOM("new URL(location.href).searchParams.get('tab')==='rules' && document.querySelector('[data-wall-frame=rules]') && !document.querySelector('#reply')",'rules tab did not replace discussion view');
   await waitDOM("window.wallFragments.some(v=>v.path.includes('tab=rules'))",'previous rules subscription frame did not arrive');
   await evaluate("document.querySelector('.card-tabs a[href*=\"tab=external\"]').click()");
   await waitDOM("new URL(location.href).searchParams.get('tab')==='external' && document.querySelector('[data-wall-frame=external]')",'external tab did not render');
-  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
   await waitDOM("document.querySelector('#reply') && document.querySelector('[data-post-wrap]')",'return to discussion failed');
   await evaluate(`(() => {
     window.keptPost=document.querySelector('.thread>article,.thread>details');
@@ -706,7 +721,7 @@ try {
   await evaluate("document.querySelector('.card-pills .state-pill').click();document.querySelector('.status-options button[value=inbox]').click()");
   await waitDOM("document.querySelector('.state-pill').classList.contains('inbox')",'origin fixture movement failed');
   assert.equal(await evaluate("new URL(location.href).searchParams.get('origin')"),captured,'status mutation lost stable origin');
-  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
   await waitDOM("document.querySelector('[aria-label=\"Originating queue\"]') && new URL(location.href).searchParams.get('origin')==="+JSON.stringify(captured),'tab lost originating context');
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Next in')).click()");
   await waitDOM("document.querySelector('h1').textContent==='Origin fixture C'",'next did not follow original sorted query after state move');

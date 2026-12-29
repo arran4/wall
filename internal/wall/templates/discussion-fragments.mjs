@@ -81,6 +81,7 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
     if(anchor==="#"+id)node.open=true;
    }
   }
+  if(chosen===node && prior?.tagName==="ARTICLE" && prior.hasAttribute?.("data-owner-attention") && node.tagName==="DETAILS")node.open=true;
   snapshots.set(chosen, signature);
   if(chosen===node&&["header","heading","pills"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
   desired.push(chosen);keep.add(chosen);

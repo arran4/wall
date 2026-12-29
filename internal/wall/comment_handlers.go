@@ -46,7 +46,7 @@ func discussionPageURL(id string, after int64, anchor string) string {
 
 func formPostMetadata(r *http.Request) PostMetadata {
 	done := r.FormValue("post_done") == "1"
-	return PostMetadata{Kind: r.FormValue("post_kind"), Done: &done, ResolutionEvidence: r.FormValue("post_evidence")}
+	return PostMetadata{Kind: r.FormValue("post_kind"), Labels: splitTags(r.FormValue("post_labels")), Done: &done, ResolutionEvidence: r.FormValue("post_evidence")}
 }
 func (a *App) postKind(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")

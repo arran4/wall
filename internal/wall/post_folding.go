@@ -28,12 +28,14 @@ func (f foldScope) where() (string, []any) {
 	return q, args
 }
 
-func userComment(p Post) bool { return p.Actor == owner.ID || p.Kind == CommentSummary }
+func userComment(p Post) bool {
+	return !p.AttentionPending && (p.Actor == owner.ID || p.Kind == CommentSummary)
+}
 
 // Agent information becomes historical when another visible comment follows.
 // Unresolved actions and legacy agent comments retain their explicit state.
 func agentFolded(p Post, hasLater bool) bool {
-	return p.Done || p.Kind == CommentInformation && hasLater
+	return !p.AttentionPending && (p.Done || p.Kind == CommentInformation && hasLater)
 }
 
 // foldBoundary finds the nearest *visible agent* outside this page. A user
@@ -46,13 +48,15 @@ func (s *Store) foldBoundary(scope foldScope, id int64, before bool) (bool, erro
 		operator, order = "<", "DESC"
 	}
 	var post Post
-	e := s.db.QueryRow("SELECT id,kind,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id) FROM posts WHERE "+q+" AND id"+operator+"? AND actor<>? AND kind<>? ORDER BY id "+order+" LIMIT 1", append(args, id, owner.ID, CommentSummary)...).Scan(&post.ID, &post.Kind, &post.Done)
+	var pending bool
+	e := s.db.QueryRow("SELECT id,kind,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),owner_attention=1 AND owner_attention_ack=0 FROM posts WHERE "+q+" AND id"+operator+"? AND ((actor<>? AND kind<>?) OR (? AND owner_attention=1 AND owner_attention_ack=0)) ORDER BY id "+order+" LIMIT 1", append(args, id, owner.ID, CommentSummary, scope.principal.Owner)...).Scan(&post.ID, &post.Kind, &post.Done, &pending)
 	if errors.Is(e, sql.ErrNoRows) {
 		return false, nil
 	}
 	if e != nil {
 		return false, e
 	}
+	post.AttentionPending = scope.principal.Owner && pending
 	if before {
 		return agentFolded(post, true), nil
 	}

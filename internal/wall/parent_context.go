@@ -67,13 +67,9 @@ func (s *Store) ParentContext(p Principal, childID string, before int64, limit i
 	if e != nil {
 		return ParentContext{}, e
 	}
-	out.Posts, e = scanVisiblePosts(rows)
+	out.Posts, out.Before, e = scanVisiblePosts(rows, p, limit)
 	if e != nil {
 		return ParentContext{}, e
-	}
-	if len(out.Posts) > limit {
-		out.Posts = out.Posts[:limit]
-		out.Before = out.Posts[len(out.Posts)-1].ID
 	}
 	slices.Reverse(out.Posts)
 	if e = s.decorateVisiblePosts(scope, out.Posts); e != nil {

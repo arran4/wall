@@ -123,3 +123,57 @@ func mustHistory(t *testing.T, s *Store, p Principal, id string) []Post {
 	}
 	return thread.Posts
 }
+
+func TestDirectedSummaryBreaksHistoricalFoldWithoutPeerReadLeak(t *testing.T) {
+	s, _ := newStore(t)
+	p, _ := agent(t, s, "writer", "project:notice")
+	peer, _ := agent(t, s, "peer", "project:notice")
+	c := relationPut(t, s, "notice boundary", "inbox", "project:notice")
+	add := func(who Principal, kind string, attention bool, body string) Post {
+		t.Helper()
+		meta := PostMetadata{Kind: kind, OwnerAttention: attention}
+		if kind == CommentSummary {
+			meta.SourceRefs = []string{"source:chat"}
+		}
+		post, e := s.AppendEventWithMetadata(who, c.ID, body, false, nil, body, meta)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return post
+	}
+	a := add(p, CommentInformation, false, "earlier information")
+	user := add(owner, CommentLegacy, false, "owner comment")
+	notice := add(p, CommentSummary, true, "directed summary")
+	_ = add(p, CommentInformation, false, "later information")
+	_ = add(owner, CommentLegacy, false, "tail")
+	page, e := s.Get(owner, c.ID, a.ID, 1)
+	if e != nil || len(page.Posts) != 1 || page.Posts[0].ID != user.ID || page.Posts[0].Folded {
+		t.Fatal(page, e)
+	}
+	page, e = s.Get(owner, c.ID, user.ID, 1)
+	if e != nil || len(page.Posts) != 1 || page.Posts[0].ID != notice.ID || page.Posts[0].Folded || !page.Posts[0].AttentionPending {
+		t.Fatal(page, e)
+	}
+	peerBefore, e := s.Get(peer, c.ID, 0, 100)
+	if e != nil {
+		t.Fatal(e)
+	}
+	child, e := s.Fork(owner, Fork{ID: c.ID, PostID: notice.ID, Title: "Notice source", RequestID: "notice-fork"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.ParentContext(owner, child.ID, 0, 20); e != nil {
+		t.Fatal(e)
+	}
+	page, e = s.Get(owner, c.ID, user.ID, 1)
+	if e != nil || len(page.AttentionPosts) != 1 {
+		t.Fatal(page, e)
+	}
+	if e = s.MarkOpened(owner, c.ID, page.ReadThrough, page.AttentionPosts); e != nil {
+		t.Fatal(e)
+	}
+	peerAfter, e := s.Get(peer, c.ID, 0, 100)
+	if e != nil || !reflect.DeepEqual(peerBefore.Posts, peerAfter.Posts) {
+		t.Fatal("owner notice acknowledgment leaked into peer projection", e)
+	}
+}
