@@ -27,7 +27,7 @@ let socket;
 let callback;
 const pending = new Map();
 let seq = 0, delayedPostBlockRequests = 0;
-let timezoneResponse;
+let timezoneResponse, expectedReloadWarning=false;
 const observedFrames=[];
 async function waitFor(read, message) {
   const deadline = Date.now() + 20000;
@@ -84,7 +84,7 @@ try {
   await new Promise((resolve,reject) => { socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true}); });
   socket.addEventListener('message', event => {
     const msg=JSON.parse(event.data);
-    if(msg.method==="Page.javascriptDialogOpening")console.error("Unexpected native dialog:",msg.params.type,msg.params.message);
+    if(msg.method==="Page.javascriptDialogOpening"){if(expectedReloadWarning&&msg.params.type==="beforeunload"){expectedReloadWarning=false;send("Page.handleJavaScriptDialog",{accept:true}).catch(()=>{})}else console.error("Unexpected native dialog:",msg.params.type,msg.params.message);}
     if(msg.method==="Network.webSocketFrameReceived"){try{const f=JSON.parse(msg.params.response.payloadData);if(f.type==="fragment")observedFrames.push(f)}catch{}}
     if(msg.method==="Fetch.requestPaused"){
       if(msg.params.request.url.endsWith("/settings/timezone/auto")){timezoneResponse=msg.params;return;}
@@ -729,6 +729,18 @@ try {
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Previous in')).click()");
   await waitDOM("document.querySelector('h1').textContent==='Origin fixture B' && document.querySelector('#reply form').elements.body.value.includes('Unsent card B draft') && document.querySelector('#reply form').elements.attachment.files[0]?.name==='saved-draft.txt' && document.querySelector('#reply form').elements.post_labels.value==='review, proof'",'SPA reply draft/labels/files were lost');
   assert.notEqual(await evaluate("document.querySelector('#reply form').elements.reply_event.value"),draftEvent,'unsent draft reused stale event');
+  // File contents must stay in memory, never browser storage. Force a
+  // reload only after verifying the beforeunload guard; safely reselect.
+  assert.equal(await evaluate("window.dispatchEvent(new Event('beforeunload',{cancelable:true}))"),false,'file draft did not warn before reload');
+  expectedReloadWarning=true;
+  await send('Page.reload');
+  await waitDOM("document.querySelector('#reply form')?.dataset.replyDraftMissing==='true' && document.querySelector('[data-reply-draft-status]')?.textContent.includes('saved-draft.txt') && document.querySelector('#reply form').elements.attachment.files.length===0",'lost file warning not restored');
+  expectedReloadWarning=false;
+  await evaluate("document.querySelector('#reply form').requestSubmit()");
+  await waitDOM("document.querySelector('[data-reply-draft-status]').textContent.includes('Select the same saved files')",'missing-file draft permitted submission');
+  await evaluate(`(()=>{const t=document.querySelector('#reply textarea'),d=new DataTransfer();d.items.add(new File(['draft bytes'],'saved-draft.txt',{type:'text/plain'}));t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));})()`);
+  await waitDOM("document.querySelector('#reply form').elements.attachment.files.length===1 && document.querySelector('#reply textarea').value.split('attachment:saved-draft.txt').length===2 && !document.querySelector('#reply form').dataset.replyDraftMissing",'file reselection duplicated references or remained missing');
+
   await evaluate("document.querySelector('#reply [data-remove-staged]').click()");
   await waitDOM("document.querySelector('#reply form').elements.attachment.files.length===0",'could not remove staged draft file');
   // A reload cannot retain File objects, but text/labels and this history
@@ -755,6 +767,12 @@ try {
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Back to')).click()");
   await waitDOM("location.pathname==='/' && document.querySelector('input[name=q]').value==="+JSON.stringify(originQuery)+" && !document.body.textContent.includes('Origin fixture B')",'back did not return fresh original queue');
   assert.equal(await evaluate('document.title'),'Search · Wall');
+  await evaluate("(()=>{const q=document.querySelector('input[name=q]');q.value='Unexecuted search draft';q.dispatchEvent(new Event('input',{bubbles:true}));Array.from(document.querySelectorAll('.queue-card-title a[data-nav]')).find(a=>a.textContent==='Origin fixture A').click()})()");
+  await waitDOM("document.querySelector('h1').textContent==='Origin fixture A'",'search draft caused discard prompt');
+  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Back to')).click()");
+  await waitDOM("location.pathname==='/' && new URL(location.href).searchParams.get('q')==="+JSON.stringify(originQuery)+" && document.querySelector('input[name=q]').value==='Unexecuted search draft' && document.querySelector('.queue').textContent.includes('Origin fixture A')",'unexecuted search draft lost or executed');
+  await evaluate("(()=>{const f=document.querySelector('form[data-search]');f.elements.q.value="+JSON.stringify(originQuery)+";f.requestSubmit()})()");
+  await waitDOM("document.querySelector('input[name=q]').value==="+JSON.stringify(originQuery),'explicit search did not clear draft');
   console.log('Native origin context, status move, sorted next/previous and fresh back queue passed');
 
 
@@ -1004,6 +1022,8 @@ try {
   assert.equal(await evaluate("document.querySelector('[data-card-copy-fallback]').value"),base+'/cards/'+counted.id);
   await evaluate("document.querySelector('dialog:modal [data-card-copy-fallback]').closest('dialog').close()");
   await waitDOM("document.activeElement.matches('.card-heading [data-copy-card-link]')",'copy fallback did not restore focus');
+  await evaluate("(()=>{const t=document.querySelector('#reply textarea');t.value='Private unsent first-tab draft';t.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
+
 
   await evaluate("document.querySelector('.brand').click()");
   await waitDOM("location.pathname==='/' && document.querySelector('input[name=q]')?.value==="+JSON.stringify(pilotQ),'brand forgot exact saved filter');
@@ -1021,11 +1041,13 @@ try {
   const firstTabReturn=await evaluate("document.querySelector('.brand').getAttribute('href')");
   // A second real tab uses direct root default and can select a different
   // filter without affecting the first tab's return link.
-  const second=await fetch('http://127.0.0.1:'+port+'/json/new?'+encodeURIComponent(base+'/'),{method:'PUT'}).then(r=>r.json());
+  const second=await fetch('http://127.0.0.1:'+port+'/json/new?'+encodeURIComponent(base+'/cards/'+counted.id),{method:'PUT'}).then(r=>r.json());
   const otherSocket=new WebSocket(second.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{otherSocket.addEventListener('open',resolve,{once:true});otherSocket.addEventListener('error',reject,{once:true})});
   let otherSeq=0;const otherPending=new Map();otherSocket.addEventListener('message',event=>{const m=JSON.parse(event.data),pending=otherPending.get(m.id);if(pending){otherPending.delete(m.id);clearTimeout(pending.timer);if(m.error)pending.reject(Error(m.error.message));else pending.resolve(m.result)}});
   const otherEvaluate=expression=>new Promise((resolve,reject)=>{const id=++otherSeq;const timer=setTimeout(()=>{otherPending.delete(id);reject(Error('second tab timed out'))},10000);otherPending.set(id,{timer,reject,resolve:r=>r.exceptionDetails?reject(Error(r.exceptionDetails.text)):resolve(r.result?.value)});otherSocket.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,returnByValue:true}}))});
   try{
+    await waitFor(()=>otherEvaluate("document.readyState==='complete' && document.querySelector('h1')?.textContent==='Queue count new fixture' && document.querySelector('#reply textarea')?.value==='' && !new URL(location.href).searchParams.has('origin') && document.querySelector('[aria-label=\"Originating queue\"] a')?.textContent==='Back to Inbox'"),'direct card in new tab inherited origin or draft');
+    await otherEvaluate("document.querySelector('.brand').click()");
     await waitFor(()=>otherEvaluate("document.readyState==='complete' && document.querySelector('.queue-nav [aria-current=page]')?.dataset.filterName==='Inbox'"),'second direct root did not open default Inbox');
     await otherEvaluate("document.querySelector('[data-filter-name=\"Blocked\"]').click()");
     await waitFor(()=>otherEvaluate("document.querySelector('.queue-nav [aria-current=page]')?.dataset.filterName==='Blocked' && new URL(document.querySelector('.brand').href).searchParams.get('q')?.includes('blocked')"),'second tab filter did not update its own brand');

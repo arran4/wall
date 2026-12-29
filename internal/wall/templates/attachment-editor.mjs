@@ -73,7 +73,7 @@ function addFiles(form,files){
   const at=textarea.selectionEnd??textarea.value.length;
   textarea.setRangeText((at>0&&textarea.value[at-1]!=="\n"?"\n":"")+references.join("\n")+"\n",at,at,"end");
   textarea.dispatchEvent(new Event("input",{bubbles:true}));textarea.focus();
- }else if(!textarea){filesOf(form).dispatchEvent(new Event("input",{bubbles:true}));}
+ }else{filesOf(form).dispatchEvent(new Event("input",{bubbles:true}));}
  tell(form,(next.length?next.length+" file(s) staged, not uploaded. ":"")+(failures.length?"Not staged (limit, empty file or message length): "+failures.join(", "):""));
 }
 export function installAttachmentEditor(root=document){

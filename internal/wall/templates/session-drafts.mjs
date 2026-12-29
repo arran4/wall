@@ -54,6 +54,7 @@ export function createSessionDrafts(getMain,tab,notify){
   // If restoring after a reload, do not silently forget the absent files.
   const missing=prior?.files?.filter(x=>!files.some(f=>f.name===x.name&&f.size===x.size))||[];
   const retained=form.dataset.replyDraftMissing==="true"?[...files,...missing]:files;
+  if(form.dataset.replyDraftMissing==="true"&&!missing.length)delete form.dataset.replyDraftMissing;
   const v={fields:takeFields(form),files:retained,staged,...(attempt?{attempt}:{})};
   if(!validDraft(v))return false;
   write(k,v);return true;
