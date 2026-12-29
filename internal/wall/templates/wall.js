@@ -20,7 +20,28 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  document.addEventListener("visibilitychange",maybeReadOpenedCard);
  const forkDialog=()=>main()?.querySelector("#fork-dialog");
  const forkOpen=()=>Boolean(forkDialog()?.open);
- let forkTrigger=null,forkSubmitting=false;
+ let forkTrigger=null,forkSubmitting=false,editor=null;
+ function closeEditor(reset=true){
+  if(!editor)return;
+  const {details,summary,dialog,content}=editor;editor=null;
+  if(reset)for(const f of content.querySelectorAll("form")){f.reset();dirtyForms.delete(f)}
+  dialog.close();for(const node of [...content.childNodes])details.insertBefore(node,dialog);
+  dialog.remove();details.open=false;dirty=dirtyForms.size>0;summary.focus();
+ }
+ document.addEventListener("click",e=>{
+  const summary=e.target.closest("details[data-dialog-editor]>summary");
+  if(!summary||editor||forkOpen()||typeof HTMLDialogElement==="undefined"||!HTMLDialogElement.prototype.showModal)return;
+  e.preventDefault();
+  const details=summary.parentElement,dialog=document.createElement("dialog"),heading=document.createElement("h2"),content=document.createElement("div"),cancel=document.createElement("button");
+  dialog.className="wall-editor-dialog";dialog.setAttribute("aria-labelledby","wall-editor-title");heading.id="wall-editor-title";heading.textContent=summary.textContent.trim();
+  cancel.type="button";cancel.className="dialog-close";cancel.textContent="Close";
+  details.open=true;for(const node of [...details.childNodes])if(node!==summary)content.append(node);
+  if(!content.querySelector("[data-close-card-menu]"))dialog.append(heading,content,cancel);else dialog.append(heading,content);
+  details.append(dialog);editor={details,summary,dialog,content};dialog.showModal();
+  cancel.addEventListener("click",()=>closeEditor());
+  dialog.addEventListener("cancel",event=>{event.preventDefault();closeEditor()});
+ });
+
  const note=t=>status().textContent=t, route=()=>location.pathname+location.search;
  const uploading=()=>Boolean(main()?.querySelector("[data-uploading=true]"));
  function subscription(){
@@ -36,7 +57,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  function offer(event){
   pending=event;note("New activity. ");
   const button=document.createElement("button");button.type="button";button.textContent="Apply update";
-  button.addEventListener("click",()=>{if(uploading()){note("Wait for the attachment upload to finish.");return}if(dirty&&!confirm("Discard unsaved edit?"))return;if(pending&&pending.generation===generation&&pending.path===route())replace(pending.html,!dirty)});
+  button.addEventListener("click",()=>{if(uploading()){note("Wait for the attachment upload to finish.");return}if(editor){note("Close the editor before applying updates.");return}if(dirty&&!confirm("Discard unsaved edit?"))return;if(pending&&pending.generation===generation&&pending.path===route())replace(pending.html,!dirty)});
   status().append(button);
  }
  async function responseError(r){const doc=new DOMParser().parseFromString(await r.text(),"text/html");return doc.querySelector("[data-wall-error]")?.textContent.trim()||"Request failed ("+r.status+")"}
@@ -109,9 +130,10 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    return;
   }
   e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
-  try{const r=await fetch(f.action,{method:"POST",body:new FormData(f,e.submitter),credentials:"same-origin"});if(!r.ok)throw Error(await responseError(r));dirty=false;dirtyForms.clear();const frame=f.closest("[data-wall-frame],#reply");navigate(r.url,r.url!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[])}catch(e){note(e.message)}
+  try{const r=await fetch(f.action,{method:"POST",body:new FormData(f,e.submitter),credentials:"same-origin"});if(!r.ok)throw Error(await responseError(r));const frame=f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);dirty=false;dirtyForms.clear();navigate(r.url,r.url!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[])}catch(e){note(e.message)}
  });
  function closeCardMenu(menu){
+  if(editor?.details===menu){closeEditor();return}
   for(const f of menu.querySelectorAll("form")){f.reset();dirtyForms.delete(f)}
   dirty=dirtyForms.size>0;menu.open=false;menu.querySelector("summary").focus();
  }
@@ -138,7 +160,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(event.type==="heartbeat"||!subscribed||event.generation!==generation||event.path!==route()||event.path!==subscribed.path)return;
    if(event.type==="fragment_error"){note("Cannot refresh this view live. Reload when ready.");return}
    if(event.type!=="fragment"||typeof event.html!=="string")return;
-   if(dirty||forkOpen())offer(event);else replace(event.html,true);
+   if(dirty||forkOpen()||editor)offer(event);else replace(event.html,true);
   };
   ws.onclose=()=>{clearInterval(beat);clearTimeout(reconnect);reconnect=setTimeout(connect,5000)};
  }
