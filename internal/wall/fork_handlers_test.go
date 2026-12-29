@@ -49,7 +49,7 @@ func TestForkFormFallback(t *testing.T) {
 	}
 	v := url.Values{"csrf": {session.CSRF}, "post_id": {postID}, "title": {" "}}
 	w = request("POST", path, v)
-	if w.Code != 400 || !strings.Contains(w.Body.String(), "Enter a discussion title") || !strings.Contains(w.Body.String(), "name=\"post_id\" value=\""+postID+"\"") {
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "Enter a card title") || !strings.Contains(w.Body.String(), "name=\"post_id\" value=\""+postID+"\"") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	v.Set("title", "New fork")

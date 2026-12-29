@@ -8,7 +8,7 @@
 {{else if eq .View "oauth"}}{{template "oauth.gohtml" .}}
 {{else if eq .View "error"}}{{template "error.gohtml" .}}
 {{else if eq .View "guidance"}}{{template "guidance.gohtml" .}}
-{{else if eq .View "fork"}}<section class="panel auth"><h1>Fork {{if .ForkPostID}}comment #{{.ForkPostID}}{{else}}discussion{{end}}</h1><p>{{.Card.Title}}</p>{{template "fork-form.gohtml" .}}</section>
+{{else if eq .View "fork"}}<section class="panel auth"><h1>Fork {{if .ForkPostID}}comment #{{.ForkPostID}}{{else}}card{{end}}</h1><p>{{.Card.Title}}</p>{{template "fork-form.gohtml" .}}</section>
 {{else if eq .View "tags"}}{{template "tags.gohtml" .}}
 {{else if eq .View "settings"}}{{template "settings.gohtml" .}}
 {{else if eq .View "schedule-audit"}}{{template "schedule-audit.gohtml" .}}
@@ -25,7 +25,7 @@
 {{else if eq .CardTab "relationships"}}{{template "relationships.gohtml" .}}
 {{else if eq .CardTab "rules"}}{{template "relations.gohtml" .}}
 {{else if eq .CardTab "external"}}{{template "resources.gohtml" .}}
-{{else}}<section class="thread" data-wall-frame="thread">{{range .Posts}}{{template "discussion-post.gohtml" (postView . $.Card.ID $.CSRF $.OriginToken $.DiscussionAfter)}}{{else}}<p data-wall-frame="thread-empty">No posts yet. Start the discussion below.</p>{{end}}</section>{{if .NextAfter}}<a data-wall-frame="pagination" data-nav href="{{.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter)}}">Next posts →</a>{{end}}
+{{else}}<section class="thread" data-wall-frame="thread">{{range .Posts}}{{template "discussion-post.gohtml" (postView . $.Card.ID $.CSRF $.OriginToken $.DiscussionAfter)}}{{else}}<p data-wall-frame="thread-empty">No comments yet. Add a comment below.</p>{{end}}</section>{{if .NextAfter}}<a data-wall-frame="pagination" data-nav href="{{.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter)}}">Next posts →</a>{{end}}
 
 {{template "reply.gohtml" .}}
 {{end}}{{template "origin-navigation.gohtml" .}}<dialog id="fork-dialog" aria-labelledby="fork-heading"><h2 id="fork-heading">Fork card</h2>{{template "fork-form.gohtml" .}}</dialog>

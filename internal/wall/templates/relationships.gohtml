@@ -2,10 +2,10 @@
 <h2>Relationships and dependencies</h2>
 <p class="meta">These are existing visible relationships. Opening a card does not mark its work complete or execute its actions.</p>
 {{if or .Parent .Children}}
-<h3>Discussion forks</h3>
+<h3>Card forks</h3>
 <ul>
 {{if .Parent}}<li>Parent: <a data-nav href="{{.OriginURL .Parent.URL}}">{{.Parent.Title}}</a> <span class="pill state-pill {{.Parent.Status}}">{{.Parent.Status}}</span>{{if .Parent.PostID}} <small>from post #{{.Parent.PostID}}</small>{{end}}</li>{{end}}
-{{range .Children}}<li>Forked discussion: <a data-nav href="{{$.OriginURL .URL}}">{{.Title}}</a> <span class="pill state-pill {{.Status}}">{{.Status}}</span>{{if .PostID}} <small>from post #{{.PostID}}</small>{{end}}</li>{{end}}
+{{range .Children}}<li>Forked card: <a data-nav href="{{$.OriginURL .URL}}">{{.Title}}</a> <span class="pill state-pill {{.Status}}">{{.Status}}</span>{{if .PostID}} <small>from post #{{.PostID}}</small>{{end}}</li>{{end}}
 </ul>{{end}}
 {{$id:=.Card.ID}}
 <h3>Upstream rules (this card depends on)</h3>

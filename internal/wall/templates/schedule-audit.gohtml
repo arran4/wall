@@ -1,4 +1,4 @@
 <h1>Schedule integrity</h1>
 <p class="meta">Wall checks queued timers at startup and hourly. A timer needing review is not automatically routed or retried.</p>
-{{if .TimerIssues}}<ul>{{range .TimerIssues}}<li><a data-nav href="/cards/{{.CardID}}">Open discussion</a> · {{.Issue}}{{if .DueMS}} · {{time .DueMS $.Timezone}}{{end}}</li>{{end}}</ul><p>Up to 100 current issues are shown.</p>{{else}}<p>No inconsistent or review-required schedules.</p>{{end}}
+{{if .TimerIssues}}<ul>{{range .TimerIssues}}<li><a data-nav href="/cards/{{.CardID}}">Open card</a> · {{.Issue}}{{if .DueMS}} · {{time .DueMS $.Timezone}}{{end}}</li>{{end}}</ul><p>Up to 100 current issues are shown.</p>{{else}}<p>No inconsistent or review-required schedules.</p>{{end}}
 <p><a data-nav href="/settings">Back to settings</a></p>

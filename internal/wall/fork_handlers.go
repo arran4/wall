@@ -38,7 +38,7 @@ func (a *App) drawForkForm(w http.ResponseWriter, r *http.Request, s Session, id
 		a.browserFail(w, r, e)
 		return
 	}
-	d := pageData{Title: "Fork discussion", View: "fork", CSRF: s.CSRF, Card: c, ForkPostID: postID, ForkPrivate: private, ForkCancelURL: postURL(id, postID), ForkTitle: title}
+	d := pageData{Title: "Fork card", View: "fork", CSRF: s.CSRF, Card: c, ForkPostID: postID, ForkPrivate: private, ForkCancelURL: postURL(id, postID), ForkTitle: title}
 	token := r.URL.Query().Get("origin")
 	if token == "" {
 		token = r.PostForm.Get("origin")
@@ -52,7 +52,7 @@ func (a *App) drawForkForm(w http.ResponseWriter, r *http.Request, s Session, id
 			a.browserFail(w, r, failure)
 			return
 		}
-		d.Error = "Enter a discussion title between 1 and 200 characters."
+		d.Error = "Enter a card title between 1 and 200 characters."
 		a.drawStatus(w, r, d, http.StatusBadRequest)
 		return
 	}
