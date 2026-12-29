@@ -63,6 +63,9 @@ var schemaV12 string
 //go:embed schema-v13.sql
 var schemaV13 string
 
+//go:embed schema-card-assignments.sql
+var schemaCardAssignments string
+
 //go:embed schema-v14.sql
 var schemaV14 string
 var ErrNotFound = errors.New("card or attachment not found")
@@ -93,7 +96,7 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if e := db.QueryRow("PRAGMA user_version").Scan(&v); e != nil {
 		return nil, e
 	}
-	if v > 14 {
+	if v > 15 {
 		return nil, fmt.Errorf("unsupported schema %d", v)
 	}
 	if _, e := db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"); e != nil {
@@ -179,13 +182,29 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 			return nil, e
 		}
 	}
-	if _, e = tx.Exec(schemaCardLinks); e != nil {
-		return nil, e
-	}
 	if v < 14 {
 		if _, e = tx.Exec(schemaV14); e != nil {
 			return nil, e
 		}
+	}
+	if v < 15 {
+		if _, e = tx.Exec(schemaCardLinks); e != nil {
+			return nil, e
+		}
+		if e = migratePrimaryLinks(tx); e != nil {
+			return nil, e
+		}
+	} else {
+		var objects int
+		if e = tx.QueryRow("SELECT count(*) FROM sqlite_master WHERE (type='table' AND name='card_links') OR (type='index' AND name='card_primary_link')").Scan(&objects); e != nil {
+			return nil, e
+		}
+		if objects != 2 {
+			return nil, fmt.Errorf("primary reference schema incomplete")
+		}
+	}
+	if _, e = tx.Exec(schemaCardAssignments); e != nil {
+		return nil, e
 	}
 	if e = tx.Commit(); e != nil {
 		return nil, e
@@ -204,20 +223,21 @@ func randomID(n int) (string, error) {
 func hash(v string) string { h := sha256.Sum256([]byte(v)); return hex.EncodeToString(h[:]) }
 
 type Card struct {
-	ID         string   `json:"id"`
-	Title      string   `json:"title"`
-	Status     string   `json:"status"`
-	Link       string   `json:"link,omitempty"`
-	Namespace  string   `json:"namespace,omitempty"`
-	ExternalID string   `json:"external_id,omitempty"`
-	Created    int64    `json:"created_ms"`
-	Updated    int64    `json:"updated_ms"`
-	Revision   int64    `json:"revision"`
-	DeferUntil int64    `json:"defer_until_ms"`
-	Tags       []string `json:"tags"`
-	Labels     []string `json:"labels"`
-	Unread     bool     `json:"unread"`
-	URL        string   `json:"url"`
+	ID         string          `json:"id"`
+	Title      string          `json:"title"`
+	Status     string          `json:"status"`
+	Link       string          `json:"link,omitempty"`
+	Namespace  string          `json:"namespace,omitempty"`
+	ExternalID string          `json:"external_id,omitempty"`
+	Created    int64           `json:"created_ms"`
+	Updated    int64           `json:"updated_ms"`
+	Revision   int64           `json:"revision"`
+	DeferUntil int64           `json:"defer_until_ms"`
+	Tags       []string        `json:"tags"`
+	Labels     []string        `json:"labels"`
+	Unread     bool            `json:"unread"`
+	URL        string          `json:"url"`
+	Assignment *CardAssignment `json:"assignment,omitempty"`
 }
 type Post struct {
 	CardURL     string          `json:"card_url,omitempty"`
@@ -248,20 +268,22 @@ type Thread struct {
 	Children    []ForkLink `json:"children"`
 }
 type Filter struct {
-	Status     string `json:"status,omitempty"`
-	Search     string `json:"search,omitempty"`
-	Tag        string `json:"tag,omitempty"`
-	Label      string `json:"label,omitempty"`
-	TagQuery   string `json:"tag_query,omitempty"`
-	LabelQuery string `json:"label_query,omitempty"`
-	LinkQuery  string `json:"link_query,omitempty"`
-	Namespace  string `json:"namespace,omitempty"`
-	ExternalID string `json:"external_id,omitempty"`
-	Deferred   bool   `json:"deferred,omitempty"`
-	Unread     bool   `json:"unread,omitempty"`
-	Since      int64  `json:"updated_since_ms,omitempty"`
-	Limit      int    `json:"limit,omitempty"`
-	Offset     int    `json:"offset,omitempty"`
+	Status        string `json:"status,omitempty"`
+	Search        string `json:"search,omitempty"`
+	Tag           string `json:"tag,omitempty"`
+	Label         string `json:"label,omitempty"`
+	TagQuery      string `json:"tag_query,omitempty"`
+	LabelQuery    string `json:"label_query,omitempty"`
+	LinkQuery     string `json:"link_query,omitempty"`
+	Namespace     string `json:"namespace,omitempty"`
+	ExternalID    string `json:"external_id,omitempty"`
+	Deferred      bool   `json:"deferred,omitempty"`
+	Unread        bool   `json:"unread,omitempty"`
+	Assigned      bool   `json:"assigned,omitempty"`
+	TriagePending bool   `json:"triage_pending,omitempty"`
+	Since         int64  `json:"updated_since_ms,omitempty"`
+	Limit         int    `json:"limit,omitempty"`
+	Offset        int    `json:"offset,omitempty"`
 }
 type Page struct {
 	Cards      []Card `json:"cards"`
@@ -355,7 +377,7 @@ func (s *Store) grants(p Principal) ([]string, error) {
 	return out, rows.Err()
 }
 
-const cols = "c.id,c.title,c.status,c.link,c.namespace,c.external_id,c.created,c.updated,c.defer_until,c.revision"
+const cols = "c.id,c.title,c.status,COALESCE((SELECT l.url FROM card_links l WHERE l.card_id=c.id AND l.relationship='primary'),''),c.namespace,c.external_id,c.created,c.updated,c.defer_until,c.revision"
 
 type scanner interface{ Scan(...any) error }
 
@@ -424,6 +446,9 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if c.DeferUntil > 0 {
 		c.Tags = append(c.Tags, "defer:"+time.UnixMilli(c.DeferUntil).UTC().Format("2006-01-02"))
 	}
+	if e = enrichAssignment(q, p, c); e != nil {
+		return e
+	}
 	return q.QueryRow("SELECT COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0)<0 OR EXISTS(SELECT 1 FROM posts p WHERE p.card_id=? AND p.actor!=? AND (? OR p.private=0 OR p.actor=?) AND p.id>COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0))", c.ID, p.ID, c.ID, p.ID, p.Owner, p.ID, c.ID, p.ID).Scan(&c.Unread)
 }
 func (s *Store) List(p Principal, f Filter) (Page, error) {
@@ -452,6 +477,18 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 			return out, ErrInvalid
 		}
 		add("c.status=?", f.Status)
+	}
+	if f.Assigned || f.TriagePending {
+		filter := "EXISTS(SELECT 1 FROM card_assignments x WHERE x.card_id=c.id"
+		if f.TriagePending {
+			filter += " AND x.pending=1"
+		}
+		if !p.Owner {
+			filter += " AND x.agent_id=? AND EXISTS(SELECT 1 FROM agent_tags a JOIN agents g ON g.id=a.agent_id JOIN tags t ON t.tag=a.tag WHERE a.agent_id=x.agent_id AND a.tag=x.tag AND g.revoked=0 AND t.card_id=x.card_id)"
+			add(filter+")", p.ID)
+		} else {
+			add(filter + ")")
+		}
 	}
 	if f.Label != "" {
 		add("EXISTS(SELECT 1 FROM card_labels WHERE card_id=c.id AND label=?)", f.Label)
@@ -601,6 +638,9 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	return out, nil
 }
 func (s *Store) Put(p Principal, v Put) (Card, error) {
+	return s.put(p, v, "", nil, false)
+}
+func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment, done bool) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var c Card
@@ -646,6 +686,9 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 		var id string
 		e = s.db.QueryRow("SELECT id FROM cards WHERE namespace=? AND external_id=?", v.Namespace, v.ExternalID).Scan(&id)
 		if e == nil {
+			if body != "" || assignment != nil {
+				return c, fmt.Errorf("%w: card with external ID already exists", ErrConflict)
+			}
 			c, e = s.get(p, id)
 			if e != nil {
 				return c, ErrScope
@@ -667,7 +710,13 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 		return c, e
 	}
 	defer tx.Rollback()
-	if _, e = tx.Exec("INSERT INTO cards(id,title,status,link,namespace,external_id,created,updated,defer_until) VALUES(?,?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Link, v.Namespace, v.ExternalID, now, now, v.DeferUntil); e != nil {
+	if e = validateAssignment(tx, assignment); e != nil {
+		return c, e
+	}
+	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,defer_until) VALUES(?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Namespace, v.ExternalID, now, now, v.DeferUntil); e != nil {
+		return c, e
+	}
+	if e = setPrimaryLink(tx, id, v.Link); e != nil {
 		return c, e
 	}
 	for _, t := range ts {
@@ -682,6 +731,32 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 	}
 	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
 		return c, e
+	}
+	if assignment != nil {
+		if _, e = tx.Exec("INSERT INTO card_assignments(card_id,agent_id,tag,pending) VALUES(?,?,?,1)", id, assignment.AgentID, assignment.Tag); e != nil {
+			return c, e
+		}
+	}
+	if body != "" {
+		res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created) VALUES(?,?,?,?,0,?)", id, p.ID, p.Name, body, now)
+		if e != nil {
+			return c, e
+		}
+		post, e := res.LastInsertId()
+		if e != nil {
+			return c, e
+		}
+		if e = recordChange(tx, id, "post_appended", post, "", ""); e != nil {
+			return c, e
+		}
+		if done {
+			if _, e = tx.Exec("INSERT INTO post_done(post_id) VALUES(?)", post); e != nil {
+				return c, e
+			}
+			if e = recordChange(tx, id, "post_resolved", post, "", ""); e != nil {
+				return c, e
+			}
+		}
 	}
 	if e = tx.Commit(); e != nil {
 		return c, e
@@ -810,7 +885,7 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 	defer tx.Rollback()
 	if changed {
 		c.Updated = s.stamp()
-		res, err := tx.Exec("UPDATE cards SET title=?,status=?,link=?,defer_until=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.Link, c.DeferUntil, c.Updated, c.ID, before.Revision)
+		res, err := tx.Exec("UPDATE cards SET title=?,status=?,defer_until=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.DeferUntil, c.Updated, c.ID, before.Revision)
 		if err != nil {
 			return c, err
 		}
@@ -820,6 +895,11 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 		}
 		if n != 1 {
 			return c, fmt.Errorf("%w: card revision changed; refresh the card", ErrConflict)
+		}
+		if c.Link != before.Link {
+			if e = setPrimaryLink(tx, c.ID, c.Link); e != nil {
+				return c, e
+			}
 		}
 		c.Revision++
 	} else {
