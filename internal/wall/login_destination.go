@@ -3,11 +3,12 @@ package wall
 import (
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
 var loginGroupPath = regexp.MustCompile(`^/groups/[a-f0-9]{32}$`)
-var loginCardPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}(/fork)?$`)
+var loginCardPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}(/fork|/parent-context)?$`)
 
 // Only authenticated, read-only UI destinations can be resumed.
 func loginDestination(raw string) string {
@@ -42,7 +43,11 @@ func loginDestination(raw string) string {
 		if !loginCardPath.MatchString(u.Path) {
 			return "/"
 		}
-		keys = []string{"after", "post_id", "focus", "tab", "origin"}
+		if strings.HasSuffix(u.Path, "/parent-context") {
+			keys = []string{"before", "origin"}
+		} else {
+			keys = []string{"after", "post_id", "focus", "tab", "origin"}
+		}
 	}
 	params, e := url.ParseQuery(u.RawQuery)
 	if e != nil {
@@ -53,6 +58,11 @@ func loginDestination(raw string) string {
 		for _, v := range params[key] {
 			if key == "context" {
 				if _, e := parseQueueContext(v, true); e != nil {
+					continue
+				}
+			}
+			if key == "before" {
+				if n, e := strconv.ParseInt(v, 10, 64); e != nil || n < 1 {
 					continue
 				}
 			}
