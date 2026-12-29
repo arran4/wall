@@ -21,6 +21,8 @@ func loginDestination(raw string) string {
 	switch u.Path {
 	case "/":
 		keys = []string{"view", "q", "tags", "labels", "offset", "link_query"}
+	case "/new":
+		keys = []string{"context"}
 	case "/account", "/agents", "/guidance", "/tags", "/settings", "/settings/queue":
 	default:
 		if !loginCardPath.MatchString(u.Path) {
@@ -35,6 +37,11 @@ func loginDestination(raw string) string {
 	filtered := url.Values{}
 	for _, key := range keys {
 		for _, v := range params[key] {
+			if key == "context" {
+				if _, e := parseQueueContext(v, true); e != nil {
+					continue
+				}
+			}
 			if key == "origin" {
 				if _, e := parseQueueOrigin(v); e != nil {
 					continue

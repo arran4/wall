@@ -79,6 +79,7 @@ type pageData struct {
 	AttachmentLimits                                            AttachmentLimits
 	CardTab                                                     string
 	OriginToken, OriginName, OriginBack, OriginPrev, OriginNext string
+	ComposeContext                                              string
 	LinksCount                                                  int
 	AssignmentChoices                                           []assignmentChoice
 }
@@ -230,6 +231,7 @@ func (a *App) Handler() http.Handler {
 		http.Redirect(w, r, "/login", 303)
 	}))
 	m.HandleFunc("GET /{$}", a.view(a.list))
+	m.HandleFunc("GET /new", a.view(a.composePage))
 	m.HandleFunc("GET /cards/{id}", a.view(a.card))
 	m.HandleFunc("GET /account", a.view(a.accountPage))
 	m.HandleFunc("POST /account", a.action(a.updateAccount))
@@ -657,6 +659,28 @@ func parseDefer(s string) (int64, error) {
 	}
 	return v.UnixMilli(), nil
 }
+func (a *App) composePage(w http.ResponseWriter, r *http.Request, s Session) {
+	o, e := parseQueueContext(r.URL.Query().Get("context"), true)
+	if e != nil {
+		o = defaultOrigin()
+	}
+	choices, e := a.store.assignmentChoices()
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	access, e := a.store.tagCatalog(owner, false)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	labels, e := a.store.tagCatalog(owner, true)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: "New discussion", View: "compose", CSRF: s.CSRF, ComposeContext: o.token(), OriginBack: o.BackURL(), OriginName: o.Name, AssignmentChoices: choices, AccessTagCatalog: access, LabelCatalog: labels})
+}
 func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	d, e := parseDefer(r.FormValue("defer"))
 	if e != nil {
@@ -682,7 +706,14 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed(c.ID)
-	http.Redirect(w, r, c.URL, 303)
+	dest := c.URL
+	if raw := r.PostForm.Get("compose_context"); raw != "" {
+		if o, e := parseQueueContext(raw, true); e == nil {
+			o.Opened = a.store.stamp()
+			dest = originCardURL(c, o)
+		}
+	}
+	http.Redirect(w, r, dest, 303)
 }
 func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	revision, e := strconv.ParseInt(r.PostForm.Get("expected_revision"), 10, 64)

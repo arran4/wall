@@ -491,6 +491,44 @@ try {
   await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.textContent==='Blocked').click()");
   await waitDOM("new URL(location.href).searchParams.get('q')==='=status(\"blocked\")' && !new URL(location.href).searchParams.has('view') && document.querySelector('.queue-nav [aria-current=page]').textContent==='Blocked'",'preset did not quick-fill the search formula');
   assert.equal(await evaluate('document.title'),'Blocked · Wall');
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('a[data-new-discussion]').click()");
+  await waitDOM("document.querySelector('#global-capture-dialog:modal') && document.activeElement.name==='body'",'global new discussion did not open focused modal');
+  const standaloneURL=await evaluate("document.querySelector('a[data-new-discussion]').href");
+  assert.equal(new URL(standaloneURL).pathname,'/new');
+  await evaluate(`(()=>{
+    const f=document.querySelector('#global-capture-dialog form');window.globalDraft=f;
+    f.elements.body.value='Global capture draft';f.elements.body.setSelectionRange(2,8);f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
+    window.globalFrameCount=window.wallFragments.length;return true;
+  })()`);
+  const globalUnrelated=await send("Runtime.evaluate",{expression:`(async()=>{
+    const target=${JSON.stringify(capturePath)},response=await fetch(target),doc=new DOMParser().parseFromString(await response.text(),'text/html');
+    const revision=doc.querySelector('input[name=expected_revision]').value,csrf=doc.querySelector('input[name=csrf]').value;
+    return (await fetch(target+'/update',{method:'POST',body:new URLSearchParams({csrf,expected_revision:revision,title:'Global capture unrelated update'})})).ok;
+  })()`,awaitPromise:true,returnByValue:true});
+  assert.equal(globalUnrelated.result.value,true);
+  await waitDOM("window.wallFragments.length>window.globalFrameCount",'global capture unrelated WSS frame missing');
+  assert.ok(await evaluate("document.querySelector('#global-capture-dialog form')===window.globalDraft&&window.globalDraft.elements.body.value==='Global capture draft'&&window.globalDraft.elements.body.selectionStart===2&&window.globalDraft.elements.body.selectionEnd===8"),'live update removed global capture draft');
+  await evaluate("window.oldConfirm=window.confirm;window.confirm=()=>true;document.querySelector('#global-capture-dialog [data-capture-cancel]').click();window.confirm=window.oldConfirm");
+  await waitDOM("!document.querySelector('#global-capture-dialog') && document.activeElement.matches('a[data-new-discussion]') && document.title==='Blocked · Wall'",'capture cancel lost queue or focus');
+  await evaluate("document.querySelector('a[data-new-discussion]').click()");
+  await waitDOM("document.querySelector('#global-capture-dialog:modal .chip-editor')",'global capture chips missing');
+  await evaluate(`(()=>{
+    const f=document.querySelector('#global-capture-dialog form');
+    f.elements.title.value='Global modal discussion';f.elements.body.value='Modal initial post';
+    const transfer=new DataTransfer();transfer.items.add(new File(['modal capture contents'],'modal.txt',{type:'text/plain'}));
+    f.elements.attachment.files=transfer.files;f.elements.attachment.dispatchEvent(new Event('change',{bubbles:true}));f.requestSubmit();return true;
+  })()`);
+  await waitDOM("!document.querySelector('#global-capture-dialog') && document.querySelector('h1').textContent==='Global modal discussion' && document.body.textContent.includes('Modal initial post') && document.querySelector('.markdown-body a[href^=\"/attachments/\"]')",'global modal capture initial file failed');
+  await waitDOM("document.querySelector('[aria-label=\"Originating queue\"] a').textContent==='Back to Blocked'",'capture success lost origin queue');
+  await evaluate("document.querySelector('[aria-label=\"Originating queue\"] a').click()");
+  await waitDOM("document.title==='Blocked · Wall'",'capture return not original queue');
+  await send('Page.navigate',{url:standaloneURL});
+  await waitDOM("location.pathname==='/new' && document.querySelector('main form[action=\"/cards\"]') && !document.querySelector('#global-capture-dialog')",'standalone real compose link failed');
+  assert.equal(await evaluate("document.querySelectorAll('main form[action=\"/cards\"]').length"),1);
+  await evaluate("document.querySelector('[data-wall-frame=compose-back] a').click()");
+  await waitDOM("document.title==='Blocked · Wall'",'standalone compose back lost queue');
+  console.log('Native global modal draft, file capture, focus and real standalone compose link passed');
+
   await evaluate("document.querySelector('.account-menu').open=true");
   await waitDOM("document.querySelector('.account-menu').open && document.querySelector('.account-options a[href=\\\"/agents\\\"]') && document.querySelector('.account-options form[action=\\\"/logout\\\"]')",'account menu missing controls');
   await evaluate("document.querySelector('.account-options a[href=\\\"/agents\\\"]').click()");

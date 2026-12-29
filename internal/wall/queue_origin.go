@@ -27,7 +27,8 @@ func (o queueOrigin) token() string {
 	b, _ := json.Marshal(o)
 	return base64.RawURLEncoding.EncodeToString(b)
 }
-func parseQueueOrigin(raw string) (queueOrigin, error) {
+func parseQueueOrigin(raw string) (queueOrigin, error) { return parseQueueContext(raw, false) }
+func parseQueueContext(raw string, allowEmpty bool) (queueOrigin, error) {
 	var o queueOrigin
 	if len(raw) > 24000 {
 		return o, ErrInvalid
@@ -39,7 +40,7 @@ func parseQueueOrigin(raw string) (queueOrigin, error) {
 	if e = json.Unmarshal(b, &o); e != nil {
 		return o, ErrInvalid
 	}
-	if len(o.Search) > maxCardSearch || len(o.Name) > 100 || o.Name == "" || len(o.Key) > 200 || o.Opened < 0 || !cardFragmentPath.MatchString("/cards/"+o.ID) {
+	if len(o.Search) > maxCardSearch || len(o.Name) > 100 || o.Name == "" || len(o.Key) > 200 || o.Opened < 0 || (!(allowEmpty && o.ID == "" && o.Key == "") && !cardFragmentPath.MatchString("/cards/"+o.ID)) {
 		return o, ErrInvalid
 	}
 	back, e := url.ParseRequestURI(o.Path)
@@ -51,7 +52,7 @@ func parseQueueOrigin(raw string) (queueOrigin, error) {
 	}
 	if _, _, order, err := compileCardSearchOrder(owner, o.Search, 0); err != nil {
 		return o, err
-	} else if order.field != "status" && order.field != "title" {
+	} else if !(allowEmpty && o.ID == "") && order.field != "status" && order.field != "title" {
 		if _, e = strconv.ParseInt(o.Key, 10, 64); e != nil {
 			return o, ErrInvalid
 		}
@@ -178,6 +179,26 @@ func queueTitle(buttons []queueButton, search string) string {
 	}
 	return "Search"
 }
+func defaultOrigin() queueOrigin {
+	q, _ := queueViewSearch("inbox", "")
+	return queueOrigin{Search: q, Name: "Inbox", Path: "/"}
+}
+func (p pageData) ComposeToken() string {
+	if p.ComposeContext != "" {
+		return p.ComposeContext
+	}
+	if o, e := parseQueueOrigin(p.OriginToken); e == nil {
+		return o.token()
+	}
+	if p.View == "queue" {
+		name := queueTitle(p.QueueButtons, p.Search)
+		return (queueOrigin{Search: p.Search, Name: name, Path: "/"}).token()
+	}
+	return defaultOrigin().token()
+}
+func (p pageData) NewDiscussionURL() string {
+	return "/new?" + (url.Values{"context": {p.ComposeToken()}}).Encode()
+}
 func (p pageData) QueueCardURL(c Card) string {
 	name := "Search results"
 	for _, button := range p.QueueButtons {
@@ -193,8 +214,7 @@ func (p pageData) OriginURL(raw string) string { return originURL(raw, p.OriginT
 func (a *App) cardOrigin(r *http.Request, c Card) (queueOrigin, Card, Card, error) {
 	o, e := parseQueueOrigin(r.URL.Query().Get("origin"))
 	if e != nil {
-		q, _ := queueViewSearch("inbox", "")
-		o = queueOrigin{Search: q, Name: "Inbox", Path: "/"}
+		o = defaultOrigin()
 	}
 	if o.Opened == 0 {
 		o.Opened = a.store.stamp()
