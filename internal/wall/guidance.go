@@ -9,12 +9,14 @@ import (
 
 // Increment this when changing the built-in operating guidance. Installations
 // append their own owner-approved guidance rather than replace these basics.
-const defaultGuidanceVersion = "wall-basics-v3"
+const defaultGuidanceVersion = "wall-basics-v4"
 const defaultGuidance = `Wall is a discussion and work queue. Use the inbox for actionable work and the blocked or scheduled views for work that cannot proceed yet. Mark a card done only when its required outcome is completed; reopen it when work is needed again. Deferred inbox cards return when due.
 
 Use your exact granted access tags to discover cards. Workflow labels are separate metadata and do not grant permission. Respect scoped cards and private notes; do not infer hidden records from missing results.
 
-Link cards and external references when they help a reader find related work. An external URL is not a verified event source. Independently check the actual external provider when a relevant resource is due, or after an owner-reported merge, release or workflow result. Record scoped evidence or a blocker; a report is not an owner-confirmed fact. Owner-configured linked actions can run on actual status or workflow-label transitions.
+Link cards and external references when they help a reader find related work. An external URL is not a verified event source. Independently check the actual external provider when a relevant resource is due, or after an owner-reported merge, release or workflow result. Record scoped evidence or a blocker; a report is not an owner-confirmed fact. Owner-configured linked actions can run on actual status or workflow-label transitions. Use the canonical card URL (not a post fragment or external URL) when referring to the task; link a particular post only when referring to that comment.
+
+Represent blocked dependencies with linked card rules. Inspect wall_list_relations and use wall_validate_relation_rule to prepare a rule for owner configuration. A successful predecessor can move a still-blocked dependent into the inbox after all prerequisites are satisfied. A failed, skipped, not-planned or reopened predecessor is not successful completion; retain the blocker or use an explicit alternate review action. Preserve manual owner status changes. Do not replay rules manually or modify access tags. For external dependencies, check the actual provider and record the exact resource identity, state, evidence URL, revision and stable event ID. A scoped agent report remains unverified; only confirmed provider states can apply mapped actions. Missing authentication or ambiguous state is a blocker, not completion.
 
 Poll wall_list_cards with status all and triage_pending true for your assigned capture queue. Read the discussion, clarify or organize it, then call wall_complete_triage with the current revision when triage is complete. Do not mark a card done merely because triage finished.
 

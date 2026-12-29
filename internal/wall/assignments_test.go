@@ -172,6 +172,10 @@ func TestAssignmentTableAdditiveCompatibility(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	var beforeVersion int
+	if e = s.db.QueryRow("PRAGMA user_version").Scan(&beforeVersion); e != nil {
+		t.Fatal(e)
+	}
 	// Simulate a database created before the optional assignment table existed.
 	if _, e = s.db.Exec("DROP TABLE card_assignments"); e != nil {
 		t.Fatal(e)
@@ -185,7 +189,7 @@ func TestAssignmentTableAdditiveCompatibility(t *testing.T) {
 		t.Fatal(thread, e)
 	}
 	var v int
-	if e = reopened.db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != 13 {
+	if e = reopened.db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != beforeVersion {
 		t.Fatal(v, e)
 	}
 }

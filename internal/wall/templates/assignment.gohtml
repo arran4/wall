@@ -1,6 +1,5 @@
-<section class="panel"><h2>Triage assignment</h2>
+<details class="card-menu"><summary class="pill">{{if .Card.Assignment}}{{if .Card.Assignment.Pending}}Triage:{{else}}Assigned:{{end}} {{.Card.Assignment.AgentName}}{{if not .Card.Assignment.Reachable}} (unavailable){{end}}{{else}}Assign for triage{{end}}</summary><div class="card-popover">
 {{if .Card.Assignment}}<p>{{if .Card.Assignment.Pending}}Awaiting triage by{{else}}Triaged by{{end}} <strong>{{.Card.Assignment.AgentName}}</strong> · <code>{{.Card.Assignment.Tag}}</code>{{if not .Card.Assignment.Reachable}} · <strong>Selected scope is no longer available</strong>{{end}}</p>{{else}}<p>No assigned agent.</p>{{end}}
-<details><summary>Assign, reassign or clear</summary>
 <form method="post" action="/cards/{{.Card.ID}}/assignment">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="expected_revision" value="{{.Card.Revision}}">
 <label>Agent and exact access tag<select name="assignment"><option value="">No agent</option>
@@ -10,4 +9,5 @@
 <p class="meta">Assignment does not replace access tags. Assigning adds the selected tag; reassigning or clearing leaves all existing access tags unchanged. Review access tags separately to remove old visibility.</p>
 <button name="action" value="save">Save assignment (pending triage)</button>
 {{if .Card.Assignment}}{{if and .Card.Assignment.Pending .Card.Assignment.Reachable}}<button name="action" value="complete">Mark triaged</button>{{end}}{{end}}
-</form></details></section>
+<button type="reset" data-close-card-menu>Cancel</button>
+</form></div></details>

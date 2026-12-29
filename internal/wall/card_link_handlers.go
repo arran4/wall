@@ -1,0 +1,36 @@
+package wall
+
+import "net/http"
+
+func (a *App) saveCardLink(w http.ResponseWriter, r *http.Request, s Session) {
+	in := SetCardLink{CardID: r.PathValue("id"), ID: r.PathValue("link"), Relationship: r.FormValue("relationship"), URL: r.FormValue("url"), Label: r.FormValue("label")}
+	if in.ID != "" {
+		var e error
+		in.ExpectedRevision, e = formRevision(r, "expected_revision")
+		if e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+	}
+	if _, e := a.store.PutLink(owner, in); e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.changed(in.CardID)
+	http.Redirect(w, r, "/cards/"+in.CardID, http.StatusSeeOther)
+}
+
+func (a *App) removeCardLink(w http.ResponseWriter, r *http.Request, s Session) {
+	revision, e := formRevision(r, "expected_revision")
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	in := RemoveCardLink{CardID: r.PathValue("id"), ID: r.PathValue("link"), ExpectedRevision: revision}
+	if e = a.store.DeleteLink(owner, in); e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.changed(in.CardID)
+	http.Redirect(w, r, "/cards/"+in.CardID, http.StatusSeeOther)
+}
