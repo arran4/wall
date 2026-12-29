@@ -77,15 +77,16 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
     const row=`[...document.querySelectorAll('.queue-card-title>a[data-nav]')].find(a=>new URL(a.href,location.href).pathname===${JSON.stringify(path)})?.closest('tr')`;
     await waitDOM(`document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&(${row})`,'schedule queue fixture unavailable');
     assert.equal(await evaluate(`Boolean((${row}).querySelector('[data-wall-frame=schedule]'))`),false,'unscheduled row exposes prominent timer control');
+    const queueSearch=await evaluate("document.querySelector('input[name=q]').value");
     await evaluate(`(${row}).querySelector('[data-wall-frame=status]>summary').click()`);
     await waitDOM("document.querySelector('.wall-editor-dialog:modal .schedule-action>summary')",'queue status schedule entry missing');
     await evaluate("document.querySelector('.wall-editor-dialog .schedule-action>summary').click()");
     await timerSubmit({due_preset:'custom',due_local:'2035-01-04T11:42'});
-    await waitDOM(`location.pathname==='/'&&new URL(location.href).searchParams.get('view')==='all'&&(${row})?.querySelector('[data-wall-frame=schedule] summary')?.textContent.includes('2035-01-04 11:42')`,'queue schedule lost context or active timer');
+    await waitDOM(`location.pathname==='/'&&document.querySelector('input[name=q]')?.value===${JSON.stringify(queueSearch)}&&(${row})?.querySelector('[data-wall-frame=schedule] summary')?.textContent.includes('2035-01-04 11:42')`,'queue schedule lost context or active timer');
     await evaluate(`(${row}).querySelector('[data-wall-frame=schedule]>summary').click()`);
     await waitDOM("document.querySelector('.wall-editor-dialog:modal button[value=cancel]')",'active queue schedule cancel missing');
     await evaluate("document.querySelector('.wall-editor-dialog button[value=cancel]').click()");
-    await waitDOM(`location.pathname==='/'&&new URL(location.href).searchParams.get('view')==='all'&&!(${row})?.querySelector('[data-wall-frame=schedule]')`,'queue cancellation lost context');
+    await waitDOM(`location.pathname==='/'&&document.querySelector('input[name=q]')?.value===${JSON.stringify(queueSearch)}&&!(${row})?.querySelector('[data-wall-frame=schedule]')`,'queue cancellation lost context');
     await navigate(path);
     await status('inbox');
     console.log('Native queue exact schedule preview, active summary and contextual cancellation passed');
