@@ -97,7 +97,7 @@ func (a *App) passkeyRegistrationFinish(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	a.cookie(w, token)
-	passkeyReply(w, map[string]string{"redirect": "/account"})
+	passkeyReply(w, map[string]string{"redirect": settingsAccountPath})
 }
 func (a *App) passkeyRevoke(w http.ResponseWriter, r *http.Request) {
 	s, e := a.session(r)
@@ -114,7 +114,7 @@ func (a *App) passkeyRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.cookie(w, token)
-	http.Redirect(w, r, "/account", 303)
+	http.Redirect(w, r, settingsAccountPath, 303)
 }
 func (a *App) passkeyLoginBegin(w http.ResponseWriter, r *http.Request) {
 	if !a.passkeyForm(w, r, nil) || !a.passkeyThrottle(w) {

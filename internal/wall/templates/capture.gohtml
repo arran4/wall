@@ -1,26 +1,60 @@
 <section class="panel" data-wall-frame="capture"><details {{if eq .View "compose"}}open{{end}}><summary>New card</summary>
-<form method="post" enctype="multipart/form-data" action="/cards" data-async data-attachment-editor data-max-files="{{.AttachmentLimits.MaxFiles}}" data-max-file-bytes="{{.AttachmentLimits.MaxFileBytes}}" data-max-total-bytes="{{.AttachmentLimits.MaxTotalBytes}}">
+<form method="post" enctype="multipart/form-data" action="/cards" data-async data-attachment-editor data-max-files="{{.AttachmentLimits.MaxFiles}}" data-max-file-bytes="{{.AttachmentLimits.MaxFileBytes}}" data-max-total-bytes="{{.AttachmentLimits.MaxTotalBytes}}" data-direct-transfer-bytes="{{.AttachmentLimits.BrowserTransferBytes}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">{{if eq .View "compose"}}<input type="hidden" name="compose_context" value="{{.ComposeContext}}">{{end}}
-<label>Initial comment (max {{.MaxPostBytes}} UTF-8 bytes)<textarea rows="6" name="body" maxlength="{{.MaxPostBytes}}" placeholder="Capture the thought, task or issue here."></textarea></label>
-{{template "attachment-fields.gohtml" .}}
-<label>Comment type<select name="post_kind"><option value="legacy">Unclassified (manual)</option><option value="action">Actionable step</option><option value="information">Information / progress</option></select></label><label>Disposition reason (required for abandoned, failed or skipped)<input name="status_reason" maxlength="2000"></label><label><input type="checkbox" name="post_done" value="1"> Initial actionable or unclassified comment is done</label>
-<label>Title (optional)<input name="title" maxlength="200" placeholder="Defaults to the first line of your post"></label>
+<p data-capture-inline-error role="alert" hidden></p>
+<div class="capture-header">
+<label class="capture-title"><span>Title (optional)</span><input name="title" maxlength="200" placeholder="Defaults to the first line of your post"></label>
+<div class="card-pills capture-pills" aria-label="New card state">
+<details class="card-menu capture-local-editor">
+<summary class="pill state-pill inbox" data-capture-status-pill>Inbox</summary>
+<div class="card-popover">
+<label>Status<select name="status"><option value="inbox">Inbox</option><option value="blocked">Blocked</option><option value="planned">Planned</option><option value="backlog">Backlog</option><option value="hold">Hold</option><option value="abandoned">Abandoned</option><option value="failed">Failed</option><option value="skipped">Skipped</option></select></label>
+<label data-capture-reason>Reason (required for abandoned, failed or skipped)<input name="status_reason" maxlength="2000"></label>
+<button type="button" data-close-card-menu>Done</button>
+</div></details>
+<details class="card-menu capture-local-editor">
+<summary class="pill" data-capture-agent-pill>Unassigned</summary>
+<div class="card-popover">
 <label>Assign for triage<select name="assignment">
 <option value="">No agent (keep unassigned)</option>
-{{range .AssignmentChoices}}<option value="{{.Value}}">{{.Name}} — {{.Tag}}{{if .OtherAgents}} ({{.OtherAgents}} other agents can see this tag){{end}}{{if not .Write}} (read-only){{end}}</option>{{end}}
+{{range .AssignmentChoices}}<option value="{{.Value}}" data-agent-name="{{.Name}}" data-access-tag="{{.Tag}}">{{.Name}} — {{.Tag}}{{if .OtherAgents}} ({{.OtherAgents}} other agents can see this tag){{end}}{{if not .Write}} (read-only){{end}}</option>{{end}}
 </select></label>
-<p class="meta">Assigning adds the selected exact access tag to this card. Any agent granted that tag can read it; only the named assignee receives the triage assignment.</p>
-<label>Workflow labels (optional)<input name="labels" {{if .Collection}}value="{{.Collection.Label}}"{{end}} data-chip-editor="workflow" placeholder="review, outcome:passed" list="{{if eq .View "compose"}}compose{{else}}capture{{end}}-label-options"></label>
+<p class="meta">On creation this adds the selected exact access tag. Other agents granted that tag can also read the card; only the named agent receives the triage assignment.</p>
+<button type="button" data-close-card-menu>Done</button>
+</div></details>
+<details class="card-menu capture-local-editor">
+<summary class="pill workflow-pill">Labels +</summary>
+<div class="card-popover">
+<label>Workflow labels<input name="labels" {{if .Collection}}value="{{.Collection.Label}}"{{end}} data-chip-editor="workflow" data-capture-chip-list="workflow" placeholder="review, outcome:passed" list="{{if eq .View "compose"}}compose{{else}}capture{{end}}-label-options"></label>
 <datalist id="{{if eq .View "compose"}}compose{{else}}capture{{end}}-label-options">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
-<details><summary>Advanced fields</summary>
-<label>Status<select name="status"><option value="inbox">Inbox</option><option value="blocked">Blocked</option><option value="planned">Planned</option><option value="backlog">Backlog</option><option value="hold">Hold</option><option value="done">Done</option><option value="abandoned">Abandoned</option><option value="failed">Failed</option><option value="skipped">Skipped</option></select></label>
-<label>External link<input type="url" name="link" placeholder="https://example.com/issues/1"></label>
-<label>Additional access tags<input name="tags" data-chip-editor="access" placeholder="project:example" list="{{if eq .View "compose"}}compose{{else}}capture{{end}}-tag-options"></label>
+<p class="meta">Labels organise work, not access permissions. Separate exact names with commas.</p>
+<button type="button" data-close-card-menu>Done</button>
+</div></details>
+<div class="capture-chips" data-capture-chips="workflow"></div>
+<details class="card-menu capture-local-editor">
+<summary class="pill access-pill">Access +</summary>
+<div class="card-popover">
+<label>Additional access tags<input name="tags" data-chip-editor="access" data-capture-chip-list="access" placeholder="project:example" list="{{if eq .View "compose"}}compose{{else}}capture{{end}}-tag-options"></label>
 <datalist id="{{if eq .View "compose"}}compose{{else}}capture{{end}}-tag-options">{{range .AccessTagCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
-<p class="meta">Access tags grant visibility; workflow labels do not. Separate exact names with commas.</p>
+<p class="meta">Agents with these exact tags gain visibility when you create the card. An untagged card is owner-only.</p>
+<button type="button" data-close-card-menu>Done</button>
+</div></details>
+<div class="capture-chips" data-capture-chips="access"></div>
+<span data-capture-assignment-access class="pill access-pill" hidden></span>
+</div>
+</div>
+<label class="capture-comment">Initial comment<textarea rows="6" name="body" required maxlength="{{.MaxPostBytes}}" placeholder="Capture the thought, task or issue here."></textarea></label>
+<div class="capture-tools">
+<details class="capture-files" data-capture-files><summary class="pill">Attach files</summary>{{template "attachment-fields.gohtml" .}}</details>
+<span class="meta">Paste or drop files in the comment.</span>
+<details class="capture-advanced"><summary class="pill">Advanced</summary>
+<label>Comment type<select name="post_kind"><option value="legacy">Unclassified (manual)</option><option value="action">Actionable step</option><option value="information">Information / progress</option></select></label>
+<p class="meta">Initial comment is required (max {{.MaxPostBytes}} UTF-8 bytes). Record verified completion after capture.</p>
+<label>External link<input type="url" name="link" placeholder="https://example.com/issues/1"></label>
 <label>Optional namespace (matching tag)<input name="namespace"></label>
 <label>Optional external ID<input name="external"></label>
 <label>Schedule for ({{.Timezone}}, optional)<input name="defer" type="datetime-local" step="60"></label>
 </details>
-<button>Open card</button>
+</div>
+<div class="capture-actions"><button>Create card</button></div>
 </form></details></section>

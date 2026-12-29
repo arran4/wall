@@ -90,6 +90,8 @@ var owner = Principal{"owner", "Owner", true}
 
 type Store struct {
 	maxPostBytes atomic.Int64
+	disk         *diskGate
+	diskPath     string
 	db           *sql.DB
 	queries      *sqlc.Queries
 	mu           sync.Mutex
@@ -98,14 +100,19 @@ type Store struct {
 
 func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, queries: sqlc.New(db), now: time.Now}
+	s := &Store{db: db, queries: sqlc.New(db), now: time.Now, disk: newDiskGate()}
 	if len(clocks) > 0 {
 		s.now = clocks[0]
 	}
 	if err := migrateStore(db); err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec("DELETE FROM staged_attachments WHERE expires<=?", s.stamp()); err != nil {
+	var seq int
+	var dbName string
+	if err := db.QueryRow("PRAGMA database_list").Scan(&seq, &dbName, &s.diskPath); err != nil {
+		return nil, err
+	}
+	if err := s.pruneStages(); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -161,6 +168,7 @@ type Post struct {
 	AttentionPending        bool     `json:"-"`
 	Labels                  []string `json:"labels,omitempty"`
 	CardRevision            int64    `json:"card_revision,omitempty"`
+	ScheduleTimerID         string   `json:"schedule_timer_id,omitempty"`
 	CardStatus              string   `json:"card_status,omitempty"`
 	NextActor               string   `json:"next_actor,omitempty"`
 	CardURL                 string   `json:"card_url,omitempty"`
@@ -231,18 +239,20 @@ type Page struct {
 	NextOffset  *int             `json:"next_offset,omitempty"`
 }
 type Put struct {
-	EventID       string                   `json:"event_id,omitempty"`
-	Prerequisites *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
-	StatusReason  string                   `json:"status_reason,omitempty"`
-	NextActor     string                   `json:"-"`
-	Title         string                   `json:"title"`
-	Status        string                   `json:"status,omitempty"`
-	Link          string                   `json:"link,omitempty"`
-	Namespace     string                   `json:"namespace,omitempty"`
-	ExternalID    string                   `json:"external_id,omitempty"`
-	Tags          []string                 `json:"tags,omitempty"`
-	Labels        []string                 `json:"labels,omitempty"`
-	DeferUntil    int64                    `json:"defer_until_ms,omitempty"`
+	browserCaptureStages    []stageStatus
+	browserCapturePrincipal Principal
+	EventID                 string                   `json:"event_id,omitempty"`
+	Prerequisites           *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
+	StatusReason            string                   `json:"status_reason,omitempty"`
+	NextActor               string                   `json:"-"`
+	Title                   string                   `json:"title"`
+	Status                  string                   `json:"status,omitempty"`
+	Link                    string                   `json:"link,omitempty"`
+	Namespace               string                   `json:"namespace,omitempty"`
+	ExternalID              string                   `json:"external_id,omitempty"`
+	Tags                    []string                 `json:"tags,omitempty"`
+	Labels                  []string                 `json:"labels,omitempty"`
+	DeferUntil              int64                    `json:"defer_until_ms,omitempty"`
 }
 type Update struct {
 	Prerequisites    *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
@@ -429,6 +439,9 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 func (s *Store) List(p Principal, f Filter) (Page, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.listLocked(p, f)
+}
+func (s *Store) listLocked(p Principal, f Filter) (Page, error) {
 	out := Page{Cards: []Card{}}
 	if f.Status == "" {
 		f.Status = "inbox"
@@ -530,7 +543,7 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 		if e = s.enrich(p, &out.Cards[i]); e != nil {
 			return out, e
 		}
-		if p.Owner && out.Cards[i].Unread {
+		if p.Owner {
 			// This read watermark belongs to the list snapshot, not the durable
 			// Card representation or idempotent mutation result.
 			var through int64
@@ -701,6 +714,25 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	var c Card
 	if e := requireWrite(tx, p); e != nil {
 		return c, e
+	}
+	// Resolve omission in the same write transaction as grant checks, so
+	// revoked/renamed grants cannot turn an old preference into access.
+	if !p.Owner && v.Namespace == "" && v.ExternalID != "" {
+		allowed, e := grants(tx, p)
+		if e != nil {
+			return c, e
+		}
+		primary, e := agentPrimaryTag(tx, p, allowed)
+		if e != nil {
+			return c, e
+		}
+		if primary == "" {
+			return c, fmt.Errorf("%w: multiple grants require a primary tag or explicit namespace", ErrInvalid)
+		}
+		v.Namespace = primary
+		if len(v.Tags) == 0 {
+			v.Tags = []string{primary}
+		}
 	}
 	v.Title = strings.TrimSpace(v.Title)
 	if len(v.Title) == 0 || len(v.Title) > 200 || !linkValid(v.Link) || v.DeferUntil < 0 || len(v.ExternalID) > 160 || len(v.Namespace) > 96 {
@@ -887,7 +919,7 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 			return c, e
 		}
 	}
-	if body != "" || len(files) > 0 {
+	if body != "" || len(files) > 0 || len(v.browserCaptureStages) > 0 {
 		if e = s.validatePostText(body); e != nil {
 			return c, e
 		}
@@ -921,6 +953,11 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 				}
 			}
 		}
+		for _, staged := range v.browserCaptureStages {
+			if _, e = insertStagedAttachment(tx, v.browserCapturePrincipal, "", post, staged, s.stamp()); e != nil {
+				return c, e
+			}
+		}
 		if e = recordChange(tx, id, "post_appended", post, "", ""); e != nil {
 			return c, e
 		}
@@ -933,7 +970,7 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 			}
 		}
 		if meta.Kind == CommentAction {
-			if e = s.applyCommentAggregate(tx, p, id); e != nil {
+			if e = s.applyCommentRouting(tx, p, id); e != nil {
 				return c, e
 			}
 		}
@@ -1037,7 +1074,12 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		if v.ExpectedRevision == nil || (!p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
 			return c, ErrInvalid
 		}
-		if e = validateNextActor(tx, p, c, *v.NextActor); e != nil {
+		if c.Status == "blocked" && *v.NextActor == before.NextActor {
+			e = validateTimerReturnActor(tx, p, before, *v.NextActor)
+		} else {
+			e = validateNextActor(tx, p, c, *v.NextActor)
+		}
+		if e != nil {
 			return c, e
 		}
 		c.NextActor = *v.NextActor
@@ -1083,7 +1125,10 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 			if e = checkScheduleAuthority(p, action); e != nil {
 				return c, e
 			}
-			if e = checkTimerEditor(tx, p, c.ID); e != nil {
+			if !p.Owner && (v.ExpectedRevision == nil || v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
+				return c, ErrInvalid
+			}
+			if e = validateTimerReturnActor(tx, p, before, action.NextActor); e != nil {
 				return c, e
 			}
 			if e = cancelPendingTimer(tx, c.ID, "rescheduled by legacy API", s.stamp()); e != nil {
@@ -1107,8 +1152,8 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		}
 	}
 	if before.Status == "scheduled" && c.Status != "scheduled" {
-		if e = checkTimerEditor(tx, p, c.ID); e != nil {
-			return c, e
+		if !p.Owner && (v.ExpectedRevision == nil || v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
+			return c, ErrInvalid
 		}
 		if e = cancelPendingTimer(tx, c.ID, "status changed", s.stamp()); e != nil {
 			return c, e
@@ -1176,9 +1221,13 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		}
 	}
 	labelsChanged := !slices.Equal(labels, before.Labels)
+	blockerChanged := v.Status != nil && c.Status == "blocked" && before.Status == "blocked" && strings.TrimSpace(v.StatusReason) != "" && strings.TrimSpace(v.StatusReason) != before.StatusReason
+	if blockerChanged && (v.ExpectedRevision == nil || !p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
+		return c, ErrInvalid
+	}
 	tagsChanged := v.Tags != nil && !slices.Equal(ts, previousTags)
 	changed := c.Title != before.Title || c.Status != before.Status || c.Link != before.Link ||
-		c.DeferUntil != before.DeferUntil || v.DeferUntil != nil && *v.DeferUntil > 0 || c.NextActor != before.NextActor || tagsChanged || labelsChanged
+		c.DeferUntil != before.DeferUntil || v.DeferUntil != nil && *v.DeferUntil > 0 || c.NextActor != before.NextActor || tagsChanged || labelsChanged || blockerChanged
 
 	if !changed && v.EventID == "" && v.Prerequisites == nil {
 		return before, nil
@@ -1246,7 +1295,7 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		if e = recordStatusTransition(tx, before, c, v.StatusReason, auth, s.stamp()); e != nil {
 			return c, e
 		}
-		if c.NextActor == NextAssignedAgent && v.NextActor != nil {
+		if c.NextActor == NextAssignedAgent && v.NextActor != nil && c.NextActor != before.NextActor {
 			if e = validateNextActor(tx, p, c, c.NextActor); e != nil {
 				return c, e
 			}
@@ -1325,14 +1374,20 @@ func (s *Store) appendEventMetadataFiles(p Principal, id, body string, private b
 		return Post{}, e
 	}
 	defer tx.Rollback()
-	out, e := s.appendEventMetadataFilesTx(tx, p, id, body, private, images, files, eventID, uploadIDs, limits, meta, true)
+	var diskRelease func()
+	defer func() {
+		if diskRelease != nil {
+			diskRelease()
+		}
+	}()
+	out, e := s.appendEventMetadataFilesTx(tx, p, id, body, private, images, files, eventID, uploadIDs, limits, meta, true, &diskRelease)
 	if e != nil {
 		return out, e
 	}
 	return out, tx.Commit()
 }
 
-func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, uploadIDs []string, limits AttachmentLimits, meta PostMetadata, recordReceipt bool) (Post, error) {
+func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, uploadIDs []string, limits AttachmentLimits, meta PostMetadata, recordReceipt bool, diskRelease ...*func()) (Post, error) {
 	var out Post
 	card, e := getCard(tx, p, id)
 	if e != nil {
@@ -1355,17 +1410,20 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 	}
 	directLimits := mcpDirectLimits(limits)
 	if meta.ReplyDisposition != "" && p.Owner {
-		directLimits = limits // Browser uploads already have their configured multipart bound.
+		directLimits = limits.browserLimits() // Browser uploads already have their configured multipart bound.
 	}
-	if len(files)+len(uploadIDs) > limits.MaxFiles || len(uploadIDs) > 0 && len(files) > 0 || (len(files) > 0 || len(uploadIDs) > 0) && eventID == "" {
+	if limits.exceedsCount(len(images)+len(files)+len(uploadIDs)) || len(uploadIDs) > 0 && len(files) > 0 || (len(files) > 0 || len(uploadIDs) > 0) && eventID == "" {
 		return out, ErrInvalid
 	}
 	var total int64
 	for _, im := range images {
 		total += int64(len(im.Data))
 	}
+	if total > directLimits.remaining(0) {
+		return out, ErrInvalid
+	}
 	for _, f := range files {
-		if _, e := attachmentName(f.Name); e != nil || f.Reader == nil || f.Size <= 0 || f.Size > directLimits.MaxFileBytes || f.Size > directLimits.MaxTotalBytes-total {
+		if _, e := attachmentName(f.Name); e != nil || f.Reader == nil || f.Size <= 0 || f.Size > directLimits.MaxFileBytes || f.Size > directLimits.remaining(total) {
 			return out, ErrInvalid
 		}
 		total += f.Size
@@ -1383,20 +1441,21 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		Body                string
 		Private             bool
 		Images              []ImageInput
-		Done                bool        `json:",omitempty"` // Preserve the digest for legacy unresolved events.
-		SkipAcknowledgement bool        `json:",omitempty"`
-		ReadThroughPost     *int64      `json:",omitempty"`
-		Files               []FileInput `json:",omitempty"`
-		UploadIDs           []string    `json:",omitempty"`
-		Kind                string      `json:",omitempty"`
-		SourceRefs          []string    `json:",omitempty"`
-		ResolutionEvidence  string      `json:",omitempty"`
-		NextActor           string      `json:",omitempty"`
-		ExpectedRevision    *int64      `json:",omitempty"`
-		ReplyDisposition    string      `json:",omitempty"`
-		OwnerAttention      bool        `json:",omitempty"`
-		Labels              []string    `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention, meta.Labels})
+		Done                bool                  `json:",omitempty"` // Preserve the digest for legacy unresolved events.
+		SkipAcknowledgement bool                  `json:",omitempty"`
+		ReadThroughPost     *int64                `json:",omitempty"`
+		Files               []FileInput           `json:",omitempty"`
+		UploadIDs           []string              `json:",omitempty"`
+		Kind                string                `json:",omitempty"`
+		SourceRefs          []string              `json:",omitempty"`
+		ResolutionEvidence  string                `json:",omitempty"`
+		NextActor           string                `json:",omitempty"`
+		ExpectedRevision    *int64                `json:",omitempty"`
+		ReplyDisposition    string                `json:",omitempty"`
+		OwnerAttention      bool                  `json:",omitempty"`
+		Labels              []string              `json:",omitempty"`
+		ReplySchedule       *scheduleConfirmation `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention, meta.Labels, meta.ReplySchedule})
 	if e != nil {
 		return out, e
 	}
@@ -1435,7 +1494,9 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		return out, ErrInvalid
 	}
 	route := meta.NextActor
-	if meta.ReplyDisposition == ReplyQueueAgent {
+	if meta.ReplyDisposition == ReplySchedule && meta.ReplySchedule != nil {
+		route = meta.ReplySchedule.Actor
+	} else if meta.ReplyDisposition == ReplyQueueAgent {
 		route = NextAssignedAgent
 	} else if route == "" && !private && meta.ReplyDisposition == "" {
 		route, e = defaultOwnerReplyDestination(tx, p, card, meta)
@@ -1446,23 +1507,22 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 	if e = checkAcknowledgement(tx, p, id, ack); e != nil {
 		return out, e
 	}
-	var staged []stageStatus
-	stagedBytes := total
-	seen := map[string]bool{}
-	for _, uid := range uploadIDs {
-		if seen[uid] {
-			return out, ErrInvalid
-		}
-		seen[uid] = true
-		v, e := stageForAgent(tx, p, uid, s.stamp())
-		if e != nil {
-			return out, e
-		}
-		if v.CardID != id || v.Received != v.Size || v.Size > limits.MaxFileBytes || v.Size > limits.MaxTotalBytes-stagedBytes {
-			return out, ErrInvalid
-		}
-		stagedBytes += v.Size
-		staged = append(staged, v)
+	stagePrincipal := p
+	if browserStage(meta.browserStagePrincipal) && p.Owner {
+		stagePrincipal = meta.browserStagePrincipal
+	}
+	staged, stagedBytes, e := selectStaged(tx, stagePrincipal, id, uploadIDs, limits, s.stamp(), total)
+	if e != nil {
+		return out, e
+	}
+	release, e := s.reserveAttachmentDisk(stagedBytes-total, 0)
+	if e != nil {
+		return out, e
+	}
+	if len(diskRelease) > 0 && diskRelease[0] != nil {
+		*diskRelease[0] = release
+	} else {
+		defer release()
 	}
 	now := s.stamp()
 	intent := ""
@@ -1519,7 +1579,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		}
 	}
 	for _, v := range staged {
-		ref, e := insertStagedAttachment(tx, p, id, pid, v, s.stamp())
+		ref, e := insertStagedAttachment(tx, stagePrincipal, id, pid, v, s.stamp())
 		if e != nil {
 			return Post{}, e
 		}
@@ -1551,11 +1611,11 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		}
 	}
 	if meta.ReplyDisposition != "" {
-		if e = s.applyReplyDisposition(tx, p, id, meta.ReplyDisposition); e != nil {
+		if out.ScheduleTimerID, e = s.applyReplyDisposition(tx, p, id, meta); e != nil {
 			return out, e
 		}
 	} else if !private && (meta.Kind == CommentAction || route != "") {
-		if e = s.applyCommentAggregateWithNextActor(tx, p, id, route); e != nil {
+		if e = s.applyCommentRoutingWithNextActor(tx, p, id, route); e != nil {
 			return out, e
 		}
 	}
@@ -1609,25 +1669,31 @@ func (s *Store) markRead(p Principal, id string, through int64, all bool, notice
 	if e := s.requireWrite(p); e != nil {
 		return e
 	}
-	if _, e := s.get(p, id); e != nil {
-		return e
-	}
-	var last int64
-	if e := s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (? OR id<=?)", id, p.Owner, p.ID, all, through).Scan(&last); e != nil {
-		return e
-	}
 	tx, e := s.db.Begin()
 	if e != nil {
 		return e
 	}
 	defer tx.Rollback()
-	if e = acknowledgeOwnerNotices(tx, p, id, notices); e != nil {
-		return e
-	}
-	if _, e = tx.Exec(acknowledgeReadSQL, id, p.ID, last, s.stamp(), openedTimestamp(opened, s.stamp())); e != nil {
+	if e = markReadTx(tx, p, id, through, all, notices, opened, s.stamp()); e != nil {
 		return e
 	}
 	return tx.Commit()
+}
+
+// Shared by single and explicit bounded bulk acknowledgment.
+func markReadTx(tx *sql.Tx, p Principal, id string, through int64, all bool, notices []int64, opened bool, stamp int64) error {
+	if _, e := getCard(tx, p, id); e != nil {
+		return e
+	}
+	var last int64
+	if e := tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (? OR id<=?)", id, p.Owner, p.ID, all, through).Scan(&last); e != nil {
+		return e
+	}
+	if e := acknowledgeOwnerNotices(tx, p, id, notices); e != nil {
+		return e
+	}
+	_, e := tx.Exec(acknowledgeReadSQL, id, p.ID, last, stamp, openedTimestamp(opened, stamp))
+	return e
 }
 
 // MarkUnread explicitly marks a card unread for this actor, even when there
@@ -1638,10 +1704,13 @@ func (s *Store) MarkUnread(p Principal, id string) error {
 	if e := s.requireWrite(p); e != nil {
 		return e
 	}
-	if _, e := s.get(p, id); e != nil {
+	return markUnreadDB(s.db, p, id, s.stamp())
+}
+func markUnreadDB(q cardQueryer, p Principal, id string, stamp int64) error {
+	if _, e := getCard(q, p, id); e != nil {
 		return e
 	}
-	_, e := s.db.Exec("INSERT INTO reads(card_id,actor,last_post,marked_unread_ms) VALUES(?,?,-1,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=-1,marked_unread_ms=excluded.marked_unread_ms", id, p.ID, s.stamp())
+	_, e := q.ExecContext(context.Background(), "INSERT INTO reads(card_id,actor,last_post,marked_unread_ms) VALUES(?,?,-1,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=-1,marked_unread_ms=excluded.marked_unread_ms", id, p.ID, stamp)
 	return e
 }
 

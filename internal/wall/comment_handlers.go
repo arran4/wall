@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 type discussionPostView struct {
@@ -66,4 +67,124 @@ func (a *App) postKind(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	a.changed(id)
 	http.Redirect(w, r, discussionPageURL(id, after, fmt.Sprintf("post-%d", postID)), http.StatusSeeOther)
+}
+
+// Replacement choices are read-only and bounded; the existing resolution
+// transaction revalidates the selected newer unresolved action on submit.
+type replacementChoice struct {
+	ID, Created     int64
+	Author, Excerpt string
+}
+type replacementView struct {
+	CardID                                      string
+	PostID, DiscussionAfter, Before, NextBefore int64
+	Choices                                     []replacementChoice
+	OriginToken                                 string
+}
+
+func (v replacementView) OriginURL(raw string) string { return originURL(raw, v.OriginToken) }
+func (v replacementView) PageURL(before int64) string {
+	return v.OriginURL(fmt.Sprintf("/cards/%s/posts/%d/replacement?discussion_after=%d&before=%d", v.CardID, v.PostID, v.DiscussionAfter, before))
+}
+
+func (s *Store) replacementChoices(p Principal, id string, postID, before int64) ([]replacementChoice, int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !p.Owner {
+		return nil, 0, ErrScope
+	}
+	if _, e := getCard(s.db, p, id); e != nil {
+		return nil, 0, e
+	}
+	var valid bool
+	if e := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM posts p LEFT JOIN post_done d ON d.post_id=p.id WHERE p.card_id=? AND p.id=? AND p.private=0 AND p.kind IN ('legacy','action') AND d.post_id IS NULL)", id, postID).Scan(&valid); e != nil {
+		return nil, 0, e
+	}
+	if !valid {
+		return nil, 0, ErrConflict
+	}
+	const limit = 50
+	rows, e := s.db.Query("SELECT p.id,p.created,p.actor,p.author,substr(p.body,1,180) FROM posts p LEFT JOIN post_done d ON d.post_id=p.id WHERE p.card_id=? AND p.id>? AND (?=0 OR p.id<?) AND p.private=0 AND p.kind='action' AND d.post_id IS NULL ORDER BY p.id DESC LIMIT ?", id, postID, before, before, limit+1)
+	if e != nil {
+		return nil, 0, e
+	}
+	type candidate struct {
+		replacementChoice
+		actor string
+	}
+	var out []candidate
+	for rows.Next() {
+		var c candidate
+		if e = rows.Scan(&c.ID, &c.Created, &c.actor, &c.Author, &c.Excerpt); e != nil {
+			rows.Close()
+			return nil, 0, e
+		}
+		out = append(out, c)
+	}
+	e = rows.Err()
+	rows.Close()
+	if e != nil {
+		return nil, 0, e
+	}
+	var next int64
+	if len(out) > limit {
+		out = out[:limit]
+		next = out[len(out)-1].ID
+	}
+	choices := make([]replacementChoice, 0, len(out))
+	for _, c := range out {
+		c.Author, e = canonicalAgentLabel(s.db, c.actor, c.Author)
+		if e != nil {
+			return nil, 0, e
+		}
+		c.Excerpt = strings.Join(strings.Fields(c.Excerpt), " ")
+		if c.Excerpt == "" {
+			c.Excerpt = "(Attachment-only action)"
+		}
+		choices = append(choices, c.replacementChoice)
+	}
+	return choices, next, nil
+}
+
+func (a *App) replacementPage(w http.ResponseWriter, r *http.Request, s Session) {
+	id := r.PathValue("id")
+	postID, e := strconv.ParseInt(r.PathValue("post"), 10, 64)
+	if e != nil || postID <= 0 {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	parse := func(k string) (int64, error) {
+		raw := r.URL.Query().Get(k)
+		if raw == "" {
+			return 0, nil
+		}
+		v, e := strconv.ParseInt(raw, 10, 64)
+		if e != nil || v < 0 {
+			return 0, ErrInvalid
+		}
+		return v, nil
+	}
+	after, e := parse("discussion_after")
+	if e != nil || after >= postID {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	before, e := parse("before")
+	if e != nil || before > 0 && before <= postID {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	choices, next, e := a.store.replacementChoices(owner, id, postID, before)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	origin := r.URL.Query().Get("origin")
+	if origin != "" {
+		if _, e := parseQueueOrigin(origin); e != nil {
+			origin = ""
+		}
+	}
+	v := replacementView{CardID: id, PostID: postID, DiscussionAfter: after, Before: before, NextBefore: next, Choices: choices, OriginToken: origin}
+	a.draw(w, r, pageData{View: "replacement", Title: "Supersede comment", CSRF: s.CSRF, Replacement: &v})
 }

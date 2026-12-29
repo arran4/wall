@@ -1,27 +1,18 @@
-<p data-wall-frame="breadcrumb"><a data-nav href="{{.OriginBack}}">Back to {{.OriginName}}</a> › Card</p>
+<nav class="site-breadcrumb" data-wall-frame="breadcrumb" aria-label="Card breadcrumb"><a data-nav href="{{.OriginBack}}">Back to {{.OriginName}}</a> <span aria-hidden="true">›</span> <span aria-current="page">{{.Card.Title}}</span></nav>
 <section class="panel card-header" data-wall-frame="header" data-read-through="{{.ReadThrough}}" data-attention-posts="{{.AttentionPostIDs}}" data-unread="{{.Card.Unread}}" data-read-recorded="{{if .Card.FirstRecordedOpen}}true{{else}}false{{end}}" data-read-csrf="{{.CSRF}}">
 <div class="card-heading" data-wall-frame="heading">
 <h1 data-wall-frame="title">{{.Card.Title}}</h1>
 {{template "copy-card-link.gohtml" .}}
-<details class="card-menu" data-dialog-editor data-wall-frame="edit">
-<summary class="pill">Edit</summary>
-<div class="card-popover">
-<form method="post" action="/cards/{{.Card.ID}}/update" data-async>
-{{template "card-revision.gohtml" .}}
-<label>Title<input name="title" required maxlength="200" value="{{.Card.Title}}"></label>
-<label>Primary external link<input type="url" name="link" value="{{.Card.Link}}"></label>
-<button>Save details</button><button type="reset" data-close-card-menu>Cancel</button>
-</form>
-</div></details>
 </div>
 <p class="card-description" data-wall-frame="description">{{if .Card.Description}}{{.Card.Description}}{{end}}</p>
 <div class="card-pills" aria-label="Card state" data-wall-frame="pills">
 {{template "status-pill.gohtml" .}}
-{{if .Card.OwnerAttention}}<a data-wall-frame="owner-notice" class="pill" data-nav href="{{.OriginURL .Card.OwnerAttentionPostURL}}">Unread notice</a>{{end}}
+{{if .Card.OwnerAttention}}<a data-wall-frame="owner-notice" class="pill" data-nav href="{{cardOriginLink (.OriginURL .Card.OwnerAttentionPostURL)}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL .Card.OwnerAttentionPostURL)}}">Unread notice</a>{{end}}
 <span data-wall-frame="skipped-actions" {{if not .Card.SkippedActions}}hidden{{end}}>{{if .Card.SkippedActions}}<a data-nav class="pill" href="{{.QueuePredicateURL "postoutcome" "skipped" false}}">Skipped actions: {{.Card.SkippedActions}}</a>{{end}}</span>
-{{if not (terminalStatus .Card.Status)}}<details class="card-menu" data-dialog-editor data-wall-frame="next-actor"><summary class="pill">Next: {{.Card.NextActor}}</summary><div class="card-popover"><form method="post" action="/cards/{{.Card.ID}}/update" data-async>{{template "card-revision.gohtml" .}}<label>Next action<select name="next_actor"><option value="owner" {{if eq .Card.NextActor "owner"}}selected{{end}}>Owner</option>{{if .Card.Assignment}}<option value="assigned_agent" {{if eq .Card.NextActor "assigned_agent"}}selected{{end}}>Assigned agent</option>{{end}}<option value="none" {{if eq .Card.NextActor "none"}}selected{{end}}>None</option></select></label><button>Set next action</button></form></div></details>{{end}}
+{{if not (terminalStatus .Card.Status)}}<span class="meta" data-wall-frame="next-actor-display">Next: {{.Card.NextActor}}</span>{{end}}
+{{if .Card.Assignment}}<span class="meta" data-wall-frame="assignment-display">{{if .Card.Assignment.Pending}}Triage:{{else}}Assigned:{{end}} {{.Card.Assignment.AgentName}}{{if not .Card.Assignment.Reachable}} (unavailable){{end}}</span>{{end}}
+{{if eq .Card.Status "scheduled"}}<span class="meta" data-wall-frame="wake-display">{{template "schedule-description" .}}</span>{{end}}
 {{template "read-state.gohtml" .}}
-{{template "schedule.gohtml" .}}
 <details class="card-menu" data-dialog-editor data-wall-frame="labels-editor">
 <summary class="pill">Labels +</summary>
 <div class="card-popover">
@@ -32,7 +23,7 @@
 <button>Save labels</button><button type="reset" data-close-card-menu>Cancel</button>
 </form>
 </div></details>
-{{template "assignment.gohtml" .}}
+
 {{range .Card.Labels}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . false)}}{{end}}
 
 <div class="access-group" role="group" aria-label="Access grants" data-wall-frame="access-group">
@@ -49,7 +40,7 @@
 {{range .Card.Tags}}{{if not (isDeferTag .)}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . true)}}{{end}}{{end}}
 </div></div>
 {{template "blocker-summary.gohtml" .}}
-<p class="meta card-updated" data-wall-frame="card-updated">{{if .Card.Link}}<a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Primary record ↗</a> · {{end}}{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated $.Timezone}}</p>
+<p class="meta card-updated" data-wall-frame="card-updated">{{if .Card.Link}}<a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">External reference ↗</a> · {{end}}{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated $.Timezone}}</p>
 <datalist id="card-label-options">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 <datalist id="card-tag-options">{{range .AccessTagCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 {{template "pill-catalogs.gohtml" .}}</section>

@@ -1,10 +1,10 @@
 <details class="card-menu queue-label" data-dialog-editor data-wall-frame="pill-{{if .Access}}access{{else}}workflow{{end}}-{{.Name}}"><summary class="pill {{if .Access}}access-pill{{else}}workflow-pill{{end}} {{labelCategory .Name}}" title="{{if .Access}}Access tag{{else}}Workflow label{{end}}">{{.Name}}</summary>
 <div class="card-popover">
-<div class="queue-label-options"><a data-nav href="{{.Page.QueueTagURL .Name (not .Access) false}}">Include in query</a><a data-nav href="{{.Page.QueueTagURL .Name (not .Access) true}}">Exclude from query</a>{{if not .Access}}<a data-nav href="{{collectionURL .Name}}">Open collection</a>{{end}}</div>
+<div class="queue-label-options"><a data-nav href="{{.Page.QueueTagURL .Name (not .Access) false}}">Include in query</a><a data-nav href="{{.Page.QueueTagURL .Name (not .Access) true}}">Exclude from query</a>{{if not .Access}}<a data-nav href="{{collectionURL .Name}}">Open group</a>{{end}}</div>
 <form method="post" action="/cards/{{.Card.ID}}/pill" data-async>
 <input type="hidden" name="csrf" value="{{.Page.CSRF}}">{{template "origin-field.gohtml" .Page}}<input type="hidden" name="expected_revision" value="{{.Card.Revision}}">
 <input type="hidden" name="kind" value="{{if .Access}}access{{else}}workflow{{end}}"><input type="hidden" name="old" value="{{.Name}}">
-{{if or (eq .Page.View "queue") (eq .Page.View "collection")}}<input type="hidden" name="return_to" value="{{.Page.QueueCurrentURL}}">{{end}}
+{{if .Page.QueueView}}<input type="hidden" name="return_to" value="{{.Page.QueueCurrentURL}}">{{end}}
 <label>{{if .Access}}Change exact access tag{{else}}Change label{{end}}<input name="value" value="{{.Name}}" maxlength="96" list="{{if .Access}}pill-access-catalog{{else}}pill-label-catalog{{end}}"></label>
 {{if .Access}}<p class="meta">This changes visibility. The old tag grant may be removed and the new tag may give other agents access; assignment is separate.</p>{{end}}
 <button name="action" value="change">Change</button><button name="action" value="remove">Remove</button><button type="reset" data-close-card-menu>Cancel</button>

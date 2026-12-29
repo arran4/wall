@@ -11,6 +11,7 @@ render() {
 }
 # The Markdown used on GitHub is the source of the generated site too.
 render README.md index.html Wall
+render docs/getting-started.md getting-started.html 'Getting started'
 render docs/install.md install.html Installation
 render docs/message-formatting.md message-formatting.html 'Message formatting'
 render docs/mcp.md mcp.html 'MCP integration'

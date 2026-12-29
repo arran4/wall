@@ -1,13 +1,29 @@
 <nav class="card-tabs" aria-label="Card sections" data-wall-frame="tabs">
-<a data-nav href="{{.OriginURL (printf "/cards/%s" .Card.ID)}}" {{if eq .CardTab "discussion"}}aria-current="page"{{end}}>Comments</a>
-<a data-nav href="{{.OriginURL (printf "/cards/%s?tab=reference" .Card.ID)}}" {{if eq .CardTab "reference"}}aria-current="page"{{end}}>Reference</a>
-<a data-nav href="{{.OriginURL (printf "/cards/%s?tab=evidence" .Card.ID)}}" {{if eq .CardTab "evidence"}}aria-current="page"{{end}}>Evidence</a>
-<a data-nav href="{{.OriginURL (printf "/cards/%s?tab=links" .Card.ID)}}" {{if eq .CardTab "links"}}aria-current="page"{{end}}>Links ({{.LinksCount}})</a>
-<a data-nav href="{{.OriginURL (printf "/cards/%s?tab=relationships" .Card.ID)}}" {{if eq .CardTab "relationships"}}aria-current="page"{{end}}>Relationships</a>
-<a data-nav href="{{.OriginURL (printf "/cards/%s?tab=rules" .Card.ID)}}" {{if eq .CardTab "rules"}}aria-current="page"{{end}}>Rules ({{len .Relations}})</a>
-<a data-nav href="{{.OriginURL (printf "/cards/%s?tab=external" .Card.ID)}}" {{if eq .CardTab "external"}}aria-current="page"{{end}}>External ({{len .Resources}})</a>
+<a data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s" .Card.ID))}}" {{if eq .CardTab "discussion"}}aria-current="page"{{end}}>Comments</a>
+<a data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=reference" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?tab=reference" .Card.ID))}}" {{if eq .CardTab "reference"}}aria-current="page"{{end}}>Reference</a>
+<a data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=evidence" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?tab=evidence" .Card.ID))}}" {{if eq .CardTab "evidence"}}aria-current="page"{{end}}>Evidence</a>
+<a data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=links" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?tab=links" .Card.ID))}}" {{if eq .CardTab "links"}}aria-current="page"{{end}}>External references ({{.LinksCount}})</a>
+<a data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=relationships" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?tab=relationships" .Card.ID))}}" {{if eq .CardTab "relationships"}}aria-current="page"{{end}}>Relationships ({{.RelationshipsCount}})</a>
+<a data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=rules" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?tab=rules" .Card.ID))}}" {{if eq .CardTab "rules"}}aria-current="page"{{end}}>Rules ({{len .Relations}})</a>
+<a data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=external" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?tab=external" .Card.ID))}}" {{if eq .CardTab "external"}}aria-current="page"{{end}}>Monitored resources ({{len .Resources}})</a>
 <details class="card-actions-menu">
 <summary>Actions</summary>
-<div><a href="{{.OriginURL (printf "/cards/%s/fork" .Card.ID)}}" data-fork-trigger>Fork card</a></div>
+<div><details class="card-menu" data-dialog-editor data-wall-frame="edit">
+<summary>Edit</summary>
+<div class="card-popover">
+<form method="post" action="/cards/{{.Card.ID}}/update" data-async>
+{{template "card-revision.gohtml" .}}
+<label>Title<input name="title" required maxlength="200" value="{{.Card.Title}}"></label>
+<label>External reference (legacy primary)<input type="url" name="link" value="{{.Card.Link}}"></label>
+<button>Save details</button><button type="reset" data-close-card-menu>Cancel</button>
+</form>
+</div></details>
+{{if and (ne .Card.NextActor "assigned_agent") (not .ReplyQueueReason)}}
+<form method="post" action="/cards/{{.Card.ID}}/update" data-async>{{template "card-revision.gohtml" .}}<button name="next_actor" value="assigned_agent">Send to agent queue</button></form>
+{{end}}
+{{if not (terminalStatus .Card.Status)}}<details class="card-menu" data-dialog-editor data-wall-frame="next-actor"><summary>Change next action</summary><div class="card-popover"><form method="post" action="/cards/{{.Card.ID}}/update" data-async>{{template "card-revision.gohtml" .}}<label>Next action<select name="next_actor"><option value="owner" {{if eq .Card.NextActor "owner"}}selected{{end}}>Owner</option>{{if .Card.Assignment}}<option value="assigned_agent" {{if eq .Card.NextActor "assigned_agent"}}selected{{end}}>Assigned agent</option>{{end}}<option value="none" {{if eq .Card.NextActor "none"}}selected{{end}}>None</option></select></label><button>Set next action</button></form></div></details>{{end}}
+{{template "schedule.gohtml" .}}
+{{template "assignment.gohtml" .}}
+<a href="{{cardOriginLink (.OriginURL (printf "/cards/%s/fork" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s/fork" .Card.ID))}}" data-fork-trigger>Fork card</a></div>
 </details>
 </nav>

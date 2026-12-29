@@ -1,43 +1,140 @@
-# Linked card actions
+# Linked card rules
 
-On a Wall card, open **Linked card actions** to create a directional relation to another Wall card. A relation says *when this source card newly meets these conditions, and the target currently meets its conditions, apply these actions*. Paste the other card's ID or Wall URL; direction can be incoming or outgoing.
+A rule connects two Wall cards. When the **source** newly meets its conditions, Wall checks the **target** and applies the requested action if its guard also matches. Use rules for a real dependency, not simply to link related information.
 
-The rule is a small text document. For example, this waits for a successful prerequisite before putting a still-blocked dependent into the inbox:
+## Getting started
 
-```
+1. Open the card's **Rules** tab (linked card actions).
+2. Choose whether the other card is the prerequisite or the dependent. Select the other card by its Wall ID or URL, or use the search picker if available.
+3. Write or edit a rule. Presets, where available, populate the same rule text as the editor; they do not create a separate kind of action.
+4. Check the direction, source condition, target guard and destination before saving. A newly saved rule does not run on historical events.
+5. Inspect the rule's current conditions and last outcome. Disable or replace it if the dependency changes.
+
+For example, if a prerequisite succeeds, return a dependent that is *still blocked* to the owner's inbox. Use this only if the owner actually has the next action.
+
+```wall-rule
 if
- - Source: Status(done) AND checks:passed AND NOT outcome:failed
- - Target: Status(blocked) AND NOT hold
+ - Source: Status(done)
+ - Target: Status(blocked)
 then
  - Target.SetStatus(inbox)
- - Target.AddLabel(ready)
+ - Target.SetNextActor(owner)
 ```
 
-Each bullet in the `if` section belongs to either the source or target and combines with other bullets using AND. Individual queries use exact workflow labels, `Label(name)`, `Status(done)`, AND, OR, NOT and parentheses, just as queue filters use Boolean expressions. Source and target conditions are deliberately separate: only a source transition triggers the rule. Search-only fields such as Link.Host are rejected; these conditions describe the in-transaction card state.
+The source must change from not matching to matching. If it was already Done when the rule was saved, the rule is not replayed. If the target was manually moved out of Blocked, the target guard prevents the action from undoing that change. A target change by itself does not trigger or retry the rule.
 
-`Status(skipped)` means a whole-discussion waiver authorized by the owner. It does not match `Status(done)`. Use an explicit `Source: Status(skipped)` condition only for an alternative route that may proceed without the waived work. A skipped individual comment is not a whole-card status change; the discussion remains unresolved until its distinct overall outcome is independently verified and the owner confirms completion with a reason.
+## Condition reference
 
+The `if` section requires at least one `- Source: ...` line. Add zero or more `- Target: ...` lines to protect the dependent. All lines for a given endpoint are combined with AND; each line may contain a Boolean expression.
 
-The `then` section supports `Target.SetStatus(status)`, `Target.SetNextActor(owner|assigned_agent|none)`, `Target.StatusReason("reason")`, `Target.AddLabel(name)` and `Target.RemoveLabel(name)`. A scoped agent can route only its own eligible assignment. To unblock an agent evaluation rather than the owner, set the dependent blocked, use the example above and add `- Target.SetNextActor(assigned_agent)` to the then section. Only after independently evaluating the result should the agent route a genuine owner action. Creating a rule does not replay an already satisfied source. Each rule has one source; a single-source rule is not an all-prerequisite barrier. Use ordinary labels and collections for broad grouping. These actions are explicit and typed; commands, access grants and external writes are not actions. A line-numbered error identifies invalid rules. Existing structured rules retain their semantics and are displayed in the equivalent text format.
+| Expression | Meaning |
+| --- | --- |
+| `Status(blocked)` | The card's current workflow status is Blocked |
+| `Label(review:required)` | The card has this exact workflow label |
+| `review:required` | The same exact label test |
+| `Status(blocked) OR Status(scheduled)` | Either status matches |
+| `checks:passed AND NOT outcome:failed` | Both conditions must hold |
+| `(ready OR verified) AND NOT archived` | Group alternatives before applying exclusion |
+| `Label("AND")` | Match a literal label named AND, not an operator |
 
-- Workflow labels are **not access tags**. They are ordinary exact card metadata, including strings such as `outcome:failed`. Creating, removing, or matching such a label does not change visibility. Access tags remain separate even if their strings coincide.
-- An agent-triggered action can run only if both cards remain in that agent's current exact scope. The owner can configure and run cross-scope relations. Agents with current write grants covering both endpoints can create scoped rules and disable their own rules; read-only grants cannot mutate rules.
-- Adding a rule does not replay old events or automatically change an already eligible card. A later false-to-true condition transition is required. The target condition is checked at that time; a skipped action does not automatically retry merely because the target later changes.
-- Relations may form acyclic chains. For several prerequisites on separate cards, configure each completion to add a distinct label to a checklist card and each reopening to remove it. Then configure the checklist's all-label condition to unblock the dependent card. A separate failed label can be excluded with the none condition. Cycles are rejected.
-- Disable a rule to prevent future runs; its last outcome remains visible to the owner. Edit a rule to atomically disable the old version and create a replacement, keeping its history. Rule outcomes and resulting card metadata changes are committed together with the initiating update; conditional/update-event replay does not repeat a committed action.
+Use infix operators: NOT binds most tightly, then AND, then OR. Parentheses override that order. Include an explicit AND between adjacent terms on one line. Do not use the queue's leading `=` or functional forms such as `OR(Status(blocked) Status(scheduled))` in a rule.
+The keywords `if`, `then`, `Source`, `Target`, function names and Boolean operators are case-insensitive. Status values are lowercase and labels are exact, case-sensitive strings. A label may contain letters, digits and `_.:/@+-` (1–96 characters, starting with a letter or digit). Double quotes allow literal names that collide with keywords.
 
-A failed, skipped, not-planned or reopened predecessor is not successful completion. Use a separate rule for the desired fallback, such as adding `review:required` while preserving the blocked state. Do not override a deliberate owner move.
+The recognized statuses are:
 
-Use [external resource actions](resources.md) for provider checks. URLs alone are references; scoped agent reports do not trigger mappings until independently confirmed by the owner. External rules are not ordinary linked-card rules. The application does not run external writes or infer that every closure is successful.
+| Value | Meaning |
+| --- | --- |
+| `inbox` | Ready for the next actor |
+| `blocked` | Waiting for an unresolved prerequisite |
+| `scheduled` | Waiting for a fixed timed action |
+| `hold` | Owner-directed indefinite parking |
+| `planned`, `backlog` | Future work, not current action |
+| `done` | Verified successful outcome |
+| `abandoned`, `failed`, `skipped` | Distinct owner-directed terminal outcomes |
 
+The older `deferred` value means `hold`, not a fixed scheduled date. Skipped is a whole-discussion waiver, not success. An individually skipped comment is separate from card status.
 
-### Agent-authored rules
+Conditions are intentionally limited to status and workflow labels. Access tags, text, links (including `Link.Host`), read state, assignments and other search-only fields cannot be evaluated in a rule. Workflow labels do not grant access; matching or changing them cannot expose cards.
+
+## Action reference
+
+After `then`, enter at least one typed target action:
+
+| Action | Effect |
+| --- | --- |
+| `Target.SetStatus(inbox)` | Set the target's workflow status |
+| `Target.SetNextActor(owner)` | Route the target to its owner's work queue when Inbox |
+| `Target.SetNextActor(assigned_agent)` | Route the target to its existing eligible assigned agent when Inbox |
+| `Target.SetNextActor(none)` | Record no actionable destination |
+| `Target.StatusReason("Waiting for approval")` | Supply a reason with a status action |
+| `Target.AddLabel(ready)` | Add an exact workflow label |
+| `Target.RemoveLabel(waiting)` | Remove an exact workflow label |
+
+Use status and next actor together whenever the desired destination is important. Inbox alone is a lifecycle state, not a choice of person. Omitting the next actor ordinarily preserves its current routing. Assigned-agent routing requires a real eligible assignment, never an access tag. An agent may explicitly route only its own eligible assigned work.
+
+Set each status, next actor and reason at most once. A reason requires a status action and must be quoted; a reason is mandatory when setting an owner-authorized abandoned, failed or skipped status. Do not both add and remove the same label. Normal workflow guards still apply: Hold or terminal cards require appropriate explicit reopening, and Done must not bypass unresolved actions or skipped-step safeguards. A status action cannot create a timer: use scheduling to set a fixed date and return action. Rules do not execute commands, modify access grants, or call external services.
+
+## Examples
+
+### Release a dependent for agent evaluation
+
+Use this when an assigned agent will independently check the prerequisite, rather than opening an owner action immediately.
+
+```wall-rule
+if
+ - Source: Status(done) AND Label(checks:passed)
+ - Target: Status(blocked) AND NOT Label(manual:hold)
+then
+ - Target.SetStatus(inbox)
+ - Target.SetNextActor(assigned_agent)
+ - Target.AddLabel(ready)
+ - Target.RemoveLabel(waiting)
+```
+
+### Record a waiver for review without claiming success
+
+```wall-rule
+if
+ - Source: Status(skipped)
+ - Target: Status(blocked) OR Status(scheduled)
+then
+ - Target.AddLabel(review:required)
+```
+
+Here the alternative guard matches either Blocked or Scheduled. The label-only action leaves status, next actor and any current timer unchanged. If you set a scheduled target's status to Inbox instead, that is an explicit workflow change which cancels its pending timer; do so only when the prerequisite really justifies it.
+
+### Real blocker with a reason
+
+```wall-rule
+if
+ - Source: Status(failed)
+ - Target: Status(inbox) AND NOT Label(manual:hold)
+then
+ - Target.SetStatus(blocked)
+ - Target.StatusReason("Prerequisite failed; review alternatives")
+ - Target.AddLabel(review:required)
+```
+
+A failed, skipped, abandoned or reopened source is not successful completion. Do not reopen a source just to fire a rule. If it was already complete, verify evidence independently and explicitly update the dependent where appropriate.
+
+## Validation and troubleshooting
+
+- A line-numbered invalid-query error usually means a missing operator, bad parentheses, unsupported field, invalid status value or keyword used as an unquoted label. The editor accepts one endpoint per condition bullet.
+- Invalid or conflicting actions are rejected before saving. Rule source and target must differ, and cycles are not permitted. Editing atomically disables the old rule and creates a replacement; prior history remains visible.
+- If the conditions are already met at creation, nothing happens. If the source later newly matches but the target guard is false, no action runs; changing the target later does not replay the earlier event.
+- A current write grant must cover both endpoints for agent-authored rules and initiating agent changes. Grants are checked again while running; a revoked/downgraded grant may yield a scope-denied outcome. The owner may configure rules across their own cards.
+- A single-source rule is not an all-prerequisite barrier. Use a declarative prerequisite group when the dependent needs several cards to complete. Do not mark the dependent Done merely because its prerequisites succeeded.
+- External URLs are references, not verified triggers. Use [external resource actions](resources.md) for provider evidence instead. They have a different event gate but the same typed target action grammar.
+
+Rules and actions are bounded: rule text at most 24,000 UTF-8 bytes, at most 256 lines; each condition expression at most 8,192 bytes and 256 tokens, with bounded nesting. Use a short readable rule rather than a long expression that obscures intent.
+
+## Agent-authored rules
 
 An agent with a current write grant covering both cards may register a rule via MCP, including expected revisions of both endpoints and a stable creation event ID. The owner can see the creator and disable the rule at any time. The agent may disable its own rule while its write grant still covers both cards. An owner explicitly replacing an agent rule creates a new owner-authored rule and retains the disabled original audit history.
 
-Rules only mutate workflow status and labels, never access tags or external resources. The initiating agent, the creator of a rule and all agents earlier in a cascade must retain write grants covering both endpoints at each transition. Revocation, a downgrade to read-only or changed access tags can cause a rule to record a scope-denied outcome. Restoring a grant does not replay a previous transition; only a later false-to-true change is eligible. Identical creation retries return the existing rule (even if disabled), and a different payload with the same event ID conflicts. This keeps a durable rule from becoming a permanent delegated credential.
+Rules only mutate workflow status, next actor and labels, never access tags or external resources. The initiating agent, the creator of a rule and all agents earlier in a cascade must retain write grants covering both endpoints at each transition. Revocation, a downgrade to read-only or changed access tags can cause a rule to record a scope-denied outcome. Restoring a grant does not replay a previous transition; only a later false-to-true change is eligible. Identical creation retries return the existing rule (even if disabled), and a different payload with the same event ID conflicts. This keeps a durable rule from becoming a permanent delegated credential.
 
-### Declarative prerequisite groups
+## Declarative prerequisite groups
 
 Use the existing card create/update or batch operation with a typed `prerequisites` field when a discussion genuinely depends on multiple steps. For example, on an existing target:
 

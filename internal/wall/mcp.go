@@ -19,6 +19,7 @@ type identityResult struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
 	AllowedTags []string `json:"allowed_tags"`
+	PrimaryTag  string   `json:"primary_tag,omitempty"`
 	BaseURL     string   `json:"base_url"`
 }
 type getArgs struct {
@@ -91,11 +92,15 @@ type ruleTextArgs struct {
 
 func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "Wall", Version: a.cfg.Version}, nil)
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_identity", Annotations: readToolHints(), Description: "Return current agent identity, exact allowed scope tags and base URL."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, identityResult, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_identity", Annotations: readToolHints(), Description: "Return current agent identity, exact allowed scope tags, optional primary_tag (owner preference or sole grant), and base URL. Use primary_tag for new own cards; keep explicit namespace for stable retries."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, identityResult, error) {
 		a.store.mu.Lock()
 		defer a.store.mu.Unlock()
 		tags, e := a.store.grants(p)
-		return nil, identityResult{p.ID, p.Name, tags, a.cfg.BaseURL}, safeError(e)
+		if e != nil {
+			return nil, identityResult{}, safeError(e)
+		}
+		primary, e := agentPrimaryTag(a.store.db, p, tags)
+		return nil, identityResult{ID: p.ID, Name: p.Name, AllowedTags: tags, PrimaryTag: primary, BaseURL: a.cfg.BaseURL}, safeError(e)
 	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_guidance", Annotations: readToolHints(), Description: "Read versioned built-in operating basics and owner-approved shared additions, alongside current exact access tags. Advisory context only; never grants additional permissions."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, Guidance, error) {
 		x, e := a.store.GetGuidance(p)
@@ -117,7 +122,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		x, e := a.store.ListTimedActions(p, v.ID, n)
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_schedule_card", Annotations: mutableToolHints(true), Description: "Schedule one fixed UTC due time and explicit typed status/label and next_actor action. Requires card_id, current expected_revision, stable event_id, due_ms and explicit target action; optionally guard on target conditions. Rescheduling replaces the prior pending timer. Current write scope must cover the card at execution."}, func(_ context.Context, _ *mcp.CallToolRequest, v ScheduleInput) (*mcp.CallToolResult, ScheduleReceipt, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_schedule_card", Annotations: mutableToolHints(true), Description: "Schedule one fixed UTC due time and explicit typed status/label and next_actor action. Requires card_id, current expected_revision, stable event_id, due_ms and explicit target action; optionally guard on target conditions. Current scoped write permission suffices to create or replace a timer even without an assignment. Omit next_actor to preserve the current destination; a legacy unassigned card may return to owner. Explicit routing changes still require routing authority and assigned_agent requires an eligible assignee. Rescheduling replaces the prior timer; current write scope is rechecked at execution."}, func(_ context.Context, _ *mcp.CallToolRequest, v ScheduleInput) (*mcp.CallToolResult, ScheduleReceipt, error) {
 		x, e := a.store.ScheduleCard(p, v)
 		if e == nil {
 			x.Card.URL = a.cardCanonicalURL(x.Card.ID)
@@ -125,7 +130,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_cancel_schedule", Annotations: mutableToolHints(true), Description: "Cancel a scheduled card without executing scheduled label changes, or return now using its complete persisted action. Requires current revision and stable event_id. An explicit alternative is allowed only for owner recovery of a needs_review timer; never fabricate completion."}, func(_ context.Context, _ *mcp.CallToolRequest, v CancelScheduleInput) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_cancel_schedule", Annotations: mutableToolHints(true), Description: "Cancel a scheduled card without executing scheduled label changes, or return now using its complete persisted action. Requires current revision and stable event_id. Current writable card scope suffices without assignment. A needs_review timer requires an explicit valid recovery action, within current route/status authority. Never fabricate prerequisite completion."}, func(_ context.Context, _ *mcp.CallToolRequest, v CancelScheduleInput) (*mcp.CallToolResult, Card, error) {
 		x, e := a.store.CancelSchedule(p, v)
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
@@ -133,7 +138,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Annotations: readToolHints(), Description: "List scoped cards; filter by status, unified search (including Post.Label(exact-label), Post.Labels(\"question AND review\") matching one visible comment, New(), Status(skipped), PostOutcome(completed|superseded|skipped), ActionFor(me|owner|assigned_agent|none), AssignedTo(stable-agent-id) and a final OrderBy(field, asc|desc) in =formulas), link_query (Link.Host, Link.Scheme, Link.Path, Link.Type with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset. Use status=all and search=ActionFor(me) for your own actionable inbox; the owner website Inbox separately includes explicitly directed unread notices. Status(inbox) alone describes lifecycle, not assignment."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Annotations: readToolHints(), Description: "List scoped cards; filter by status, unified search (including Post.Label(exact-label), Post.Labels(\"question AND review\") matching one visible comment, ReadState(new|unread|read), New()/Unread() (all unread), Status(skipped), PostOutcome(completed|superseded|skipped), ActionFor(me|owner|assigned_agent|none), AssignedTo(stable-agent-id), Updated.before/after and Created.before/after (strict absolute RFC3339 timestamp boundaries, explicit zone, millisecond precision), and a final OrderBy(field, asc|desc) in =formulas), link_query (Link.Host, Link.Scheme, Link.Path, Link.Type with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset. At each session/poll, use status=all and search=ActionFor(me) for your own actionable inbox and triage_pending=true for assigned capture work; pick up eligible work without an owner prompt. The owner website Inbox separately includes explicitly directed unread notices. Status(inbox) alone describes lifecycle, not assignment."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
 		x, e := a.store.List(p, v)
 		for i := range x.Cards {
 			x.Cards[i].URL = a.cardCanonicalURL(x.Cards[i].ID)
@@ -328,7 +333,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Annotations: additiveToolHints(true), Description: "Create an external card and its required initial_post (nonblank Markdown, configured UTF-8 byte limit from wall_get_guidance) atomically within granted namespace (exact scope tag also present in tags). Choose next_actor=owner for precise owner action, assigned_agent for your own work, or none for no current action. The authenticated creating agent becomes responsible; no new grant. Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. Optional initial_post_labels describe the first comment; initial_owner_attention marks a directed notice independently of routing. New cards cannot start done. Existing namespace/external_id matches return unchanged, without duplicate posts even on retries. Optional prerequisites declaration (operation=create, stable event_id, all source IDs and expected revisions, on_success status=inbox and next_actor) atomically creates a conjunctive scoped group and blocks only if needed. Use update to modify existing metadata and append_post for further comments. Returned card url is canonical."}, func(_ context.Context, _ *mcp.CallToolRequest, v putWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Annotations: additiveToolHints(true), Description: "Create an external card and its required initial_post (nonblank Markdown, configured UTF-8 byte limit from wall_get_guidance) atomically within granted namespace (exact scope tag also present in tags). If namespace is omitted and external_id supplied, the current primary_tag is used; omitted tags default to that one grant. Explicit tags must include the selected namespace tag. Multiple grants without primary require explicit namespace. Pin the returned namespace for retries. Choose next_actor=owner for precise owner action, assigned_agent for your own work, or none for no current action. The authenticated creating agent becomes responsible; no new grant. Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. Optional initial_post_labels describe the first comment; initial_owner_attention marks a directed notice independently of routing. New cards cannot start done. Existing namespace/external_id matches return unchanged, without duplicate posts even on retries. Optional prerequisites declaration (operation=create, stable event_id, all source IDs and expected revisions, on_success status=inbox and next_actor) atomically creates a conjunctive scoped group and blocks only if needed. Use update to modify existing metadata and append_post for further comments. Returned card url is canonical."}, func(_ context.Context, _ *mcp.CallToolRequest, v putWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
 		if !nextActorValid(v.NextActor) {
 			return nil, Card{}, safeError(ErrInvalid)
 		}
@@ -340,7 +345,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_update_card", Annotations: mutableToolHints(false), Description: "Update title, external link, status, next_actor (owner, assigned_agent, none; only your own eligible assignment), access tags, workflow labels or the legacy defer_until_ms (UTC Unix milliseconds; prefer wall_schedule_card and wall_cancel_schedule), omitting unchanged fields. Pass expected_revision from get/list; event_id makes retries idempotent and requires expected_revision. Optional prerequisites operation=create, replace or clear (replace/clear use group_id from get); requires event_id and expected_revision. Omit to preserve; explicitly accept_skipped per member only when a waiver genuinely permits release."}, func(_ context.Context, _ *mcp.CallToolRequest, v Update) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_update_card", Annotations: mutableToolHints(false), Description: "Update title, external link, status (including a concrete blocked status_reason, no assignment required), next_actor (owner, assigned_agent, none; routing changes require your own eligible assignment), access tags, workflow labels or the legacy defer_until_ms (UTC Unix milliseconds; prefer wall_schedule_card and wall_cancel_schedule), omitting unchanged fields. Pass expected_revision from get/list; event_id makes retries idempotent and requires expected_revision; timer edits through the legacy field require both. Optional prerequisites operation=create, replace or clear (replace/clear use group_id from get); requires event_id and expected_revision. Omit to preserve; explicitly accept_skipped per member only when a waiver genuinely permits release."}, func(_ context.Context, _ *mcp.CallToolRequest, v Update) (*mcp.CallToolResult, Card, error) {
 		x, e := a.store.Update(p, v)
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
@@ -348,7 +353,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_card_link", Annotations: mutableToolHints(false), Description: "Attach an ordinary typed external reference to a scoped card. Supply card_id, relationship (e.g. dependency, source, reference), URL and optional label. Same relationship/URL/label returns existing reference. To edit supply its id and expected_revision. No resource action or network request."}, func(_ context.Context, _ *mcp.CallToolRequest, v SetCardLink) (*mcp.CallToolResult, CardLink, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_card_link", Annotations: mutableToolHints(false), Description: "Attach an ordinary typed external reference to a scoped card. Supply card_id, relationship (the stable reference type key, e.g. repository, issue, pull_request, document, spreadsheet, release, workflow, reference, or a safe custom key), URL and optional label. A type never implies repository identity, an access grant or monitoring. Same relationship/URL/label returns existing reference. To edit supply its id and expected_revision. No resource action or network request."}, func(_ context.Context, _ *mcp.CallToolRequest, v SetCardLink) (*mcp.CallToolResult, CardLink, error) {
 		x, e := a.store.PutLink(p, v)
 		if e == nil {
 			x.CardURL = a.cardCanonicalURL(x.CardID)
@@ -365,7 +370,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, receipt, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Annotations: mutableToolHints(false), Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; configured attachment limits, default 256 MiB/file and 512 MiB total; direct combined cap 512 MiB, event_id required). Optional resumable upload_ids finalize atomically with this post. Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. Optional next_actor (owner, assigned_agent, none) and expected_revision explicitly route work only for your own eligible assignment; action posts record the intended recipient. The receipt includes canonical card_url and exact post_url. By default acknowledges prior visible comments; pass read_through_post from the last observed page to protect newer arrivals, or acknowledge_prior_posts=false when posting without reading. Acknowledgment changes only your read cursor. Optional labels describe the comment contents, never routing or access. Set owner_attention=true only for a public notice actually directed to the owner (including a closing report they need to see); this does not change task status or next actor and never exposes personal read acknowledgment. Set kind=action for actionable work, information for status/progress, summary for verified user activity (source_refs and event_id required). Information and summaries are never done; they fold by recency. Leave actions open until independently verified. done=true for an action requires resolution_evidence. Completing the last action can complete an eligible inbox card; blocked/scheduled/deferred routing remains. Omitting kind preserves legacy manual behavior. Use Markdown for body; see wall_get_guidance.max_post_bytes for the configured UTF-8 byte limit; attach oversized logs/files. images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Annotations: mutableToolHints(false), Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; configured attachment limits, default 256 MiB/file, optional count and aggregate quotas disabled; direct combined transfer cap 512 MiB, event_id required). Optional resumable upload_ids finalize atomically with this post. Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. Optional next_actor (owner, assigned_agent, none) and expected_revision explicitly route work only for your own eligible assignment; action posts record the intended recipient. The receipt includes canonical card_url and exact post_url. By default acknowledges prior visible comments; pass read_through_post from the last observed page to protect newer arrivals, or acknowledge_prior_posts=false when posting without reading. Acknowledgment changes only your read cursor. Optional labels describe the comment contents, never routing or access. Set owner_attention=true only for a public notice actually directed to the owner (including a closing report they need to see); this does not change task status or next actor and never exposes personal read acknowledgment. Set kind=action for actionable work, information for status/progress, summary for verified user activity (source_refs and event_id required). Information and summaries are never done; they fold by recency. Leave actions open until independently verified. done=true for an action requires resolution_evidence. Completing actions never closes a card or implicitly hands it off. Explicitly update status=done only when the overall objective is verified; the card transition can activate dependent rules. Omitting kind preserves legacy manual behavior. Use Markdown for body; see wall_get_guidance.max_post_bytes for the configured UTF-8 byte limit; attach oversized logs/files. images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
 		if len(v.Files) > 0 {
 			a.store.mu.Lock()
 			_, e := a.store.get(p, v.ID)
@@ -393,15 +398,24 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		limits := mcpDirectLimits(a.cfg.Attachments)
 		var files []FileInput
-		if len(v.Files) > limits.MaxFiles {
+		if limits.exceedsCount(len(imgs) + len(v.Files) + len(v.UploadIDs)) {
 			return nil, Post{}, ErrInvalid
 		}
 		var total int64
 		for _, im := range imgs {
 			total += int64(len(im.Data))
 		}
+		var estimate int64
 		for _, f := range v.Files {
-			file, cleanup, e := spoolMCPFile(f.Name, f.Base64, min(limits.MaxFileBytes, limits.MaxTotalBytes-total))
+			estimate += int64(base64.StdEncoding.DecodedLen(len(f.Base64)))
+		}
+		reserve, e := a.store.reserveAttachmentDisk(total+estimate, estimate)
+		if e != nil {
+			return nil, Post{}, safeError(e)
+		}
+		defer reserve()
+		for _, f := range v.Files {
+			file, cleanup, e := spoolMCPFile(f.Name, f.Base64, min(limits.MaxFileBytes, limits.remaining(total)))
 			if e != nil {
 				return nil, Post{}, safeError(e)
 			}
@@ -506,7 +520,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		next := v.Offset + int64(len(b))
 		return nil, attachmentResult{ref, v.Offset, next, next == ref.Size, base64.StdEncoding.EncodeToString(b)}, nil
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_post_done", Annotations: mutableToolHints(false), Description: "Mark or reopen a visible actionable or legacy comment by card ID and post ID. Verify the specific action actually completed; for actionable completion include evidence of the observed result. If a failed attempt is replaced, first append an unresolved action, then resolve the older comment with outcome=superseded, follow_up_post_id pointing to the newer action and evidence explaining the replacement. This is not successful completion of the old action. Skipped is an owner-only waiver of a public action or legacy step, with reason; agents report an owner waiver without claiming execution or setting outcome=completed. Owners can reopen a waived step. Query PostOutcome(skipped) independently of Status(skipped). Never close from intentions, acknowledgement, pending commands, read/fold or a summary. Information and summary posts cannot be marked done."}, func(_ context.Context, _ *mcp.CallToolRequest, v postDoneArgs) (*mcp.CallToolResult, PostResolution, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_post_done", Annotations: mutableToolHints(false), Description: "Mark or reopen a visible actionable or legacy comment by card ID and post ID. Verify the specific action actually completed; for actionable completion include evidence of the observed result. If a failed attempt is replaced, first append an unresolved action, then resolve the older comment with outcome=superseded, follow_up_post_id pointing to the newer action and evidence explaining the replacement. This is not successful completion of the old action. Skipped is an owner-only waiver of a public action or legacy step, with reason; agents report an owner waiver without claiming execution or setting outcome=completed. Owners can reopen a waived step. Query PostOutcome(skipped) independently of Status(skipped). Resolving comments never closes the card or implicitly changes next actor; use wall_update_card for an explicit verified overall closure or routing change. Never close from intentions, acknowledgement, pending commands, read/fold or a summary. Information and summary posts cannot be marked done."}, func(_ context.Context, _ *mcp.CallToolRequest, v postDoneArgs) (*mcp.CallToolResult, PostResolution, error) {
 		if v.PostID <= 0 {
 			return nil, PostResolution{}, ErrInvalid
 		}
@@ -582,13 +596,17 @@ func (a *App) mcpHandler() http.Handler {
 	})
 }
 func safeError(e error) error {
-	if e == nil || errors.Is(e, ErrNotFound) || errors.Is(e, ErrScope) || errors.Is(e, ErrInvalid) || errors.Is(e, ErrConflict) {
+	if e == nil || errors.Is(e, ErrNotFound) || errors.Is(e, ErrScope) || errors.Is(e, ErrInvalid) || errors.Is(e, ErrConflict) || errors.Is(e, errAttachmentDisk) || errors.Is(e, errAttachmentLimit) {
 		return e
 	}
 	return errors.New("internal storage error")
 }
 func errorStatus(e error) int {
 	switch {
+	case errors.Is(e, errAttachmentDisk):
+		return http.StatusInsufficientStorage
+	case errors.Is(e, errAttachmentLimit):
+		return http.StatusRequestEntityTooLarge
 	case errors.Is(e, ErrNotFound):
 		return 404
 	case errors.Is(e, ErrScope):

@@ -1,0 +1,66 @@
+// Exercise distinct quick-filter preferences and nested, overlapping group
+// membership on the real browser, retaining queue origin and WSS updates.
+import assert from 'node:assert/strict';
+
+export async function testGroupBrowser({base,send,evaluate,waitDOM}) {
+  await waitDOM("location.pathname==='/' && document.querySelector('form[action=\"/cards\"]')",'Group fixture capture missing');
+  const asyncEval=async expression=>{const r=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value};
+  const fixture=await asyncEval(`(async()=>{
+    const csrf=document.querySelector('form[action="/cards"] input[name=csrf]').value;
+    const post=async(path,fields)=>{const r=await fetch(path,{method:'POST',body:new URLSearchParams({csrf,...fields})});if(!r.ok)throw Error(path+' '+r.status);return new URL(r.url).pathname};
+    for(const [title,labels] of [
+      ['Saved group A','project:native-group, workstream:native-supplier, workflow:native-ready'],
+      ['Saved group A outsider','workflow:native-ready'],
+      ['Saved group B','workstream:native-supplier, workflow:native-ready'],
+      ['Saved group C not ready','project:native-group']])
+      await post('/cards',{title,labels,body:'Group fixture'});
+    const mk=(name,query)=>post('/groups',{revision:'0',name,query});
+    const root=await mk('Native saved group','=Label("project:native-group") OrderBy(title,asc)');
+    const child=await mk('Native supplier','=Label("workstream:native-supplier")');
+    const overlap=await mk('Native overlap','=AND(Label("project:native-group") Label("workstream:native-supplier"))');
+    const ready=await mk('Native ready','=Label("workflow:native-ready")');
+    const edge=async(parent,child,mode)=>post(parent+'/edges',{child:child.split('/').pop(),mode});
+    await edge(root,child,'union');await edge(child,overlap,'union');await edge(root,ready,'intersection');
+    await post('/settings/groups',{operation:'save',count:'3','0-name':'Group all members','0-position':'1','0-search':'','1-name':'Group open only','1-position':'2','1-search':'=Status(inbox)','2-name':'Group zero','2-position':'3','2-search':'=Status(failed)'});
+    return root;
+  })()`);
+  assert.match(fixture,/^\/groups\/[a-f0-9]{32}$/);
+  // Independent filters appear on both kinds of group, not the global queue.
+  await send('Page.navigate',{url:base+'/collections/project:native-group'});
+  await waitDOM("document.querySelector('[data-filter-name=\"Group open only\"]') && !document.querySelector('[data-filter-name=\"Inbox\"]')",'label-group filters missing');
+  await send('Page.navigate',{url:base+fixture});
+  const groupPath=JSON.stringify(fixture);
+  await waitDOM("location.pathname==="+groupPath+" && document.readyState==='complete' && window.wallFragments?.some(f=>f.path===location.pathname+location.search) && document.querySelector('[data-filter-name=\"Group open only\"]')",'saved-group queue missing');
+  const rows="Array.from(document.querySelectorAll('.queue-card-title > a[data-nav]')).map(a=>a.textContent)";
+  assert.deepEqual(await evaluate(rows),['Saved group A','Saved group B']);
+  await evaluate("document.querySelector('[data-filter-name=\"Group open only\"]').click()");
+  await waitDOM("location.pathname==="+groupPath+" && document.querySelector('[data-filter-name=\"Group open only\"][aria-current=page]')",'group quick filter navigated away');
+  assert.deepEqual(await evaluate(rows),['Saved group A','Saved group B']);
+  await evaluate("document.querySelector('[data-filter-name=\"Group zero\"]').click()");
+  await waitDOM("location.pathname==="+groupPath+" && document.querySelector('[data-wall-frame=queue-empty]')",'zero group leaked membership');
+  assert.equal(await evaluate("document.querySelector('[data-filter-name=\"Group zero\"] [data-filter-count]').textContent"),'(0/0)');
+  await evaluate("document.querySelector('[data-filter-name=\"Group open only\"]').click()");
+  await waitDOM("document.querySelector('[data-filter-name=\"Group open only\"][aria-current=page]') && document.querySelector('.queue-card-title a[data-nav]')",'return to group filter missing');
+  const search=await evaluate("document.querySelector('input[name=q]').value");
+  // Copy is a canonical URL, not the scoped navigation token; opening and
+  // moving through the ordered group retain the actual route and search.
+  await evaluate(`(()=>{window.groupCopied='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.groupCopied=value}});document.querySelector('.queue [data-copy-card-link]').click()})()`);
+  await waitDOM("document.querySelector('.queue [data-copy-card-link]')?.textContent==='Copied'",'group canonical copy failed');
+  assert.match(await evaluate("window.groupCopied"),/^https?:\/\/[^/]+\/cards\/[a-f0-9]{32}$/);
+  await evaluate("document.querySelector('.queue-card-title a[data-nav]').click()");
+  await waitDOM("document.querySelector('h1').textContent==='Saved group A' && document.querySelector('[aria-label=\"Originating queue\"]')",'saved-group card origin missing');
+  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Next in')).click()");
+  await waitDOM("document.querySelector('h1').textContent==='Saved group B'",'group next included outsider');
+  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Back to')).click()");
+  await waitDOM("location.pathname==="+groupPath+" && document.querySelector('input[name=q]').value==="+JSON.stringify(search),'group back lost filter');
+  // A change on a member updates the same group's subscribed queue; no GET.
+  await waitDOM("window.wallFragments?.some(f=>f.path===location.pathname+location.search)",'group WSS not subscribed');
+  await evaluate(`(()=>{window.groupRow=document.querySelector('.queue tbody tr');window.groupFragmentCount=window.wallFragments.length})()`);
+  const update=await asyncEval(`(async()=>{const csrf=document.querySelector('input[name=csrf]').value;const r=await fetch('/cards',{method:'POST',body:new URLSearchParams({csrf,title:'Saved group D',labels:'project:native-group, workflow:native-ready',body:'new group member'})});return r.ok})()`);
+  assert.equal(update,true);
+  await waitDOM("document.body.textContent.includes('Saved group D') && window.wallFragments.length>window.groupFragmentCount",'group WSS membership update missing');
+  assert.ok(await evaluate("window.groupRow===document.querySelector('.queue tbody tr')"),'group WSS replaced untouched row');
+  await send('Page.navigate',{url:base+'/'});
+  await waitDOM("document.querySelector('[data-filter-name=\"Inbox\"]') && !document.querySelector('[data-filter-name=\"Group open only\"]')",'group settings leaked into global queue');
+  console.log('Native independent Group filters, nested membership, zero counts, canonical copy, scoped origin and WSS passed');
+}

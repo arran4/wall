@@ -60,7 +60,7 @@ func TestDiscussionMutationsRetainPageAndDurableHistory(t *testing.T) {
 	mustRedirect := func(w *httptest.ResponseRecorder, after, fragment string) {
 		t.Helper()
 		u, e := url.Parse(w.Header().Get("Location"))
-		if w.Code != 303 || e != nil || u.Path != path || u.Query().Get("after") != after || u.Query().Get("origin") != originToken || u.Fragment != fragment {
+		if w.Code != 303 || e != nil || u.Path != path || u.Query().Get("after") != after || u.Query().Has("origin") || u.Fragment != fragment {
 			t.Fatal(w.Code, w.Header().Get("Location"), e)
 		}
 	}

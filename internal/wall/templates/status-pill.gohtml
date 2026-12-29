@@ -1,22 +1,26 @@
-<details class="card-menu" data-dialog-editor data-wall-frame="status">
-<summary class="pill state-pill {{.Card.Status}}" title="{{if .Card.StatusChanged}}Changed {{time .Card.StatusChanged .Timezone}}{{else}}No recorded status change date{{end}}"><span class="sr-only">Status: </span>{{.Card.Status}}</summary>
+<details class="card-menu local-comment-menu" data-local-menu data-status-editor data-wall-frame="status">
+<summary class="pill state-pill {{.Card.Status}}" title="{{if .Card.StatusChanged}}Changed {{time .Card.StatusChanged .Timezone}}{{else}}No recorded status change date{{end}}"><span class="sr-only">Status: </span>{{cardStatusLabel .Card.Status}}</summary>
 <div class="card-popover">
 <div class="queue-label-options"><a data-nav href="{{.QueuePredicateURL "status" .Card.Status false}}">Include status in query</a><a data-nav href="{{.QueuePredicateURL "status" .Card.Status true}}">Exclude status from query</a></div>
-<form method="post" action="/cards/{{.Card.ID}}/update" data-async>
-{{template "card-revision.gohtml" .}}{{if or (eq .View "queue") (eq .View "collection")}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
-<p class="meta">Move to</p>{{if .Card.StatusReason}}<p class="meta">Current reason: {{.Card.StatusReason}}</p>{{end}}<label>Reason (required to abandon, fail or skip; also for verified completion after waivers)<input name="status_reason" maxlength="2000"></label>
-<div class="status-options">
-<button name="status" value="inbox" {{if eq .Card.Status "inbox"}}disabled aria-current="true"{{end}}>Inbox</button>
-<button name="status" value="blocked" {{if eq .Card.Status "blocked"}}disabled aria-current="true"{{end}}>Blocked</button>
-
-<button name="status" value="hold" {{if eq .Card.Status "hold"}}disabled aria-current="true"{{end}}>Hold</button>
-<button name="status" value="planned" {{if eq .Card.Status "planned"}}disabled aria-current="true"{{end}}>Planned</button>
-<button name="status" value="backlog" {{if eq .Card.Status "backlog"}}disabled aria-current="true"{{end}}>Backlog</button>
-<button name="status" value="abandoned" {{if eq .Card.Status "abandoned"}}disabled aria-current="true"{{end}}>Abandoned</button>
-<button name="status" value="failed" {{if eq .Card.Status "failed"}}disabled aria-current="true"{{end}}>Failed</button>
-<button name="status" value="skipped" {{if eq .Card.Status "skipped"}}disabled aria-current="true"{{end}}>Skipped</button>
-<button name="status" value="done" {{if eq .Card.Status "done"}}disabled aria-current="true"{{end}}>Done</button>
-</div><button type="reset" data-close-card-menu>Cancel</button>
+<form method="post" action="/cards/{{.Card.ID}}/update" data-async data-status-form data-current-status="{{.Card.Status}}" data-close-reason-required="{{if and (gt .Card.SkippedActions 0) (ne .Card.Status "done")}}true{{else}}false{{end}}">
+{{template "card-revision.gohtml" .}}{{if .QueueView}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
+{{if .Card.StatusReason}}<p class="meta">Current reason: {{.Card.StatusReason}}</p>{{end}}
+<label>Move to <select name="status" required>
+{{if eq .Card.Status "scheduled"}}<option disabled selected value="">Scheduled (current)</option>{{end}}
+<option value="inbox" {{if eq .Card.Status "inbox"}}selected{{end}}>Inbox</option>
+<option value="blocked" {{if eq .Card.Status "blocked"}}selected{{end}}>Blocked</option>
+<option value="hold" {{if eq .Card.Status "hold"}}selected{{end}}>Hold</option>
+<option value="planned" {{if eq .Card.Status "planned"}}selected{{end}}>Planned</option>
+<option value="backlog" {{if eq .Card.Status "backlog"}}selected{{end}}>Backlog</option>
+<option value="abandoned" {{if eq .Card.Status "abandoned"}}selected{{end}}>Abandoned</option>
+<option value="failed" {{if eq .Card.Status "failed"}}selected{{end}}>Failed</option>
+<option value="skipped" {{if eq .Card.Status "skipped"}}selected{{end}}>Skipped</option>
+<option value="done" {{if eq .Card.Status "done"}}selected{{end}}>Closed</option>
+</select></label>
+<label data-status-reason>Reason (required to abandon, fail or skip; also for verified completion after waivers)<input name="status_reason" maxlength="2000"></label>
+{{if not (terminalStatus .Card.Status)}}<small>Use Snooze / Schedule to set an exact wake time.</small>{{end}}
+<p role="alert" data-status-error hidden></p>
+<div class="status-change-actions"><button type="submit" data-status-change>Change</button><button type="reset" data-close-card-menu>Cancel</button></div>
 </form>
-{{if and (not (terminalStatus .Card.Status)) (ne .Card.Status "hold") (ne .Card.Status "scheduled")}}<details class="schedule-action"><summary>Snooze / Schedule</summary>{{template "schedule-fields" .}}</details>{{end}}
+{{if and (ne .View "card") (not (terminalStatus .Card.Status)) (ne .Card.Status "hold") (ne .Card.Status "scheduled")}}<details class="card-menu schedule-action" data-dialog-editor><summary>Snooze / Schedule</summary><div class="card-popover">{{template "schedule-fields" .}}</div></details>{{end}}
 </div></details>

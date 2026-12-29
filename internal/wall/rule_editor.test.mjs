@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {splitRuleText,joinRuleText} from './templates/rule-editor.mjs';
+test('group framing preserves nested source and target expressions, conjunction and quoted actions',()=>{
+ const source='(Status(done) OR Status(failed)) AND Label("review")\nNOT Label("hold")';
+ const target='Status(blocked) AND NOT Label("hold")';
+ const actions='Target.SetStatus(inbox)\nTarget.StatusReason("A: B")';
+ const value=joinRuleText(source,target,actions),parts=splitRuleText(value);
+ assert.deepEqual(parts.source,source.split('\n'));
+ assert.deepEqual(parts.target,[target]);
+ assert.deepEqual(parts.actions,actions.split('\n'));
+ assert.equal(joinRuleText(parts.source.join('\n'),parts.target.join('\n'),parts.actions.join('\n')),value);
+ assert.equal(splitRuleText('bad raw syntax'),null);
+});

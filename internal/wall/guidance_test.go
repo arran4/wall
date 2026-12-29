@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/net/html"
 )
 
 func TestGuidanceRevisionsSharingAndRestart(t *testing.T) {
@@ -139,7 +140,7 @@ func TestGuidanceOwnerFormsAndMCP(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, req)
 	body := w.Body.String()
-	for _, needle := range []string{"<details><summary>Built-in basics", "Owner only; not included", "&lt;script&gt;synthetic&lt;/script&gt;", "I have reviewed the content"} {
+	for _, needle := range []string{"<details open><summary>Effective text", "Owner only; not included", "&lt;script&gt;synthetic&lt;/script&gt;", "I have reviewed the content"} {
 		if w.Code != 200 || !strings.Contains(body, needle) {
 			t.Fatal(w.Code, needle)
 		}
@@ -173,7 +174,7 @@ func TestGuidanceOwnerFormsAndMCP(t *testing.T) {
 		}
 		return g
 	}
-	if g := get(); g.Owner != nil || g.EffectiveRevision != defaultGuidanceVersion || g.DefaultVersion != "wall-basics-v10" {
+	if g := get(); g.Owner != nil || g.EffectiveRevision != defaultGuidanceVersion || g.DefaultVersion != "wall-basics-v12" {
 		t.Fatal(g)
 	} else {
 		for _, phrase := range []string{"general project and task tracking", "project:<human-readable-id>", "repo:owner/repository", "flexible conventions, not fixed types", "indefinite manual parking", "Never invent a wake date", "Abandoned means the owner intentionally stops", "never terminalize a transient error", "simple ungrouped tasks need no project label", "Keep agent-only work and internal notes out of the owner's actionable inbox", "normal prose", "owner_attention=true", "meaningful task-related owner input arrives outside Wall", "Every time you revisit", "sudo -v", "exact machine/host, repository", "self-contained, copy-pasteable verification", "observed independent evidence", "one concrete question", "Do not mark it completed from the failed attempt"} {
@@ -397,5 +398,46 @@ func TestGuidanceProposalPreservesLegacyPrivateText(t *testing.T) {
 	g, e = s.GetGuidance(p)
 	if e != nil || g.Owner != nil {
 		t.Fatal("legacy private guidance leaked", g, e)
+	}
+}
+
+func TestEffectiveGuidanceLiteralCopyBlock(t *testing.T) {
+	s, _ := newStore(t)
+	app, e := NewApp(s, Config{BaseURL: "https://example.test", CookieSecure: true, BootstrapToken: "synthetic-guidance-copy-bootstrap"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	raw := "Exact literal <script>never</script>\n\n`code`\n> quoted syntax\n"
+	defaults := "Built-in instruction\n"
+	for _, shared := range []bool{false, true} {
+		g := Guidance{Defaults: defaults, Owner: &GuidanceRevision{Body: raw, Shared: shared}}
+		var b strings.Builder
+		if e = app.tmpl.ExecuteTemplate(&b, "guidance.gohtml", pageData{Guidance: g}); e != nil {
+			t.Fatal(e)
+		}
+		rendered := b.String()
+		if strings.Contains(rendered, "<script>never</script>") {
+			t.Fatal("unescaped guidance")
+		}
+		doc := readPostHTML(t, rendered)
+		var block *html.Node
+		walkPostHTML(doc, func(n *html.Node) {
+			for _, a := range n.Attr {
+				if a.Key == "data-effective-guidance" {
+					block = n
+				}
+			}
+		})
+		if block == nil {
+			t.Fatal("missing effective block")
+		}
+		got := postTextNodes(t, block)
+		want := defaults
+		if shared {
+			want += "\n\n" + raw
+		}
+		if len(got) != 1 || got[0] != want || !strings.Contains(rendered, "data-post-copy") {
+			t.Fatal("literal copy source differs", got, want)
+		}
 	}
 }

@@ -593,7 +593,11 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 				editor = Principal{ID: auth.TimerEditorID}
 			}
 		}
-		if auth.Source != "comment" {
+		if auth.Source == "schedule" {
+			if e = validateTimerReturnActor(tx, editor, target, action.NextActor); e != nil {
+				return target, false, e
+			}
+		} else if auth.Source != "comment" {
 			if e = validateNextActor(tx, editor, target, action.NextActor); e != nil {
 				return target, false, e
 			}

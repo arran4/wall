@@ -61,6 +61,17 @@ func (a *App) queueLabels(w http.ResponseWriter, r *http.Request, s Session) {
 		}
 		returnPath = collectionURL(label)
 	}
+	if id := r.PostForm.Get("return_group"); id != "" {
+		if len(r.PostForm["return_group"]) != 1 || returnPath != "/" || !loginGroupPath.MatchString("/groups/"+id) {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		if _, e = a.store.getGroup(owner, id); e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+		returnPath = "/groups/" + id
+	}
 	labels := splitTags(r.PostForm.Get("labels"))
 	c, e := a.store.Update(owner, Update{ID: r.PathValue("id"), ExpectedRevision: &revision, Labels: &labels})
 	if e != nil {

@@ -437,21 +437,26 @@ func (a *App) groups(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Groups", View: "groups", CSRF: s.CSRF, Groups: groups})
-}
-func (a *App) group(w http.ResponseWriter, r *http.Request, s Session) {
-	group, e := a.store.getGroup(owner, r.PathValue("id"))
+	search := r.URL.Query().Get("q")
+	prefix := r.URL.Query().Get("prefix")
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	labels, e := a.store.listCollections(owner, CollectionFilter{Search: search, Prefix: prefix, Offset: offset}, true)
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
-	groups, e := a.store.listGroups(owner)
-	if e != nil {
-		a.browserFail(w, r, e)
-		return
+	if search != "" {
+		filtered := groups[:0]
+		for _, g := range groups {
+			if strings.Contains(strings.ToLower(g.Name+" "+g.Kind), strings.ToLower(search)) {
+				filtered = append(filtered, g)
+			}
+		}
+		groups = filtered
 	}
-	a.draw(w, r, pageData{Title: group.Name, View: "group", CSRF: s.CSRF, Group: &group, Groups: groups})
+	a.draw(w, r, pageData{Title: "Groups", View: "groups", CSRF: s.CSRF, Groups: groups, Collections: labels.Collections, Search: search, GroupPrefix: prefix, NextOffset: labels.NextOffset})
 }
+func (a *App) group(w http.ResponseWriter, r *http.Request, s Session) { a.groupQueue(w, r, s) }
 func (a *App) saveGroup(w http.ResponseWriter, r *http.Request, s Session) {
 	rev, e := strconv.ParseInt(r.FormValue("revision"), 10, 64)
 	if e != nil {

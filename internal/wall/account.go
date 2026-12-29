@@ -106,5 +106,5 @@ func (a *App) updateAccount(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	a.cookie(w, tok)
 	// Navigate with a fresh session and CSRF token.
-	http.Redirect(w, r, "/account", http.StatusSeeOther)
+	http.Redirect(w, r, settingsAccountPath, http.StatusSeeOther)
 }

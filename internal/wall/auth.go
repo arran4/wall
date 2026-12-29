@@ -17,11 +17,18 @@ type Session struct{ CSRF string }
 type Agent struct {
 	ID, Name                         string
 	Tags                             []string
+	PreferredTag                     string
 	Revoked, Write, OAuth, Purgeable bool
 	Revision                         int64
 }
 
 func (a Agent) HasTag(tag string) bool { return contains(a.Tags, tag) }
+func (a Agent) EffectivePrimaryTag() string {
+	if a.Revoked {
+		return ""
+	}
+	return effectivePrimaryTag(a.PreferredTag, a.Tags)
+}
 
 func passwordHash(pass string) ([]byte, error) {
 	salt := make([]byte, 16)
@@ -170,14 +177,14 @@ func (s *Store) AddAgent(name string, tags []string, permission ...bool) (Agent,
 func (s *Store) Agents() ([]Agent, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, e := s.db.Query("SELECT a.id,a.name,a.revoked,a.revision,COALESCE(g.scope=?,a.can_write),g.id IS NOT NULL FROM agents a LEFT JOIN oauth_grants g ON g.id=a.id ORDER BY a.name,a.id", oauthScope)
+	rows, e := s.db.Query("SELECT a.id,a.name,a.revoked,a.revision,COALESCE(g.scope=?,a.can_write),g.id IS NOT NULL,COALESCE(pt.tag,'') FROM agents a LEFT JOIN oauth_grants g ON g.id=a.id LEFT JOIN agent_primary_tags pt ON pt.agent_id=a.id ORDER BY a.name,a.id", oauthScope)
 	if e != nil {
 		return nil, e
 	}
 	out := []Agent{}
 	for rows.Next() {
 		var a Agent
-		if e = rows.Scan(&a.ID, &a.Name, &a.Revoked, &a.Revision, &a.Write, &a.OAuth); e != nil {
+		if e = rows.Scan(&a.ID, &a.Name, &a.Revoked, &a.Revision, &a.Write, &a.OAuth, &a.PreferredTag); e != nil {
 			rows.Close()
 			return nil, e
 		}

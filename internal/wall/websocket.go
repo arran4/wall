@@ -20,6 +20,7 @@ type fragmentSubscription struct {
 	Type       string `json:"type"`
 	Path       string `json:"path"`
 	Generation uint64 `json:"generation"`
+	Origin     string `json:"origin,omitempty"`
 }
 
 type fragmentEvent struct {
@@ -64,11 +65,14 @@ func validFragmentPath(path string) (*url.URL, string, error) {
 	if _, ok := collectionPathLabel(u); ok {
 		return u, "", nil
 	}
+	if _, ok := groupPathID(u); ok {
+		return u, "", nil
+	}
 	if u.RawPath != "" {
 		return nil, "", ErrInvalid
 	}
 	switch u.Path {
-	case "/", "/guidance", "/projects":
+	case "/", "/guidance", settingsGuidancePath, "/projects", "/groups":
 		return u, "", nil
 	}
 	if m := cardFragmentPath.FindStringSubmatch(u.Path); len(m) == 2 {
@@ -88,15 +92,26 @@ func (a *App) renderWallFragment(r *http.Request, s Session, sub fragmentSubscri
 	request.Method = http.MethodGet
 	request.URL = u
 	request.Header.Set("X-Wall-Fragment", "1")
+	request.Header.Del("X-Wall-Origin")
+	if id != "" && sub.Origin != "" {
+		request.Header.Set("X-Wall-Origin", sub.Origin)
+	}
 	w := &fragmentResponse{header: make(http.Header)}
 	switch u.Path {
 	case "/":
 		a.list(w, request, s)
-	case "/guidance":
+	case "/guidance", settingsGuidancePath:
 		a.guidance(w, request, s)
 	case "/projects":
 		a.projects(w, request, s)
+	case "/groups":
+		a.groups(w, request, s)
 	default:
+		if gid, ok := groupPathID(u); ok {
+			request.SetPathValue("id", gid)
+			a.group(w, request, s)
+			break
+		}
 		if label, ok := collectionPathLabel(u); ok {
 			request.SetPathValue("label", label)
 			a.collection(w, request, s)
@@ -142,7 +157,7 @@ func (a *App) ws(w http.ResponseWriter, r *http.Request) {
 				if json.Unmarshal([]byte(message), &next) != nil || next.Type != "subscribe" {
 					return
 				}
-				if _, _, e := validFragmentPath(next.Path); e != nil {
+				if _, _, e := validFragmentPath(next.Path); e != nil || len(next.Origin) > 24000 {
 					return
 				}
 				select {

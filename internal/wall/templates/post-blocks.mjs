@@ -24,6 +24,7 @@ export function togglePostWrap(block, button) {
 
 function selectPostText(source) {
   try {
+    const disclosure=source.closest?.("details");if(disclosure)disclosure.open=true;
     const selection = window.getSelection();
     if (!selection) return false;
     const range = document.createRange();
@@ -122,7 +123,7 @@ export function installPostBlockControls(doc, { clipboard = () => navigator.clip
     button.title = copied ? "" : result;
     copyTimers.set(button, schedule(() => {
       if (copyAttempts.get(button) !== attempt) return;
-      button.textContent = "Copy";
+      button.textContent = button.dataset?.copyLabel || "Copy";
       button.setAttribute("aria-label", originalLabels.get(button) || "Copy text");
       button.title = "";
       status.textContent = "";

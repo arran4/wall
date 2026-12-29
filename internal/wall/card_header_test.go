@@ -66,6 +66,9 @@ func TestCardContextualControls(t *testing.T) {
 			t.Fatalf("missing %q: %d %s", want, w.Code, w.Body.String())
 		}
 	}
+	if strings.Count(w.Body.String(), ">Edit</summary>") != 1 || strings.Index(w.Body.String(), ">Edit</summary>") < strings.Index(w.Body.String(), ">Actions</summary>") {
+		t.Fatal("card edit must be a single card Actions entry")
+	}
 	if strings.Contains(w.Body.String(), "Edit card / status / defer") {
 		t.Fatal("old combined form remains")
 	}
@@ -77,7 +80,13 @@ func TestCardContextualControls(t *testing.T) {
 	update(url.Values{"defer": {"2030-02-03"}}, got.Revision, 400)
 	update(url.Values{"status": {"inbox"}}, got.Revision, 303)
 	got = get()
-	w = request("POST", "/schedule", url.Values{"csrf": {sess.CSRF}, "expected_revision": {strconv.FormatInt(got.Revision, 10)}, "due_preset": {"custom"}, "due_local": {"2030-02-03T09:12"}, "return_status": {"inbox"}, "return_actor": {"owner"}}, true)
+	prefs, e := readScheduleSettings(s.db, owner)
+	if e != nil {
+		t.Fatal(e)
+	}
+	w = request("POST", "/schedule/preview", url.Values{"preference_version": {prefs.Version}, "csrf": {sess.CSRF}, "expected_revision": {strconv.FormatInt(got.Revision, 10)}, "due_preset": {"custom"}, "due_local": {"2030-02-03T09:12"}, "return_status": {"inbox"}, "return_actor": {"owner"}}, true)
+	previewToken := scheduleTokenFromResponse(t, w)
+	w = request("POST", "/schedule", url.Values{"csrf": {sess.CSRF}, "schedule_token": {previewToken}}, true)
 	if w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -195,5 +204,63 @@ func TestQueuePillFilterLinksKeepNamespacesSeparate(t *testing.T) {
 	u, e := url.Parse(p.QueueViewURL("done"))
 	if e != nil || u.Query().Has("view") || u.Query().Has("tags") || u.Query().Has("labels") || u.Query().Get("q") != `=status("done")` {
 		t.Fatal(u, e)
+	}
+}
+
+func TestCardActionMenuDirectAgentHandoff(t *testing.T) {
+	s, _ := newStore(t)
+	if e := s.Bootstrap("synthetic-test-password"); e != nil {
+		t.Fatal(e)
+	}
+	token, session, e := s.Login("synthetic-test-password")
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, _ := agent(t, s, "assigned", "project:menu")
+	c, e := s.PutWithInitialPostKind(p, Put{Title: "Agent menu proof", Namespace: "project:menu", ExternalID: "agent-menu", Tags: []string{"project:menu"}, NextActor: NextOwner}, "Review", CommentAction)
+	if e != nil {
+		t.Fatal(e)
+	}
+	app, e := NewApp(s, Config{BaseURL: "http://example.test"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	path := "/cards/" + c.ID
+	request := func(method, suffix string, v url.Values) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path+suffix, strings.NewReader(v.Encode()))
+		r.Header.Set("Origin", "http://example.test")
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.AddCookie(&http.Cookie{Name: "wall_session", Value: token})
+		w := httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, r)
+		return w
+	}
+	w := request("GET", "", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Send to agent queue") || !strings.Contains(w.Body.String(), "Change assigned agent") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	// Form uses exactly the existing guarded route update, never assignment.
+	v := url.Values{"csrf": {session.CSRF}, "expected_revision": {strconv.FormatInt(c.Revision, 10)}, "next_actor": {NextAssignedAgent}}
+	if w = request("POST", "/update", v); w.Code != 303 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	th, e := s.Get(owner, c.ID, 0, 10)
+	if e != nil || th.Card.Status != "inbox" || th.Card.NextActor != NextAssignedAgent || th.Card.Assignment.AgentID != p.ID || th.Card.OpenActions != 1 {
+		t.Fatal(th, e)
+	}
+	if strings.Contains(request("GET", "", nil).Body.String(), "Send to agent queue") {
+		t.Fatal("already queued card has redundant direct action")
+	}
+	if w = request("POST", "/update", v); w.Code != 409 {
+		t.Fatal("stale actor handoff", w.Code)
+	}
+	v.Set("expected_revision", strconv.FormatInt(th.Card.Revision, 10))
+	v.Del("next_actor")
+	v.Set("status", "blocked")
+	if w = request("POST", "/update", v); w.Code != 303 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if strings.Contains(request("GET", "", nil).Body.String(), "Send to agent queue") {
+		t.Fatal("blocked card offered direct queue action")
 	}
 }

@@ -29,12 +29,12 @@
 <section class="panel">
 <h2>Effective guidance</h2>
 <p class="meta">Agent revision: <code>{{.Guidance.EffectiveRevision}}</code></p>
-<details><summary>Built-in basics · {{.Guidance.DefaultVersion}}</summary>
-{{template "post-body.gohtml" .Guidance.Defaults}}
+<details open><summary>Effective text · {{.Guidance.DefaultVersion}}</summary>
+<div class="post-body" data-effective-guidance>{{template "post-copy-block" .Guidance.EffectiveBlock}}</div>
 </details>
 {{if .Guidance.Owner}}
-<h3>Owner additions</h3><p class="meta">Revision {{.Guidance.Owner.ID}} · {{time .Guidance.Owner.Created $.Timezone}} · {{if .Guidance.Owner.Shared}}Shared with all registered agents{{else}}Owner only; not included in agent responses{{end}}</p>
-{{template "post-body.gohtml" .Guidance.Owner.Body}}
+<h3>Owner additions</h3><p class="meta">Revision {{.Guidance.Owner.ID}} · {{time .Guidance.Owner.Created $.Timezone}} · {{if .Guidance.Owner.Shared}}Shared with all registered agents (included above){{else}}Owner only; not included in agent responses{{end}}</p>
+{{if not .Guidance.Owner.Shared}}{{template "post-body.gohtml" .Guidance.Owner.Body}}{{end}}
 {{else}}<p>No owner additions. Agents receive the built-in basics.</p>{{end}}
 </section>
 <section class="panel">

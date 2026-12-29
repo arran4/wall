@@ -92,5 +92,5 @@ func (a *App) confirmTagRename(w http.ResponseWriter, r *http.Request, s Session
 		return
 	}
 	a.changed("")
-	http.Redirect(w, r, "/tags", 303)
+	http.Redirect(w, r, settingsTagsPath, 303)
 }

@@ -9,6 +9,7 @@ import (
 
 var loginGroupPath = regexp.MustCompile(`^/groups/[a-f0-9]{32}$`)
 var loginCardPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}(/fork|/parent-context)?$`)
+var loginReplacementPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}/posts/[1-9][0-9]{0,18}/replacement$`)
 
 // Only authenticated, read-only UI destinations can be resumed.
 func loginDestination(raw string) string {
@@ -31,13 +32,24 @@ func loginDestination(raw string) string {
 		keys = []string{"offset", "q"}
 	case "/new":
 		keys = []string{"context"}
-	case "/groups", "/account", "/agents", "/guidance", "/tags", "/settings", "/settings/queue":
+	case "/groups":
+		keys = []string{"q", "prefix", "offset"}
+	case settingsGroupsPath:
+		keys = []string{"group"}
 	default:
+		if _, ok := settingForPath(u.Path); ok {
+			break
+		}
 		if collection {
 			keys = []string{"q", "offset", "view"}
 			break
 		}
 		if loginGroupPath.MatchString(u.Path) {
+			keys = []string{"q", "offset", "view"}
+			break
+		}
+		if loginReplacementPath.MatchString(u.Path) {
+			keys = []string{"discussion_after", "before", "origin"}
 			break
 		}
 		if !loginCardPath.MatchString(u.Path) {
@@ -56,8 +68,19 @@ func loginDestination(raw string) string {
 	filtered := url.Values{}
 	for _, key := range keys {
 		for _, v := range params[key] {
+			if key == "group" {
+				ctx, err := url.ParseRequestURI(v)
+				if err != nil || ctx.RawQuery != "" || ctx.IsAbs() || ctx.Host != "" || !queueReturnPath(ctx) || ctx.Path == "/" {
+					continue
+				}
+			}
 			if key == "context" {
 				if _, e := parseQueueContext(v, true); e != nil {
+					continue
+				}
+			}
+			if key == "discussion_after" {
+				if n, e := strconv.ParseInt(v, 10, 64); e != nil || n < 0 {
 					continue
 				}
 			}

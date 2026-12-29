@@ -93,6 +93,9 @@ func (s *Store) PutLink(p Principal, in SetCardLink) (CardLink, error) {
 	if _, e := s.get(p, in.CardID); e != nil {
 		return CardLink{}, e
 	}
+	if e := s.requireWrite(p); e != nil {
+		return CardLink{}, e
+	}
 	out := CardLink{CardID: in.CardID, Relationship: in.Relationship, URL: in.URL, Label: in.Label}
 	var e error
 	if in.ID == "" {
@@ -171,6 +174,9 @@ func (s *Store) DeleteLink(p Principal, in RemoveCardLink) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, e := s.get(p, in.CardID); e != nil {
+		return e
+	}
+	if e := s.requireWrite(p); e != nil {
 		return e
 	}
 	var revision int64

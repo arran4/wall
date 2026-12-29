@@ -58,6 +58,10 @@ func queueReturnPath(u *url.URL) bool {
 		return true
 	}
 	_, ok := collectionPathLabel(u)
+	if ok {
+		return true
+	}
+	_, ok = groupPathID(u)
 	return ok
 }
 func collectionURL(label string) string {
@@ -65,11 +69,14 @@ func collectionURL(label string) string {
 }
 
 func (s *Store) ListCollections(p Principal, f CollectionFilter) (CollectionPage, error) {
+	return s.listCollections(p, f, false)
+}
+func (s *Store) listCollections(p Principal, f CollectionFilter, allLabels bool) (CollectionPage, error) {
 	out := CollectionPage{Collections: []LabelCollection{}}
-	if f.Prefix == "" {
+	if f.Prefix == "" && !allLabels {
 		f.Prefix = "project:"
 	}
-	if !validCollectionLabel(f.Prefix) || len(f.Search) > 512 || f.Offset < 0 || f.Offset > 100000 || f.Limit < 0 || f.Limit > 100 {
+	if (f.Prefix != "" && !validCollectionLabel(f.Prefix)) || len(f.Search) > 512 || f.Offset < 0 || f.Offset > 100000 || f.Limit < 0 || f.Limit > 100 {
 		return out, ErrInvalid
 	}
 	if f.Limit == 0 {
@@ -280,7 +287,7 @@ func (a *App) projects(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Projects", View: "projects", CSRF: s.CSRF, Collections: x.Collections, NextOffset: x.NextOffset, Search: r.URL.Query().Get("q")})
+	a.draw(w, r, pageData{Title: "Groups · Project labels", View: "projects", CSRF: s.CSRF, Collections: x.Collections, NextOffset: x.NextOffset, Search: r.URL.Query().Get("q")})
 }
 
 func (a *App) collection(w http.ResponseWriter, r *http.Request, s Session) {
@@ -319,7 +326,7 @@ func (a *App) collection(w http.ResponseWriter, r *http.Request, s Session) {
 			a.browserFail(w, r, ErrInvalid)
 			return
 		}
-		search, e = addCardSearchTerm(search, q.Get("field"), q.Get("value"), action == "exclude")
+		search, e = a.store.addQueryOperand(search, q.Get("field"), q.Get("value"), action == "exclude")
 		if e != nil {
 			a.browserFail(w, r, e)
 			return
@@ -344,7 +351,7 @@ func (a *App) collection(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	shortcuts, e := a.store.queueShortcuts(owner)
+	shortcuts, e := a.store.groupShortcuts(owner)
 	if e != nil {
 		a.browserFail(w, r, e)
 		return

@@ -80,6 +80,7 @@ func NewInstallation(firstStore *Store, cfg Config, dir string) (*Installation, 
 		if e != nil {
 			return fail(e)
 		}
+		store.disk = firstStore.disk
 		tcfg := cfg
 		tcfg.TenantID = id
 		tcfg.BootstrapToken = ""

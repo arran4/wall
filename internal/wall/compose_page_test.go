@@ -51,11 +51,20 @@ func TestGlobalComposeUsesValidatedOriginAndNativeForm(t *testing.T) {
 	if e != nil || w.Code != 303 {
 		t.Fatal(w.Code, w.Header(), e)
 	}
-	o, e := parseQueueOrigin(loc.Query().Get("origin"))
-	if e != nil || o.Name != "Blocked" || o.Search != context.Search || o.Opened == 0 || o.ID != strings.TrimPrefix(loc.Path, "/cards/") {
-		t.Fatal(o, e)
+	if loc.Query().Has("origin") {
+		t.Fatal("native capture redirect exposed origin", loc)
 	}
-	thread, e := s.Get(owner, o.ID, 0, 2)
+	id := strings.TrimPrefix(loc.Path, "/cards/")
+	r := httptest.NewRequest("GET", "https://example.test"+loc.Path, nil)
+	r.Header.Set("X-Wall-Fragment", "1")
+	r.Header.Set("X-Wall-Origin", context.token())
+	r.AddCookie(&http.Cookie{Name: "wall_session", Value: tok})
+	fragment := httptest.NewRecorder()
+	app.Handler().ServeHTTP(fragment, r)
+	if fragment.Code != 200 || !strings.Contains(fragment.Body.String(), "Back to Blocked") {
+		t.Fatal(fragment.Code)
+	}
+	thread, e := s.Get(owner, id, 0, 2)
 	if e != nil || len(thread.Posts) != 1 || thread.Posts[0].Body != "Initial evidence" {
 		t.Fatal(thread, e)
 	}

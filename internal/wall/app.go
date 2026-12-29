@@ -51,6 +51,8 @@ type pageData struct {
 	Timezone                                                          *time.Location
 	TimezoneSet                                                       bool
 	TimezoneNames                                                     []string
+	ScheduleSettings                                                  *scheduleSettings
+	ScheduleConfirmation                                              *scheduleConfirmation
 	TimerIssues                                                       []TimerAudit
 	CollectionHistory                                                 []CollectionNote
 	CollectionNote                                                    CollectionNote
@@ -59,8 +61,15 @@ type pageData struct {
 	Collections                                                       []LabelCollection
 	Groups                                                            []GroupView
 	Group                                                             *GroupView
+	GroupOriginID                                                     string
+	GroupSettings                                                     bool
+	ShortcutContext                                                   string
+	ShortcutContextChoices                                            []shortcutContextChoice
+	ShortcutSnapshot                                                  string
+	GroupPrefix                                                       string
 	Title, View, CSRF, Error, Token, BaseURL, Version, Search         string
 	ProtocolPrefix                                                    string
+	DraftScope                                                        string
 	CanInvite                                                         bool
 	Invites                                                           []tenantInvite
 	InviteLink, InviteCSRF                                            string
@@ -108,18 +117,25 @@ type pageData struct {
 	Now                                                               int64
 	ReadThrough                                                       int64
 	QueueReadThrough                                                  map[string]int64
+	BulkReadTokens                                                    map[string]string
 	ReturnTo                                                          string
 	Remember                                                          bool
 	AttachmentLimits                                                  AttachmentLimits
 	OriginToken, OriginName, OriginBack, OriginPrev, OriginNext       string
+	FooterPreference                                                  string
 	ComposeContext                                                    string
 	CardTab                                                           string
 	LinksCount                                                        int
 	AssignmentChoices                                                 []assignmentChoice
 	MaxPostBytes                                                      int
 	PostLabelCatalog                                                  []string
+	Replacement                                                       *replacementView
+	QueryStatuses                                                     []string
+	QueryAgents                                                       []assignmentChoice
 	AttentionPostIDs                                                  string
 	ReplyEventID, ReplyBody, ReplyKind, ReplyDisposition, ReplyLabels string
+	ReplySchedule                                                     *scheduleConfirmation
+	ReplyScheduleToken                                                string
 	ReplyRetryURL, ReplyFileNotice                                    string
 	ReplyExpectedRevision                                             int64
 }
@@ -139,7 +155,35 @@ func (d pageData) ReleaseURL() string {
 
 // Queue presets are complete quick-fill expressions; current search is
 // preserved only by contextual add/exclude actions.
+func (p pageData) QueueView() bool {
+	return p.View == "queue" || p.View == "collection" || p.View == "group"
+}
+func (p pageData) GroupQueue() bool {
+	return p.Group != nil || p.Collection != nil || p.GroupOriginID != ""
+}
+func (p pageData) QueueSettingsPath() string {
+	if p.GroupSettings || p.GroupQueue() {
+		return "/settings/groups"
+	}
+	return "/settings/queue"
+}
+func (p pageData) ShortcutSettingsURL() string {
+	path := p.QueueSettingsPath()
+	if p.Group != nil || p.Collection != nil {
+		return path + "?" + url.Values{"group": {p.QueuePath()}}.Encode()
+	}
+	if p.GroupSettings && p.ShortcutContext != "" {
+		return path + "?" + url.Values{"group": {p.ShortcutContext}}.Encode()
+	}
+	return path
+}
 func (p pageData) QueuePath() string {
+	if p.Group != nil {
+		return p.Group.Link
+	}
+	if p.GroupOriginID != "" {
+		return "/groups/" + p.GroupOriginID
+	}
 	if p.Collection != nil {
 		return p.Collection.URL
 	}
@@ -236,7 +280,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postURL": postURL, "collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postURL": postURL, "cardOriginLink": cardOriginLink, "cardOriginLinkToken": cardOriginLinkToken, "collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "cardStatusLabel": displayCardStatus, "referenceTypeField": referenceTypeField, "referenceTypeLabel": referenceTypeLabel, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
 		var out []string
 		for _, t := range ts {
 			if !strings.HasPrefix(t, "defer:") {
@@ -260,7 +304,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "passkey.mjs"} {
+	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "queue-origin.mjs", "session-drafts.mjs", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "rule-editor.mjs", "passkey.mjs", "shortcut-editor.mjs", "bulk-read.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -284,6 +328,8 @@ func (a *App) Handler() http.Handler {
 		m.HandleFunc("GET /invite", a.installation.enrollPage)
 		m.HandleFunc("POST /invite", a.installation.enroll)
 	}
+	m.HandleFunc("GET /help", a.userHelp)
+	m.HandleFunc("GET /help/rules", a.userHelp)
 	m.HandleFunc("GET /login", a.loginPage)
 	m.HandleFunc("POST /login", a.login)
 	m.HandleFunc("POST /login/passkey/begin", a.passkeyLoginBegin)
@@ -300,7 +346,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /{$}", a.view(a.list))
 	m.HandleFunc("GET /new", a.view(a.composePage))
 	m.HandleFunc("GET /cards/{id}", a.view(a.card))
-	m.HandleFunc("GET /account", a.view(a.accountPage))
+	m.HandleFunc("GET /cards/{id}/posts/{post}/replacement", a.view(a.replacementPage))
+	a.settingsPageRoutes(m)
 	m.HandleFunc("POST /account", a.action(a.updateAccount))
 	m.HandleFunc("POST /account/passkeys/begin", a.passkeyRegistrationBegin)
 	m.HandleFunc("POST /account/passkeys/finish", a.passkeyRegistrationFinish)
@@ -308,13 +355,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /account/totp/begin", a.action(a.beginTOTPForm))
 	m.HandleFunc("POST /account/totp/activate", a.action(a.activateTOTPForm))
 	m.HandleFunc("POST /account/totp/disable", a.action(a.disableTOTPForm))
-	m.HandleFunc("GET /agents", a.view(a.agents))
-	m.HandleFunc("GET /guidance", a.view(a.guidance))
-	m.HandleFunc("GET /tags", a.view(a.tagsPage))
 	m.HandleFunc("POST /tags/rename/preview", a.action(a.previewTagRename))
 	m.HandleFunc("POST /tags/rename/confirm", a.action(a.confirmTagRename))
-	m.HandleFunc("GET /settings", a.view(a.settings))
-	m.HandleFunc("GET /settings/queue", a.view(a.queueSettings))
 	m.HandleFunc("POST /collections/{label}/notes", a.action(a.editCollectionNote))
 	m.HandleFunc("GET /collections/{label}", a.view(a.collection))
 	m.HandleFunc("GET /projects", a.view(a.projects))
@@ -324,17 +366,34 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /groups/{id}", a.action(a.saveGroup))
 	m.HandleFunc("POST /groups/{id}/edges", a.action(a.saveGroupEdge))
 	m.HandleFunc("POST /groups/{id}/delete", a.action(a.deleteGroup))
+	m.HandleFunc("POST /queue/read-batch", a.action(a.bulkReadHandler))
 	m.HandleFunc("POST /settings/queue", a.action(a.saveSettings))
+	m.HandleFunc("POST /settings/groups", a.action(a.saveSettings))
+	for _, path := range []string{"/settings/queue", "/settings/groups"} {
+		group := path == "/settings/groups"
+		m.HandleFunc("POST "+path+"/preview", a.action(func(w http.ResponseWriter, r *http.Request, s Session) { a.previewShortcut(w, r, s, group) }))
+		m.HandleFunc("POST "+path+"/compose", a.action(a.composeShortcut))
+		m.HandleFunc("GET "+path+"/export", a.view(func(w http.ResponseWriter, r *http.Request, s Session) { a.exportShortcuts(w, r, s, group) }))
+		m.HandleFunc("POST "+path+"/load/preview", a.actionBounded(func(w http.ResponseWriter, r *http.Request, s Session) { a.previewShortcutLoad(w, r, s, group) }, maxShortcutCSV+65536, 65536, false))
+		m.HandleFunc("POST "+path+"/load/apply", a.action(func(w http.ResponseWriter, r *http.Request, s Session) { a.applyShortcutLoad(w, r, s, group) }))
+
+	}
+
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
-	m.HandleFunc("GET /settings/schedules", a.view(a.scheduleAuditPage))
-	m.HandleFunc("GET /settings/timezone", a.view(a.timezonePage))
+	m.HandleFunc("POST /settings/schedule-shortcuts", a.action(a.saveScheduleSettings))
 	m.HandleFunc("POST /settings/timezone", a.action(a.saveTimezone))
 	m.HandleFunc("POST /settings/timezone/auto", a.action(a.detectTimezone))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
-	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
+	m.HandleFunc("POST /attachment-staging/begin", a.browserStageBegin)
+	m.HandleFunc("POST /attachment-staging/{upload}/chunk", a.browserStageChunk)
+	m.HandleFunc("POST /attachment-staging/{upload}/status", a.browserStageStatus)
+	m.HandleFunc("POST /attachment-staging/{upload}/abort", a.browserStageAbort)
+	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.browserRequestLimit(), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
+	m.HandleFunc("POST /cards/{id}/footer-action", a.action(a.footerAction))
 	m.HandleFunc("POST /cards/{id}/reference", a.action(a.saveCardReference))
-	m.HandleFunc("POST /cards/{id}/evidence", a.actionBounded(a.uploadCardEvidence, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
+	m.HandleFunc("POST /cards/{id}/evidence", a.actionBounded(a.uploadCardEvidence, a.cfg.Attachments.browserRequestLimit(), 1<<20, true))
+	m.HandleFunc("POST /cards/{id}/schedule/preview", a.action(a.previewSchedule))
 	m.HandleFunc("POST /cards/{id}/schedule", a.action(a.scheduleFromBrowser))
 	m.HandleFunc("POST /cards/{id}/schedule/cancel", a.action(a.cancelScheduleFromBrowser))
 	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
@@ -349,6 +408,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
 	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
 	m.HandleFunc("POST /cards/{id}/relations", a.action(a.createRelation))
+	m.HandleFunc("GET /cards/{id}/relations/candidates", a.view(a.ruleCandidates))
+	m.HandleFunc("POST /cards/{id}/relations/preview", a.action(a.previewRule))
 	m.HandleFunc("POST /cards/{id}/links", a.action(a.saveCardLink))
 	m.HandleFunc("POST /cards/{id}/links/{link}", a.action(a.saveCardLink))
 	m.HandleFunc("POST /cards/{id}/links/{link}/remove", a.action(a.removeCardLink))
@@ -364,6 +425,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /agents", a.action(a.newAgent))
 	m.HandleFunc("POST /agents/{id}/revoke", a.action(a.revoke))
 	m.HandleFunc("POST /agents/{id}/edit", a.action(a.editAgent))
+	m.HandleFunc("POST /agents/{id}/primary-tag", a.action(a.setAgentPrimaryTag))
 	m.HandleFunc("POST /agents/{id}/rename", a.action(a.renameAgent))
 	m.HandleFunc("POST /agents/{id}/purge", a.action(a.purgeAgent))
 	m.HandleFunc("GET /images/{id}", a.image)
@@ -398,6 +460,9 @@ func (a *App) draw(w http.ResponseWriter, r *http.Request, d pageData) {
 func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, status int) {
 	d.BaseURL = a.cfg.BaseURL
 	d.ProtocolPrefix = a.protocolPrefix()
+	if d.CSRF != "" {
+		d.DraftScope = hash("wall-draft:" + d.ProtocolPrefix + ":" + d.CSRF)
+	}
 	d.CanInvite = a.installation != nil && a.store.AccountName() != ""
 	d.TOTPEnabled = d.CSRF != "" && a.store.hasTOTP()
 	_, rpErr := passkeyRP(a.cfg.BaseURL)
@@ -418,6 +483,27 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 			slog.Error("timezone preference", "error", err)
 		}
 		d.Timezone, d.TimezoneSet = loc, set
+		if d.ScheduleSettings == nil && (d.View == "card" || d.View == "queue" || d.View == "group" || d.View == "collection" || d.ReplyRetryURL != "") {
+			prefs, err := readScheduleSettings(a.store.db, owner)
+			if err == nil {
+				d.ScheduleSettings = &prefs
+			} else {
+				slog.Error("schedule preferences", "error", err)
+			}
+		}
+		if d.View == "queue" || d.View == "group" || d.View == "collection" || d.View == "queue-settings" {
+			a.queryCatalog(&d)
+			if d.View != "queue-settings" {
+				d.BulkReadTokens, _ = a.store.bulkReadTokens(owner, d.QueueReadThrough)
+			}
+		}
+
+		if d.View == "card" {
+			d.FooterPreference, err = a.store.footerPreference(owner)
+			if err != nil {
+				slog.Error("footer preference", "error", err)
+			}
+		}
 	}
 	if r.Header.Get("X-Wall-Fragment") == "1" && status == http.StatusOK && d.View != "login" && d.Token == "" {
 		name = "content.gohtml"
@@ -463,7 +549,7 @@ func (a *App) action(next func(http.ResponseWriter, *http.Request, Session)) htt
 	return a.actionBounded(next, 13<<20, 13<<20, false)
 }
 func (a *App) postAction() http.HandlerFunc {
-	return a.actionBounded(a.post, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true)
+	return a.actionBounded(a.post, a.cfg.Attachments.browserRequestLimit(), 1<<20, true)
 }
 func (a *App) actionBounded(next func(http.ResponseWriter, *http.Request, Session), limit, memory int64, attachment bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -482,6 +568,20 @@ func (a *App) actionBounded(next func(http.ResponseWriter, *http.Request, Sessio
 			max = limit
 			if attachment {
 				setAttachmentDeadline(w, a.cfg.Attachments.Timeout)
+				expected := r.ContentLength
+				if expected < 0 {
+					expected = limit
+				}
+				if expected > limit {
+					a.browserError(w, r, http.StatusRequestEntityTooLarge, "Attachment request exceeds transfer capacity.")
+					return
+				}
+				release, e := a.store.reserveAttachmentDisk(expected, expected)
+				if e != nil {
+					a.browserError(w, r, http.StatusInsufficientStorage, "Insufficient available disk space for attachments. Draft remains unsent.")
+					return
+				}
+				defer release()
 			}
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, max)
@@ -641,7 +741,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 			badQuery("Unknown filter action.")
 			return
 		}
-		search, e = addCardSearchTerm(search, q.Get("field"), q.Get("value"), action == "exclude")
+		search, e = a.store.addQueryOperand(search, q.Get("field"), q.Get("value"), action == "exclude")
 		if e != nil {
 			badQuery("Invalid filter value.")
 			return
@@ -761,10 +861,9 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	linksCount := len(x.Children) + len(x.Links)
-	if x.Parent != nil {
-		linksCount++
-	}
+	// Forks and internal relationships are on their own tab. Count only
+	// ordinary external references, including the reserved legacy link.
+	linksCount := len(x.Links)
 	if x.Card.Link != "" {
 		linksCount++
 	}
@@ -816,7 +915,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{PostLabelCatalog: postLabels, AttentionPostIDs: strings.Join(attentionIDs, ","), ReplyEventID: replyEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, QueueBlockers: map[string][]queueBlocker{x.Card.ID: queueBlockersFrom(x.Card, x.Prerequisites, rules.Relations)}, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	a.draw(w, r, pageData{PostLabelCatalog: postLabels, AttentionPostIDs: strings.Join(attentionIDs, ","), ReplyEventID: replyEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), GroupOriginID: o.groupID(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, QueueBlockers: map[string][]queueBlocker{x.Card.ID: queueBlockersFrom(x.Card, x.Prerequisites, rules.Relations)}, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -870,7 +969,7 @@ func (a *App) composePage(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "New card", View: "compose", CSRF: s.CSRF, Collection: o.collection(), ComposeContext: o.token(), OriginBack: o.BackURL(), OriginName: o.Name, AssignmentChoices: choices, AccessTagCatalog: access, LabelCatalog: labels})
+	a.draw(w, r, pageData{Title: "New card", View: "compose", CSRF: s.CSRF, Collection: o.collection(), GroupOriginID: o.groupID(), ComposeContext: o.token(), OriginBack: o.BackURL(), OriginName: o.Name, AssignmentChoices: choices, AccessTagCatalog: access, LabelCatalog: labels})
 }
 func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	zone, _, e := a.store.userTimezone(owner)
@@ -892,7 +991,18 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	if r.MultipartForm != nil {
 		files = r.MultipartForm.File["attachment"]
 	}
-	c, e := a.store.CaptureAttachmentsWithMetadata(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), StatusReason: r.FormValue("status_reason"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment, formPostMetadata(r), files, a.cfg.Attachments)
+	v := Put{Title: r.FormValue("title"), Status: r.FormValue("status"), StatusReason: r.FormValue("status_reason"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}
+	var c Card
+	ids := r.PostForm["upload_id"]
+	if len(ids) > 0 {
+		if len(files) > 0 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		c, e = a.store.captureStaged(browserUploadPrincipal(s), v, r.FormValue("body"), assignment, formPostMetadata(r), ids, r.FormValue("capture_event"), a.cfg.Attachments)
+	} else {
+		c, e = a.store.CaptureAttachmentsWithMetadata(v, r.FormValue("body"), assignment, formPostMetadata(r), files, a.cfg.Attachments)
+	}
 	if e != nil {
 		if errors.Is(e, errAttachmentLimit) {
 			a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
@@ -909,7 +1019,12 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 			dest = originCardURL(c, o)
 		}
 	}
-	http.Redirect(w, r, dest, 303)
+	if len(ids) > 0 && r.Header.Get("X-Wall-Staged") == "1" {
+		w.Header().Set("X-Wall-Staged-Location", cardOriginLink(dest))
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, cardOriginLink(dest), 303)
 }
 func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	revision, e := strconv.ParseInt(r.PostForm.Get("expected_revision"), 10, 64)
@@ -963,12 +1078,35 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	c, e := a.store.Update(owner, v)
+	var closeOrigin *queueOrigin
+	if r.PostForm.Has("close_next") {
+		current, err := a.store.Get(owner, v.ID, 0, 1)
+		if err != nil {
+			a.browserFail(w, r, err)
+			return
+		}
+		o, err := parseQueueOrigin(r.PostForm.Get("origin"))
+		if err != nil || o.ID != v.ID || len(r.PostForm["close_next"]) != 1 || r.PostForm.Get("close_next") != "1" || v.Status == nil || canonicalStatus(*v.Status) != "done" || v.Title != nil || v.Link != nil || v.Tags != nil || v.Labels != nil || v.DeferUntil != nil || v.NextActor != nil || !canCloseCardNext(current.Card) {
+			a.browserFail(w, r, ErrConflict)
+			return
+		}
+		closeOrigin = &o
+	}
+	var c Card
+	if closeOrigin != nil {
+		c, e = a.store.applyFooterAction(owner, v.ID, revision, footerCloseNext)
+	} else {
+		c, e = a.store.Update(owner, v)
+	}
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
 	a.changed("")
+	if closeOrigin != nil {
+		http.Redirect(w, r, a.footerDestination(*closeOrigin, footerCloseNext), http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, cardActionDestination(r, c.ID), 303)
 }
 func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
@@ -991,7 +1129,26 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			return
 		}
 		meta.ExpectedRevision = &revision
-		post, err := a.store.appendBrowserReply(id, r.FormValue("body"), r.FormValue("reply_event"), meta, files, a.cfg.Attachments)
+		if meta.ReplyDisposition == ReplySchedule {
+			c, e := verifySchedule(a.store.db, r.FormValue("reply_schedule_token"))
+			if e != nil || c.CardID != id || c.Revision != revision {
+				a.replyFail(w, r, s, after, ErrInvalid, files)
+				return
+			}
+			meta.ReplySchedule = &c
+		}
+		var post Post
+		ids := r.PostForm["upload_id"]
+		if len(ids) > 0 {
+			if len(files) > 0 {
+				a.replyFail(w, r, s, after, ErrInvalid, files)
+				return
+			}
+			meta.browserStagePrincipal = browserUploadPrincipal(s)
+			post, err = a.store.appendEventMetadataFiles(owner, id, r.FormValue("body"), false, nil, nil, r.FormValue("reply_event"), ids, a.cfg.Attachments, meta)
+		} else {
+			post, err = a.store.appendBrowserReply(id, r.FormValue("body"), r.FormValue("reply_event"), meta, files, a.cfg.Attachments)
+		}
 		if err != nil {
 			a.replyFail(w, r, s, after, err, files)
 			return
@@ -1007,6 +1164,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			w.Header().Set("X-Wall-Reply-Location", dest)
 			w.Header().Set("X-Wall-Reply-Post", strconv.FormatInt(post.ID, 10))
 			w.Header().Set("X-Wall-Reply-Status", post.CardStatus)
+			w.Header().Set("X-Wall-Reply-Timer", post.ScheduleTimerID)
 			w.Header().Set("X-Wall-Reply-Next-Actor", post.NextActor)
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -1015,6 +1173,10 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 
+	if len(r.PostForm["upload_id"]) > 0 {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
 	if r.MultipartForm != nil {
 		files := append(r.MultipartForm.File["attachment"], r.MultipartForm.File["image"]...)
 		if _, e := a.store.AppendAttachmentsWithMetadata(owner, id, r.FormValue("body"), files, a.cfg.Attachments, formPostMetadata(r)); e != nil {
@@ -1135,6 +1297,22 @@ func (a *App) renameAgent(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed("")
+	http.Redirect(w, r, settingsAgentsPath, 303)
+}
+func (a *App) setAgentPrimaryTag(w http.ResponseWriter, r *http.Request, s Session) {
+	revision, e := strconv.ParseInt(r.PostForm.Get("revision"), 10, 64)
+	if e != nil {
+		a.drawAgents(w, r, s, "", "Refresh the agent revision before choosing a primary tag.")
+		return
+	}
+	if e = a.store.SetAgentPrimaryTag(r.PathValue("id"), r.PostForm.Get("primary_tag"), revision); e != nil {
+		if errors.Is(e, ErrInvalid) || errors.Is(e, ErrConflict) {
+			a.drawAgents(w, r, s, "", "Choose a currently granted exact access tag or clear the preference. Refresh the agent revision.")
+			return
+		}
+		a.browserFail(w, r, e)
+		return
+	}
 	http.Redirect(w, r, "/agents", 303)
 }
 func (a *App) editAgent(w http.ResponseWriter, r *http.Request, s Session) {
@@ -1157,7 +1335,7 @@ func (a *App) editAgent(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	http.Redirect(w, r, "/agents", 303)
+	http.Redirect(w, r, settingsAgentsPath, 303)
 }
 func (a *App) purgeAgent(w http.ResponseWriter, r *http.Request, s Session) {
 	revision, e := strconv.ParseInt(r.PostForm.Get("revision"), 10, 64)
@@ -1173,14 +1351,14 @@ func (a *App) purgeAgent(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	http.Redirect(w, r, "/agents", 303)
+	http.Redirect(w, r, settingsAgentsPath, 303)
 }
 func (a *App) revoke(w http.ResponseWriter, r *http.Request, s Session) {
 	if e := a.store.Revoke(r.PathValue("id")); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
-	http.Redirect(w, r, "/agents", 303)
+	http.Redirect(w, r, settingsAgentsPath, 303)
 }
 func (a *App) image(w http.ResponseWriter, r *http.Request) {
 	p := owner

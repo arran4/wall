@@ -64,16 +64,33 @@ export function rememberDiscussion(main) {
 
 // A new post is inserted into the existing thread. Unchanged nodes stay
 // attached in place, so native disclosure, focus, selection and timers survive.
-function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "") {
+function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "", preserve = new Set()) {
  const desired = [], keep = new Set();
+ let restoreReplyFocus=null;
  for (const [id, node] of fresh) {
   const prior = old.get(id), signature = signatureOf(node);
   let chosen = node;
   const child=nested.get(id);
+  if(prior && preserve.has(id) && !force.has(id)){
+   // Keep the entire unsent form, including its original concurrency guard.
+   desired.push(prior);keep.add(prior);continue;
+  }
   if (child && prior && !force.has(id)) {
-   applyKeyed(child.current,child.next,child.old,child.fresh,force,child.children,anchor);
+   applyKeyed(child.current,child.next,child.old,child.fresh,force,child.children,anchor,preserve);
    syncFrameAttributes(prior,node);
    chosen = prior;
+  } else if (id==="queue-search" && prior && !force.has(id) && prior.querySelector && node.querySelector) {
+   if(snapshots.get(prior)===signature)chosen=prior;
+   const oldForm=prior.querySelector("form[data-query-compose]"),nextForm=node.querySelector("form[data-query-compose]");
+   const oldInput=oldForm?.elements.q,nextInput=nextForm?.elements.q;
+   const oldCatalog=oldForm?.querySelector("[data-query-catalog]"),nextCatalog=nextForm?.querySelector("[data-query-catalog]");
+   // The subscription still represents the executed query, not its local
+   // draft. Refresh suggestions independently while keeping the live input,
+   // caret, operands and disclosure attached.
+   if(oldInput&&nextInput&&oldCatalog&&nextCatalog&&oldForm.getAttribute("action")===nextForm.getAttribute("action")&&oldInput.defaultValue===nextInput.defaultValue){
+    if(signatureOf(oldCatalog)!==signatureOf(nextCatalog))oldCatalog.replaceWith(nextCatalog);
+    chosen=prior;
+   }
   } else if (id==="queue-nav" && prior && !force.has(id) && queueNavSkeletons.get(prior) && queueNavSkeletons.get(prior)===queueNavSkeleton(node)) {
    // Counts are the only changed server data in this toolbar. Keep anchor,
    // agent chooser, focus and disclosure state while updating numbers.
@@ -95,6 +112,14 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
    }
   }
   if(chosen===node && prior?.tagName==="ARTICLE" && prior.hasAttribute?.("data-owner-attention") && node.tagName==="DETAILS")node.open=true;
+  if(id==="reply"&&chosen===node&&prior?.tagName==="DETAILS"&&node.tagName==="DETAILS"&&!force.has("reply")){
+   node.open=prior.open||node.open;
+   const active=prior.ownerDocument?.activeElement;
+   if(active&&prior.contains(active)){
+    const focused=active.tagName==="SUMMARY"?node.querySelector(":scope > summary"):active.name?node.querySelector("form[data-reply]")?.elements.namedItem(active.name):null;
+    if(focused)restoreReplyFocus=()=>{focused.focus({preventScroll:true});if(typeof active.selectionStart==="number"&&focused.setSelectionRange)focused.setSelectionRange(active.selectionStart,active.selectionEnd)};
+   }
+  }
   snapshots.set(chosen, signature);
   if(chosen===node&&id==="queue-nav")queueNavSkeletons.set(node,queueNavSkeleton(node));
   if(chosen===node&&["header","heading","pills","access-group"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
@@ -107,9 +132,10 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
   const at=parent.children[index];
   if (at!==node) parent.insertBefore(node,at||null);
  });
+ restoreReplyFocus?.();
 }
 
-export function patchDiscussion(current,next,forceFrames = [],anchor = "") {
+export function patchDiscussion(current,next,forceFrames = [],anchor = "",preserveFrames=[]) {
  if (!current?.dataset.card || current.dataset.card!==next.dataset.card || current.id!==next.id) return false;
  const old=keyedChildren(current),fresh=keyedChildren(next);
  if (!old||!fresh) return false;
@@ -128,7 +154,8 @@ export function patchDiscussion(current,next,forceFrames = [],anchor = "") {
  if(thread)nested.set("thread",thread);
  const header=nestedFrame("header",old.get("header"),fresh.get("header"));
  if(header)nested.set("header",header);
- applyKeyed(current,next,old,fresh,new Set(forceFrames),nested,anchor);
+ if(preserveFrames.some(id=>!old.has(id)||!fresh.has(id)))return false;
+ applyKeyed(current,next,old,fresh,new Set(forceFrames),nested,anchor,new Set(preserveFrames));
  current.dataset.title=next.dataset.title;
  snapshots.set(current,signature);
  return true;
