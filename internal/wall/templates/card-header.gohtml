@@ -19,11 +19,11 @@
 <summary class="pill {{if .Card.Unread}}unread-pill{{end}}">{{if .Card.Unread}}New{{else}}Read{{end}}</summary>
 <div class="card-popover">
 <div class="queue-label-options">{{if .Card.Unread}}<a data-nav href="{{.QueuePredicateURL "new" "" false}}">Include New in query</a><a data-nav href="{{.QueuePredicateURL "new" "" true}}">Exclude New from query</a>{{else}}<a data-nav href="{{.QueuePredicateURL "read" "" false}}">Include Read in query</a><a data-nav href="{{.QueuePredicateURL "read" "" true}}">Exclude Read from query</a>{{end}}</div>
-<form method="post" action="/cards/{{.Card.ID}}/read" data-async>
+{{if not .Card.Unread}}<form method="post" action="/cards/{{.Card.ID}}/read" data-async>
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<input type="hidden" name="read_state" value="{{if .Card.Unread}}read{{else}}unread{{end}}">
-<button>{{if .Card.Unread}}Mark read{{else}}Mark unread{{end}}</button><button type="reset" data-close-card-menu>Cancel</button>
-</form>
+<input type="hidden" name="read_state" value="unread">
+<button>Mark unread</button><button type="reset" data-close-card-menu>Cancel</button>
+</form>{{end}}
 </div></details>
 <details class="card-menu" data-dialog-editor>
 <summary class="pill {{if .Deferred}}deferred-pill{{end}}">{{if .Deferred}}Deferred until {{date .Card.DeferUntil}}{{else if .Card.DeferUntil}}Past deferral {{date .Card.DeferUntil}}{{else}}Not deferred{{end}}</summary>

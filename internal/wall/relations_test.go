@@ -409,3 +409,45 @@ func TestRelationV4MigrationPreservesExistingMetadataAndCursor(t *testing.T) {
 		t.Fatal(page, e)
 	}
 }
+
+func TestRelationshipFragmentTracksCurrentVisibleEndpointStatus(t *testing.T) {
+	s, _ := newStore(t)
+	source := relationPut(t, s, "Source", "inbox", "project:alpha")
+	target := relationPut(t, s, "Downstream", "blocked", "project:alpha")
+	relationAdd(t, s, Relation{SourceID: source.ID, TargetID: target.ID, Condition: Condition{Status: "done"}, Action: RelationAction{Status: "inbox"}})
+	if e := s.Bootstrap("synthetic-password"); e != nil {
+		t.Fatal(e)
+	}
+	_, session, e := s.Login("synthetic-password")
+	if e != nil {
+		t.Fatal(e)
+	}
+	app, e := NewApp(s, Config{BaseURL: "https://example.test", CookieSecure: true})
+	if e != nil {
+		t.Fatal(e)
+	}
+	r := httptest.NewRequest(http.MethodGet, "https://example.test/ws", nil)
+	sub := fragmentSubscription{Path: "/cards/" + source.ID + "?tab=relationships", Generation: 7}
+	before := app.renderWallFragment(r, session, sub)
+	if before.Type != "fragment" || !strings.Contains(before.HTML, `state-pill blocked">blocked`) {
+		t.Fatal(before.Type, before.HTML)
+	}
+	status := "scheduled"
+	if _, e = s.Update(owner, Update{ID: target.ID, Status: &status}); e != nil {
+		t.Fatal(e)
+	}
+	after := app.renderWallFragment(r, session, sub)
+	if after.Type != "fragment" || after.Generation != 7 || !strings.Contains(after.HTML, `state-pill scheduled">scheduled`) {
+		t.Fatal(after.Type, after.HTML)
+	}
+	if current := relationGet(t, s, source.ID); current.Status != "inbox" || current.Revision != source.Revision {
+		t.Fatal("view changed task", current)
+	}
+	p, _ := agent(t, s, "scoped", "project:alpha")
+	if e = s.Revoke(p.ID); e != nil {
+		t.Fatal(e)
+	}
+	if list, e := s.ListRelations(p, source.ID); e == nil || len(list.Relations) != 0 {
+		t.Fatal("revoked relation exposed", list, e)
+	}
+}
