@@ -1,4 +1,4 @@
-<details class="card-menu queue-label" data-dialog-editor><summary class="pill {{if .Access}}access-pill{{else}}workflow-pill{{end}} {{labelCategory .Name}}" title="{{if .Access}}Access tag{{else}}Workflow label{{end}}">{{.Name}}</summary>
+<details class="card-menu queue-label" data-dialog-editor data-wall-frame="pill-{{if .Access}}access{{else}}workflow{{end}}-{{.Name}}"><summary class="pill {{if .Access}}access-pill{{else}}workflow-pill{{end}} {{labelCategory .Name}}" title="{{if .Access}}Access tag{{else}}Workflow label{{end}}">{{.Name}}</summary>
 <div class="card-popover">
 <div class="queue-label-options"><a data-nav href="{{.Page.QueueTagURL .Name (not .Access) false}}">Include in query</a><a data-nav href="{{.Page.QueueTagURL .Name (not .Access) true}}">Exclude from query</a></div>
 <form method="post" action="/cards/{{.Card.ID}}/pill" data-async>

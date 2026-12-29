@@ -1,8 +1,8 @@
 <p data-wall-frame="breadcrumb"><a data-nav href="/">Queue</a> › Discussion</p>
 <section class="panel card-header" data-wall-frame="header" data-read-through="{{.ReadThrough}}" data-unread="{{.Card.Unread}}" data-read-csrf="{{.CSRF}}">
-<div class="card-heading">
-<h1>{{.Card.Title}}</h1>
-<details class="card-menu" data-dialog-editor>
+<div class="card-heading" data-wall-frame="heading">
+<h1 data-wall-frame="title">{{.Card.Title}}</h1>
+<details class="card-menu" data-dialog-editor data-wall-frame="edit">
 <summary class="pill">Edit</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
@@ -13,9 +13,9 @@
 </form>
 </div></details>
 </div>
-<div class="card-pills" aria-label="Card state">
+<div class="card-pills" aria-label="Card state" data-wall-frame="pills">
 {{template "status-pill.gohtml" .}}
-<details class="card-menu" data-dialog-editor>
+<details class="card-menu" data-dialog-editor data-wall-frame="read-state">
 <summary class="pill {{if .Card.Unread}}unread-pill{{end}}">{{if .Card.Unread}}New{{else}}Read{{end}}</summary>
 <div class="card-popover">
 <div class="queue-label-options">{{if .Card.Unread}}<a data-nav href="{{.QueuePredicateURL "new" "" false}}">Include New in query</a><a data-nav href="{{.QueuePredicateURL "new" "" true}}">Exclude New from query</a>{{else}}<a data-nav href="{{.QueuePredicateURL "read" "" false}}">Include Read in query</a><a data-nav href="{{.QueuePredicateURL "read" "" true}}">Exclude Read from query</a>{{end}}</div>
@@ -25,7 +25,7 @@
 <button>Mark unread</button><button type="reset" data-close-card-menu>Cancel</button>
 </form>{{end}}
 </div></details>
-<details class="card-menu" data-dialog-editor>
+<details class="card-menu" data-dialog-editor data-wall-frame="defer">
 <summary class="pill {{if .Deferred}}deferred-pill{{end}}">{{if .Deferred}}Deferred until {{date .Card.DeferUntil}}{{else if .Card.DeferUntil}}Past deferral {{date .Card.DeferUntil}}{{else}}Not deferred{{end}}</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
@@ -35,7 +35,7 @@
 <button>Save deferral</button><button type="reset" data-close-card-menu>Cancel</button>
 </form>
 </div></details>
-<details class="card-menu" data-dialog-editor>
+<details class="card-menu" data-dialog-editor data-wall-frame="labels-editor">
 <summary class="pill">Labels +</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
@@ -48,7 +48,7 @@
 {{template "assignment.gohtml" .}}
 {{range .Card.Labels}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . false)}}{{end}}
 
-<details class="card-menu" data-dialog-editor>
+<details class="card-menu" data-dialog-editor data-wall-frame="access-editor">
 <summary class="pill access-pill">Access +</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
@@ -60,7 +60,7 @@
 </div></details>
 {{range .Card.Tags}}{{if not (isDeferTag .)}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . true)}}{{end}}{{end}}
 </div>
-<p class="meta card-updated">{{if .Card.Link}}<a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Primary record ↗</a> · {{end}}{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated}}</p>
+<p class="meta card-updated" data-wall-frame="card-updated">{{if .Card.Link}}<a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Primary record ↗</a> · {{end}}{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated}}</p>
 <datalist id="card-label-options">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 <datalist id="card-tag-options">{{range .AccessTagCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 {{template "pill-catalogs.gohtml" .}}</section>

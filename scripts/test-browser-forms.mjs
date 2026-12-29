@@ -120,6 +120,7 @@ try {
     return true;
   })()`);
   await waitDOM("location.pathname.startsWith('/cards/') && document.querySelector('h1').textContent==='Initial capture file' && document.querySelector('.markdown-body a[href^=\"/attachments/\"]') && Array.from(document.querySelectorAll('.workflow-pill')).some(e=>e.textContent==='needs-triage')",'capture attachment or label missing');
+  const capturePath=await evaluate("location.pathname");
   // The chip editor moves into the existing modal and resets on cancel.
   await waitDOM("document.querySelector('.card-header input[data-chip-editor] ~ *') || document.querySelector('.card-header .chip-editor')",'card chip editor missing');
   await evaluate("Array.from(document.querySelectorAll('.card-menu summary')).find(e=>e.textContent==='Labels +').click()");
@@ -384,6 +385,17 @@ try {
   })()`);
   assert.deepEqual(await keptState(),expectedLocal,'repeated or previous-subscription frame lost interaction state');
   assert.ok(await evaluate("document.body.textContent.includes('Synthetic pushed post') && document.querySelector('#reply')"),'old subscription frame replaced discussion');
+  await evaluate(`(()=>{
+   const title=document.querySelector('.card-heading h1'),range=document.createRange();
+   range.setStart(title.firstChild,0);range.setEnd(title.firstChild,title.firstChild.length);getSelection().removeAllRanges();getSelection().addRange(range);
+   window.selectedHeading=title;const form=document.querySelector('form[action="'+location.pathname+'/posts"]');
+   void fetch(form.action,{method:'POST',body:new URLSearchParams({csrf:form.elements.csrf.value,body:'Header selection proof'})});
+   return true;
+  })()`);
+  await waitDOM("document.body.textContent.includes('Header selection proof')",'second real append did not arrive');
+  assert.ok(await evaluate("window.selectedHeading===document.querySelector('.card-heading h1')&&getSelection().anchorNode===window.selectedHeading.firstChild&&getSelection().toString()==='Synthetic browser discussion'"),'relevant post append replaced unchanged title selection');
+
+
 
   await evaluate(`(() => {
     const form=document.querySelector('form[action="'+location.pathname+'/posts"]');
@@ -399,6 +411,65 @@ try {
   await send('Page.navigate',{url:base+'/?view=all&tags='+encodeURIComponent('pilot:browser AND NOT archived')});
   await waitDOM("document.querySelector('input[name=q]').value.includes('Tag(\"pilot:browser\")') && document.body.textContent.includes('Synthetic browser discussion')",'exact access-tag query missing');
   assert.ok(await evaluate("!document.querySelector('.queue-nav [aria-current=page]')"),'custom expression unexpectedly marked as a preset');
+  await waitDOM("window.wallFragments?.some(v=>v.path===location.pathname+location.search)",'queue live subscription did not arrive');
+  await evaluate(`(() => {
+    const main=document.querySelector('main[data-wall]'),link=main.querySelector('.queue td:first-child a[data-nav]');
+    window.queueIdentity={main,link,text:link.firstChild,href:link.href,count:0};
+    const range=document.createRange();range.setStart(link.firstChild,0);range.setEnd(link.firstChild,link.firstChild.length);getSelection().removeAllRanges();getSelection().addRange(range);
+    if(getSelection().anchorNode!==link.firstChild||getSelection().toString()!==link.textContent)throw Error("selection setup failed");
+    window.queueObserver=new MutationObserver(records=>window.queueIdentity.count+=records.filter(r=>r.type==='childList').length);
+    window.queueObserver.observe(main,{childList:true,subtree:true});
+    const frame=window.wallFragments.filter(v=>v.path===location.pathname+location.search).at(-1);
+    for(const repeat of [frame,frame])window.wallSocket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(repeat)}));
+    return true;
+  })()`);
+  await delay(150);
+  const queueSelection=()=>evaluate(`({same:document.querySelector('main[data-wall]')===window.queueIdentity.main&&document.querySelector('.queue td:first-child a[data-nav]')===window.queueIdentity.link,selected:getSelection().toString(),anchor:getSelection().anchorNode===window.queueIdentity.text,href:window.queueIdentity.link.href===window.queueIdentity.href,mutations:window.queueIdentity.count})`);
+  const selectionExpected={same:true,selected:'Synthetic browser discussion',anchor:true,href:true,mutations:0};
+  assert.deepEqual(await queueSelection(),selectionExpected,'identical queue push disrupted selection or replaced DOM');
+  await evaluate(`(() => {
+    window.oldFrameCount=window.wallFragments.length;
+    return true;
+  })()`);
+  // Fetch the unrelated card's current revision instead of assuming fixture update counts.
+  const unrelated=await send("Runtime.evaluate",{expression:`(async()=>{
+    const target=${JSON.stringify(capturePath)},response=await fetch(target),doc=new DOMParser().parseFromString(await response.text(),'text/html');
+    const revision=doc.querySelector('input[name=expected_revision]').value,csrf=doc.querySelector('input[name=csrf]').value;
+    return (await fetch(target+'/update',{method:'POST',body:new URLSearchParams({csrf,expected_revision:revision,title:'Unrelated card updated again'})})).ok;
+  })()`,awaitPromise:true,returnByValue:true});
+  assert.equal(unrelated.result.value,true,'unrelated fixture update failed');
+  await waitDOM("window.wallFragments.length>window.oldFrameCount",'unrelated card mutation did not emit a frame');
+  assert.deepEqual(await queueSelection(),selectionExpected,'unrelated card update replaced unchanged queue or selection');
+  await evaluate(`(() => {
+    const main=window.queueIdentity.main,input=main.querySelector('input[name=q]');
+    input.focus();input.value='draft preserve';input.setSelectionRange(1,6);input.dispatchEvent(new Event('input',{bubbles:true}));
+    const frame=window.wallFragments.filter(v=>v.path===location.pathname+location.search).at(-1);
+    window.wallSocket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(frame)}));
+    window.draftInput=input;return true;
+  })()`);
+  assert.ok(await evaluate("document.activeElement===window.draftInput&&window.draftInput.value==='draft preserve'&&window.draftInput.selectionStart===1&&window.draftInput.selectionEnd===6&&!document.getElementById('updates').textContent.includes('Apply update')"),'identical frame disturbed focused draft or emitted false update');
+  await evaluate("window.draftInput.value=window.draftInput.defaultValue;window.draftInput.form.requestSubmit()");
+  await waitDOM("document.querySelector('input[name=q]')!==window.draftInput && document.querySelector('input[name=q]').value.includes('Tag(\"pilot:browser\")')",'return to exact queue failed');
+  console.log('Native identical and unrelated live queue frames preserve selected text, URL and draft passed');
+  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.textContent==='All').click()");
+  await waitDOM("document.querySelector('.queue-nav [aria-current=page]').textContent==='All' && document.body.textContent.includes('Unrelated card updated again')",'all queue missing fixture');
+  await evaluate(`(()=>{
+    const main=document.querySelector('main[data-wall]'),link=Array.from(main.querySelectorAll('.queue td:first-child a[data-nav]')).find(a=>a.textContent==='Synthetic browser discussion'),row=link.closest('tr');
+    const range=document.createRange();range.setStart(link.firstChild,0);range.setEnd(link.firstChild,link.firstChild.length);getSelection().removeAllRanges();getSelection().addRange(range);
+    window.actualQueue={main,link,row,search:main.querySelector('input[name=q]'),changed:Array.from(main.querySelectorAll('.queue tr')).find(r=>r.textContent.includes('Unrelated card updated again'))};
+    return true;
+  })()`);
+  const actualUpdate=await send("Runtime.evaluate",{expression:`(async()=>{
+    const target=${JSON.stringify(capturePath)},response=await fetch(target),doc=new DOMParser().parseFromString(await response.text(),'text/html');
+    const revision=doc.querySelector('input[name=expected_revision]').value,csrf=doc.querySelector('input[name=csrf]').value;
+    return (await fetch(target+'/update',{method:'POST',body:new URLSearchParams({csrf,expected_revision:revision,title:'Visible row changed'})})).ok;
+  })()`,awaitPromise:true,returnByValue:true});
+  assert.equal(actualUpdate.result.value,true);
+  await waitDOM("document.body.textContent.includes('Visible row changed')",'actual live queue row update not visible');
+  assert.ok(await evaluate("document.querySelector('main[data-wall]')===window.actualQueue.main&&window.actualQueue.row.isConnected&&window.actualQueue.link.isConnected&&window.actualQueue.search===document.querySelector('input[name=q]')&&!window.actualQueue.changed.isConnected&&getSelection().toString()==='Synthetic browser discussion'"),'actual changed row replaced unaffected selection/search/queue');
+  console.log('Native actual row update retains unaffected row, selection and search passed');
+
+
   await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.textContent==='Blocked').click()");
   await waitDOM("new URL(location.href).searchParams.get('q')==='=status(\"blocked\")' && !new URL(location.href).searchParams.has('view') && document.querySelector('.queue-nav [aria-current=page]').textContent==='Blocked'",'preset did not quick-fill the search formula');
   await evaluate("document.querySelector('.account-menu').open=true");
