@@ -105,6 +105,9 @@ type pageData struct {
 	CardTab                                                     string
 	LinksCount                                                  int
 	AssignmentChoices                                           []assignmentChoice
+	ReplyEventID, ReplyBody, ReplyKind, ReplyDisposition        string
+	ReplyRetryURL, ReplyFileNotice                              string
+	ReplyExpectedRevision                                       int64
 }
 
 const wallRepositoryURL = "https://github.com/arran4/wall"
@@ -705,7 +708,17 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	if next.ID != "" {
 		nextURL = originCardURL(next, o)
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	replyEvent, e := randomID(16)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	replyDisposition, e := a.store.defaultReplyDisposition(x.Card)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{ReplyEventID: replyEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -867,6 +880,43 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
+	if r.PostForm.Has("reply_disposition") || r.PostForm.Has("reply_event") || r.PostForm.Has("reply_revision") {
+		var files []*multipart.FileHeader
+		if r.MultipartForm != nil {
+			files = append(r.MultipartForm.File["attachment"], r.MultipartForm.File["image"]...)
+		}
+		meta := formPostMetadata(r)
+		meta.ReplyDisposition = r.FormValue("reply_disposition")
+		revision, err := strconv.ParseInt(r.FormValue("reply_revision"), 10, 64)
+		if err != nil || revision < 1 || meta.ReplyDisposition == "" || r.FormValue("reply_event") == "" {
+			a.replyFail(w, r, s, after, ErrInvalid, files)
+			return
+		}
+		meta.ExpectedRevision = &revision
+		post, err := a.store.appendBrowserReply(id, r.FormValue("body"), r.FormValue("reply_event"), meta, files, a.cfg.Attachments)
+		if err != nil {
+			a.replyFail(w, r, s, after, err, files)
+			return
+		}
+		a.changed(id)
+		dest := discussionPageURL(id, after, "reply")
+		if r.Header.Get("X-Wall-Reply") == "1" {
+			if token := r.PostForm.Get("origin"); token != "" {
+				if _, err := parseQueueOrigin(token); err == nil {
+					dest = originURL(dest, token)
+				}
+			}
+			w.Header().Set("X-Wall-Reply-Location", dest)
+			w.Header().Set("X-Wall-Reply-Post", strconv.FormatInt(post.ID, 10))
+			w.Header().Set("X-Wall-Reply-Status", post.CardStatus)
+			w.Header().Set("X-Wall-Reply-Next-Actor", post.NextActor)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.Redirect(w, r, dest, http.StatusSeeOther)
+		return
+	}
+
 	if r.MultipartForm != nil {
 		files := append(r.MultipartForm.File["attachment"], r.MultipartForm.File["image"]...)
 		if _, e := a.store.AppendAttachmentsWithMetadata(owner, id, r.FormValue("body"), files, a.cfg.Attachments, formPostMetadata(r)); e != nil {

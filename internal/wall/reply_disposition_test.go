@@ -1,0 +1,293 @@
+package wall
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+func TestReplyDispositionAtomicHandoffAndRetry(t *testing.T) {
+	s, _ := newStore(t)
+	p, _ := agent(t, s, "assigned", "project:reply")
+	peer, _ := agent(t, s, "peer", "project:reply")
+	c, e := s.PutWithInitialPostKind(p, Put{Title: "Reply proof", Namespace: "project:reply", ExternalID: "reply-proof", Tags: []string{"project:reply"}, Labels: []string{"keep"}, NextActor: NextOwner}, "Review diff", CommentAction)
+	if e != nil {
+		t.Fatal(e)
+	}
+	get := func() Thread {
+		v, e := s.Get(owner, c.ID, 0, 100)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return v
+	}
+	before := get()
+	meta := PostMetadata{Kind: CommentInformation, ReplyDisposition: ReplyQueueAgent, ExpectedRevision: &before.Card.Revision}
+	post, e := s.appendBrowserReply(c.ID, "Reviewed; verify merged state", "same-event", meta, nil, DefaultAttachmentLimits())
+	if e != nil || post.NextActor != NextAssignedAgent || post.CardStatus != "inbox" || post.Done || post.CardRevision <= before.Card.Revision {
+		t.Fatal(post, e)
+	}
+	got := get()
+	if got.Card.Status != "inbox" || got.Card.NextActor != NextAssignedAgent || got.Card.OpenActions != 1 || got.Posts[0].Done || len(got.Posts) != 2 || len(got.Card.Labels) != 1 || got.Card.Labels[0] != "keep" {
+		t.Fatal(got)
+	}
+	q, e := s.List(p, Filter{Status: "all", Search: "ActionFor(me)"})
+	if e != nil || len(q.Cards) != 1 || !q.Cards[0].Unread {
+		t.Fatal(q, e)
+	}
+	q, e = s.List(peer, Filter{Status: "all", Search: "ActionFor(me)"})
+	if e != nil || len(q.Cards) != 0 {
+		t.Fatal(q, e)
+	}
+	retry, e := s.appendBrowserReply(c.ID, "Reviewed; verify merged state", "same-event", meta, nil, DefaultAttachmentLimits())
+	if e != nil || retry.ID != post.ID || retry.CardRevision != post.CardRevision {
+		t.Fatal(retry, e)
+	}
+	if _, e = s.appendBrowserReply(c.ID, "different message", "same-event", meta, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrConflict) {
+		t.Fatal("changed retry", e)
+	}
+	if _, e = s.appendBrowserReply(c.ID, "stale reply", "new-event", meta, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrConflict) {
+		t.Fatal("stale", e)
+	}
+	meta = PostMetadata{Kind: CommentInformation, ReplyDisposition: ReplyComplete, ExpectedRevision: &got.Card.Revision}
+	if _, e = s.appendBrowserReply(c.ID, "Premature completion", "premature", meta, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrOpenActions) {
+		t.Fatal("open action guard", e)
+	}
+	if len(get().Posts) != 2 {
+		t.Fatal("failed reply persisted")
+	}
+	meta.ReplyDisposition = ReplyUnchanged
+	info, e := s.appendBrowserReply(c.ID, "No route change", "unchanged", meta, nil, DefaultAttachmentLimits())
+	if e != nil || info.NextActor != NextAssignedAgent || info.CardRevision != got.Card.Revision || info.Done {
+		t.Fatal(info, e)
+	}
+	if e = s.SetPostDoneWithEvidence(p, c.ID, before.Posts[0].ID, true, "Actual provider merge verified"); e != nil {
+		t.Fatal(e)
+	}
+	got = get()
+	if got.Card.Status != "done" {
+		t.Fatal(got)
+	}
+	meta = PostMetadata{Kind: CommentInformation, ReplyDisposition: ReplyComplete, ExpectedRevision: &got.Card.Revision}
+	closing, e := s.appendBrowserReply(c.ID, "Closing confirmation", "closing", meta, nil, DefaultAttachmentLimits())
+	if e != nil || closing.NextActor != NextNone || closing.CardStatus != "done" || closing.Done {
+		t.Fatal(closing, e)
+	}
+	got = get()
+	if got.Card.Status != "done" || got.Card.OpenActions != 0 {
+		t.Fatal(got)
+	}
+	other, e := s.Get(p, c.ID, 0, 100)
+	if e != nil || !other.Card.Unread {
+		t.Fatal(other, e)
+	}
+	// Browser disposition is not an agent spoofing path.
+	if _, e = s.AppendEventWithMetadata(p, c.ID, "fake owner disposition", false, nil, "spoof", meta); !errors.Is(e, ErrInvalid) {
+		t.Fatal(e)
+	}
+}
+
+func TestReplyDispositionHTTPReceiptAndNativeDraft(t *testing.T) {
+	s, _ := newStore(t)
+	if e := s.Bootstrap("synthetic-password"); e != nil {
+		t.Fatal(e)
+	}
+	token, session, e := s.Login("synthetic-password")
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, _ := agent(t, s, "writer", "project:reply")
+	c, e := s.PutWithInitialPostKind(p, Put{Title: "Draft proof", Namespace: "project:reply", ExternalID: "draft-proof", Tags: []string{"project:reply"}, NextActor: NextOwner}, "Review", CommentAction)
+	if e != nil {
+		t.Fatal(e)
+	}
+	app, e := NewApp(s, Config{BaseURL: "https://example.test", CookieSecure: true})
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := app.Handler()
+	path := "/cards/" + c.ID
+	values := url.Values{"csrf": {session.CSRF}, "reply_event": {"browser-1"}, "reply_revision": {fmt.Sprint(c.Revision)}, "reply_disposition": {ReplyQueueAgent}, "post_kind": {CommentInformation}, "body": {"Owner reply"}}
+	submit := func(ajax, withFile bool, auth string, v url.Values) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		contentType := "application/x-www-form-urlencoded"
+		if withFile {
+			m := multipart.NewWriter(&buf)
+			for k, vs := range v {
+				for _, val := range vs {
+					if e = m.WriteField(k, val); e != nil {
+						t.Fatal(e)
+					}
+				}
+			}
+			f, e := m.CreateFormFile("attachment", "example.txt")
+			if e != nil {
+				t.Fatal(e)
+			}
+			fmt.Fprint(f, "exact attached evidence")
+			if e = m.Close(); e != nil {
+				t.Fatal(e)
+			}
+			contentType = m.FormDataContentType()
+		} else {
+			buf.WriteString(v.Encode())
+		}
+		r := httptest.NewRequest("POST", "https://example.test"+path+"/posts", &buf)
+		r.Header.Set("Content-Type", contentType)
+		r.Header.Set("Origin", "https://example.test")
+		if ajax {
+			r.Header.Set("X-Wall-Reply", "1")
+		}
+		if auth != "" {
+			r.AddCookie(&http.Cookie{Name: "wall_session", Value: auth})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	r := httptest.NewRequest("GET", "https://example.test"+path, nil)
+	r.AddCookie(&http.Cookie{Name: "wall_session", Value: token})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	for _, want := range []string{`name="reply_disposition"`, `value="queue_agent" selected`, `name="reply_event"`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("missing %s (%d)", want, w.Code)
+		}
+	}
+	if strings.Contains(w.Body.String(), "Mark actionable or unclassified comment done") {
+		t.Fatal("misleading checkbox")
+	}
+	w = submit(true, true, "", values)
+	if w.Code != 401 {
+		t.Fatal(w.Code)
+	}
+	w = submit(true, true, token, values)
+	if w.Code != 204 || w.Header().Get("X-Wall-Reply-Location") == "" || w.Header().Get("X-Wall-Reply-Post") == "" {
+		t.Fatal(w.Code, w.Body.String(), w.Header())
+	}
+	receipt := w.Header().Get("X-Wall-Reply-Post")
+	w = submit(true, true, token, values)
+	if w.Code != 204 || w.Header().Get("X-Wall-Reply-Post") != receipt {
+		t.Fatal(w.Code, w.Header())
+	}
+	thread, e := s.Get(owner, c.ID, 0, 100)
+	if e != nil || len(thread.Posts) != 2 || len(thread.Posts[1].Attachments) != 1 || thread.Card.NextActor != NextAssignedAgent {
+		t.Fatal(thread, e)
+	}
+	values.Set("reply_event", "browser-2")
+	values.Set("reply_revision", fmt.Sprint(thread.Card.Revision))
+	values.Set("reply_disposition", ReplyComplete)
+	values.Set("body", "Draft </textarea> retained")
+	w = submit(false, true, token, values)
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "Draft &lt;/textarea&gt; retained") || !strings.Contains(w.Body.String(), "Select the same files again") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	thread, e = s.Get(owner, c.ID, 0, 100)
+	if e != nil || len(thread.Posts) != 2 || thread.Card.Status != "inbox" {
+		t.Fatal(thread, e)
+	}
+	// Actual database failure must roll back both the comment and route.
+	values.Set("reply_event", "browser-3")
+	values.Set("reply_disposition", ReplyUnchanged)
+	if _, e = s.db.Exec("CREATE TRIGGER fail_browser_receipt BEFORE INSERT ON mutation_receipts BEGIN SELECT RAISE(ABORT,'fixture'); END"); e != nil {
+		t.Fatal(e)
+	}
+	w = submit(true, true, token, values)
+	if w.Code != 500 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	thread, e = s.Get(owner, c.ID, 0, 100)
+	if e != nil || len(thread.Posts) != 2 || thread.Card.Status != "inbox" {
+		t.Fatal(thread, e)
+	}
+	if _, e = s.db.Exec("DROP TRIGGER fail_browser_receipt"); e != nil {
+		t.Fatal(e)
+	}
+	w = submit(false, false, token, values)
+	if w.Code != 303 || !strings.HasPrefix(w.Header().Get("Location"), path) {
+		t.Fatal(w.Code, w.Header())
+	}
+}
+
+func TestReplyDispositionEligibilityTerminalAndExplicitCompletion(t *testing.T) {
+	s, _ := newStore(t)
+	p, _ := agent(t, s, "writer", "project:eligibility")
+	makeCard := func(id, kind string) Card {
+		t.Helper()
+		c, e := s.PutWithInitialPostKind(p, Put{Title: id, Namespace: "project:eligibility", ExternalID: id, Tags: []string{"project:eligibility"}, NextActor: NextOwner}, "Initial context", kind)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return c
+	}
+	c := makeCard("explicit completion", CommentInformation)
+	post, e := s.appendBrowserReply(c.ID, "Outcome was verified", "complete", PostMetadata{ReplyDisposition: ReplyComplete, Kind: CommentInformation, ExpectedRevision: &c.Revision}, nil, DefaultAttachmentLimits())
+	if e != nil || post.CardStatus != "done" || post.NextActor != NextNone || post.CardRevision != c.Revision+1 || post.Done {
+		t.Fatal(post, e)
+	}
+	h, e := s.StatusHistory(owner, c.ID, 10)
+	if e != nil || len(h) != 2 || h[0].To != "done" || h[0].Source != "manual" {
+		t.Fatal(h, e)
+	}
+	unassigned, e := s.Put(owner, Put{Title: "Unassigned"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	reject := func(c Card) {
+		t.Helper()
+		if _, e := s.appendBrowserReply(c.ID, "No writer", "bad", PostMetadata{ReplyDisposition: ReplyQueueAgent, Kind: CommentInformation, ExpectedRevision: &c.Revision}, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrConflict) {
+			t.Fatal(c.ID, e)
+		}
+	}
+	reject(unassigned)
+	c = makeCard("multiple owner actions", CommentAction)
+	if _, e = s.AppendEventWithMetadata(p, c.ID, "Another owner decision", false, nil, "second", PostMetadata{Kind: CommentAction, NextActor: NextOwner, ExpectedRevision: &c.Revision}); e != nil {
+		t.Fatal(e)
+	}
+	thread, e := s.Get(owner, c.ID, 0, 100)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if choice, e := s.defaultReplyDisposition(thread.Card); e != nil || choice != ReplyUnchanged {
+		t.Fatal(choice, e)
+	}
+	c = makeCard("read-only", CommentInformation)
+	if _, e = s.db.Exec("UPDATE agents SET can_write=0 WHERE id=?", p.ID); e != nil {
+		t.Fatal(e)
+	}
+	reject(c)
+	if _, e = s.db.Exec("UPDATE agents SET can_write=1,revoked=1 WHERE id=?", p.ID); e != nil {
+		t.Fatal(e)
+	}
+	reject(c)
+	if _, e = s.db.Exec("UPDATE agents SET revoked=0 WHERE id=?", p.ID); e != nil {
+		t.Fatal(e)
+	}
+	for _, status := range []string{"abandoned", "failed", "hold"} {
+		c = makeCard(status, CommentInformation)
+		current, e := s.Update(owner, Update{ID: c.ID, ExpectedRevision: &c.Revision, Status: &status, StatusReason: "Owner choice"})
+		if e != nil {
+			t.Fatal(e)
+		}
+		reject(current)
+		post, e := s.appendBrowserReply(current.ID, "Record decision without route change", "report", PostMetadata{ReplyDisposition: ReplyUnchanged, Kind: CommentInformation, ExpectedRevision: &current.Revision}, nil, DefaultAttachmentLimits())
+		if e != nil || post.CardStatus != status || post.Done {
+			t.Fatal(post, e)
+		}
+		if _, e = s.appendBrowserReply(current.ID, "False complete", "complete", PostMetadata{ReplyDisposition: ReplyComplete, Kind: CommentInformation, ExpectedRevision: &current.Revision}, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrConflict) {
+			t.Fatal(status, e)
+		}
+	}
+	// Even the owner of another tenant cannot use a receipt or card ID to
+	// cross the physical tenant store boundary.
+	other, _ := newStore(t)
+	if _, e = other.appendBrowserReply(c.ID, "other tenant", "report", PostMetadata{ReplyDisposition: ReplyUnchanged, Kind: CommentInformation, ExpectedRevision: &c.Revision}, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrNotFound) {
+		t.Fatal(e)
+	}
+}

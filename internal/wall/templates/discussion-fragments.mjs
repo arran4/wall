@@ -4,6 +4,8 @@ const snapshots = new WeakMap();
 // Carry explicit disclosure across a temporary article/details transition.
 const disclosure = new WeakMap();
 const key = node => node.dataset.wallFrame || node.id;
+// A fresh idempotency token alone is not a changed view. Actual reply submission forces the reply frame.
+const signatureOf=node=>node.outerHTML.replace(/<input type="hidden" name="reply_event" value="[a-f0-9]{32}">/g,'<input type="hidden" name="reply_event" value="">');
 
 function keyedChildren(parent) {
  const nodes = Array.from(parent.children), records = new Map();
@@ -16,7 +18,7 @@ function keyedChildren(parent) {
 }
 
 function rememberFrame(node){
- snapshots.set(node,node.outerHTML);
+ snapshots.set(node,signatureOf(node));
  if(["header","heading","pills"].includes(node.dataset.wallFrame))
   for(const child of node.children)rememberFrame(child);
 }
@@ -44,12 +46,12 @@ function syncFrameAttributes(current,next){
 
 export function rememberDiscussion(main) {
  if (!main) return;
- snapshots.set(main, main.outerHTML);
+ snapshots.set(main, signatureOf(main));
  for (const child of main.children) rememberFrame(child);
  const thread = main.querySelector("[data-wall-frame=thread]");
- if (thread) for (const child of thread.children) snapshots.set(child, child.outerHTML);
+ if (thread) for (const child of thread.children) snapshots.set(child, signatureOf(child));
  const rows=main.querySelector("[data-wall-frame=queue] tbody");
- if(rows)for(const child of rows.children)snapshots.set(child,child.outerHTML);
+ if(rows)for(const child of rows.children)snapshots.set(child,signatureOf(child));
 }
 
 // A new post is inserted into the existing thread. Unchanged nodes stay
@@ -57,7 +59,7 @@ export function rememberDiscussion(main) {
 function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "") {
  const desired = [], keep = new Set();
  for (const [id, node] of fresh) {
-  const prior = old.get(id), signature = node.outerHTML;
+  const prior = old.get(id), signature = signatureOf(node);
   let chosen = node;
   const child=nested.get(id);
   if (child && prior && !force.has(id)) {
@@ -106,7 +108,7 @@ export function patchDiscussion(current,next,forceFrames = [],anchor = "") {
  // potentially stale client state. Validate everything before the first edit.
  if ([...old.values()].some(node=>!snapshots.has(node))) return false;
  if (thread&&[...thread.old.values()].some(node=>!snapshots.has(node))) return false;
- const signature=next.outerHTML;
+ const signature=signatureOf(next);
  const nested=new Map();
  if(thread)nested.set("thread",thread);
  const header=nestedFrame("header",old.get("header"),fresh.get("header"));
@@ -119,7 +121,7 @@ export function patchDiscussion(current,next,forceFrames = [],anchor = "") {
 
 
 export function sameServerFragment(current,next){
- return Boolean(current&&next&&current.id===next.id&&snapshots.get(current)===next.outerHTML);
+ return Boolean(current&&next&&current.id===next.id&&snapshots.get(current)===signatureOf(next));
 }
 
 // Queue navigation/filters and unchanged rows remain live DOM objects. Only
@@ -134,7 +136,7 @@ export function patchQueue(current,next,forceFrames=[]){
  if(!a||!b)return false;
  const rows={id:"queue",current:a,next:b,old:keyedChildren(a),fresh:keyedChildren(b)};
  if(!rows.old||!rows.fresh||[...rows.old.values()].some(node=>!snapshots.has(node)))return false;
- const signature=next.outerHTML;
+ const signature=signatureOf(next);
  applyKeyed(current,next,old,fresh,new Set(forceFrames),new Map([["queue",rows]]));
  current.dataset.title=next.dataset.title;
  snapshots.set(current,signature);

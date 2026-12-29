@@ -232,12 +232,63 @@ try {
   await submit(path+'/posts',{body:'Synthetic browser reply'});
   await waitDOM("document.body.textContent.includes('Synthetic browser reply')", 'native thread reply rejected');
   console.log('Native card and thread forms passed');
+  // A real rejected CSRF request, misleading 2xx/login-shaped response,
+  // and lost acknowledgement after a real committed POST must not discard
+  // the editor or duplicate a reply when its stable event is retried.
+  await evaluate(`(()=>{const f=document.querySelector('#reply form');
+    window.replyProofForm=f;window.replyProofCSRF=f.elements.csrf.value;
+    window.replyProofEvent=f.elements.reply_event.value;
+    f.elements.body.value='Reply receipt recovery proof';
+    f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
+    f.elements.reply_disposition.value='unchanged';
+    f.elements.csrf.value='synthetic-invalid';f.requestSubmit();return true;
+  })()`);
+  await waitDOM("document.querySelector('[data-reply-error]')?.textContent.includes('security token')",'real rejected reply error absent');
+  assert.ok(await evaluate("window.replyProofForm===document.querySelector('#reply form')&&window.replyProofForm.elements.body.value==='Reply receipt recovery proof'&&window.replyProofForm.elements.reply_disposition.value==='unchanged'&&window.replyProofForm.elements.reply_event.value===window.replyProofEvent"));
+  const ownerCookie=(await send('Network.getCookies',{urls:[base]})).cookies.find(c=>c.name==='wall_session');
+  assert.ok(ownerCookie,'synthetic owner cookie missing');
+  await send('Network.deleteCookies',{name:ownerCookie.name,domain:ownerCookie.domain,path:ownerCookie.path});
+  await evaluate("window.replyProofForm.elements.csrf.value=window.replyProofCSRF;window.replyProofForm.requestSubmit();true");
+  await waitDOM("document.querySelector('[data-reply-error]')?.textContent.includes('Sign in again')",'expired synthetic session failed to preserve reply');
+  assert.ok(await evaluate("window.replyProofForm===document.querySelector('#reply form')&&window.replyProofForm.elements.body.value==='Reply receipt recovery proof'&&window.replyProofForm.elements.reply_event.value===window.replyProofEvent"));
+  await send('Network.setCookie',{name:ownerCookie.name,value:ownerCookie.value,url:base,path:ownerCookie.path,httpOnly:ownerCookie.httpOnly,secure:ownerCookie.secure,sameSite:ownerCookie.sameSite});
+  await evaluate(`(()=>{const f=window.replyProofForm;f.elements.csrf.value=window.replyProofCSRF;
+    window.replyNativeFetch=window.fetch;
+    window.fetch=async (...args)=>{if(args[1]?.headers?.['X-Wall-Reply']==='1'){window.fetch=window.replyNativeFetch;return new Response('<main>Login page, not a receipt</main>',{status:200})}return window.replyNativeFetch(...args)};
+    f.requestSubmit();return true;
+  })()`);
+  await waitDOM("document.querySelector('[data-reply-error]')?.textContent.includes('No save receipt')",'ambiguous response cleared or ignored failed reply');
+  assert.ok(await evaluate("window.replyProofForm===document.querySelector('#reply form')&&window.replyProofForm.elements.body.value==='Reply receipt recovery proof'&&window.replyProofForm.elements.reply_event.value===window.replyProofEvent"));
+  await evaluate(`(()=>{const f=window.replyProofForm;
+    window.fetch=async (...args)=>{if(args[1]?.headers?.['X-Wall-Reply']==='1'){window.fetch=window.replyNativeFetch;const r=await window.replyNativeFetch(...args);if(r.status!==204)throw Error('fixture failed to save');throw Error('Synthetic lost receipt after commit')}return window.replyNativeFetch(...args)};
+    f.requestSubmit();return true;
+  })()`);
+  await waitDOM("document.querySelector('[data-reply-error]')?.textContent.includes('Synthetic lost receipt after commit')",'committed lost-receipt failure not visible');
+  assert.ok(await evaluate("window.replyProofForm===document.querySelector('#reply form')&&window.replyProofForm.elements.body.value==='Reply receipt recovery proof'&&window.replyProofForm.elements.reply_event.value===window.replyProofEvent"));
+  await evaluate("window.replyProofForm.requestSubmit();true");
+  await waitDOM("document.querySelector('#reply form')!==window.replyProofForm&&[...document.querySelectorAll('.thread > [id^=post-]')].filter(p=>p.textContent.includes('Reply receipt recovery proof')).length===1",'exact retry duplicated reply or failed to replace saved editor');
+  console.log('Native reply draft survives rejection/ambiguous response/lost receipt; exact retry saves once');
+  const completionFixture=await send('Runtime.evaluate',{expression:`(async()=>{
+    const f=document.querySelector('#reply form');
+    const r=await fetch('/cards',{method:'POST',body:new URLSearchParams({csrf:f.elements.csrf.value,title:'Reply explicit completion fixture',body:'Context only',post_kind:'information'})});
+    if(!r.ok)throw Error('completion fixture create failed');return new URL(r.url).pathname;
+  })()`,awaitPromise:true,returnByValue:true});
+  const completionPath=completionFixture.result.value;
+  await send('Page.navigate',{url:base+completionPath});
+  await waitDOM("document.querySelector('#reply form')?.elements.reply_disposition.querySelector('[value=complete]')?.disabled===false",'explicit completion fixture unavailable');
+  await submit(completionPath+'/posts',{body:'Verified objective complete',reply_disposition:'complete',post_kind:'information'});
+  await waitDOM("document.querySelector('.state-pill.done')&&document.body.textContent.includes('Verified objective complete')",'explicit complete reply did not commit card transition');
+  await send('Page.navigate',{url:base+path});
+  await waitDOM("document.querySelector('#reply form')&&location.pathname==="+JSON.stringify(path),'return from completion fixture failed');
+  console.log('Native explicit completed-card disposition preserves closing report');
+
+
 
   // Resolving a comment returns to the actual displayed page, not the
   // comment's deliberately forward-paginated permalink. A reply on an
   // explicitly paginated page also retains that page's cursor.
   for (const body of ['History proof third','History proof new reply']) {
-    await submit(path+'/posts',{body});
+    await submit(path+'/posts',{body,post_kind:'legacy'});
     await waitDOM('document.body.textContent.includes('+JSON.stringify(body)+')','history fixture reply missing');
   }
   const visiblePosts=()=>evaluate("[...document.querySelectorAll('.thread > [id^=\\\"post-\\\"]')].map(x=>Number(x.id.slice(5)))");
