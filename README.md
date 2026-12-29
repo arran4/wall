@@ -25,7 +25,9 @@ For Docker, storage, HTTPS and backups, see [Installation](docs/install.md).
 
 [Wall documentation site](https://arran4.github.io/wall/)
 
+- [Getting started with Wall](docs/getting-started.md)
 - [Using Wall](docs/install.md#using-wall)
+- [Linked card rules](docs/relations.md)
 - [Message formatting](docs/message-formatting.md)
 - [MCP integration](docs/mcp.md)
 - [Release workflow](docs/releases.md)

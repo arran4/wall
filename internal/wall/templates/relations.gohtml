@@ -1,5 +1,6 @@
 <section class="panel" data-wall-frame="rules">
 <h2>Linked card actions</h2>
+<p><a href="/help/rules" target="_blank" rel="noopener">Rule syntax and examples</a></p>
 <p class="meta">Rules run only when a source card newly meets all selected conditions. Target conditions are checked at that moment; agent changes and agent-authored rules can act only within their current write grants, including downstream actions. External URLs are references, not event sources.</p>
 <table><thead><tr><th>Source / when</th><th>Target / only if</th><th>Actions</th><th>State</th></tr></thead><tbody>
 {{range .Relations}}<tr><td>{{if .CreatorName}}<small>Agent rule: {{.CreatorName}}</small><br>{{end}}<a data-nav href="{{$.OriginURL (printf "/cards/%s" .SourceID)}}">{{.SourceTitle}}</a><br>{{range .SourceChips}}<span class="tag">{{if .Matched}}✓{{else}}○{{end}} {{.Text}}</span>{{end}}<p class="meta">{{if .SourceMatches}}Conditions met{{else}}Waiting for conditions{{end}}</p></td>

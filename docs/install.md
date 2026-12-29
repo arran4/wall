@@ -16,6 +16,8 @@ For existing password-only installations, open **Account** from the menu after s
 
 ## Using Wall
 
+See [Getting started with Wall](getting-started.md) for the first task workflow, and [Linked card rules](relations.md) for dependencies and rule syntax.
+
 - **Inbox** contains due and undeferred inbox cards. **Deferred** shows future-deferred cards; **Unread** highlights replies not yet marked read.
 - Choose **Menu → Queue** to return from any signed-in page. **Settings → Queue filter buttons** opens a separate editor to rename, reorder, add or remove quick-fill buttons; every button fills the same visible search with its saved formula. Legacy bookmarked queue views are translated into their equivalent formulas. Restore the defaults at any time.
 - Use one Search box for text, URLs, or typed expressions, for example `=AND(Tag(project:example) NOT(Label(archived)))`. **Add +** inserts an include or exclude condition for a tag, label, state, link or text. Existing bookmarks with separate tag and label filters are translated into the same query. Read/unread, status and deferral are derived state, not independent stored labels.

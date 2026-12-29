@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Title}} · Wall help</title>
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<link rel="stylesheet" href="/assets/wall.css">
+<link rel="stylesheet" href="/assets/post-blocks.css">
+<script type="module" src="/assets/post-blocks.mjs"></script>
+</head>
+<body>
+<header><a class="brand" href="/">Wall</a><span>Help</span></header>
+<nav aria-label="Help">
+<a href="/">Back to Wall</a>
+<a href="/help" {{if eq .Title "Getting started"}}aria-current="page"{{end}}>Getting started</a>
+<a href="/help/rules" {{if eq .Title "Linked card rules"}}aria-current="page"{{end}}>Linked card rules</a>
+<a href="{{.Online}}" rel="noreferrer noopener">Online documentation</a>
+</nav>
+<main><article class="panel markdown-body">{{.Body}}</article></main>
+<footer>Documentation bundled with this installed version.</footer>
+</body>
+</html>

@@ -266,6 +266,8 @@ func (a *App) Handler() http.Handler {
 		m.HandleFunc("GET /invite", a.installation.enrollPage)
 		m.HandleFunc("POST /invite", a.installation.enroll)
 	}
+	m.HandleFunc("GET /help", a.userHelp)
+	m.HandleFunc("GET /help/rules", a.userHelp)
 	m.HandleFunc("GET /login", a.loginPage)
 	m.HandleFunc("POST /login", a.login)
 	m.HandleFunc("POST /login/passkey/begin", a.passkeyLoginBegin)
