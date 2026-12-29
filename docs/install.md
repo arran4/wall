@@ -17,6 +17,8 @@ For existing password-only installations, open **Account** from the menu after s
 ## Using Wall
 
 - **Inbox** contains due and undeferred inbox cards. **Deferred** shows future-deferred cards; **Unread** highlights replies not yet marked read.
+- The header **Inbox** link returns there from any signed-in page. Use **Menu → Settings** to rename, reorder, add or remove queue filter buttons. A button can retain the current search when switching views or contain a fixed search with tag and label expressions. Restore the default buttons at any time.
+- **Tags & labels** lists access tags, including registered agent tags not yet used by a card, separately from workflow labels. Choose a name to search cards with that exact tag or label across queue states.
 - Open a discussion to see its chronological posts, reply with text or images, mark individual comments done (expand or reopen them at any time), mark read, set status, update tags or choose a deferral date.
 - Fork a discussion or specific comment into an independent inbox card, with backlinks to its original discussion. Normal forks inherit tags; owner forks of private notes start untagged. No original posts or attachments are copied.
 - For a hosted OAuth MCP client, enter the MCP URL and follow the owner consent screen; select exact existing access tags and optionally allow writes. Direct bearer clients can create an agent from **Agents** and privately copy its token once. Revocation stops access immediately. See [MCP integration](mcp.md).
