@@ -217,6 +217,9 @@ func (s *Store) ObserveResource(p Principal, in ObserveResourceInput) (ResourceO
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if e := s.requireWrite(p); e != nil {
+		return out, e
+	}
 	link, e := getResource(s.db, p, in.ResourceID)
 	if e != nil {
 		return out, e

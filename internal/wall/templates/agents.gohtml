@@ -1,0 +1,36 @@
+<h1>Agent access</h1>
+<p>MCP endpoint: <code>{{.BaseURL}}/mcp</code>. OAuth clients such as ChatGPT or Gemini register automatically; leave client ID and secret blank when supported. Direct bearer tokens are not OAuth client credentials.</p>
+<p>Agents see cards matching at least one exact access tag; workflow labels do not grant access. Private notes remain visible only to the owner and their author.</p>
+{{if .Error}}<p class="panel important" role="alert">{{.Error}}</p>{{end}}
+{{if .Token}}<section class="panel important"><h2>Copy this direct bearer token now</h2><p>Displayed only once. Keep it private.</p><textarea readonly rows="2">{{.Token}}</textarea></section>{{end}}
+<section class="panel agent-management"><h2>Register direct bearer agent</h2>
+<form method="post" action="/agents">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Name<input name="name" maxlength="80" required placeholder="Reviewer"></label>
+{{if .OAuthTags}}<details><summary>Choose existing access tags</summary>{{range .OAuthTags}}<label><input type="checkbox" name="selected_tag" value="{{.}}"> {{.}}</label>{{end}}</details>{{end}}
+<label>New or additional exact access tags (comma-separated)<input name="tags" placeholder="agent:reviewer, project:example"></label>
+<p class="meta">Choose existing tags or enter new exact tags. Newly created tags do not expose any cards until assigned.</p>
+<label>Permissions<select name="permission"><option value="read">Read only</option><option value="write">Read and write</option></select></label>
+<button>Generate bearer token</button>
+</form></section>
+<section class="panel agent-management"><h2>Registered agents</h2>
+<table><thead><tr><th>Name</th><th>Access tags</th><th>Permissions</th><th>Status</th><th>Action</th></tr></thead><tbody>
+{{range .Agents}}{{$agent := .}}<tr><td>{{.Name}}<p class="meta">{{if .OAuth}}OAuth{{else}}Direct bearer{{end}}</p></td>
+<td>{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</td><td>{{if .Write}}Read and write{{else}}Read only{{end}}</td>
+<td>{{if .Revoked}}Revoked{{else}}Active{{end}}</td><td>
+{{if not .Revoked}}
+<details><summary>Edit</summary><form method="post" action="/agents/{{.ID}}/edit">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="revision" value="{{.Revision}}">
+<label>Name<input name="name" maxlength="80" value="{{.Name}}" required></label>
+<fieldset><legend>Exact access tags</legend>{{range $.OAuthTags}}<label><input type="checkbox" name="selected_tag" value="{{.}}"{{if $agent.HasTag .}} checked{{end}}> {{.}}</label>{{end}}
+<label>New or additional exact tags (comma-separated)<input name="tags" placeholder="agent:reviewer, project:example"></label></fieldset>
+<label>Permissions<select name="permission"><option value="read"{{if not .Write}} selected{{end}}>Read only</option>{{if or (not .OAuth) .Write}}<option value="write"{{if .Write}} selected{{end}}>Read and write</option>{{end}}</select></label>
+{{if and .OAuth (not .Write)}}<p class="meta">To grant OAuth write access, reconnect the client and explicitly authorize writes.</p>{{end}}
+<p class="meta">Changes apply immediately to this connection and its existing tokens.</p>
+<button>Save grant</button></form></details>
+<form method="post" action="/agents/{{.ID}}/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Revoke</button></form>
+{{else if .Purgeable}}
+<details><summary>Remove unused entry</summary><form method="post" action="/agents/{{.ID}}/purge"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="revision" value="{{.Revision}}"><p>No retained history refers to this revoked agent.</p><label><input type="checkbox" name="confirm" value="purge" required> Permanently remove this entry</label><button>Remove</button></form></details>
+{{else}}<span class="meta">Retained for history</span>{{end}}
+</td></tr>{{else}}<tr><td colspan="5">No agents yet.</td></tr>{{end}}
+</tbody></table></section>

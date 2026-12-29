@@ -95,6 +95,9 @@ func (s *Store) ProposeGuidance(p Principal, in GuidanceProposalInput) (Guidance
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if e := s.requireWrite(p); e != nil {
+		return GuidanceProposalReceipt{}, e
+	}
 	tx, e := s.db.Begin()
 	if e != nil {
 		return GuidanceProposalReceipt{}, e
