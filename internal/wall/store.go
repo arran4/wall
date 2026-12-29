@@ -252,12 +252,13 @@ type ImageRef struct {
 	URL  string `json:"url"`
 }
 type Thread struct {
-	Card      Card       `json:"card"`
-	Links     []CardLink `json:"links"`
-	Posts     []Post     `json:"posts"`
-	NextAfter int64      `json:"next_after,omitempty"`
-	Parent    *ForkLink  `json:"parent,omitempty"`
-	Children  []ForkLink `json:"children"`
+	ReadThrough int64      `json:"-"`
+	Links       []CardLink `json:"links"`
+	Card        Card       `json:"card"`
+	Posts       []Post     `json:"posts"`
+	NextAfter   int64      `json:"next_after,omitempty"`
+	Parent      *ForkLink  `json:"parent,omitempty"`
+	Children    []ForkLink `json:"children"`
 }
 type Filter struct {
 	Status     string `json:"status,omitempty"`
@@ -436,7 +437,7 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if c.DeferUntil > 0 {
 		c.Tags = append(c.Tags, "defer:"+time.UnixMilli(c.DeferUntil).UTC().Format("2006-01-02"))
 	}
-	return q.QueryRow("SELECT EXISTS(SELECT 1 FROM posts p WHERE p.card_id=? AND p.actor!=? AND (? OR p.private=0 OR p.actor=?) AND p.id>COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0))", c.ID, p.ID, p.Owner, p.ID, c.ID, p.ID).Scan(&c.Unread)
+	return q.QueryRow("SELECT COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0)<0 OR EXISTS(SELECT 1 FROM posts p WHERE p.card_id=? AND p.actor!=? AND (? OR p.private=0 OR p.actor=?) AND p.id>COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0))", c.ID, p.ID, c.ID, p.ID, p.Owner, p.ID, c.ID, p.ID).Scan(&c.Unread)
 }
 func (s *Store) List(p Principal, f Filter) (Page, error) {
 	s.mu.Lock()
@@ -495,18 +496,14 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	} else if query != "" {
 		add(query, args...)
 	}
-	if isLinkQuery(f.Search) {
-		query, args, e := compileLinkQuery(f.Search)
-		if e != nil {
-			return out, e
-		}
+	if query, args, e := compileCardSearch(p, f.Search, s.stamp()); e != nil {
+		return out, e
+	} else if query != "" {
 		add(query, args...)
-	} else if f.Search != "" {
-		v := strings.ToLower(f.Search)
-		add("(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND instr(lower("+resourceURLExpression+"),?)>0) OR EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND (instr(lower(l.url),?)>0 OR instr(lower(l.label),?)>0)) OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0))", v, v, v, v, v, p.Owner, p.ID, v)
 	}
 	if f.Unread {
-		add("EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND x.actor!=? AND (? OR x.private=0 OR x.actor=?) AND x.id>COALESCE((SELECT last_post FROM reads WHERE card_id=c.id AND actor=?),0))", p.ID, p.Owner, p.ID, p.ID)
+		query, args := cardUnreadPredicate(p)
+		add(query, args...)
 	}
 	a = append(a, f.Limit+1, f.Offset)
 	rows, e := s.db.Query("SELECT "+cols+" FROM cards c WHERE "+strings.Join(where, " AND ")+" ORDER BY c.updated DESC,c.id LIMIT ? OFFSET ?", a...)
@@ -552,6 +549,9 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	out.Card = c
 	out.Links, e = s.cardLinks(id)
 	if e != nil {
+		return out, e
+	}
+	if e = s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?)", id, p.Owner, p.ID).Scan(&out.ReadThrough); e != nil {
 		return out, e
 	}
 	out.Parent, out.Children, e = s.forkLinks(p, id)
@@ -928,6 +928,12 @@ func (s *Store) Append(p Principal, id, body string, private bool, images []Imag
 
 // AppendEvent appends once for an optional source event ID, including images.
 func (s *Store) AppendEvent(p Principal, id, body string, private bool, images []ImageInput, eventID string) (Post, error) {
+	return s.AppendEventWithDone(p, id, body, private, images, eventID, false)
+}
+
+// AppendEventWithDone sets the initial resolution in the same transaction as
+// the new post. A retry cannot change a subsequent owner resolution.
+func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Post
@@ -950,7 +956,8 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 		Body    string
 		Private bool
 		Images  []ImageInput
-	}{body, private, images})
+		Done    bool `json:",omitempty"` // Preserve the digest for legacy unresolved events.
+	}{body, private, images, done})
 	if e != nil {
 		return out, e
 	}
@@ -971,7 +978,7 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 	if e != nil {
 		return out, e
 	}
-	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Images: []ImageRef{}}
+	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Done: done, Images: []ImageRef{}}
 	for _, im := range images {
 		mime, name, e := validImage(im)
 		if e != nil {
@@ -999,6 +1006,14 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 	if e = recordChange(tx, id, "post_appended", pid, actor, ""); e != nil {
 		return out, e
 	}
+	if done {
+		if _, e = tx.Exec("INSERT INTO post_done(post_id) VALUES(?)", pid); e != nil {
+			return out, e
+		}
+		if e = recordChange(tx, id, "post_resolved", pid, actor, ""); e != nil {
+			return out, e
+		}
+	}
 	if e = recordMutation(tx, p, id, "append", eventID, digest, out); e != nil {
 		return out, e
 	}
@@ -1008,6 +1023,19 @@ func (s *Store) AppendEvent(p Principal, id, body string, private bool, images [
 	return out, nil
 }
 func (s *Store) MarkRead(p Principal, id string, through int64) error {
+	return s.markRead(p, id, through, through == 0)
+}
+
+// MarkReadThrough is bounded by the card snapshot actually presented to the
+// owner; messages arriving after that snapshot remain unread.
+func (s *Store) MarkReadThrough(p Principal, id string, through int64) error {
+	if through < 0 {
+		return ErrInvalid
+	}
+	return s.markRead(p, id, through, false)
+}
+
+func (s *Store) markRead(p Principal, id string, through int64, all bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e := s.requireWrite(p); e != nil {
@@ -1017,12 +1045,28 @@ func (s *Store) MarkRead(p Principal, id string, through int64) error {
 		return e
 	}
 	var last int64
-	if e := s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (?=0 OR id<=?)", id, p.Owner, p.ID, through, through).Scan(&last); e != nil {
+	if e := s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (? OR id<=?)", id, p.Owner, p.ID, all, through).Scan(&last); e != nil {
 		return e
 	}
 	_, e := s.db.Exec("INSERT INTO reads VALUES(?,?,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=MAX(last_post,excluded.last_post)", id, p.ID, last)
 	return e
 }
+
+// MarkUnread explicitly marks a card unread for this actor, even when there
+// are no posts from other actors. MarkRead advances the cursor out of -1.
+func (s *Store) MarkUnread(p Principal, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e := s.requireWrite(p); e != nil {
+		return e
+	}
+	if _, e := s.get(p, id); e != nil {
+		return e
+	}
+	_, e := s.db.Exec("INSERT INTO reads VALUES(?,?,-1) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=-1", id, p.ID)
+	return e
+}
+
 func (s *Store) Image(p Principal, id string) (ImageRef, []byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

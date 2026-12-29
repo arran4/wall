@@ -17,9 +17,10 @@ For existing password-only installations, open **Account** from the menu after s
 ## Using Wall
 
 - **Inbox** contains due and undeferred inbox cards. **Deferred** shows future-deferred cards; **Unread** highlights replies not yet marked read.
-- The header **Inbox** link returns there from any signed-in page. Use **Menu → Settings** to rename, reorder, add or remove queue filter buttons. A button can retain the current search when switching views or contain a fixed search with tag and label expressions. Restore the default buttons at any time.
+- The header **Inbox** link returns there from any signed-in page. Use **Menu → Settings** to rename, reorder, add or remove queue filter buttons. A button can retain the current search when switching views or contain a fixed query. Restore the default buttons at any time.
+- Use one Search box for text, URLs, or typed expressions, for example `=AND(Tag(project:example) NOT(Label(archived)))`. **Add +** inserts an include or exclude condition for a tag, label, state, link or text. Existing bookmarks with separate tag and label filters are translated into the same query. Read/unread, status and deferral are derived state, not independent stored labels.
 - **Tags & labels** lists access tags, including registered agent tags not yet used by a card, separately from workflow labels. Choose a name to search cards with that exact tag or label across queue states.
-- Open a discussion to see its chronological posts, reply with text or images, mark individual comments done (expand or reopen them at any time), mark read, set status, update tags or choose a deferral date.
+- Open a discussion to see its chronological posts, reply with text or images and resolve individual comments. Opening a visible discussion marks its existing replies read; newer replies stay unread. Use the state pills to move between queue views, mark read/unread or set/clear deferral; edit title and external link separately. Workflow labels organise work; access permissions are a separate group. Queue label menus include or exclude exact labels or access tags in your current search.
 - Fork a discussion or specific comment into an independent inbox card, with backlinks to its original discussion. Normal forks inherit tags; owner forks of private notes start untagged. No original posts or attachments are copied.
 - For a hosted OAuth MCP client, enter the MCP URL and follow the owner consent screen; review the recommended exact access tag or choose other tags and optional writes under Advanced options. Direct bearer clients can create an agent from **Agents** and privately copy its token once. Revocation stops access immediately. See [MCP integration](mcp.md).
 - Each card has its own stable URL under `/cards/{id}`. Linking a public external issue/repository is optional; the Wall discussion itself requires authentication.
@@ -73,3 +74,9 @@ Use bytes for size limits; per-file size cannot exceed total, total is capped at
 
 
 When the owner is signed in, Wall subscribes to the current queue, discussion or guidance view over WebSocket. The server sends rendered HTML directly for live updates; unsaved form edits remain untouched until the owner chooses Apply update. Normal navigation remains HTTP. Account and OAuth consent pages do not subscribe.
+
+### Sign-in duration
+
+Normal sign-in continues to expire after 12 hours. Select **Keep me signed in on this device** for an opt-in persistent session (30 days by default). Configure the lifetime with `WALL_REMEMBER_DURATION` or `-remember-duration` using a Go duration such as `720h` (12 hours through 90 days). Both browser cookie and server-side session expire; sign out on shared devices. Password or username changes revoke existing sessions. Session tokens remain opaque random values stored only as hashes in SQLite, not credentials or JWTs. HTTPS deployments require secure, HttpOnly cookies. SameSite=Lax allows a valid session to accompany a top-level link from another site; all browser writes, including marking a card read, remain POST operations requiring exact Origin and CSRF validation. Login attempts are already rate-limited globally to one per second; this is not a distributed rate limiter.
+
+A signed-out visitor opening an authenticated card URL returns to that card after successful sign-in. Only known local UI routes and their recognized query parameters are retained. OAuth consent continues on its own verified authorization path.
