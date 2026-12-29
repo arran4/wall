@@ -16,3 +16,11 @@
 
 /* Markdown lives within the discussion column, including narrow layouts. */
 .markdown-body{overflow-wrap:anywhere;line-height:1.55}.markdown-body p:first-child{margin-top:0}.markdown-body ul,.markdown-body ol{padding-left:1.6rem}.markdown-body code:not([data-post-text]){background:#e6edf6;border-radius:3px;padding:1px 3px}.markdown-body table{display:block;overflow-x:auto;width:max-content;max-width:100%;margin:.75rem 0}.markdown-body img{vertical-align:middle}.markdown-body .post-block-scroll{overflow-wrap:normal}.markdown-body .post-block.wrap-lines .post-block-scroll{overflow-wrap:anywhere}.markdown-body blockquote.post-quote-text{white-space:normal}
+
+/* Long blocks retain their full scrollable text; View full opens a native dialog. */
+.post-block-scroll,.post-quote-text{max-height:min(24rem,55vh);overflow:auto}
+.post-block-expanded .post-block-scroll,.post-block-expanded .post-quote-text{max-height:none}
+.post-block-dialog{width:min(90vw,1000px);max-width:90vw;max-height:90vh;padding:0 14px 14px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--ink);overflow:auto}
+.post-block-dialog::backdrop{background:#15283c88}
+.post-block-dialog-heading{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:10px 0;background:#fff}
+.post-block-dialog .post-block-scroll,.post-block-dialog .post-quote-text{max-height:none}

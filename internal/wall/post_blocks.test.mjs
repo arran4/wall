@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { copyPostText, togglePostWrap, installPostBlockControls } from "./templates/post-blocks.mjs";
+import { copyPostText, togglePostWrap, togglePostExpand, installPostBlockControls } from "./templates/post-blocks.mjs";
 
 test("copy preserves literal displayed whitespace and HTML-looking text", async () => {
   const literal = "\n\tprintf '<script>'  \n\n";
@@ -68,3 +68,13 @@ test("delegated copy uses stable button feedback and restores after one minute",
 });
 
 import "./attachment_editor.test.mjs";
+
+test("expand fallback toggles presentation without editing source", () => {
+  let expanded="false";
+  const block={classList:{toggle:(name,value)=>{assert.equal(name,"post-block-expanded");assert.equal(value,expanded!=="true")}}};
+  const button={getAttribute:()=>expanded,setAttribute:(_,value)=>{expanded=value}};
+  assert.equal(togglePostExpand(block,button),true);
+  assert.equal(button.textContent,"Show less");
+  assert.equal(togglePostExpand(block,button),false);
+  assert.equal(button.textContent,"View full");
+});

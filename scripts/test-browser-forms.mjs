@@ -101,6 +101,27 @@ try {
   await submit(path+'/posts',{body:'Synthetic browser reply'});
   await waitDOM("document.body.textContent.includes('Synthetic browser reply')", 'native thread reply rejected');
   console.log('Native card and thread forms passed');
+  const longCommand=Array.from({length:100},(_,i)=>'echo synthetic line '+i).join('\n')+'\n';
+  await submit(path+'/posts',{body:'```copy\n'+longCommand+'```'});
+  await waitDOM("Array.from(document.querySelectorAll('[data-post-block]')).some(b=>b.querySelector('[data-post-text]')?.textContent.includes('echo synthetic line 99'))",'long code block missing');
+  await evaluate(`(() => {
+    const block=Array.from(document.querySelectorAll('[data-post-block]')).find(b=>b.querySelector('[data-post-text]')?.textContent.includes('echo synthetic line 99'));
+    const source=block.querySelector('[data-post-text]');
+    const scroll=source.closest('.post-block-scroll');
+    if(!scroll||scroll.scrollHeight<=scroll.clientHeight)throw Error('long code block is not height bounded');
+    window.fullTextTrigger=block.querySelector('[data-post-expand]');
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.expandedCopied=text}}});
+    window.fullTextTrigger.click();
+  })()`);
+  await waitDOM("document.querySelector('.post-block-dialog').open && document.activeElement.hasAttribute('data-post-dialog-close')",'full code dialog or initial focus missing');
+  await evaluate("document.querySelector('.post-block-dialog [data-post-copy]').click()");
+  await waitDOM("window.expandedCopied?.includes('echo synthetic line 99')",'dialog copy omitted full text');
+  assert.equal(await evaluate('window.expandedCopied'),longCommand);
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('.post-block-dialog') && document.activeElement===window.fullTextTrigger",'Escape did not close dialog and restore focus');
+  console.log('Native long code pop-out, full copy and keyboard focus passed');
+
   // Paste and drop arbitrary files, then resolve the two unique references.
   await evaluate(`(() => {
     const textarea=document.querySelector('#reply textarea');
