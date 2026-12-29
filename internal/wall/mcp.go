@@ -44,10 +44,12 @@ type readArgs struct {
 	Through int64  `json:"through_post,omitempty"`
 }
 type postDoneArgs struct {
-	Evidence string `json:"evidence,omitempty"`
-	ID       string `json:"id"`
-	PostID   int64  `json:"post_id"`
-	Done     bool   `json:"done"`
+	Outcome        string `json:"outcome,omitempty"`
+	FollowUpPostID int64  `json:"follow_up_post_id,omitempty"`
+	Evidence       string `json:"evidence,omitempty"`
+	ID             string `json:"id"`
+	PostID         int64  `json:"post_id"`
+	Done           bool   `json:"done"`
 }
 type imageArgs struct {
 	ID string `json:"id"`
@@ -118,6 +120,9 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 			x.Children[i].URL = a.cfg.BaseURL + x.Children[i].URL
 		}
 		for i := range x.Posts {
+			if x.Posts[i].FollowUpPostURL != "" {
+				x.Posts[i].FollowUpPostURL = a.cfg.BaseURL + x.Posts[i].FollowUpPostURL
+			}
 			for j := range x.Posts[i].Attachments {
 				x.Posts[i].Attachments[j].URL = a.cfg.BaseURL + x.Posts[i].Attachments[j].URL
 			}
@@ -179,15 +184,18 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		im.URL = a.cfg.BaseURL + im.URL
 		return nil, imageResult{im, base64.StdEncoding.EncodeToString(b)}, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_post_done", Description: "Mark or reopen a visible actionable or legacy comment by card ID and post ID. Verify the specific action actually completed; for actionable completion include evidence of the observed result or why an equivalent successor explicitly superseded it. Never close from intentions, acknowledgement, pending commands, read/fold or a summary. Information and summary posts cannot be marked done."}, func(_ context.Context, _ *mcp.CallToolRequest, v postDoneArgs) (*mcp.CallToolResult, map[string]bool, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_post_done", Description: "Mark or reopen a visible actionable or legacy comment by card ID and post ID. Verify the specific action actually completed; for actionable completion include evidence of the observed result. If a failed attempt is replaced, first append an unresolved action, then resolve the older comment with outcome=superseded, follow_up_post_id pointing to the newer action and evidence explaining the replacement. This is not successful completion of the old action. Never close from intentions, acknowledgement, pending commands, read/fold or a summary. Information and summary posts cannot be marked done."}, func(_ context.Context, _ *mcp.CallToolRequest, v postDoneArgs) (*mcp.CallToolResult, PostResolution, error) {
 		if v.PostID <= 0 {
-			return nil, nil, ErrInvalid
+			return nil, PostResolution{}, ErrInvalid
 		}
-		e := a.store.SetPostDoneWithEvidence(p, v.ID, v.PostID, v.Done, v.Evidence)
+		x, e := a.store.SetPostResolution(p, v.ID, v.PostID, ResolutionInput{Done: v.Done, Evidence: v.Evidence, Outcome: v.Outcome, FollowUpPostID: v.FollowUpPostID})
 		if e == nil {
+			if x.FollowUpPostURL != "" {
+				x.FollowUpPostURL = a.cfg.BaseURL + x.FollowUpPostURL
+			}
 			a.changed(v.ID)
 		}
-		return nil, map[string]bool{"done": v.Done}, safeError(e)
+		return nil, x, safeError(e)
 	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_fork_card", Description: "Fork a visible card or public comment into an independent empty inbox discussion. Inherits source tags, never copies content or external link. Supply a stable request_id for retries."}, func(_ context.Context, _ *mcp.CallToolRequest, v Fork) (*mcp.CallToolResult, Card, error) {
 		x, e := a.store.Fork(p, v)

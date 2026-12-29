@@ -233,6 +233,9 @@ type Post struct {
 	ResolvedBy            string          `json:"resolved_by,omitempty"`
 	ResolvedAuthor        string          `json:"resolved_author,omitempty"`
 	ResolvedEvidence      string          `json:"resolved_evidence,omitempty"`
+	ResolutionOutcome     string          `json:"resolution_outcome,omitempty"`
+	FollowUpPostID        int64           `json:"follow_up_post_id,omitempty"`
+	FollowUpPostURL       string          `json:"follow_up_post_url,omitempty"`
 	DisplayAuthor         string          `json:"display_author,omitempty"`
 	ResolvedDisplayAuthor string          `json:"resolved_display_author,omitempty"`
 	Folded                bool            `json:"-"`
@@ -557,14 +560,14 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	if limit > 200 || after < 0 {
 		return out, ErrInvalid
 	}
-	rows, e := s.db.Query("SELECT id,actor,author,body,private,created,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),kind,summary_refs,COALESCE((SELECT resolved_ms FROM post_done WHERE post_id=posts.id),0),COALESCE((SELECT resolved_by FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT resolved_author FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT evidence FROM post_done WHERE post_id=posts.id),'') FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
+	rows, e := s.db.Query("SELECT id,actor,author,body,private,created,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),kind,summary_refs,COALESCE((SELECT resolved_ms FROM post_done WHERE post_id=posts.id),0),COALESCE((SELECT resolved_by FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT resolved_author FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT evidence FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT outcome FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT follow_up_post_id FROM post_done WHERE post_id=posts.id),0) FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
 	if e != nil {
 		return out, e
 	}
 	for rows.Next() {
 		var v Post
 		var refs string
-		if e = rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created, &v.Done, &v.Kind, &refs, &v.ResolvedAt, &v.ResolvedBy, &v.ResolvedAuthor, &v.ResolvedEvidence); e != nil {
+		if e = rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created, &v.Done, &v.Kind, &refs, &v.ResolvedAt, &v.ResolvedBy, &v.ResolvedAuthor, &v.ResolvedEvidence, &v.ResolutionOutcome, &v.FollowUpPostID); e != nil {
 			rows.Close()
 			return out, e
 		}
@@ -587,6 +590,9 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	}
 	for i := range out.Posts {
 		post := &out.Posts[i]
+		if post.FollowUpPostID != 0 {
+			post.FollowUpPostURL = postURL(id, post.FollowUpPostID)
+		}
 		if post.DisplayAuthor, e = canonicalAgentLabel(s.db, post.Actor, post.Author); e != nil {
 			return out, e
 		}
@@ -1035,11 +1041,12 @@ func (s *Store) AppendEventWithMetadata(p Principal, id, body string, private bo
 		return out, e
 	}
 	if done {
-		if _, e = writePostResolution(tx, p, pid, true, now, meta.ResolutionEvidence); e != nil {
+		if _, e = writePostResolutionOutcome(tx, p, pid, true, now, meta.ResolutionEvidence, initialResolutionOutcome(meta.Kind), 0); e != nil {
 			return out, e
 		}
 		out.ResolvedAt, out.ResolvedBy, out.ResolvedAuthor = now, p.ID, p.Name
 		out.ResolvedEvidence, out.ResolvedDisplayAuthor = meta.ResolutionEvidence, out.DisplayAuthor
+		out.ResolutionOutcome = initialResolutionOutcome(meta.Kind)
 		out.Folded = true
 		if e = recordChange(tx, id, "post_resolved", pid, actor, ""); e != nil {
 			return out, e

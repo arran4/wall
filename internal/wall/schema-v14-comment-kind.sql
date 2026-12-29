@@ -14,6 +14,8 @@ ALTER TABLE post_done ADD COLUMN resolved_ms INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE post_done ADD COLUMN resolved_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE post_done ADD COLUMN resolved_author TEXT NOT NULL DEFAULT '';
 ALTER TABLE post_done ADD COLUMN evidence TEXT NOT NULL DEFAULT '';
+ALTER TABLE post_done ADD COLUMN outcome TEXT NOT NULL DEFAULT '' CHECK(outcome IN ('','completed','superseded'));
+ALTER TABLE post_done ADD COLUMN follow_up_post_id INTEGER REFERENCES posts(id);
 CREATE TABLE post_resolution_history (
     id INTEGER PRIMARY KEY,
     post_id INTEGER NOT NULL REFERENCES posts(id),
@@ -21,5 +23,7 @@ CREATE TABLE post_resolution_history (
     author TEXT NOT NULL,
     done INTEGER NOT NULL CHECK(done IN (0,1)),
     evidence TEXT NOT NULL DEFAULT '',
+    outcome TEXT NOT NULL DEFAULT '' CHECK(outcome IN ('','completed','superseded')),
+    follow_up_post_id INTEGER REFERENCES posts(id),
     created INTEGER NOT NULL
 );

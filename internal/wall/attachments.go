@@ -190,11 +190,12 @@ func (s *Store) AppendAttachmentsWithMetadata(p Principal, id, body string, file
 		return out, e
 	}
 	if done {
-		if _, e = writePostResolution(tx, p, pid, true, now, meta.ResolutionEvidence); e != nil {
+		if _, e = writePostResolutionOutcome(tx, p, pid, true, now, meta.ResolutionEvidence, initialResolutionOutcome(meta.Kind), 0); e != nil {
 			return out, e
 		}
 		out.ResolvedAt, out.ResolvedBy, out.ResolvedAuthor = now, p.ID, p.Name
 		out.ResolvedEvidence = meta.ResolutionEvidence
+		out.ResolutionOutcome = initialResolutionOutcome(meta.Kind)
 		out.Folded = true
 		if e = recordChange(tx, id, "post_resolved", pid, "", ""); e != nil {
 			return out, e

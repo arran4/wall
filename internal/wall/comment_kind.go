@@ -233,11 +233,20 @@ func summaryRefValid(ref string) bool {
 	return true
 }
 
+func initialResolutionOutcome(kind string) string {
+	if kind == CommentAction {
+		return "completed"
+	}
+	return ""
+}
 func writePostResolution(tx *sql.Tx, p Principal, postID int64, done bool, now int64, evidence string) (bool, error) {
+	return writePostResolutionOutcome(tx, p, postID, done, now, evidence, "", 0)
+}
+func writePostResolutionOutcome(tx *sql.Tx, p Principal, postID int64, done bool, now int64, evidence, outcome string, followUp int64) (bool, error) {
 	var res sql.Result
 	var e error
 	if done {
-		res, e = tx.Exec("INSERT INTO post_done(post_id,resolved_ms,resolved_by,resolved_author,evidence) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING", postID, now, p.ID, p.Name, evidence)
+		res, e = tx.Exec("INSERT INTO post_done(post_id,resolved_ms,resolved_by,resolved_author,evidence,outcome,follow_up_post_id) VALUES(?,?,?,?,?,?,NULLIF(?,0)) ON CONFLICT DO NOTHING", postID, now, p.ID, p.Name, evidence, outcome, followUp)
 	} else {
 		res, e = tx.Exec("DELETE FROM post_done WHERE post_id=?", postID)
 	}
@@ -251,6 +260,6 @@ func writePostResolution(tx *sql.Tx, p Principal, postID int64, done bool, now i
 	if n == 0 {
 		return false, nil
 	}
-	_, e = tx.Exec("INSERT INTO post_resolution_history(post_id,actor,author,done,evidence,created) VALUES(?,?,?,?,?,?)", postID, p.ID, p.Name, done, evidence, now)
+	_, e = tx.Exec("INSERT INTO post_resolution_history(post_id,actor,author,done,evidence,outcome,follow_up_post_id,created) VALUES(?,?,?,?,?,?,NULLIF(?,0),?)", postID, p.ID, p.Name, done, evidence, outcome, followUp, now)
 	return true, e
 }

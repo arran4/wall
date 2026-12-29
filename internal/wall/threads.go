@@ -15,57 +15,130 @@ func (s *Store) SetPostDone(p Principal, cardID string, postID int64, done bool)
 }
 
 func (s *Store) SetPostDoneWithEvidence(p Principal, cardID string, postID int64, done bool, evidence string) error {
+	_, e := s.SetPostResolution(p, cardID, postID, ResolutionInput{Done: done, Evidence: evidence})
+	return e
+}
+
+type ResolutionInput struct {
+	Done              bool
+	Outcome, Evidence string
+	FollowUpPostID    int64
+}
+type PostResolution struct {
+	Done            bool   `json:"done"`
+	Outcome         string `json:"resolution_outcome,omitempty"`
+	Evidence        string `json:"resolved_evidence,omitempty"`
+	FollowUpPostID  int64  `json:"follow_up_post_id,omitempty"`
+	FollowUpPostURL string `json:"follow_up_post_url,omitempty"`
+	ResolvedAt      int64  `json:"resolved_ms,omitempty"`
+	ResolvedBy      string `json:"resolved_by,omitempty"`
+	ResolvedAuthor  string `json:"resolved_author,omitempty"`
+}
+
+// SetPostResolution records completed or superseded work without rewriting
+// history. A supersession explicitly points to a newer, public actionable
+// replacement on this discussion, which must still be unresolved.
+func (s *Store) SetPostResolution(p Principal, cardID string, postID int64, in ResolutionInput) (PostResolution, error) {
+	var out PostResolution
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e := s.requireWrite(p); e != nil {
-		return e
+		return out, e
 	}
 	if _, e := s.get(p, cardID); e != nil {
-		return e
+		return out, e
 	}
 	private, e := s.visiblePost(p, cardID, postID)
 	if e != nil {
-		return e
+		return out, e
 	}
 	actor := ""
 	if private {
 		if e = s.db.QueryRow("SELECT actor FROM posts WHERE id=?", postID).Scan(&actor); e != nil {
-			return e
+			return out, e
 		}
 	}
 	tx, e := s.db.Begin()
 	if e != nil {
-		return e
+		return out, e
 	}
 	defer tx.Rollback()
 	var kind string
 	if e = tx.QueryRow("SELECT kind FROM posts WHERE id=?", postID).Scan(&kind); e != nil {
-		return e
+		return out, e
 	}
 	if kind == CommentInformation || kind == CommentSummary {
-		return fmt.Errorf("%w: informational comments are not completed tasks", ErrInvalid)
+		return out, fmt.Errorf("%w: informational comments are not completed tasks", ErrInvalid)
 	}
-	evidence = strings.TrimSpace(evidence)
-	if len(evidence) > 2000 || (kind == CommentAction && done && !p.Owner && evidence == "") {
-		return fmt.Errorf("%w: verified completion evidence is required", ErrInvalid)
+	in.Evidence = strings.TrimSpace(in.Evidence)
+	if len(in.Evidence) > 2000 || in.FollowUpPostID < 0 || (!in.Done && (in.Outcome != "" || in.FollowUpPostID != 0)) || in.Outcome != "" && in.Outcome != "completed" && in.Outcome != "superseded" {
+		return out, ErrInvalid
 	}
-	changed, e := writePostResolution(tx, p, postID, done, s.stamp(), evidence)
+	var existing PostResolution
+	e = tx.QueryRow("SELECT resolved_ms,resolved_by,resolved_author,evidence,outcome,COALESCE(follow_up_post_id,0) FROM post_done WHERE post_id=?", postID).Scan(&existing.ResolvedAt, &existing.ResolvedBy, &existing.ResolvedAuthor, &existing.Evidence, &existing.Outcome, &existing.FollowUpPostID)
+	if e != nil && !errors.Is(e, sql.ErrNoRows) {
+		return out, e
+	}
+	existing.Done = e == nil
+	if existing.Done && in.Done {
+		// Repeating a resolution is idempotent, even after its successor is
+		// completed. Changing the historical outcome needs an explicit reopen.
+		if in.Outcome != "" && in.Outcome != existing.Outcome || in.FollowUpPostID != 0 && in.FollowUpPostID != existing.FollowUpPostID || in.Evidence != "" && in.Evidence != existing.Evidence {
+			return out, fmt.Errorf("%w: reopen before changing the recorded resolution", ErrConflict)
+		}
+		if existing.FollowUpPostID != 0 {
+			existing.FollowUpPostURL = postURL(cardID, existing.FollowUpPostID)
+		}
+		return existing, nil
+	}
+	if !existing.Done && !in.Done {
+		return out, nil
+	}
+	if in.Done && in.Outcome == "" {
+		in.Outcome = initialResolutionOutcome(kind)
+	}
+	if in.Done && in.Outcome == "superseded" {
+		if private || in.FollowUpPostID <= postID || in.Evidence == "" {
+			return out, fmt.Errorf("%w: supersession needs a newer public actionable replacement and reason", ErrInvalid)
+		}
+		var valid bool
+		if e = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM posts p LEFT JOIN post_done d ON d.post_id=p.id WHERE p.id=? AND p.card_id=? AND p.private=0 AND p.kind='action' AND d.post_id IS NULL)", in.FollowUpPostID, cardID).Scan(&valid); e != nil {
+			return out, e
+		}
+		if !valid {
+			return out, fmt.Errorf("%w: follow-up must be an unresolved actionable comment on this discussion", ErrInvalid)
+		}
+	} else if in.FollowUpPostID != 0 {
+		return out, ErrInvalid
+	}
+	if in.Done && in.Outcome == "completed" && !p.Owner && in.Evidence == "" {
+		return out, fmt.Errorf("%w: verified completion evidence is required", ErrInvalid)
+	}
+	now := s.stamp()
+	changed, e := writePostResolutionOutcome(tx, p, postID, in.Done, now, in.Evidence, in.Outcome, in.FollowUpPostID)
 	if e != nil {
-		return e
+		return out, e
 	}
 	if changed {
 		if e = recordChange(tx, cardID, "post_resolved", postID, actor, ""); e != nil {
-			return e
+			return out, e
 		}
-		if !private {
-			if kind == CommentAction || (kind == CommentLegacy && done) {
-				if e = s.applyCommentAggregate(tx, p, cardID); e != nil {
-					return e
-				}
+		if !private && (kind == CommentAction || (kind == CommentLegacy && in.Done)) {
+			if e = s.applyCommentAggregate(tx, p, cardID); e != nil {
+				return out, e
 			}
 		}
 	}
-	return tx.Commit()
+	if e = tx.Commit(); e != nil {
+		return out, e
+	}
+	if in.Done {
+		out = PostResolution{Done: true, Outcome: in.Outcome, Evidence: in.Evidence, FollowUpPostID: in.FollowUpPostID, ResolvedAt: now, ResolvedBy: p.ID, ResolvedAuthor: p.Name}
+		if in.FollowUpPostID != 0 {
+			out.FollowUpPostURL = postURL(cardID, in.FollowUpPostID)
+		}
+	}
+	return out, nil
 }
 
 // visiblePost checks the post belongs to the supplied card and is visible.

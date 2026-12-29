@@ -76,12 +76,23 @@ func TestCommentKindsMCPAndRenderedProvenance(t *testing.T) {
 	if summary.Done || summary.DisplayAuthor != "agent:chatgpt" || !strings.HasPrefix(summary.Author, "OAuth:") {
 		t.Fatal(summary)
 	}
+	old := appendPost(map[string]any{"kind": "action", "body": "Attempt failed", "event_id": "old-attempt"})
+	replacement := appendPost(map[string]any{"kind": "action", "body": "Corrected action", "event_id": "replacement"})
+	res := call("wall_set_post_done", map[string]any{"id": card.ID, "post_id": old.ID, "done": true, "outcome": "superseded", "follow_up_post_id": replacement.ID, "evidence": "Failed attempt replaced with equivalent corrected action"}, false)
+	raw, e := json.Marshal(res.StructuredContent)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var receipt PostResolution
+	if e = json.Unmarshal(raw, &receipt); e != nil || receipt.Outcome != "superseded" || receipt.FollowUpPostURL != base+postURL(card.ID, replacement.ID) {
+		t.Fatal(receipt, e)
+	}
 	req := httptest.NewRequest(http.MethodGet, card.URL, nil)
 	req.AddCookie(&http.Cookie{Name: "wall_session", Value: ownerToken})
 	w := httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, req)
 	body := w.Body.String()
-	for _, phrase := range []string{"User summary by agent:chatgpt", "Actual merged state verified on provider", "Resolved 2030-01-02 00:01 UTC", "Created 2030-01-02 00:00 UTC", "source:chat-1"} {
+	for _, phrase := range []string{"User summary by agent:chatgpt", "Actual merged state verified on provider", "Resolved 2030-01-02 00:01 UTC", "Created 2030-01-02 00:00 UTC", "source:chat-1", "Superseded by", "not completed", "Corrected action"} {
 		if w.Code != 200 || !strings.Contains(body, phrase) {
 			t.Fatal(w.Code, "missing", phrase)
 		}

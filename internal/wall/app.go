@@ -683,7 +683,15 @@ func (a *App) postDone(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	if e = a.store.SetPostDoneWithEvidence(owner, id, postID, v == "1", r.FormValue("resolution_evidence")); e != nil {
+	followUp := int64(0)
+	if raw := r.FormValue("follow_up_post_id"); raw != "" {
+		followUp, e = strconv.ParseInt(raw, 10, 64)
+		if e != nil {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+	}
+	if _, e = a.store.SetPostResolution(owner, id, postID, ResolutionInput{Done: v == "1", Evidence: r.FormValue("resolution_evidence"), Outcome: r.FormValue("resolution_outcome"), FollowUpPostID: followUp}); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}

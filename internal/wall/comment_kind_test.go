@@ -194,7 +194,7 @@ func TestOwnerCommentClassificationAndRuleCannotPrematurelyComplete(t *testing.T
 }
 
 func TestDefaultGuidanceRequiresObservedCompletion(t *testing.T) {
-	for _, phrase := range []string{"independently checked", "not completion", "explicitly equivalent replacement", "creation timestamp", "never infer", "different action", "summary"} {
+	for _, phrase := range []string{"independently checked", "not completion", "equivalent new action", "outcome=superseded", "failed attempt is not successful completion", "read acknowledgment never resolves", "creation timestamp", "never infer", "different action", "summary"} {
 		if !strings.Contains(strings.ToLower(defaultGuidance), strings.ToLower(phrase)) {
 			t.Fatalf("missing built-in guidance: %s", phrase)
 		}
@@ -239,5 +239,95 @@ func TestLegacyResolutionHasNoInventedTime(t *testing.T) {
 	thread, e := s.Get(owner, c.ID, 0, 10)
 	if e != nil || !thread.Posts[0].Done || thread.Posts[0].ResolvedAt != 0 || thread.Posts[0].ResolvedBy != "" || thread.Posts[0].Kind != CommentLegacy {
 		t.Fatal(thread, e)
+	}
+}
+
+func TestSupersededActionKeepsReplacementOpenAndPreservesHistory(t *testing.T) {
+	s, now := newStore(t)
+	p, _ := agent(t, s, "chatgpt", "project:test")
+	c := relationPut(t, s, "Deploy workstream", "inbox", "project:test")
+	old, e := s.AppendEventWithMetadata(p, c.ID, "Run first command", false, nil, "old", PostMetadata{Kind: CommentAction})
+	if e != nil {
+		t.Fatal(e)
+	}
+	report, e := s.AppendEventWithMetadata(owner, c.ID, "Command returned an error", false, nil, "report", PostMetadata{Kind: CommentInformation})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.MarkRead(p, c.ID, report.ID); e != nil {
+		t.Fatal(e)
+	}
+	thread, e := s.Get(owner, c.ID, 0, 10)
+	if e != nil || thread.Posts[0].Done || thread.Card.Status != "inbox" {
+		t.Fatal("read acknowledgment resolved attempted action", thread, e)
+	}
+	replacement, e := s.AppendEventWithMetadata(p, c.ID, "Run corrected command", false, nil, "replacement", PostMetadata{Kind: CommentAction})
+	if e != nil {
+		t.Fatal(e)
+	}
+	other := relationPut(t, s, "Other", "inbox", "project:test")
+	wrong, e := s.AppendEventWithMetadata(p, other.ID, "Wrong discussion", false, nil, "other", PostMetadata{Kind: CommentAction})
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, in := range []ResolutionInput{
+		{Done: true, Outcome: "superseded", FollowUpPostID: report.ID, Evidence: "not actionable"},
+		{Done: true, Outcome: "superseded", FollowUpPostID: wrong.ID, Evidence: "wrong discussion"},
+		{Done: true, Outcome: "superseded", FollowUpPostID: replacement.ID},
+		{Done: true, Outcome: "completed", FollowUpPostID: replacement.ID, Evidence: "not a completion"},
+	} {
+		if _, e = s.SetPostResolution(p, c.ID, old.ID, in); !errors.Is(e, ErrInvalid) {
+			t.Fatal(in, e)
+		}
+	}
+	*now = now.Add(3 * time.Minute)
+	in := ResolutionInput{Done: true, Outcome: "superseded", Evidence: "Attempt failed; corrected equivalent command replaces it", FollowUpPostID: replacement.ID}
+	res, e := s.SetPostResolution(p, c.ID, old.ID, in)
+	if e != nil || !res.Done || res.Outcome != "superseded" || res.FollowUpPostID != replacement.ID || res.FollowUpPostURL != postURL(c.ID, replacement.ID) || res.ResolvedAt != now.UnixMilli() {
+		t.Fatal(res, e)
+	}
+	thread, e = s.Get(owner, c.ID, 0, 10)
+	if e != nil || thread.Card.Status != "inbox" || thread.Card.OpenActions != 1 || thread.Posts[0].ResolutionOutcome != "superseded" || thread.Posts[0].FollowUpPostID != replacement.ID || thread.Posts[2].Done {
+		t.Fatal(thread, e)
+	}
+	if _, e = s.SetPostResolution(p, c.ID, old.ID, ResolutionInput{Done: true, Outcome: "completed", Evidence: "incorrect rewrite"}); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	*now = now.Add(time.Minute)
+	done, e := s.SetPostResolution(p, c.ID, replacement.ID, ResolutionInput{Done: true, Outcome: "completed", Evidence: "Corrected command succeeded; result verified"})
+	if e != nil || done.Outcome != "completed" {
+		t.Fatal(done, e)
+	}
+	if got := relationGet(t, s, c.ID); got.Status != "done" {
+		t.Fatal("replacement completed", got)
+	}
+	retry, e := s.SetPostResolution(p, c.ID, old.ID, in)
+	if e != nil || retry != res {
+		t.Fatal("retry after successor completion changed history", retry, e)
+	}
+	var outcome string
+	var follow int64
+	if e = s.db.QueryRow("SELECT outcome,follow_up_post_id FROM post_resolution_history WHERE post_id=?", old.ID).Scan(&outcome, &follow); e != nil || outcome != "superseded" || follow != replacement.ID {
+		t.Fatal(outcome, follow, e)
+	}
+}
+
+func TestLegacySupersessionDoesNotRewriteHistoricalOutcome(t *testing.T) {
+	s, _ := newStore(t)
+	p, _ := agent(t, s, "agent", "project:example")
+	c := relationPut(t, s, "Legacy discussion", "inbox", "project:example")
+	old, e := s.Append(p, c.ID, "Old step", false, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	replacement, e := s.AppendEventWithMetadata(p, c.ID, "Corrected step", false, nil, "replacement", PostMetadata{Kind: CommentAction})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.SetPostResolution(p, c.ID, old.ID, ResolutionInput{Done: true, Outcome: "superseded", Evidence: "Corrected equivalent replacement", FollowUpPostID: replacement.ID}); e != nil {
+		t.Fatal(e)
+	}
+	if got := relationGet(t, s, c.ID); got.Status != "inbox" || got.OpenLegacyComments != 0 || got.OpenActions != 1 {
+		t.Fatal(got)
 	}
 }
