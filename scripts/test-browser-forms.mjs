@@ -98,9 +98,86 @@ try {
   await submit('/cards',{title:'Synthetic browser discussion',tags:'pilot:browser',body:'```copy\necho synthetic\n```'});
   await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
   const path=await evaluate('location.pathname');
+  await evaluate("document.querySelector('.card-pills .state-pill').parentElement.open=true;document.querySelector('.status-options button[value=blocked]').click()");
+  await waitDOM("document.querySelector('.state-pill').classList.contains('blocked') && document.querySelector('h1').textContent==='Synthetic browser discussion'",'contextual status change failed');
+  await evaluate("document.querySelector('.card-pills .state-pill').parentElement.open=true;document.querySelector('.status-options button[value=inbox]').click()");
+  await waitDOM("document.querySelector('.state-pill').classList.contains('inbox')",'contextual status restore failed');
+  await evaluate("document.querySelector('.card-pills form[action$=\"/read\"]').closest('details').open=true;document.querySelector('.card-pills form[action$=\"/read\"] button').click()");
+  await waitDOM("document.querySelector('.card-pills .unread-pill')",'contextual mark unread failed');
+  await evaluate("document.querySelector('.header-inbox').click()");
+  await waitDOM("location.pathname==='/' && document.querySelector('.queue-pills .unread-pill')",'unread queue pill missing');
+  await evaluate("Array.from(document.querySelectorAll('.queue td:first-child a[data-nav]')).find(a=>a.textContent==='Synthetic browser discussion').click()");
+  await waitDOM("location.pathname.startsWith('/cards/') && !document.querySelector('.card-pills .unread-pill')",'visible card opening did not dismiss unread');
+  await evaluate("document.querySelector('.card-pills form[action$=\"/read\"]').closest('details').open=true;document.querySelector('.card-pills form[action$=\"/read\"] button').click()");
+  await waitDOM("document.querySelector('.card-pills .unread-pill')",'explicit unread was cleared on the same page');
+
+  await evaluate("document.querySelector('.card-pills .unread-pill').parentElement.open=true;document.querySelector('.card-pills form[action$=\"/read\"] button').click()");
+  await waitDOM("!document.querySelector('.card-pills .unread-pill')",'contextual mark read failed');
+  await evaluate("document.querySelector('.card-header input[name=defer]').closest('details').open=true;document.querySelector('.card-header input[name=defer]').value='2099-01-01';document.querySelector('.card-header input[name=defer]').form.requestSubmit()");
+  await waitDOM("document.querySelector('.deferred-pill')?.textContent.includes('2099-01-01')",'contextual deferral failed');
+  await evaluate("document.querySelector('.card-header input[name=defer]').closest('details').open=true;document.querySelector('.card-header input[name=defer]').value='';document.querySelector('.card-header input[name=defer]').form.requestSubmit()");
+  await waitDOM("!document.querySelector('.deferred-pill')",'contextual deferral clear failed');
+  console.log('Native card state pills and partial mutations passed');
+
   await submit(path+'/posts',{body:'Synthetic browser reply'});
   await waitDOM("document.body.textContent.includes('Synthetic browser reply')", 'native thread reply rejected');
   console.log('Native card and thread forms passed');
+  // Paste and drop arbitrary files, then resolve the two unique references.
+  await evaluate(`(() => {
+    const textarea=document.querySelector('#reply textarea');
+    textarea.value='Synthetic staged draft';textarea.focus();textarea.setSelectionRange(textarea.value.length,textarea.value.length);
+    const transfer=new DataTransfer();transfer.items.add(new File(['first'],'report.txt',{type:'text/plain'}));
+    textarea.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
+    const second=new DataTransfer();second.items.add(new File(['second'],'report.txt',{type:'text/plain'}));
+    textarea.dispatchEvent(new DragEvent('drop',{dataTransfer:second,bubbles:true,cancelable:true}));
+    return true;
+  })()`);
+  await waitDOM("document.querySelector('#reply input[name=attachment]').files.length===2 && document.querySelector('#reply textarea').value.includes('attachment:report%20%282%29.txt')",'editor did not stage duplicate files uniquely');
+  assert.equal(await evaluate("document.querySelector('#reply input[name=attachment]').files[1].name"),'report (2).txt');
+  assert.ok(await evaluate("document.querySelector('[data-attachment-status]').textContent.includes('not uploaded')"));
+  await evaluate("document.querySelector('#reply form').requestSubmit()");
+  await waitDOM("document.querySelectorAll('.markdown-body a[href^=\"/attachments/\"]').length>=2 && document.body.textContent.includes('Synthetic staged draft')",'staged files did not become authorized attachment links');
+  const downloaded=await send('Runtime.evaluate',{expression:`Promise.all(Array.from(document.querySelectorAll('.markdown-body a[href^="/attachments/"]')).map(a=>fetch(a.href).then(r=>r.text())))`,awaitPromise:true,returnByValue:true});
+  assert.deepEqual(downloaded.result.value.sort(),['first','second']);
+  console.log('Native paste/drop, unique staged references and attachment upload passed');
+  // The comment fork uses a single dialog, including after live fragments.
+  const commentFork = 'a[data-fork-trigger][data-post-id]';
+  const commentID = await evaluate('document.querySelector('+JSON.stringify(commentFork)+').dataset.postId');
+  await evaluate("document.querySelector('"+commentFork+"').click()");
+  await waitDOM("document.querySelector('#fork-dialog').matches(':modal') && document.activeElement.name==='title'", 'fork dialog not modal or focused');
+  assert.equal(await evaluate("document.querySelector('#fork-dialog form').elements.post_id.value"), commentID);
+  assert.equal(await evaluate("document.querySelectorAll('form[data-fork-form]').length"),1);
+  await evaluate("document.querySelector('[data-fork-cancel]').click()");
+  await waitDOM("!document.querySelector('#fork-dialog').open && document.activeElement.matches('"+commentFork+"')", 'cancel did not restore comment focus');
+  await evaluate("document.querySelector('"+commentFork+"').click()");
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('#fork-dialog').open && document.activeElement.matches('"+commentFork+"')", 'Escape did not restore comment focus');
+  await evaluate("document.querySelector('"+commentFork+"').click()");
+  await evaluate(`(() => {
+    const form=document.querySelector('#fork-dialog form');form.elements.title.value='   ';form.requestSubmit();
+    return true;
+  })()`);
+  await waitDOM("document.querySelector('#fork-dialog').open && !document.querySelector('[data-fork-error]').hidden && document.querySelector('[data-fork-error]').textContent.includes('title')",'fork validation did not stay in dialog');
+  await evaluate(`(() => {
+    const form=document.querySelector('#fork-dialog form');form.elements.title.value='Synthetic fork title';
+    const reply=document.querySelector('#reply form');
+    void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Synthetic post while fork open'})});
+    return true;
+  })()`);
+  await waitDOM("document.getElementById('updates').textContent.includes('Apply update') && document.querySelector('#fork-dialog').open",'live update replaced the open fork modal');
+  assert.equal(await evaluate("document.querySelector('#fork-dialog input[name=title]').value"),'Synthetic fork title');
+  await evaluate("document.querySelector('#fork-dialog form').requestSubmit()");
+  await waitDOM("location.pathname!=="+JSON.stringify(path)+" && document.querySelector('h1').textContent==='Synthetic fork title' && document.body.textContent.includes('Forked from')",'fork submission did not create child');
+  assert.ok((await evaluate("document.querySelector('.fork-links a').href")).endsWith('#post-'+commentID),'fork backlink missing source comment');
+  await send('Page.navigate',{url:base+path+'/fork?post_id='+commentID});
+  await waitDOM("document.querySelector('form[data-fork-form]') && !document.querySelector('#fork-dialog')",'native fallback fork form missing');
+  await submit(path+'/fork',{title:'Synthetic fallback fork'});
+  await waitDOM("document.querySelector('h1').textContent==='Synthetic fallback fork' && document.body.textContent.includes('Forked from')",'native fallback fork failed');
+  await send('Page.navigate',{url:base+path});
+  await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.body.textContent.includes('Synthetic fallback fork')",'parent fork links missing');
+  console.log('Native fork dialog, focus, error, live update, backlink and fallback passed');
+
   // An independent mutation must arrive as server HTML over WSS, not a
   // browser invalidation followed by another fragment GET.
   await evaluate(`(() => {
