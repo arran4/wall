@@ -8,6 +8,45 @@ import (
 	"database/sql"
 )
 
+type AccountPasskey struct {
+	ID         string
+	Name       string
+	Credential []byte
+	Created    int64
+}
+
+type AccountPasskeyChallenge struct {
+	ID       string
+	Kind     string
+	Binding  string
+	Name     string
+	Username string
+	Expires  int64
+	Data     []byte
+}
+
+type AccountPasskeyUser struct {
+	ID     int64
+	Handle []byte
+}
+
+type AccountRecoveryCode struct {
+	Hash string
+}
+
+type AccountTotp struct {
+	ID       int64
+	Secret   string
+	LastStep int64
+}
+
+type AccountTotpPending struct {
+	ID          int64
+	Secret      string
+	SessionHash string
+	Expires     int64
+}
+
 type Agent struct {
 	ID        string
 	Name      string

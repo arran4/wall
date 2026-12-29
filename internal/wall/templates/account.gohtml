@@ -6,9 +6,25 @@
 <form method="post" action="/account">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Current password<input type="password" name="current" autocomplete="current-password" required maxlength="256"></label>
+{{if .TOTPEnabled}}<label>Authenticator or unused recovery code<input name="factor" required autocomplete="one-time-code" maxlength="32"></label>{{end}}
 <label>Username<input name="username" value="{{.AccountName}}" autocomplete="username" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}"></label>
 <label>New password<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
 <label>Repeat new password<input type="password" name="confirm" autocomplete="new-password" required minlength="12" maxlength="256"></label>
 <button>Save credentials</button>
 </form>
 </section>
+
+<section class="panel auth"><h2>Authenticator</h2>
+{{if .TOTPEnabled}}<p>Enabled. Removing the authenticator invalidates remaining recovery codes and signs out other sessions.</p><form method="post" action="/account/totp/disable"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Current password<input type="password" name="current" required autocomplete="current-password"></label><label>Authenticator or unused recovery code<input name="factor" required autocomplete="one-time-code" maxlength="32"></label><button>Disable authenticator</button></form>
+{{else if .AccountName}}<form method="post" action="/account/totp/begin"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Current password<input type="password" name="current" required autocomplete="current-password"></label><button>Set up authenticator</button></form>
+{{else}}<p>Choose a named account first.</p>{{end}}</section>
+
+{{if and .AccountName .PasskeyAvailable}}<section class="panel auth"><h2>Passkeys</h2>
+<p>Use a device passkey instead of your password when signing in. If an authenticator is configured, its code is still required. Adding or removing a passkey signs out other sessions.</p>
+{{range .Passkeys}}<details><summary>{{.Name}}</summary><form method="post" action="/account/passkeys/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label>Current password<input type="password" name="current" required autocomplete="current-password"></label>{{if $.TOTPEnabled}}<label>Authenticator or unused recovery code<input name="factor" required autocomplete="one-time-code" maxlength="32"></label>{{end}}<button>Remove passkey</button></form></details>{{end}}
+<form data-passkey-register action="/account/passkeys/begin" method="post" hidden>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Passkey name<input name="name" required maxlength="80" placeholder="My security key"></label>
+<label>Current password<input type="password" name="current" required autocomplete="current-password"></label>
+{{if .TOTPEnabled}}<label>Authenticator or unused recovery code<input name="factor" required autocomplete="one-time-code" maxlength="32"></label>{{end}}<button>Register passkey</button><p role="status" data-passkey-status></p>
+</form></section>{{end}}
