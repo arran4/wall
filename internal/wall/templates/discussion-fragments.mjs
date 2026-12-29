@@ -1,6 +1,8 @@
 // Compare incoming server HTML against the last server snapshot, not the
 // live DOM (which may contain local fold, focus, wrap or copy feedback).
 const snapshots = new WeakMap();
+// Carry explicit disclosure across a temporary article/details transition.
+const disclosure = new WeakMap();
 const key = node => node.dataset.wallFrame || node.id;
 
 function keyedChildren(parent) {
@@ -52,14 +54,14 @@ export function rememberDiscussion(main) {
 
 // A new post is inserted into the existing thread. Unchanged nodes stay
 // attached in place, so native disclosure, focus, selection and timers survive.
-function applyKeyed(parent, incoming, old, fresh, force, nested = new Map()) {
+function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "") {
  const desired = [], keep = new Set();
  for (const [id, node] of fresh) {
   const prior = old.get(id), signature = node.outerHTML;
   let chosen = node;
   const child=nested.get(id);
   if (child && prior && !force.has(id)) {
-   applyKeyed(child.current,child.next,child.old,child.fresh,force,child.children);
+   applyKeyed(child.current,child.next,child.old,child.fresh,force,child.children,anchor);
    syncFrameAttributes(prior,node);
    chosen = prior;
   } else if (prior && !force.has(id) && snapshots.get(prior) === signature) {
@@ -68,7 +70,15 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map()) {
   // A changed folded comment has fresh server content but keeps the reader's
   // explicit disclosure state. Article ↔ details transitions still take the
   // server default when the comment becomes resolved or reopened.
-  if(chosen===node && prior?.tagName==="DETAILS" && node.tagName==="DETAILS" && /^post-[0-9]+$/.test(id))node.open=prior.open;
+  if(chosen===node && prior && /^post-[0-9]+$/.test(id)) {
+   if(prior.tagName==="DETAILS" && node.tagName==="DETAILS")node.open=prior.open;
+   const manual=prior.tagName==="DETAILS" ? (prior.open||disclosure.has(prior)?prior.open:undefined) : disclosure.get(prior);
+   if(manual!==undefined)disclosure.set(node,manual);
+   if(prior.tagName!=="DETAILS" && node.tagName==="DETAILS") {
+    if(manual!==undefined)node.open=manual;
+    if(anchor==="#"+id)node.open=true;
+   }
+  }
   snapshots.set(chosen, signature);
   if(chosen===node&&["header","heading","pills"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
   desired.push(chosen);keep.add(chosen);
@@ -82,7 +92,7 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map()) {
  });
 }
 
-export function patchDiscussion(current,next,forceFrames = []) {
+export function patchDiscussion(current,next,forceFrames = [],anchor = "") {
  if (!current?.dataset.card || current.dataset.card!==next.dataset.card || current.id!==next.id) return false;
  const old=keyedChildren(current),fresh=keyedChildren(next);
  if (!old||!fresh) return false;
@@ -101,7 +111,7 @@ export function patchDiscussion(current,next,forceFrames = []) {
  if(thread)nested.set("thread",thread);
  const header=nestedFrame("header",old.get("header"),fresh.get("header"));
  if(header)nested.set("header",header);
- applyKeyed(current,next,old,fresh,new Set(forceFrames),nested);
+ applyKeyed(current,next,old,fresh,new Set(forceFrames),nested,anchor);
  current.dataset.title=next.dataset.title;
  snapshots.set(current,signature);
  return true;
