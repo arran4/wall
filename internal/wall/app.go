@@ -75,6 +75,7 @@ type pageData struct {
 	HasOwner                                                    bool
 	NextOffset                                                  *int
 	QueueOffset                                                 int
+	Prerequisites                                               []PrerequisiteGroup
 	Relations                                                   []RelationView
 	Guidance                                                    Guidance
 	GuidanceProposals                                           []GuidanceProposal
@@ -703,7 +704,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	if next.ID != "" {
 		nextURL = originCardURL(next, o)
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")

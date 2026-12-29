@@ -36,3 +36,15 @@ Use [external resource actions](resources.md) for provider checks. URLs alone ar
 An agent with a current write grant covering both cards may register a rule via MCP, including expected revisions of both endpoints and a stable creation event ID. The owner can see the creator and disable the rule at any time. The agent may disable its own rule while its write grant still covers both cards. An owner explicitly replacing an agent rule creates a new owner-authored rule and retains the disabled original audit history.
 
 Rules only mutate workflow status and labels, never access tags or external resources. The initiating agent, the creator of a rule and all agents earlier in a cascade must retain write grants covering both endpoints at each transition. Revocation, a downgrade to read-only or changed access tags can cause a rule to record a scope-denied outcome. Restoring a grant does not replay a previous transition; only a later false-to-true change is eligible. Identical creation retries return the existing rule (even if disabled), and a different payload with the same event ID conflicts. This keeps a durable rule from becoming a permanent delegated credential.
+
+### Declarative prerequisite groups
+
+Use the existing card create/update or batch operation with a typed `prerequisites` field when a discussion genuinely depends on multiple steps. For example, on an existing target:
+
+```json
+{"id":"TARGET","expected_revision":12,"event_id":"dependencies:target:v1","prerequisites":{"operation":"create","all":[{"id":"SOURCE1","expected_revision":8},{"id":"SOURCE2","expected_revision":3,"accept_skipped":true}],"on_success":{"status":"inbox","next_actor":"assigned_agent"}}}
+```
+
+The compiler stores ordinary linked edges with a shared group identity and action. It checks every endpoint's grant/revision and graph cycle before committing. All members must satisfy their current conditions. A skipped card is not successful completion unless the declaration explicitly permits that waiver for that member. Already-satisfied prerequisites do not introduce a spurious blocked interval. The target is released to the declared actor, never marked done by the group.
+
+The discussion readback contains group ID, member rule IDs, canonical URLs, current status, matched conditions and release/override history indicators. Member rules in the granular view are the same edges. An owner may customize a member's condition in the rule editor; shared action changes require a group replacement. Use `operation:"replace"` with `group_id`, complete membership and current revisions, or `operation:"clear"` to remove that group only. Clearing leaves the current workflow status alone; choose a route explicitly. Omission preserves rules. For creation, use the stable external identity and event ID (batch uses its item receipt). Manual state/assignment changes invalidate pending release, and source reopening after release shows review evidence without undoing the dependent's independent work. A standard reference URL is not a dependency.

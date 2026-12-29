@@ -1,9 +1,11 @@
 package wall
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/arran4/wall/internal/db/sqlc"
 	"slices"
 	"strings"
 )
@@ -29,6 +31,7 @@ type workflowStatusAuthority struct {
 	OwnerAuthorized bool
 	ExplicitReopen  bool
 	TimerEditorID   string
+	ManagedGroupID  string
 }
 
 // State transitions are checked with the initiating actor and the configured
@@ -64,6 +67,11 @@ func validateWorkflowStatus(before, after, reason string, auth workflowStatusAut
 }
 
 func recordStatusTransition(tx *sql.Tx, before, after Card, reason string, auth workflowStatusAuthority, stamp int64) error {
+	if before.ID != "" && (before.Status != after.Status || before.NextActor != after.NextActor) {
+		if e := sqlc.New(tx).OverrideManagedGroup(context.Background(), sqlc.OverrideManagedGroupParams{TargetID: after.ID, OverriddenRevision: sql.NullInt64{Int64: after.Revision, Valid: true}, ID: auth.ManagedGroupID}); e != nil {
+			return e
+		}
+	}
 	if before.Status == after.Status {
 		return nil
 	}

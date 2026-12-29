@@ -96,7 +96,7 @@ func (s *Store) CreateAgentRelation(p Principal, in AgentRelationInput) (Relatio
 	return v, tx.Commit()
 }
 
-func (s *Store) DisableAgentRelation(p Principal, id int64) error {
+func (s *Store) DisableAgentRelation(p Principal, id int64, revision ...int64) error {
 	if p.Owner || id < 1 {
 		return ErrInvalid
 	}
@@ -116,6 +116,12 @@ func (s *Store) DisableAgentRelation(p Principal, id int64) error {
 	}
 	if e = checkRelationGrant(tx, p, r.SourceID, r.TargetID); e != nil {
 		return e
+	}
+	if r.GroupID != "" {
+		if e = s.disableGroupMember(tx, p, r, revision); e != nil {
+			return e
+		}
+		return tx.Commit()
 	}
 	if _, e = tx.Exec("UPDATE card_relations SET enabled=0 WHERE id=?", id); e != nil {
 		return e

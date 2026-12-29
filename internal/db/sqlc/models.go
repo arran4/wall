@@ -143,6 +143,7 @@ type CardRelation struct {
 	ActionJson          string
 	Enabled             int64
 	Creator             sql.NullString
+	GroupID             sql.NullString
 }
 
 type CardStatusHistory struct {
@@ -332,6 +333,16 @@ type RelationCreateReceipt struct {
 	EventID string
 	Digest  string
 	RuleID  int64
+}
+
+type RelationGroup struct {
+	ID                 string
+	TargetID           string
+	Creator            sql.NullString
+	ActionJson         string
+	Active             int64
+	ReleasedRevision   sql.NullInt64
+	OverriddenRevision sql.NullInt64
 }
 
 type RelationRun struct {

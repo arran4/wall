@@ -30,6 +30,8 @@ type RelationAction struct {
 type Relation struct {
 	SourceCardURL   string         `json:"source_card_url,omitempty"`
 	TargetCardURL   string         `json:"target_card_url,omitempty"`
+	Grouped         bool           `json:"grouped,omitempty"`
+	GroupID         string         `json:"group_id,omitempty"`
 	ID              int64          `json:"id,omitempty"`
 	CreatorID       string         `json:"creator_id,omitempty"`
 	SourceID        string         `json:"source_id"`
@@ -46,17 +48,18 @@ type ConditionChip struct {
 }
 type RelationView struct {
 	Relation
-	SourceTitle   string          `json:"source_title"`
-	CreatorName   string          `json:"creator_name,omitempty"`
-	SourceStatus  string          `json:"source_status"`
-	TargetStatus  string          `json:"target_status"`
-	TargetTitle   string          `json:"target_title"`
-	SourceMatches bool            `json:"source_matches"`
-	TargetMatches bool            `json:"target_matches"`
-	SourceChips   []ConditionChip `json:"source_chips"`
-	TargetChips   []ConditionChip `json:"target_chips"`
-	LastOutcome   string          `json:"last_outcome,omitempty"`
-	RuleText      string          `json:"rule_text"`
+	TargetRevision int64           `json:"target_revision"`
+	SourceTitle    string          `json:"source_title"`
+	CreatorName    string          `json:"creator_name,omitempty"`
+	SourceStatus   string          `json:"source_status"`
+	TargetStatus   string          `json:"target_status"`
+	TargetTitle    string          `json:"target_title"`
+	SourceMatches  bool            `json:"source_matches"`
+	TargetMatches  bool            `json:"target_matches"`
+	SourceChips    []ConditionChip `json:"source_chips"`
+	TargetChips    []ConditionChip `json:"target_chips"`
+	LastOutcome    string          `json:"last_outcome,omitempty"`
+	RuleText       string          `json:"rule_text"`
 }
 type RelationList struct {
 	Relations []RelationView `json:"relations"`
@@ -209,14 +212,15 @@ func relationCard(q cardQueryer, p Principal, id string) (Card, error) {
 	return c, e
 }
 
-const relationCols = "id,source_id,target_id,condition_json,target_condition_json,action_json,enabled,COALESCE(creator,'')"
+const relationCols = "id,source_id,target_id,condition_json,CASE WHEN enabled=1 AND group_id IS NOT NULL THEN '{\"status\":\"blocked\"}' ELSE target_condition_json END,CASE WHEN enabled=1 AND group_id IS NOT NULL THEN (SELECT action_json FROM relation_groups WHERE relation_groups.id=card_relations.group_id) ELSE action_json END,enabled,COALESCE(creator,''),COALESCE(group_id,'')"
 
 func scanRelation(r scanner) (Relation, error) {
 	var v Relation
 	var c, t, a string
-	if e := r.Scan(&v.ID, &v.SourceID, &v.TargetID, &c, &t, &a, &v.Enabled, &v.CreatorID); e != nil {
+	if e := r.Scan(&v.ID, &v.SourceID, &v.TargetID, &c, &t, &a, &v.Enabled, &v.CreatorID, &v.GroupID); e != nil {
 		return v, e
 	}
+	v.Grouped = v.GroupID != ""
 	for _, x := range []struct {
 		raw string
 		dst any
@@ -266,7 +270,7 @@ func (s *Store) CreateRelation(p Principal, v Relation) (Relation, error) {
 
 // Replace a rule atomically, retaining the old rule and its audit history.
 // A new rule still waits for a future transition and cannot replay old state.
-func (s *Store) ReplaceRelation(p Principal, id int64, cardID, text string) (Relation, error) {
+func (s *Store) ReplaceRelation(p Principal, id int64, cardID, text string, revision ...int64) (Relation, error) {
 	if !p.Owner {
 		return Relation{}, ErrScope
 	}
@@ -287,6 +291,9 @@ func (s *Store) ReplaceRelation(p Principal, id int64, cardID, text string) (Rel
 	}
 	if e != nil {
 		return Relation{}, e
+	}
+	if previous.GroupID != "" {
+		return s.replaceGroupMember(tx, p, previous, c, t, a, revision)
 	}
 	if _, e = tx.Exec("UPDATE card_relations SET enabled=0 WHERE id=?", id); e != nil {
 		return Relation{}, e
@@ -366,24 +373,32 @@ func insertRelation(tx *sql.Tx, p Principal, v Relation) (Relation, error) {
 	v.Enabled = true
 	return v, nil
 }
-func (s *Store) DisableRelation(p Principal, id int64, cardID string) error {
+func (s *Store) DisableRelation(p Principal, id int64, cardID string, revision ...int64) error {
 	if !p.Owner {
 		return ErrScope
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, e := s.db.Exec("UPDATE card_relations SET enabled=0 WHERE id=? AND (source_id=? OR target_id=?)", id, cardID, cardID)
+	tx, e := s.db.Begin()
 	if e != nil {
 		return e
 	}
-	n, e := res.RowsAffected()
-	if e != nil {
-		return e
-	}
-	if n != 1 {
+	defer tx.Rollback()
+	r, e := scanRelation(tx.QueryRow("SELECT "+relationCols+" FROM card_relations WHERE id=? AND (source_id=? OR target_id=?)", id, cardID, cardID))
+	if errors.Is(e, sql.ErrNoRows) {
 		return ErrNotFound
 	}
-	return nil
+	if e != nil {
+		return e
+	}
+	if r.GroupID != "" {
+		if e = s.disableGroupMember(tx, p, r, revision); e != nil {
+			return e
+		}
+	} else if _, e = tx.Exec("UPDATE card_relations SET enabled=0 WHERE id=?", id); e != nil {
+		return e
+	}
+	return tx.Commit()
 }
 func (s *Store) ListRelations(p Principal, cardID string) (RelationList, error) {
 	out := RelationList{Relations: []RelationView{}}
@@ -395,6 +410,13 @@ func (s *Store) ListRelations(p Principal, cardID string) (RelationList, error) 
 	rules, e := readRelations(s.db, "(source_id=? OR target_id=?)", cardID, cardID)
 	if e != nil {
 		return out, e
+	}
+	var visibleGroups []PrerequisiteGroup
+	if !p.Owner {
+		visibleGroups, e = prerequisiteGroups(s.db, p, cardID)
+		if e != nil {
+			return out, e
+		}
 	}
 	for _, r := range rules {
 		source, e := relationCard(s.db, p, r.SourceID)
@@ -414,7 +436,12 @@ func (s *Store) ListRelations(p Principal, cardID string) (RelationList, error) 
 		if !p.Owner && !r.Enabled {
 			continue
 		}
-		v := RelationView{Relation: r, SourceTitle: source.Title, TargetTitle: target.Title, SourceStatus: source.Status, TargetStatus: target.Status, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target), RuleText: formatRuleDSL(r.Condition, r.TargetCondition, r.Action)}
+		v := RelationView{Relation: r, TargetRevision: target.Revision, SourceTitle: source.Title, TargetTitle: target.Title, SourceStatus: source.Status, TargetStatus: target.Status, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target), RuleText: formatRuleDSL(r.Condition, r.TargetCondition, r.Action)}
+		if !p.Owner && r.GroupID != "" {
+			if !slices.ContainsFunc(visibleGroups, func(g PrerequisiteGroup) bool { return g.ID == r.GroupID }) {
+				v.GroupID = ""
+			}
+		}
 		if !p.Owner && r.CreatorID != p.ID {
 			v.ID = 0
 			v.CreatorID = ""
@@ -462,7 +489,7 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 			return e
 		}
 		for _, r := range rules {
-			if r.Condition.matches(event.before) || !r.Condition.matches(event.after) {
+			if r.Condition.matches(event.before) == r.Condition.matches(event.after) || r.GroupID == "" && !r.Condition.matches(event.after) {
 				continue
 			}
 			attempts++
@@ -491,7 +518,19 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 					return e
 				}
 			}
-			if outcome != "scope_denied" && r.TargetCondition.matches(target) {
+			if outcome != "scope_denied" && r.GroupID != "" {
+				next, changed, result, e := s.evaluateGroup(tx, p, r, target, nextRestrictions)
+				if e != nil {
+					return e
+				}
+				outcome = result
+				if changed {
+					if e = visit(cardTransition{target, next}, nextRestrictions); e != nil {
+						return e
+					}
+					target = next
+				}
+			} else if outcome != "scope_denied" && r.TargetCondition.matches(target) {
 				next, changed, e := s.applyWorkflowAction(tx, target, r.Action, workflowStatusAuthority{Actor: p, Source: "rule", OwnerAuthorized: r.CreatorID == "", TimerEditorID: r.CreatorID})
 				if errors.Is(e, ErrWorkflowTransition) || errors.Is(e, ErrScope) {
 					outcome = "status_transition_denied"

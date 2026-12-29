@@ -31,28 +31,30 @@ type CardBatchItem struct {
 }
 
 type BatchCreate struct {
-	StatusReason string   `json:"status_reason,omitempty"`
-	NextActor    string   `json:"next_actor"`
-	Title        string   `json:"title"`
-	InitialPost  string   `json:"initial_post"`
-	InitialKind  string   `json:"initial_kind,omitempty"`
-	Status       string   `json:"status,omitempty"`
-	Link         string   `json:"link,omitempty"`
-	Tags         []string `json:"tags"`
-	Labels       []string `json:"labels,omitempty"`
-	DeferUntil   int64    `json:"defer_until_ms,omitempty"`
+	Prerequisites *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
+	StatusReason  string                   `json:"status_reason,omitempty"`
+	NextActor     string                   `json:"next_actor"`
+	Title         string                   `json:"title"`
+	InitialPost   string                   `json:"initial_post"`
+	InitialKind   string                   `json:"initial_kind,omitempty"`
+	Status        string                   `json:"status,omitempty"`
+	Link          string                   `json:"link,omitempty"`
+	Tags          []string                 `json:"tags"`
+	Labels        []string                 `json:"labels,omitempty"`
+	DeferUntil    int64                    `json:"defer_until_ms,omitempty"`
 }
 
 type BatchUpdate struct {
-	StatusReason     string    `json:"status_reason,omitempty"`
-	NextActor        *string   `json:"next_actor,omitempty"`
-	ExpectedRevision int64     `json:"expected_revision"`
-	Title            *string   `json:"title,omitempty"`
-	Status           *string   `json:"status,omitempty"`
-	Link             *string   `json:"link,omitempty"`
-	Tags             *[]string `json:"tags,omitempty"`
-	Labels           *[]string `json:"labels,omitempty"`
-	DeferUntil       *int64    `json:"defer_until_ms,omitempty"`
+	Prerequisites    *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
+	StatusReason     string                   `json:"status_reason,omitempty"`
+	NextActor        *string                  `json:"next_actor,omitempty"`
+	ExpectedRevision int64                    `json:"expected_revision"`
+	Title            *string                  `json:"title,omitempty"`
+	Status           *string                  `json:"status,omitempty"`
+	Link             *string                  `json:"link,omitempty"`
+	Tags             *[]string                `json:"tags,omitempty"`
+	Labels           *[]string                `json:"labels,omitempty"`
+	DeferUntil       *int64                   `json:"defer_until_ms,omitempty"`
 }
 
 type BatchPost struct {
@@ -195,6 +197,9 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 	changed := false
 	if item.Create != nil {
 		c := item.Create
+		if exists && c.Prerequisites != nil {
+			return out, ErrConflict
+		}
 		if !nextActorValid(c.NextActor) {
 			return out, ErrInvalid
 		}
@@ -206,7 +211,7 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 		if e != nil {
 			return out, e
 		}
-		card, e = s.putTx(tx, p, Put{Title: c.Title, Status: c.Status, StatusReason: c.StatusReason, NextActor: c.NextActor, Link: c.Link, Namespace: item.Namespace, ExternalID: item.ExternalID, Tags: c.Tags, Labels: c.Labels, DeferUntil: c.DeferUntil}, body, nil, meta, nil, true)
+		card, e = s.putTx(tx, p, Put{Prerequisites: c.Prerequisites, Title: c.Title, Status: c.Status, StatusReason: c.StatusReason, NextActor: c.NextActor, Link: c.Link, Namespace: item.Namespace, ExternalID: item.ExternalID, Tags: c.Tags, Labels: c.Labels, DeferUntil: c.DeferUntil}, body, nil, meta, nil, true, true)
 		if e != nil {
 			return out, e
 		}
@@ -231,7 +236,7 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 	if item.Update != nil {
 		u := item.Update
 		before := card.Revision
-		card, e = s.updateTx(tx, p, Update{ID: id, ExpectedRevision: &u.ExpectedRevision, NextActor: u.NextActor, StatusReason: u.StatusReason, Title: u.Title, Status: u.Status, Link: u.Link, Tags: u.Tags, Labels: u.Labels, DeferUntil: u.DeferUntil}, true)
+		card, e = s.updateTx(tx, p, Update{Prerequisites: u.Prerequisites, ID: id, ExpectedRevision: &u.ExpectedRevision, NextActor: u.NextActor, StatusReason: u.StatusReason, Title: u.Title, Status: u.Status, Link: u.Link, Tags: u.Tags, Labels: u.Labels, DeferUntil: u.DeferUntil}, true)
 		if e != nil {
 			return out, e
 		}

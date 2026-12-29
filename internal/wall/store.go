@@ -180,13 +180,14 @@ type ImageRef struct {
 	URL  string `json:"url"`
 }
 type Thread struct {
-	ReadThrough int64      `json:"-"`
-	Links       []CardLink `json:"links"`
-	Card        Card       `json:"card"`
-	Posts       []Post     `json:"posts"`
-	NextAfter   int64      `json:"next_after,omitempty"`
-	Parent      *ForkLink  `json:"parent,omitempty"`
-	Children    []ForkLink `json:"children"`
+	Prerequisites []PrerequisiteGroup `json:"prerequisites"`
+	ReadThrough   int64               `json:"-"`
+	Links         []CardLink          `json:"links"`
+	Card          Card                `json:"card"`
+	Posts         []Post              `json:"posts"`
+	NextAfter     int64               `json:"next_after,omitempty"`
+	Parent        *ForkLink           `json:"parent,omitempty"`
+	Children      []ForkLink          `json:"children"`
 }
 type Filter struct {
 	Status        string `json:"status,omitempty"`
@@ -212,29 +213,32 @@ type Page struct {
 	NextOffset  *int             `json:"next_offset,omitempty"`
 }
 type Put struct {
-	StatusReason string   `json:"status_reason,omitempty"`
-	NextActor    string   `json:"-"`
-	Title        string   `json:"title"`
-	Status       string   `json:"status,omitempty"`
-	Link         string   `json:"link,omitempty"`
-	Namespace    string   `json:"namespace,omitempty"`
-	ExternalID   string   `json:"external_id,omitempty"`
-	Tags         []string `json:"tags,omitempty"`
-	Labels       []string `json:"labels,omitempty"`
-	DeferUntil   int64    `json:"defer_until_ms,omitempty"`
+	EventID       string                   `json:"event_id,omitempty"`
+	Prerequisites *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
+	StatusReason  string                   `json:"status_reason,omitempty"`
+	NextActor     string                   `json:"-"`
+	Title         string                   `json:"title"`
+	Status        string                   `json:"status,omitempty"`
+	Link          string                   `json:"link,omitempty"`
+	Namespace     string                   `json:"namespace,omitempty"`
+	ExternalID    string                   `json:"external_id,omitempty"`
+	Tags          []string                 `json:"tags,omitempty"`
+	Labels        []string                 `json:"labels,omitempty"`
+	DeferUntil    int64                    `json:"defer_until_ms,omitempty"`
 }
 type Update struct {
-	StatusReason     string    `json:"status_reason,omitempty"`
-	NextActor        *string   `json:"next_actor,omitempty"`
-	ExpectedRevision *int64    `json:"expected_revision,omitempty"`
-	EventID          string    `json:"event_id,omitempty"`
-	ID               string    `json:"id"`
-	Title            *string   `json:"title,omitempty"`
-	Status           *string   `json:"status,omitempty"`
-	Link             *string   `json:"link,omitempty"`
-	Tags             *[]string `json:"tags,omitempty"`
-	Labels           *[]string `json:"labels,omitempty"`
-	DeferUntil       *int64    `json:"defer_until_ms,omitempty"`
+	Prerequisites    *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
+	StatusReason     string                   `json:"status_reason,omitempty"`
+	NextActor        *string                  `json:"next_actor,omitempty"`
+	ExpectedRevision *int64                   `json:"expected_revision,omitempty"`
+	EventID          string                   `json:"event_id,omitempty"`
+	ID               string                   `json:"id"`
+	Title            *string                  `json:"title,omitempty"`
+	Status           *string                  `json:"status,omitempty"`
+	Link             *string                  `json:"link,omitempty"`
+	Tags             *[]string                `json:"tags,omitempty"`
+	Labels           *[]string                `json:"labels,omitempty"`
+	DeferUntil       *int64                   `json:"defer_until_ms,omitempty"`
 }
 type ImageInput struct {
 	Name string
@@ -518,6 +522,10 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		return out, e
 	}
 	out.Card = c
+	out.Prerequisites, e = prerequisiteGroups(s.db, p, id)
+	if e != nil {
+		return out, e
+	}
 	out.Links, e = s.cardLinks(id)
 	if e != nil {
 		return out, e
@@ -616,13 +624,35 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 	return out, tx.Commit()
 }
 
-func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *CardAssignment, meta PostMetadata, files []*multipart.FileHeader, requireInitial bool) (Card, error) {
+func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *CardAssignment, meta PostMetadata, files []*multipart.FileHeader, requireInitial bool, batchReceipt ...bool) (Card, error) {
 	var c Card
 	if e := requireWrite(tx, p); e != nil {
 		return c, e
 	}
 	v.Title = strings.TrimSpace(v.Title)
 	if len(v.Title) == 0 || len(v.Title) > 200 || !linkValid(v.Link) || v.DeferUntil < 0 || len(v.ExternalID) > 160 || len(v.Namespace) > 96 {
+		return c, ErrInvalid
+	}
+	var declarationDigest string
+	directDeclaration := v.Prerequisites != nil && !p.Owner && (len(batchReceipt) == 0 || !batchReceipt[0])
+	if directDeclaration {
+		if v.EventID == "" {
+			return c, ErrInvalid
+		}
+		var e error
+		declarationDigest, e = mutationDigest(v.EventID, struct {
+			Put       Put
+			Body      string
+			Kind      string
+			NextActor string
+		}{v, body, meta.Kind, v.NextActor})
+		if e != nil {
+			return c, e
+		}
+	} else if v.EventID != "" {
+		return c, ErrInvalid
+	}
+	if v.Prerequisites != nil && (v.Prerequisites.Operation != "create" || v.DeferUntil != 0 || v.Status != "" && v.Status != "inbox" || v.ExternalID == "") {
 		return c, ErrInvalid
 	}
 	if v.Status == "" {
@@ -671,6 +701,21 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 		var id string
 		e = tx.QueryRow("SELECT id FROM cards WHERE namespace=? AND external_id=?", v.Namespace, v.ExternalID).Scan(&id)
 		if e == nil {
+			if directDeclaration {
+				var oldDigest, oldTarget string
+				err := tx.QueryRow("SELECT rr.digest,r.target_id FROM relation_create_receipts rr JOIN card_relations r ON r.id=rr.rule_id WHERE rr.actor=? AND rr.event_id=?", p.ID, v.EventID).Scan(&oldDigest, &oldTarget)
+				if errors.Is(err, sql.ErrNoRows) || err == nil && (oldDigest != declarationDigest || oldTarget != id) {
+					return c, ErrConflict
+				}
+				if err != nil {
+					return c, err
+				}
+				for _, src := range v.Prerequisites.All {
+					if err = checkRelationGrant(tx, p, src.ID, id); err != nil {
+						return c, err
+					}
+				}
+			}
 			if !requireInitial && (body != "" || assignment != nil || len(files) > 0) {
 				return c, fmt.Errorf("%w: card with external ID already exists", ErrConflict)
 			}
@@ -683,6 +728,15 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 		}
 		if !errors.Is(e, sql.ErrNoRows) {
 			return c, e
+		}
+	}
+	if directDeclaration {
+		var existing int
+		if e = tx.QueryRow("SELECT count(*) FROM relation_create_receipts WHERE actor=? AND event_id=?", p.ID, v.EventID).Scan(&existing); e != nil {
+			return c, e
+		}
+		if existing != 0 {
+			return c, ErrConflict
 		}
 	}
 	if v.NextActor != "" && !nextActorValid(v.NextActor) {
@@ -801,6 +855,18 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	if e == nil {
 		e = enrichCard(tx, p, &c)
 	}
+	if e == nil && v.Prerequisites != nil {
+		c, e = s.compilePrerequisites(tx, p, c, v.Prerequisites)
+		if e == nil && directDeclaration {
+			var ruleID int64
+			if e = tx.QueryRow("SELECT r.id FROM card_relations r JOIN relation_groups g ON g.id=r.group_id WHERE r.target_id=? AND r.enabled=1 AND g.active=1 ORDER BY r.id LIMIT 1", c.ID).Scan(&ruleID); e != nil {
+				return c, e
+			}
+			if _, e = tx.Exec("INSERT INTO relation_create_receipts(actor,event_id,digest,rule_id) VALUES(?,?,?,?)", p.ID, v.EventID, declarationDigest, ruleID); e != nil {
+				return c, e
+			}
+		}
+	}
 	return c, e
 }
 func (s *Store) Update(p Principal, v Update) (Card, error) {
@@ -825,6 +891,9 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 	}
 	if e := requireWrite(tx, p); e != nil {
 		return c, e
+	}
+	if v.Prerequisites != nil && (v.ExpectedRevision == nil || (!p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) || v.Status != nil || v.NextActor != nil || v.DeferUntil != nil) {
+		return c, ErrInvalid
 	}
 	if v.ExpectedRevision != nil && *v.ExpectedRevision < 1 || v.EventID != "" && v.ExpectedRevision == nil {
 		return c, ErrInvalid
@@ -1016,7 +1085,7 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 	changed := c.Title != before.Title || c.Status != before.Status || c.Link != before.Link ||
 		c.DeferUntil != before.DeferUntil || v.DeferUntil != nil && *v.DeferUntil > 0 || c.NextActor != before.NextActor || tagsChanged || labelsChanged
 
-	if !changed && v.EventID == "" {
+	if !changed && v.EventID == "" && v.Prerequisites == nil {
 		return before, nil
 	}
 	if changed {
@@ -1096,6 +1165,12 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 	}
 	if changed {
 		if e = s.applyRelations(tx, p, before, c); e != nil {
+			return c, e
+		}
+	}
+	if v.Prerequisites != nil {
+		c, e = s.compilePrerequisites(tx, p, c, v.Prerequisites)
+		if e != nil {
 			return c, e
 		}
 	}
