@@ -2,12 +2,34 @@
 
 On a Wall card, open **Linked card actions** to create a directional relation to another Wall card. A relation says *when this source card newly meets these conditions, and the target currently meets its conditions, apply these actions*. Paste the other card's ID or Wall URL; direction can be incoming or outgoing.
 
-- Source and optional target conditions combine status, **all** listed labels present, **none** present, and optionally **at least one** present. The condition table shows which currently match.
-- Actions can set a target status, add labels and remove labels together. For example, source status `done` plus all of `checks:passed,review:approved`, none of `hold,outcome:failed`, target status `blocked` → target status `inbox`. The target guard prevents reopening a card that has since been moved manually; deferral and other metadata are unchanged.
+The rule is a small text document. For example, this waits for a successful prerequisite before putting a still-blocked dependent into the inbox:
+
+```
+if
+ - Source: Status(done) AND checks:passed AND NOT outcome:failed
+ - Target: Status(blocked) AND NOT hold
+then
+ - Target.SetStatus(inbox)
+ - Target.AddLabel(ready)
+```
+
+Each bullet in the `if` section belongs to either the source or target and combines with other bullets using AND. Individual queries use exact workflow labels, `Label(name)`, `Status(done)`, AND, OR, NOT and parentheses, just as queue filters use Boolean expressions. Source and target conditions are deliberately separate: only a source transition triggers the rule. Search-only fields such as Link.Host are rejected; these conditions describe the in-transaction card state.
+
+The `then` section supports `Target.SetStatus(status)`, `Target.AddLabel(name)` and `Target.RemoveLabel(name)`. These actions are explicit and typed; commands, access grants and external writes are not actions. A line-numbered error identifies invalid rules. Existing structured rules retain their semantics and are displayed in the equivalent text format.
+
 - Workflow labels are **not access tags**. They are ordinary exact card metadata, including strings such as `outcome:failed`. Creating, removing, or matching such a label does not change visibility. Access tags remain separate even if their strings coincide.
 - An agent-triggered action can run only if both cards remain in that agent's current exact scope. The owner can configure and run cross-scope relations. Agents cannot change rule configuration.
 - Adding a rule does not replay old events or automatically change an already eligible card. A later false-to-true condition transition is required. The target condition is checked at that time; a skipped action does not automatically retry merely because the target later changes.
 - Relations may form acyclic chains. For several prerequisites on separate cards, configure each completion to add a distinct label to a checklist card and each reopening to remove it. Then configure the checklist's all-label condition to unblock the dependent card. A separate failed label can be excluded with the none condition. Cycles are rejected.
-- Disable a rule to prevent future runs; its last outcome remains visible to the owner. Add a replacement rule to change it. Rule outcomes and resulting card metadata changes are committed together with the initiating update; conditional/update-event replay does not repeat a committed action.
+- Disable a rule to prevent future runs; its last outcome remains visible to the owner. Edit a rule to atomically disable the old version and create a replacement, keeping its history. Rule outcomes and resulting card metadata changes are committed together with the initiating update; conditional/update-event replay does not repeat a committed action.
 
-External issue URLs are references only. A future verified event adapter may update a corresponding Wall card; the application does not infer completion from URLs or make unauthenticated external requests. In particular, an external close reason alone need not imply completion.
+A failed, skipped, not-planned or reopened predecessor is not successful completion. Use a separate rule for the desired fallback, such as adding `review:required` while preserving the blocked state. Do not override a deliberate owner move.
+
+Use [external resource actions](resources.md) for provider checks. URLs alone are references; scoped agent reports do not trigger mappings until independently confirmed by the owner. External rules are not ordinary linked-card rules. The application does not run external writes or infer that every closure is successful.
+
+
+### Agent-authored rules
+
+An agent with a current write grant covering both cards may register a rule via MCP, including expected revisions of both endpoints and a stable creation event ID. The owner can see the creator and disable the rule at any time. The agent may disable its own rule while its write grant still covers both cards. An owner explicitly replacing an agent rule creates a new owner-authored rule and retains the disabled original audit history.
+
+Rules only mutate workflow status and labels, never access tags or external resources. The initiating agent, the creator of a rule and all agents earlier in a cascade must retain write grants covering both endpoints at each transition. Revocation, a downgrade to read-only or changed access tags can cause a rule to record a scope-denied outcome. Restoring a grant does not replay a previous transition; only a later false-to-true change is eligible. Identical creation retries return the existing rule (even if disabled), and a different payload with the same event ID conflicts. This keeps a durable rule from becoming a permanent delegated credential.

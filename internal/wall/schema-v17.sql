@@ -9,7 +9,7 @@ CREATE TABLE post_kind_edits (
     new_kind TEXT NOT NULL,
     created INTEGER NOT NULL
 );
-PRAGMA user_version=14;
+PRAGMA user_version=17;
 ALTER TABLE post_done ADD COLUMN resolved_ms INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE post_done ADD COLUMN resolved_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE post_done ADD COLUMN resolved_author TEXT NOT NULL DEFAULT '';

@@ -13,7 +13,10 @@ type queryToken struct {
 // Queries are bounded, with explicit NOT > AND > OR precedence. Atoms are
 // exact existing tag syntax. Quotes permit literal names such as "AND".
 func tokenizeTagQuery(input string) ([]queryToken, error) {
-	if len(input) > 512 {
+	return tokenizeQuery(input, 512, 64)
+}
+func tokenizeQuery(input string, maxLength, maxTokens int) ([]queryToken, error) {
+	if len(input) > maxLength {
 		return nil, ErrInvalid
 	}
 	var out []queryToken
@@ -22,7 +25,7 @@ func tokenizeTagQuery(input string) ([]queryToken, error) {
 			i++
 			continue
 		}
-		if len(out) >= 64 {
+		if len(out) >= maxTokens {
 			return nil, ErrInvalid
 		}
 		start := i
@@ -57,72 +60,83 @@ func tokenizeTagQuery(input string) ([]queryToken, error) {
 	return out, nil
 }
 
-type tagQueryParser struct {
-	tokens []queryToken
-	i      int
-	atom   func(*tagQueryParser, queryToken) (string, error)
-	args   []any
+type queryParser[T any] struct {
+	tokens  []queryToken
+	i       int
+	atom    func(*queryParser[T], queryToken) (T, error)
+	combine func(string, T, T) T
+	negate  func(T) T
+	args    []any
 }
 
-func (p *tagQueryParser) take(op string) bool {
+func (p *queryParser[T]) take(op string) bool {
 	if p.i < len(p.tokens) && !p.tokens[p.i].quoted && strings.EqualFold(p.tokens[p.i].text, op) {
 		p.i++
 		return true
 	}
 	return false
 }
-func (p *tagQueryParser) or(depth int) (string, error) {
+func (p *queryParser[T]) or(depth int) (T, error) {
+	var zero T
 	left, e := p.and(depth)
 	if e != nil {
-		return "", e
+		return zero, e
 	}
 	for p.take("OR") {
 		right, e := p.and(depth)
 		if e != nil {
-			return "", e
+			return zero, e
 		}
-		left = "(" + left + " OR " + right + ")"
+		left = p.combine("OR", left, right)
 	}
 	return left, nil
 }
-func (p *tagQueryParser) and(depth int) (string, error) {
+func (p *queryParser[T]) and(depth int) (T, error) {
+	var zero T
 	left, e := p.unary(depth)
 	if e != nil {
-		return "", e
+		return zero, e
 	}
 	for p.take("AND") {
 		right, e := p.unary(depth)
 		if e != nil {
-			return "", e
+			return zero, e
 		}
-		left = "(" + left + " AND " + right + ")"
+		left = p.combine("AND", left, right)
 	}
 	return left, nil
 }
-func (p *tagQueryParser) unary(depth int) (string, error) {
+func (p *queryParser[T]) unary(depth int) (T, error) {
+	var zero T
 	if depth > 16 || p.i >= len(p.tokens) {
-		return "", ErrInvalid
+		return zero, ErrInvalid
 	}
 	if p.take("NOT") {
 		child, e := p.unary(depth + 1)
 		if e != nil {
-			return "", e
+			return zero, e
 		}
-		return "(NOT " + child + ")", nil
+		return p.negate(child), nil
 	}
 	if p.take("(") {
 		child, e := p.or(depth + 1)
 		if e != nil || !p.take(")") {
-			return "", ErrInvalid
+			return zero, ErrInvalid
 		}
 		return child, nil
 	}
 	token := p.tokens[p.i]
 	p.i++
 	if !token.quoted && (strings.EqualFold(token.text, "AND") || strings.EqualFold(token.text, "OR")) {
-		return "", ErrInvalid
+		return zero, ErrInvalid
 	}
 	return p.atom(p, token)
+}
+
+type tagQueryParser = queryParser[string]
+
+func newSQLQueryParser(tokens []queryToken, atom func(*tagQueryParser, queryToken) (string, error)) tagQueryParser {
+	return tagQueryParser{tokens: tokens, atom: atom, combine: func(op, left, right string) string { return "(" + left + " " + op + " " + right + ")" }, negate: func(child string) string { return "(NOT " + child + ")" }}
 }
 
 func compileTagQuery(input string, labels bool) (string, []any, error) {
@@ -137,13 +151,13 @@ func compileTagQuery(input string, labels bool) (string, []any, error) {
 	if labels {
 		atom = "EXISTS(SELECT 1 FROM card_labels WHERE card_id=c.id AND label=?)"
 	}
-	p := tagQueryParser{tokens: tokens, atom: func(p *tagQueryParser, token queryToken) (string, error) {
+	p := newSQLQueryParser(tokens, func(p *tagQueryParser, token queryToken) (string, error) {
 		if !tagRE.MatchString(token.text) || strings.HasPrefix(token.text, "defer:") {
 			return "", ErrInvalid
 		}
 		p.args = append(p.args, token.text)
 		return atom, nil
-	}}
+	})
 	query, e := p.or(0)
 	if e != nil || p.i != len(tokens) {
 		return "", nil, ErrInvalid

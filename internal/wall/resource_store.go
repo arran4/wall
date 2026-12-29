@@ -207,6 +207,13 @@ func (s *Store) ListResources(p Principal, f ResourceFilter) (ResourcesPage, err
 }
 
 func (s *Store) ObserveResource(p Principal, in ObserveResourceInput) (ResourceObservation, error) {
+	return s.observeResource(p, in, nil)
+}
+
+// The MCP transport obtains the exact resource's authorized owning card from
+// the same locked lookup, including the receipt replay path. URL fields are
+// intentionally not persisted in the observation or idempotency receipt.
+func (s *Store) observeResource(p Principal, in ObserveResourceInput, cardID *string) (ResourceObservation, error) {
 	var out ResourceObservation
 	if in.ExpectedRevision < 1 || in.EventID == "" && !p.Owner {
 		return out, ErrInvalid
@@ -223,6 +230,9 @@ func (s *Store) ObserveResource(p Principal, in ObserveResourceInput) (ResourceO
 	link, e := getResource(s.db, p, in.ResourceID)
 	if e != nil {
 		return out, e
+	}
+	if cardID != nil {
+		*cardID = link.CardID
 	}
 	if in.EventID != "" {
 		var oldDigest string

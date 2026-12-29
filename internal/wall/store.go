@@ -63,7 +63,13 @@ var schemaV12 string
 //go:embed schema-v13.sql
 var schemaV13 string
 
-//go:embed schema-v14-comment-kind.sql
+//go:embed schema-card-assignments.sql
+var schemaCardAssignments string
+
+//go:embed schema-v14.sql
+var schemaV14 string
+
+//go:embed schema-v17.sql
 var schemaCommentKind string
 var ErrNotFound = errors.New("card or attachment not found")
 var ErrInvalid = errors.New("invalid request")
@@ -93,7 +99,7 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 	if e := db.QueryRow("PRAGMA user_version").Scan(&v); e != nil {
 		return nil, e
 	}
-	if v > 14 {
+	if v > 17 {
 		return nil, fmt.Errorf("unsupported schema %d", v)
 	}
 	if _, e := db.Exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"); e != nil {
@@ -180,6 +186,35 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 		}
 	}
 	if v < 14 {
+		if _, e = tx.Exec(schemaV14); e != nil {
+			return nil, e
+		}
+	}
+	if v < 15 {
+		if _, e = tx.Exec(schemaCardLinks); e != nil {
+			return nil, e
+		}
+		if e = migratePrimaryLinks(tx); e != nil {
+			return nil, e
+		}
+	} else {
+		var objects int
+		if e = tx.QueryRow("SELECT count(*) FROM sqlite_master WHERE (type='table' AND name='card_links') OR (type='index' AND name='card_primary_link')").Scan(&objects); e != nil {
+			return nil, e
+		}
+		if objects != 2 {
+			return nil, fmt.Errorf("primary reference schema incomplete")
+		}
+	}
+	if _, e = tx.Exec(schemaCardAssignments); e != nil {
+		return nil, e
+	}
+	if v < 16 {
+		if _, e = tx.Exec(schemaV16); e != nil {
+			return nil, e
+		}
+	}
+	if v < 17 {
 		if _, e = tx.Exec(schemaCommentKind); e != nil {
 			return nil, e
 		}
@@ -201,25 +236,30 @@ func randomID(n int) (string, error) {
 func hash(v string) string { h := sha256.Sum256([]byte(v)); return hex.EncodeToString(h[:]) }
 
 type Card struct {
-	ID                 string   `json:"id"`
-	Title              string   `json:"title"`
-	Status             string   `json:"status"`
-	Link               string   `json:"link,omitempty"`
-	Namespace          string   `json:"namespace,omitempty"`
-	ExternalID         string   `json:"external_id,omitempty"`
-	Created            int64    `json:"created_ms"`
-	Updated            int64    `json:"updated_ms"`
-	Revision           int64    `json:"revision"`
-	DeferUntil         int64    `json:"defer_until_ms"`
-	Tags               []string `json:"tags"`
-	Labels             []string `json:"labels"`
-	Unread             bool     `json:"unread"`
-	URL                string   `json:"url"`
-	ActionCount        int      `json:"action_count,omitempty"`
-	OpenActions        int      `json:"open_actions,omitempty"`
-	OpenLegacyComments int      `json:"open_legacy_comments,omitempty"`
+	ID                 string          `json:"id"`
+	Title              string          `json:"title"`
+	Status             string          `json:"status"`
+	Link               string          `json:"link,omitempty"`
+	Namespace          string          `json:"namespace,omitempty"`
+	ExternalID         string          `json:"external_id,omitempty"`
+	Created            int64           `json:"created_ms"`
+	Updated            int64           `json:"updated_ms"`
+	Revision           int64           `json:"revision"`
+	DeferUntil         int64           `json:"defer_until_ms"`
+	Tags               []string        `json:"tags"`
+	Labels             []string        `json:"labels"`
+	Unread             bool            `json:"unread"`
+	URL                string          `json:"url"`
+	ActionCount        int             `json:"action_count,omitempty"`
+	OpenActions        int             `json:"open_actions,omitempty"`
+	OpenLegacyComments int             `json:"open_legacy_comments,omitempty"`
+	Assignment         *CardAssignment `json:"assignment,omitempty"`
 }
 type Post struct {
+	AcknowledgedThroughPost *int64 `json:"acknowledged_through_post,omitempty"`
+	CardURL                 string `json:"card_url,omitempty"`
+	PostURL                 string `json:"post_url,omitempty"`
+
 	ID                    int64           `json:"id"`
 	Actor                 string          `json:"actor"`
 	Author                string          `json:"author"`
@@ -249,27 +289,31 @@ type ImageRef struct {
 	URL  string `json:"url"`
 }
 type Thread struct {
-	Card      Card       `json:"card"`
-	Posts     []Post     `json:"posts"`
-	NextAfter int64      `json:"next_after,omitempty"`
-	Parent    *ForkLink  `json:"parent,omitempty"`
-	Children  []ForkLink `json:"children"`
+	ReadThrough int64      `json:"-"`
+	Links       []CardLink `json:"links"`
+	Card        Card       `json:"card"`
+	Posts       []Post     `json:"posts"`
+	NextAfter   int64      `json:"next_after,omitempty"`
+	Parent      *ForkLink  `json:"parent,omitempty"`
+	Children    []ForkLink `json:"children"`
 }
 type Filter struct {
-	Status     string `json:"status,omitempty"`
-	Search     string `json:"search,omitempty"`
-	Tag        string `json:"tag,omitempty"`
-	Label      string `json:"label,omitempty"`
-	TagQuery   string `json:"tag_query,omitempty"`
-	LabelQuery string `json:"label_query,omitempty"`
-	LinkQuery  string `json:"link_query,omitempty"`
-	Namespace  string `json:"namespace,omitempty"`
-	ExternalID string `json:"external_id,omitempty"`
-	Deferred   bool   `json:"deferred,omitempty"`
-	Unread     bool   `json:"unread,omitempty"`
-	Since      int64  `json:"updated_since_ms,omitempty"`
-	Limit      int    `json:"limit,omitempty"`
-	Offset     int    `json:"offset,omitempty"`
+	Status        string `json:"status,omitempty"`
+	Search        string `json:"search,omitempty"`
+	Tag           string `json:"tag,omitempty"`
+	Label         string `json:"label,omitempty"`
+	TagQuery      string `json:"tag_query,omitempty"`
+	LabelQuery    string `json:"label_query,omitempty"`
+	LinkQuery     string `json:"link_query,omitempty"`
+	Namespace     string `json:"namespace,omitempty"`
+	ExternalID    string `json:"external_id,omitempty"`
+	Deferred      bool   `json:"deferred,omitempty"`
+	Unread        bool   `json:"unread,omitempty"`
+	Assigned      bool   `json:"assigned,omitempty"`
+	TriagePending bool   `json:"triage_pending,omitempty"`
+	Since         int64  `json:"updated_since_ms,omitempty"`
+	Limit         int    `json:"limit,omitempty"`
+	Offset        int    `json:"offset,omitempty"`
 }
 type Page struct {
 	Cards      []Card `json:"cards"`
@@ -363,7 +407,7 @@ func (s *Store) grants(p Principal) ([]string, error) {
 	return out, rows.Err()
 }
 
-const cols = "c.id,c.title,c.status,c.link,c.namespace,c.external_id,c.created,c.updated,c.defer_until,c.revision"
+const cols = "c.id,c.title,c.status,COALESCE((SELECT l.url FROM card_links l WHERE l.card_id=c.id AND l.relationship='primary'),''),c.namespace,c.external_id,c.created,c.updated,c.defer_until,c.revision"
 
 type scanner interface{ Scan(...any) error }
 
@@ -435,7 +479,10 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if c.ActionCount, c.OpenActions, c.OpenLegacyComments, e = countComments(q, c.ID); e != nil {
 		return e
 	}
-	return q.QueryRow("SELECT EXISTS(SELECT 1 FROM posts p WHERE p.card_id=? AND p.actor!=? AND (? OR p.private=0 OR p.actor=?) AND p.id>COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0))", c.ID, p.ID, p.Owner, p.ID, c.ID, p.ID).Scan(&c.Unread)
+	if e = enrichAssignment(q, p, c); e != nil {
+		return e
+	}
+	return q.QueryRow("SELECT COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0)<0 OR EXISTS(SELECT 1 FROM posts p WHERE p.card_id=? AND p.actor!=? AND (? OR p.private=0 OR p.actor=?) AND p.id>COALESCE((SELECT last_post FROM reads WHERE card_id=? AND actor=?),0))", c.ID, p.ID, c.ID, p.ID, p.Owner, p.ID, c.ID, p.ID).Scan(&c.Unread)
 }
 func (s *Store) List(p Principal, f Filter) (Page, error) {
 	s.mu.Lock()
@@ -463,6 +510,18 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 			return out, ErrInvalid
 		}
 		add("c.status=?", f.Status)
+	}
+	if f.Assigned || f.TriagePending {
+		filter := "EXISTS(SELECT 1 FROM card_assignments x WHERE x.card_id=c.id"
+		if f.TriagePending {
+			filter += " AND x.pending=1"
+		}
+		if !p.Owner {
+			filter += " AND x.agent_id=? AND EXISTS(SELECT 1 FROM agent_tags a JOIN agents g ON g.id=a.agent_id JOIN tags t ON t.tag=a.tag WHERE a.agent_id=x.agent_id AND a.tag=x.tag AND g.revoked=0 AND t.card_id=x.card_id)"
+			add(filter+")", p.ID)
+		} else {
+			add(filter + ")")
+		}
 	}
 	if f.Label != "" {
 		add("EXISTS(SELECT 1 FROM card_labels WHERE card_id=c.id AND label=?)", f.Label)
@@ -494,18 +553,14 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	} else if query != "" {
 		add(query, args...)
 	}
-	if isLinkQuery(f.Search) {
-		query, args, e := compileLinkQuery(f.Search)
-		if e != nil {
-			return out, e
-		}
+	if query, args, e := compileCardSearch(p, f.Search, s.stamp()); e != nil {
+		return out, e
+	} else if query != "" {
 		add(query, args...)
-	} else if f.Search != "" {
-		v := strings.ToLower(f.Search)
-		add("(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR instr(lower(c.link),?)>0 OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND instr(lower("+resourceURLExpression+"),?)>0) OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0))", v, v, v, v, p.Owner, p.ID, v)
 	}
 	if f.Unread {
-		add("EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND x.actor!=? AND (? OR x.private=0 OR x.actor=?) AND x.id>COALESCE((SELECT last_post FROM reads WHERE card_id=c.id AND actor=?),0))", p.ID, p.Owner, p.ID, p.ID)
+		query, args := cardUnreadPredicate(p)
+		add(query, args...)
 	}
 	a = append(a, f.Limit+1, f.Offset)
 	rows, e := s.db.Query("SELECT "+cols+" FROM cards c WHERE "+strings.Join(where, " AND ")+" ORDER BY c.updated DESC,c.id LIMIT ? OFFSET ?", a...)
@@ -549,6 +604,13 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		return out, e
 	}
 	out.Card = c
+	out.Links, e = s.cardLinks(id)
+	if e != nil {
+		return out, e
+	}
+	if e = s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?)", id, p.Owner, p.ID).Scan(&out.ReadThrough); e != nil {
+		return out, e
+	}
 	out.Parent, out.Children, e = s.forkLinks(p, id)
 	if e != nil {
 		return out, e
@@ -633,6 +695,9 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	return out, nil
 }
 func (s *Store) Put(p Principal, v Put) (Card, error) {
+	return s.put(p, v, "", nil, PostMetadata{})
+}
+func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment, meta PostMetadata) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var c Card
@@ -678,6 +743,9 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 		var id string
 		e = s.db.QueryRow("SELECT id FROM cards WHERE namespace=? AND external_id=?", v.Namespace, v.ExternalID).Scan(&id)
 		if e == nil {
+			if body != "" || assignment != nil {
+				return c, fmt.Errorf("%w: card with external ID already exists", ErrConflict)
+			}
 			c, e = s.get(p, id)
 			if e != nil {
 				return c, ErrScope
@@ -699,7 +767,13 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 		return c, e
 	}
 	defer tx.Rollback()
-	if _, e = tx.Exec("INSERT INTO cards(id,title,status,link,namespace,external_id,created,updated,defer_until) VALUES(?,?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Link, v.Namespace, v.ExternalID, now, now, v.DeferUntil); e != nil {
+	if e = validateAssignment(tx, assignment); e != nil {
+		return c, e
+	}
+	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,defer_until) VALUES(?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Namespace, v.ExternalID, now, now, v.DeferUntil); e != nil {
+		return c, e
+	}
+	if e = setPrimaryLink(tx, id, v.Link); e != nil {
 		return c, e
 	}
 	for _, t := range ts {
@@ -714,6 +788,44 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 	}
 	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
 		return c, e
+	}
+	if assignment != nil {
+		if _, e = tx.Exec("INSERT INTO card_assignments(card_id,agent_id,tag,pending) VALUES(?,?,?,1)", id, assignment.AgentID, assignment.Tag); e != nil {
+			return c, e
+		}
+	}
+	if body != "" {
+		meta, refs, done, e := normalizePostMetadata(p, false, "", meta)
+		if e != nil {
+			return c, e
+		}
+		if meta.Kind == CommentAction && !done && v.Status == "done" {
+			return c, ErrOpenActions
+		}
+		res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs) VALUES(?,?,?,?,0,?,?,?)", id, p.ID, p.Name, body, now, meta.Kind, refs)
+		if e != nil {
+			return c, e
+		}
+		post, e := res.LastInsertId()
+		if e != nil {
+			return c, e
+		}
+		if e = recordChange(tx, id, "post_appended", post, "", ""); e != nil {
+			return c, e
+		}
+		if done {
+			if _, e = writePostResolutionOutcome(tx, p, post, true, now, meta.ResolutionEvidence, initialResolutionOutcome(meta.Kind), 0); e != nil {
+				return c, e
+			}
+			if e = recordChange(tx, id, "post_resolved", post, "", ""); e != nil {
+				return c, e
+			}
+		}
+		if meta.Kind == CommentAction {
+			if e = s.applyCommentAggregate(tx, p, id); e != nil {
+				return c, e
+			}
+		}
 	}
 	if e = tx.Commit(); e != nil {
 		return c, e
@@ -845,7 +957,7 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 	defer tx.Rollback()
 	if changed {
 		c.Updated = s.stamp()
-		res, err := tx.Exec("UPDATE cards SET title=?,status=?,link=?,defer_until=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.Link, c.DeferUntil, c.Updated, c.ID, before.Revision)
+		res, err := tx.Exec("UPDATE cards SET title=?,status=?,defer_until=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.DeferUntil, c.Updated, c.ID, before.Revision)
 		if err != nil {
 			return c, err
 		}
@@ -855,6 +967,11 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 		}
 		if n != 1 {
 			return c, fmt.Errorf("%w: card revision changed; refresh the card", ErrConflict)
+		}
+		if c.Link != before.Link {
+			if e = setPrimaryLink(tx, c.ID, c.Link); e != nil {
+				return c, e
+			}
 		}
 		c.Revision++
 	} else {
@@ -951,6 +1068,10 @@ func (s *Store) AppendEventWithDone(p Principal, id, body string, private bool, 
 	return s.AppendEventWithMetadata(p, id, body, private, images, eventID, PostMetadata{Done: &done})
 }
 
+func (s *Store) AppendEventAcknowledging(p Principal, id, body string, private bool, images []ImageInput, eventID string, done bool, ack AppendAcknowledgement) (Post, error) {
+	return s.AppendEventWithMetadata(p, id, body, private, images, eventID, PostMetadata{Done: &done, Acknowledgement: ack})
+}
+
 func (s *Store) AppendEventWithMetadata(p Principal, id, body string, private bool, images []ImageInput, eventID string, meta PostMetadata) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -970,19 +1091,26 @@ func (s *Store) AppendEventWithMetadata(p Principal, id, body string, private bo
 			return out, e
 		}
 	}
+	ack := meta.Acknowledgement
+	if e := ack.validate(p); e != nil {
+		return out, e
+	}
+	skipAck := ack.AcknowledgePriorPosts != nil && !*ack.AcknowledgePriorPosts
 	meta, refs, done, e := normalizePostMetadata(p, private, eventID, meta)
 	if e != nil {
 		return out, e
 	}
 	digest, e := mutationDigest(eventID, struct {
-		Body               string
-		Private            bool
-		Images             []ImageInput
-		Done               bool     `json:",omitempty"` // Preserve the digest for legacy unresolved events.
-		Kind               string   `json:",omitempty"`
-		SourceRefs         []string `json:",omitempty"`
-		ResolutionEvidence string   `json:",omitempty"`
-	}{body, private, images, done, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence})
+		Body                string
+		Private             bool
+		Images              []ImageInput
+		Done                bool     `json:",omitempty"` // Preserve the digest for legacy unresolved events.
+		SkipAcknowledgement bool     `json:",omitempty"`
+		ReadThroughPost     *int64   `json:",omitempty"`
+		Kind                string   `json:",omitempty"`
+		SourceRefs          []string `json:",omitempty"`
+		ResolutionEvidence  string   `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence})
 	if e != nil {
 		return out, e
 	}
@@ -994,6 +1122,9 @@ func (s *Store) AppendEventWithMetadata(p Principal, id, body string, private bo
 			out.DisplayAuthor, err = canonicalAgentLabel(s.db, out.Actor, out.Author)
 		}
 		return out, err
+	}
+	if e = s.checkAcknowledgement(p, id, ack); e != nil {
+		return out, e
 	}
 	tx, e := s.db.Begin()
 	if e != nil {
@@ -1057,6 +1188,9 @@ func (s *Store) AppendEventWithMetadata(p Principal, id, body string, private bo
 			return out, e
 		}
 	}
+	if out.AcknowledgedThroughPost, e = acknowledgePriorPosts(tx, p, id, pid, ack); e != nil {
+		return out, e
+	}
 	if e = recordMutation(tx, p, id, "append", eventID, digest, out); e != nil {
 		return out, e
 	}
@@ -1066,6 +1200,19 @@ func (s *Store) AppendEventWithMetadata(p Principal, id, body string, private bo
 	return out, nil
 }
 func (s *Store) MarkRead(p Principal, id string, through int64) error {
+	return s.markRead(p, id, through, through == 0)
+}
+
+// MarkReadThrough is bounded by the card snapshot actually presented to the
+// owner; messages arriving after that snapshot remain unread.
+func (s *Store) MarkReadThrough(p Principal, id string, through int64) error {
+	if through < 0 {
+		return ErrInvalid
+	}
+	return s.markRead(p, id, through, false)
+}
+
+func (s *Store) markRead(p Principal, id string, through int64, all bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e := s.requireWrite(p); e != nil {
@@ -1075,12 +1222,28 @@ func (s *Store) MarkRead(p Principal, id string, through int64) error {
 		return e
 	}
 	var last int64
-	if e := s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (?=0 OR id<=?)", id, p.Owner, p.ID, through, through).Scan(&last); e != nil {
+	if e := s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (? OR id<=?)", id, p.Owner, p.ID, all, through).Scan(&last); e != nil {
 		return e
 	}
 	_, e := s.db.Exec("INSERT INTO reads VALUES(?,?,?) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=MAX(last_post,excluded.last_post)", id, p.ID, last)
 	return e
 }
+
+// MarkUnread explicitly marks a card unread for this actor, even when there
+// are no posts from other actors. MarkRead advances the cursor out of -1.
+func (s *Store) MarkUnread(p Principal, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e := s.requireWrite(p); e != nil {
+		return e
+	}
+	if _, e := s.get(p, id); e != nil {
+		return e
+	}
+	_, e := s.db.Exec("INSERT INTO reads VALUES(?,?,-1) ON CONFLICT(card_id,actor) DO UPDATE SET last_post=-1", id, p.ID)
+	return e
+}
+
 func (s *Store) Image(p Principal, id string) (ImageRef, []byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

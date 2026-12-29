@@ -25,6 +25,8 @@ type ResolutionInput struct {
 	FollowUpPostID    int64
 }
 type PostResolution struct {
+	CardURL         string `json:"card_url,omitempty"`
+	PostURL         string `json:"post_url,omitempty"`
 	Done            bool   `json:"done"`
 	Outcome         string `json:"resolution_outcome,omitempty"`
 	Evidence        string `json:"resolved_evidence,omitempty"`
@@ -228,7 +230,7 @@ func (s *Store) Fork(p Principal, v Fork) (Card, error) {
 		return out, e
 	}
 	defer tx.Rollback()
-	if _, e = tx.Exec("INSERT INTO cards(id,title,status,link,namespace,external_id,created,updated,defer_until) VALUES(?,?,?,?,?,?,?,?,?)", id, v.Title, "inbox", "", "", "", now, now, 0); e != nil {
+	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,defer_until) VALUES(?,?,?,?,?,?,?,?)", id, v.Title, "inbox", "", "", now, now, 0); e != nil {
 		return out, e
 	}
 	if !private {

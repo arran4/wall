@@ -17,6 +17,7 @@ const (
 var ErrOpenActions = fmt.Errorf("%w: unresolved actionable comments", ErrConflict)
 
 type PostMetadata struct {
+	Acknowledgement    AppendAcknowledgement
 	Kind               string
 	SourceRefs         []string
 	Done               *bool

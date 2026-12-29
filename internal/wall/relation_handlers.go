@@ -1,6 +1,7 @@
 package wall
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -27,6 +28,14 @@ func (a *App) createRelation(w http.ResponseWriter, r *http.Request, s Session) 
 	v := Relation{SourceID: id, TargetID: other, Condition: Condition{Status: r.FormValue("status"), All: splitTags(r.FormValue("all")), None: splitTags(r.FormValue("none")), Any: splitTags(r.FormValue("any"))},
 		TargetCondition: Condition{Status: r.FormValue("target_status"), All: splitTags(r.FormValue("target_all")), None: splitTags(r.FormValue("target_none")), Any: splitTags(r.FormValue("target_any"))},
 		Action:          RelationAction{Status: r.FormValue("set_status"), Add: splitTags(r.FormValue("add")), Remove: splitTags(r.FormValue("remove"))}}
+	if text := r.FormValue("rule_text"); text != "" {
+		source, target, action, e := parseRuleDSL(text)
+		if e != nil {
+			a.browserError(w, r, http.StatusBadRequest, e.Error())
+			return
+		}
+		v.Condition, v.TargetCondition, v.Action = source, target, action
+	}
 	switch r.FormValue("direction") {
 	case "outgoing":
 	case "incoming":
@@ -40,7 +49,7 @@ func (a *App) createRelation(w http.ResponseWriter, r *http.Request, s Session) 
 		return
 	}
 	a.changed("")
-	http.Redirect(w, r, "/cards/"+id, 303)
+	http.Redirect(w, r, "/cards/"+id+"?tab=rules", 303)
 }
 func (a *App) disableRelation(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
@@ -54,5 +63,24 @@ func (a *App) disableRelation(w http.ResponseWriter, r *http.Request, s Session)
 		return
 	}
 	a.changed("")
-	http.Redirect(w, r, "/cards/"+id, 303)
+	http.Redirect(w, r, "/cards/"+id+"?tab=rules", 303)
+}
+
+func (a *App) replaceRelation(w http.ResponseWriter, r *http.Request, s Session) {
+	id := r.PathValue("id")
+	rule, e := strconv.ParseInt(r.PathValue("rule"), 10, 64)
+	if e != nil || rule < 1 {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	if _, e = a.store.ReplaceRelation(owner, rule, id, r.FormValue("rule_text")); e != nil {
+		if errors.Is(e, ErrInvalid) {
+			a.browserError(w, r, http.StatusBadRequest, e.Error())
+			return
+		}
+		a.browserFail(w, r, e)
+		return
+	}
+	a.changed("")
+	http.Redirect(w, r, "/cards/"+id+"?tab=rules", http.StatusSeeOther)
 }

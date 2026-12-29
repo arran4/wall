@@ -68,7 +68,7 @@ func TestQueueSettingsAndTagCatalog(t *testing.T) {
 		t.Fatal(buttons)
 	}
 	u, e := url.Parse(buttons[1].URL)
-	if e != nil || u.Query().Get("tags") != "project:alpha AND NOT archived" {
+	if e != nil || u.Query().Get("tags") != "" || !strings.Contains(u.Query().Get("q"), "Tag(\"project:alpha\")") {
 		t.Fatal(u, e)
 	}
 	w = request("GET", buttons[1].URL, nil, true)

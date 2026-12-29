@@ -165,7 +165,7 @@ func TestOAuthProtocol(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names[tool.Name] = true
 	}
-	if !names["wall_list_cards"] || !names["wall_get_guidance"] || names["wall_update_card"] || names["wall_propose_guidance"] {
+	if !names["wall_list_cards"] || !names["wall_get_guidance"] || names["wall_create_relation_rule"] || names["wall_disable_own_relation"] || names["wall_update_card"] || names["wall_set_card_link"] || names["wall_remove_card_link"] || names["wall_propose_guidance"] {
 		t.Fatal(names)
 	}
 	connection.Close()
