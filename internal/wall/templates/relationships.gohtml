@@ -4,7 +4,7 @@
 {{if or .Parent .Children}}
 <h3>Discussion forks</h3>
 <ul>
-{{if .Parent}}<li>Parent: <a data-nav href="{{.OriginURL .Parent.URL}}">{{.Parent.Title}}</a> <span class="pill state-pill {{.Parent.Status}}">{{.Parent.Status}}</span>{{if .Parent.PostID}} <small>from post #{{.Parent.PostID}}</small>{{end}}</li>{{end}}
+{{if .Parent}}<li>Parent: <a data-nav href="{{.OriginURL .Parent.URL}}">{{.Parent.Title}}</a> <span class="pill state-pill {{.Parent.Status}}">{{.Parent.Status}}</span>{{if .Parent.PostID}} <small>from post #{{.Parent.PostID}}</small>{{end}} · <a href="{{.OriginURL (printf "/cards/%s/parent-context" .Card.ID)}}" data-parent-context>Parent context</a></li>{{end}}
 {{range .Children}}<li>Forked discussion: <a data-nav href="{{$.OriginURL .URL}}">{{.Title}}</a> <span class="pill state-pill {{.Status}}">{{.Status}}</span>{{if .PostID}} <small>from post #{{.PostID}}</small>{{end}}</li>{{end}}
 </ul>{{end}}
 {{$id:=.Card.ID}}
