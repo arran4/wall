@@ -67,7 +67,7 @@ func (a *App) browserFormError(w http.ResponseWriter, r *http.Request, e error) 
 }
 
 func protocolPath(path string) bool {
-	return strings.HasPrefix(path, "/.well-known/") || path == "/oauth/token" || path == "/oauth/register" || path == "/oauth/revoke" || path == "/mcp" || strings.HasPrefix(path, "/mcp/") || path == "/healthz" || path == "/ws" || strings.HasPrefix(path, "/images/") || strings.HasPrefix(path, "/assets/") || strings.HasPrefix(path, "/api/")
+	return strings.HasPrefix(path, "/.well-known/") || path == "/oauth/token" || path == "/oauth/register" || path == "/oauth/revoke" || path == "/mcp" || strings.HasPrefix(path, "/mcp/") || path == "/healthz" || path == "/ws" || strings.HasPrefix(path, "/images/") || strings.HasPrefix(path, "/attachments/") || strings.HasPrefix(path, "/assets/") || strings.HasPrefix(path, "/api/")
 }
 
 // ServeMux's unmatched-route handlers send 404/405 themselves. Replace only

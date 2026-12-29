@@ -13,6 +13,9 @@ import (
 func (s *Store) SetPostDone(p Principal, cardID string, postID int64, done bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if e := s.requireWrite(p); e != nil {
+		return e
+	}
 	if _, e := s.get(p, cardID); e != nil {
 		return e
 	}
@@ -93,6 +96,9 @@ func (s *Store) Fork(p Principal, v Fork) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Card
+	if e := s.requireWrite(p); e != nil {
+		return out, e
+	}
 	v.Title = strings.TrimSpace(v.Title)
 	if len(v.Title) == 0 || len(v.Title) > 200 || v.PostID < 0 || strings.TrimSpace(v.RequestID) == "" || len(v.RequestID) > 160 {
 		return out, ErrInvalid

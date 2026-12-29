@@ -85,13 +85,13 @@ try {
   await send('Page.enable');
   await send('Page.navigate',{url:base+'/login'});
   const password='synthetic-browser-password-123';
-  await submit('/bootstrap',{token:'synthetic-ci-only-bootstrap-token',password});
+  await submit('/bootstrap',{token:'synthetic-ci-only-bootstrap-token',username:'initial-fixture',password,confirm:password});
   await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))", 'native bootstrap rejected');
   console.log('Native bootstrap passed');
   await submit('/logout',{});
   await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))", 'native logout rejected');
   await delay(1100); // existing auth attempt rate limit
-  await submit('/login',{password});
+  await submit('/login',{username:'initial-fixture',password});
   await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))", 'native login rejected');
   console.log('Native logout and login passed');
   await evaluate("document.querySelector('form[action=\"/cards\"]').closest('details').open=true");
@@ -101,6 +101,62 @@ try {
   await submit(path+'/posts',{body:'Synthetic browser reply'});
   await waitDOM("document.body.textContent.includes('Synthetic browser reply')", 'native thread reply rejected');
   console.log('Native card and thread forms passed');
+  // Paste and drop arbitrary files, then resolve the two unique references.
+  await evaluate(`(() => {
+    const textarea=document.querySelector('#reply textarea');
+    textarea.value='Synthetic staged draft';textarea.focus();textarea.setSelectionRange(textarea.value.length,textarea.value.length);
+    const transfer=new DataTransfer();transfer.items.add(new File(['first'],'report.txt',{type:'text/plain'}));
+    textarea.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
+    const second=new DataTransfer();second.items.add(new File(['second'],'report.txt',{type:'text/plain'}));
+    textarea.dispatchEvent(new DragEvent('drop',{dataTransfer:second,bubbles:true,cancelable:true}));
+    return true;
+  })()`);
+  await waitDOM("document.querySelector('#reply input[name=attachment]').files.length===2 && document.querySelector('#reply textarea').value.includes('attachment:report%20%282%29.txt')",'editor did not stage duplicate files uniquely');
+  assert.equal(await evaluate("document.querySelector('#reply input[name=attachment]').files[1].name"),'report (2).txt');
+  assert.ok(await evaluate("document.querySelector('[data-attachment-status]').textContent.includes('not uploaded')"));
+  await evaluate("document.querySelector('#reply form').requestSubmit()");
+  await waitDOM("document.querySelectorAll('.markdown-body a[href^=\"/attachments/\"]').length>=2 && document.body.textContent.includes('Synthetic staged draft')",'staged files did not become authorized attachment links');
+  const downloaded=await send('Runtime.evaluate',{expression:`Promise.all(Array.from(document.querySelectorAll('.markdown-body a[href^="/attachments/"]')).map(a=>fetch(a.href).then(r=>r.text())))`,awaitPromise:true,returnByValue:true});
+  assert.deepEqual(downloaded.result.value.sort(),['first','second']);
+  console.log('Native paste/drop, unique staged references and attachment upload passed');
+  // The comment fork uses a single dialog, including after live fragments.
+  const commentFork = 'a[data-fork-trigger][data-post-id]';
+  const commentID = await evaluate('document.querySelector('+JSON.stringify(commentFork)+').dataset.postId');
+  await evaluate("document.querySelector('"+commentFork+"').click()");
+  await waitDOM("document.querySelector('#fork-dialog').matches(':modal') && document.activeElement.name==='title'", 'fork dialog not modal or focused');
+  assert.equal(await evaluate("document.querySelector('#fork-dialog form').elements.post_id.value"), commentID);
+  assert.equal(await evaluate("document.querySelectorAll('form[data-fork-form]').length"),1);
+  await evaluate("document.querySelector('[data-fork-cancel]').click()");
+  await waitDOM("!document.querySelector('#fork-dialog').open && document.activeElement.matches('"+commentFork+"')", 'cancel did not restore comment focus');
+  await evaluate("document.querySelector('"+commentFork+"').click()");
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('#fork-dialog').open && document.activeElement.matches('"+commentFork+"')", 'Escape did not restore comment focus');
+  await evaluate("document.querySelector('"+commentFork+"').click()");
+  await evaluate(`(() => {
+    const form=document.querySelector('#fork-dialog form');form.elements.title.value='   ';form.requestSubmit();
+    return true;
+  })()`);
+  await waitDOM("document.querySelector('#fork-dialog').open && !document.querySelector('[data-fork-error]').hidden && document.querySelector('[data-fork-error]').textContent.includes('title')",'fork validation did not stay in dialog');
+  await evaluate(`(() => {
+    const form=document.querySelector('#fork-dialog form');form.elements.title.value='Synthetic fork title';
+    const reply=document.querySelector('#reply form');
+    void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Synthetic post while fork open'})});
+    return true;
+  })()`);
+  await waitDOM("document.getElementById('updates').textContent.includes('Apply update') && document.querySelector('#fork-dialog').open",'live update replaced the open fork modal');
+  assert.equal(await evaluate("document.querySelector('#fork-dialog input[name=title]').value"),'Synthetic fork title');
+  await evaluate("document.querySelector('#fork-dialog form').requestSubmit()");
+  await waitDOM("location.pathname!=="+JSON.stringify(path)+" && document.querySelector('h1').textContent==='Synthetic fork title' && document.body.textContent.includes('Forked from')",'fork submission did not create child');
+  assert.ok((await evaluate("document.querySelector('.fork-links a').href")).endsWith('#post-'+commentID),'fork backlink missing source comment');
+  await send('Page.navigate',{url:base+path+'/fork?post_id='+commentID});
+  await waitDOM("document.querySelector('form[data-fork-form]') && !document.querySelector('#fork-dialog')",'native fallback fork form missing');
+  await submit(path+'/fork',{title:'Synthetic fallback fork'});
+  await waitDOM("document.querySelector('h1').textContent==='Synthetic fallback fork' && document.body.textContent.includes('Forked from')",'native fallback fork failed');
+  await send('Page.navigate',{url:base+path});
+  await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.body.textContent.includes('Synthetic fallback fork')",'parent fork links missing');
+  console.log('Native fork dialog, focus, error, live update, backlink and fallback passed');
+
   // An independent mutation must arrive as server HTML over WSS, not a
   // browser invalidation followed by another fragment GET.
   await evaluate(`(() => {
@@ -133,6 +189,25 @@ try {
   await evaluate("document.querySelector('.account-options a[href=\\\"/agents\\\"]').click()");
   await waitDOM("location.pathname==='/agents' && !document.querySelector('.account-menu').open && document.body.textContent.includes('Agent access')",'account navigation failed');
   console.log('Native queue status filter context and account menu passed');
+  await evaluate("document.querySelector('.header-inbox').click()");
+  await waitDOM("new URL(location.href).searchParams.get('view')==='inbox' && document.querySelector('.queue-nav [aria-current=page]').textContent==='Inbox'",'explicit Inbox navigation failed');
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/settings\"]').click()");
+  await waitDOM("location.pathname==='/settings' && document.querySelector('form.queue-shortcuts')",'settings navigation failed');
+  await evaluate(`(() => {
+    const form=document.querySelector('form.queue-shortcuts');
+    form.elements.namedItem('7-name').value='Browser pilot filter';
+    form.elements.namedItem('7-tags').value='pilot:browser';
+    form.querySelector('button[value=save]').click();
+  })()`).catch(error => { if (!String(error).includes('context') && !String(error).includes('target')) throw error; });
+  await waitDOM("document.querySelector('legend') && document.body.textContent.includes('Browser pilot filter')",'settings save failed');
+  await evaluate("document.querySelector('.header-inbox').click()");
+  await waitDOM("Array.from(document.querySelectorAll('.queue-nav a')).some(a=>a.textContent==='Browser pilot filter')",'saved queue button missing');
+  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.textContent==='Browser pilot filter').click()");
+  await waitDOM("new URL(location.href).searchParams.get('tags')==='pilot:browser' && document.body.textContent.includes('Synthetic browser discussion')",'saved queue filter failed');
+  await evaluate("document.querySelector('.queue-nav a[href=\"/tags\"]').click()");
+  await waitDOM("location.pathname==='/tags' && document.body.textContent.includes('pilot:browser') && document.body.textContent.includes('Workflow labels')",'tag catalog missing');
+  console.log('Native configurable queue buttons, tag catalog, and explicit Inbox passed');
+
   await send('Page.navigate',{url:base+'/?view=all&labels='+encodeURIComponent('pilot:browser')});
   await waitDOM("document.querySelector('input[name=\\\"labels\\\"]').value==='pilot:browser' && document.body.textContent.includes('No cards in this view.')",'label incorrectly matched access tag');
   await send('Page.navigate',{url:base+'/?view=all&tags='+encodeURIComponent('pilot:browser AND')});
@@ -158,9 +233,9 @@ try {
   await send('Page.navigate',{url:base+'/oauth/authorize?'+authParams});
   await waitDOM("Boolean(document.querySelector('form[action=\"/login\"] input[name=\"oauth\"]'))",'OAuth login continuation missing');
   await delay(1100);
-  await submit('/login',{password});
+  await submit('/login',{username:'initial-fixture',password});
   await waitDOM("Boolean(document.querySelector('form[action=\"/oauth/consent\"]'))", 'OAuth consent missing');
-  await evaluate(`(() => {const form=document.querySelector('form[action="/oauth/consent"]');form.querySelector('input[name="tag"][value="pilot:browser"]').checked=true;form.querySelector('input[name="write"]').checked=true;form.requestSubmit(form.querySelector('button[value="allow"]'));return true;})()`).catch(error=>{if(!String(error).includes('context')&&!String(error).includes('target'))throw error;});
+  await evaluate(`(() => {const form=document.querySelector('form[action="/oauth/consent"]');form.querySelector('details').open=true;form.querySelector('input[name="access"][value="existing"]').checked=true;form.querySelector('input[name="tag"][value="pilot:browser"]').checked=true;form.querySelector('input[name="write"]').checked=true;form.requestSubmit(form.querySelector('button[value="authorize"]'));return true;})()`).catch(error=>{if(!String(error).includes('context')&&!String(error).includes('target'))throw error;});
   await waitFor(()=>callbackURL?.searchParams.get('code'),'native OAuth callback missing');
   assert.equal(callbackURL.searchParams.get('state'),'browser-state');
   assert.equal(callbackURL.searchParams.get('iss'),base);
@@ -175,6 +250,18 @@ try {
   await waitDOM("Boolean(document.querySelector('[data-wall-error]')) && document.body.textContent.includes('404')", 'native error page missing');
   assert.equal(await evaluate("document.querySelector('footer').textContent"),footer);
   console.log('Native error page and runtime footer passed');
+  await send('Page.navigate',{url:base+'/account'});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/account\"]'))",'Account form missing');
+  const newPassword='synthetic-browser-replacement-password';
+  await delay(1100);
+  await submit('/account',{current:password,username:'fixture',password:newPassword,confirm:newPassword});
+  await waitDOM("location.pathname==='/account' && document.body.textContent.includes('Sign-in username: fixture')",'Credential enrollment failed');
+  await submit('/logout',{});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/login\"] input[name=\"username\"]'))",'Named login missing');
+  await delay(1100);
+  await submit('/login',{username:'fixture',password:newPassword});
+  await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))",'Named login failed');
+  console.log('Native credential enrollment and named login passed');
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     await Promise.race([send('Browser.close').catch(() => {}), delay(1500)]);

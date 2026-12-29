@@ -4,6 +4,7 @@ go 1.25.0
 
 require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
+	github.com/yuin/goldmark v1.8.8
 	golang.org/x/crypto v0.52.0
 	golang.org/x/net v0.55.0
 	modernc.org/sqlite v1.44.0

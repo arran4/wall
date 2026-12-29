@@ -1,0 +1,3 @@
+ALTER TABLE agents ADD COLUMN can_write INTEGER NOT NULL DEFAULT 1 CHECK(can_write IN (0,1));
+ALTER TABLE agents ADD COLUMN revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>0);
+PRAGMA user_version=12;

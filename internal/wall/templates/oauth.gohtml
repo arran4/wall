@@ -1,26 +1,28 @@
-<section class="panel auth">
+<section class="panel auth oauth-consent">
 <h1>Authorize {{.OAuth.DisplayName}}</h1>
-{{if ne .OAuth.Name .OAuth.DisplayName}}<p>Registered client name: {{.OAuth.Name}}</p>{{end}}
-<p>Client callback: <code>{{.OAuth.Redirect}}</code></p>
-<p>Allow access to cards that have at least one selected access tag. This does not grant owner permissions or access to other agents' private notes.</p>
+<p>Read cards and visible discussions with the chosen access tags. This does not grant owner permissions or access to other agents' private notes.</p>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
 <form method="post" action="/oauth/consent">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request" value="{{.OAuth.ID}}">
-<fieldset><legend>Choose exact access tags{{if eq (len .OAuthTags) 1}} (one available, selected){{else if .OAuthTags}} (none selected by default){{end}}</legend>
-{{range .OAuthTags}}<label><input type="checkbox" name="tag" value="{{.}}"{{if eq (len $.OAuthTags) 1}} checked{{end}}> {{.}}</label>
-{{else}}<p>No access tags exist. Create a new one below to authorize only that empty scope.</p>{{end}}
+{{if .OAuth.DefaultTag}}
+<label><input type="radio" name="access" value="{{.OAuthDefaultAccess}}"{{if and (ne .OAuth.ConsentAccess "existing") (ne .OAuth.ConsentAccess "new")}} checked{{end}}> {{.OAuth.DefaultTag}} (recommended)</label>
+{{if eq .OAuthDefaultAccess "default_existing"}}<p>Grant access to existing and future cards bearing this exact tag.</p>{{else}}<p>Create this new, empty access tag. Existing cards remain private until you add it to them.</p>{{end}}
+{{else}}<p>Choose access tags below for this client.</p>{{end}}
+<details{{if or (not .OAuth.DefaultTag) .Error}} open{{end}}>
+<summary>Advanced options</summary>
+<fieldset><legend>Change access tags</legend>
+{{if .OAuthTags}}
+<label><input type="radio" name="access" value="existing"{{if eq .OAuth.ConsentAccess "existing"}} checked{{end}}> Use selected existing tags</label>
+{{range .OAuthTags}}<label><input type="checkbox" name="tag" value="{{.}}"{{if $.OAuthSelectedTag .}} checked{{end}}> {{.}}</label>{{end}}
+{{end}}
+<label><input type="radio" name="access" value="new"{{if eq .OAuth.ConsentAccess "new"}} checked{{end}}> Create a different, unused access tag</label>
+<label>New access tag<input name="new_tag" value="{{.OAuth.ConsentNewTag}}" maxlength="96" placeholder="agent:example"></label>
+<p>Only the chosen access option is granted. A new tag starts empty.</p>
 </fieldset>
-<p>Read scoped cards and their visible discussions.</p>
-{{if eq .OAuth.Scope "wall:read wall:write"}}<label><input type="checkbox" name="write" value="1"> Also allow creating/updating scoped cards, writing posts and recording observations.</label>{{end}}
-<button name="decision" value="allow"{{if not .OAuthTags}} disabled{{end}}>Authorize selected access</button><button name="decision" value="deny">Deny</button>
+{{if eq .OAuth.Scope "wall:read wall:write"}}<label><input type="checkbox" name="write" value="1"{{if .OAuth.ConsentWrite}} checked{{end}}> Also allow creating/updating scoped cards, writing posts and recording observations.</label>{{end}}
+<p>Registered client name: {{.OAuth.Name}}</p>
+<p>Client callback: <code>{{.OAuth.Redirect}}</code></p>
+</details>
+<button name="decision" value="authorize">Authorize</button><button name="decision" value="deny">Deny</button>
 </form>
-<form method="post" action="/oauth/consent">
-<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request" value="{{.OAuth.ID}}">
-<fieldset><legend>Create a new access tag</legend>
-<p>Authorize only a new, unused tag. The client cannot see any existing cards until the owner adds this tag to a card. Existing selections above are not included.</p>
-<label>New access tag<input name="new_tag" maxlength="96" required placeholder="agent:gemini"></label>
-</fieldset>
-<p>Read scoped cards and their visible discussions.</p>
-{{if eq .OAuth.Scope "wall:read wall:write"}}<label><input type="checkbox" name="write" value="1"> Also allow scoped writes.</label>{{end}}
-<button name="decision" value="allow_new">Create tag and authorize</button>
-</form><p>Revoke this connection at any time under Agents.</p></section>
+<p>Revoke this connection at any time under Agents.</p></section>

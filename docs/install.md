@@ -10,14 +10,18 @@ export WALL_BOOTSTRAP_TOKEN="$(openssl rand -hex 32)"
 ./wall serve
 ```
 
-Open http://127.0.0.1:8080/login, enter the token from your local environment and choose an owner password (at least 12 characters). Do not share the token or password. Once the owner exists the bootstrap token is no longer accepted. Restart with the same data directory; no bootstrap token is needed after enrollment.
+Open http://127.0.0.1:8080/login, enter the token from your local environment and choose an owner username and password (at least 12 characters). Do not share the token or password. Once the owner exists the bootstrap token is no longer accepted. Restart with the same data directory; no bootstrap token is needed after enrollment.
+
+For existing password-only installations, open **Account** from the menu after signing in. Enter your current password, choose a username and a different password, and repeat the new password. Save the new credentials in your password manager first. Saving replaces the password-only sign-in, signs out other browser sessions, and leaves existing agent grants intact. Subsequent sign-in requires both username and password; a retained bootstrap token cannot reset the account. There is no online recovery bypass. Keep a verified private database backup before upgrading or changing credentials; restoring an older backup may discard later changes and should be performed offline with the service stopped. This release still supports a single owner; tenant isolation and additional factors are separate work.
 
 ## Using Wall
 
 - **Inbox** contains due and undeferred inbox cards. **Deferred** shows future-deferred cards; **Unread** highlights replies not yet marked read.
+- The header **Inbox** link returns there from any signed-in page. Use **Menu → Settings** to rename, reorder, add or remove queue filter buttons. A button can retain the current search when switching views or contain a fixed search with tag and label expressions. Restore the default buttons at any time.
+- **Tags & labels** lists access tags, including registered agent tags not yet used by a card, separately from workflow labels. Choose a name to search cards with that exact tag or label across queue states.
 - Open a discussion to see its chronological posts, reply with text or images, mark individual comments done (expand or reopen them at any time), mark read, set status, update tags or choose a deferral date.
 - Fork a discussion or specific comment into an independent inbox card, with backlinks to its original discussion. Normal forks inherit tags; owner forks of private notes start untagged. No original posts or attachments are copied.
-- For a hosted OAuth MCP client, enter the MCP URL and follow the owner consent screen; select exact existing access tags and optionally allow writes. Direct bearer clients can create an agent from **Agents** and privately copy its token once. Revocation stops access immediately. See [MCP integration](mcp.md).
+- For a hosted OAuth MCP client, enter the MCP URL and follow the owner consent screen; review the recommended exact access tag or choose other tags and optional writes under Advanced options. Direct bearer clients can create an agent from **Agents** and privately copy its token once. Revocation stops access immediately. See [MCP integration](mcp.md).
 - Each card has its own stable URL under `/cards/{id}`. Linking a public external issue/repository is optional; the Wall discussion itself requires authentication.
 
 ## Docker
@@ -47,11 +51,25 @@ secrets:
     file: ./secrets/bootstrap-token
 ```
 
-Generate the secret locally with `openssl rand -hex 32`, store it in the named file, and make it readable to container UID 10001 only as appropriate for your Compose secret implementation. The container runs as 10001:10001, stores its SQLite database at `/data/wall.sqlite` (including attached image bytes), and reads `/run/secrets/wall_bootstrap` or the non-logged `WALL_BOOTSTRAP_TOKEN` environment variable. Keep this file out of Git.
+Generate the secret locally with `openssl rand -hex 32`, store it in the named file, and make it readable to container UID 10001 only as appropriate for your Compose secret implementation. The container runs as 10001:10001, stores its SQLite database at `/data/wall.sqlite` (including attachment and image bytes), and reads `/run/secrets/wall_bootstrap` or the non-logged `WALL_BOOTSTRAP_TOKEN` environment variable. Keep this file out of Git.
 
 For remote use behind an HTTPS reverse proxy, set `WALL_BASE_URL=https://wall.example.com` and `WALL_COOKIE_SECURE=true`; expose port 8080 only to the proxy, forward WebSocket Upgrade and Authorization unmodified, and use the same origin throughout. Do not strip paths. The health endpoint is `/healthz`. Wall does not trust forwarded headers to establish its public origin.
 
 Back up the SQLite data using a SQLite-consistent online backup or stop the service and copy its data directory. Keep an independent protected backup. Database schema version is checked at startup.
+
+### Browser attachments
+
+The web reply form accepts files including logs, documents, archives and images. It defaults to 12 files per reply, 64 MiB per file, 128 MiB total, and a five-minute transfer deadline. Configure these independently of MCP:
+
+| Environment | CLI option | Default |
+| --- | --- | --- |
+| `WALL_ATTACHMENT_MAX_FILE_BYTES` | `-attachment-max-file-bytes` | 67108864 |
+| `WALL_ATTACHMENT_MAX_TOTAL_BYTES` | `-attachment-max-total-bytes` | 134217728 |
+| `WALL_ATTACHMENT_MAX_FILES` | `-attachment-max-files` | 12 |
+| `WALL_ATTACHMENT_TIMEOUT` | `-attachment-timeout` | 5m |
+
+Use bytes for size limits; per-file size cannot exceed total, total is capped at 1 GiB, maximum files at 100, and transfer timeout at one hour. Allow capacity for temporary multipart staging and downloads (in the process's `TMPDIR`, typically `/tmp`) as well as persistent SQLite storage and backup growth. Configure any reverse-proxy request-body and timeout limits for this route to permit the desired size and multipart headers; Wall reserves up to 1 MiB for form overhead. Wall stores attachment contents in bounded chunks in the existing SQLite database, atomically with the reply. Only recognized PNG/JPEG/GIF images display inline; all other formats download as attachments. The same card and private-post access rules apply to each retrieval.
+
 
 
 When the owner is signed in, Wall subscribes to the current queue, discussion or guidance view over WebSocket. The server sends rendered HTML directly for live updates; unsaved form edits remain untouched until the owner chooses Apply update. Normal navigation remains HTTP. Account and OAuth consent pages do not subscribe.

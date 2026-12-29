@@ -60,7 +60,7 @@ func tokenizeTagQuery(input string) ([]queryToken, error) {
 type tagQueryParser struct {
 	tokens []queryToken
 	i      int
-	atom   string
+	atom   func(*tagQueryParser, queryToken) (string, error)
 	args   []any
 }
 
@@ -122,11 +122,7 @@ func (p *tagQueryParser) unary(depth int) (string, error) {
 	if !token.quoted && (strings.EqualFold(token.text, "AND") || strings.EqualFold(token.text, "OR")) {
 		return "", ErrInvalid
 	}
-	if !tagRE.MatchString(token.text) || strings.HasPrefix(token.text, "defer:") {
-		return "", ErrInvalid
-	}
-	p.args = append(p.args, token.text)
-	return p.atom, nil
+	return p.atom(p, token)
 }
 
 func compileTagQuery(input string, labels bool) (string, []any, error) {
@@ -141,7 +137,13 @@ func compileTagQuery(input string, labels bool) (string, []any, error) {
 	if labels {
 		atom = "EXISTS(SELECT 1 FROM card_labels WHERE card_id=c.id AND label=?)"
 	}
-	p := tagQueryParser{tokens: tokens, atom: atom}
+	p := tagQueryParser{tokens: tokens, atom: func(p *tagQueryParser, token queryToken) (string, error) {
+		if !tagRE.MatchString(token.text) || strings.HasPrefix(token.text, "defer:") {
+			return "", ErrInvalid
+		}
+		p.args = append(p.args, token.text)
+		return atom, nil
+	}}
 	query, e := p.or(0)
 	if e != nil || p.i != len(tokens) {
 		return "", nil, ErrInvalid

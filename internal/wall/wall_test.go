@@ -175,13 +175,13 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 		t.Fatal("native same-origin forms must preserve Origin")
 	}
 	for _, origin := range []string{"null", "", "https://example.com"} {
-		r := post("/bootstrap", url.Values{"token": {"synthetic-bootstrap-value-12345"}, "password": {"synthetic-test-password"}}, origin)
+		r := post("/bootstrap", url.Values{"token": {"synthetic-bootstrap-value-12345"}, "password": {"synthetic-test-password"}, "confirm": {"synthetic-test-password"}, "username": {"fixture"}}, origin)
 		r.Body.Close()
 		if r.StatusCode != 403 {
 			t.Fatalf("bootstrap accepted origin %q: %d", origin, r.StatusCode)
 		}
 	}
-	r := post("/bootstrap", url.Values{"token": {"synthetic-bootstrap-value-12345"}, "password": {"synthetic-test-password"}}, base)
+	r := post("/bootstrap", url.Values{"token": {"synthetic-bootstrap-value-12345"}, "password": {"synthetic-test-password"}, "confirm": {"synthetic-test-password"}, "username": {"fixture"}}, base)
 	if r.StatusCode != 200 {
 		b, _ := io.ReadAll(r.Body)
 		t.Fatalf("bootstrap %d %s", r.StatusCode, b)

@@ -78,7 +78,7 @@ func TestBrowserErrorResponsesPreserveStatusPolicyAndVersion(t *testing.T) {
 	}
 	app.nextLogin = time.Time{}
 	w = request("POST", "/login", "password=wrong", "http://example.test", false)
-	if w.Code != 401 || !strings.Contains(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), "Incorrect password") || !strings.Contains(w.Body.String(), "Wall v9.8.7-test") {
+	if w.Code != 401 || !strings.Contains(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), "Incorrect sign-in credentials") || !strings.Contains(w.Body.String(), "Wall v9.8.7-test") {
 		t.Fatal(w.Code, w.Header())
 	}
 	// Binary endpoints and MCP authentication/health keep protocol responses.
