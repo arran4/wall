@@ -29,3 +29,6 @@ input[type=checkbox][name=post_done]{width:auto}
 .chip-editor{margin:4px 0 9px}.chip-list{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px}.chip-list:empty{display:none}.chip-list button{font-weight:400;font-size:13px;padding:3px 8px;max-width:100%}.chip-entry{display:flex;align-items:center;gap:4px}.chip-entry input{min-width:0;flex:1}.chip-entry button{flex:none}
 
 .queue-label-editor .card-popover{position:static;width:100%;min-width:0}
+
+#global-capture-dialog{max-height:85vh;overflow:auto;width:min(720px,94vw)}
+#global-capture-dialog .panel{padding:0;border:0;margin:0;box-shadow:none}

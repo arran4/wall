@@ -7,7 +7,7 @@
 <p><span class="tag">{{.Relationship}}</span> <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{if .Label}}{{.Label}}{{else}}{{.URL}}{{end}} ↗</a>{{if .Label}} <small>{{.URL}}</small>{{end}}</p>
 <details data-dialog-editor><summary>Edit or remove reference</summary>
 <form method="post" action="/cards/{{.CardID}}/links/{{.ID}}" data-async>
-<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}
 <input type="hidden" name="expected_revision" value="{{.Revision}}">
 <label>Relationship<input name="relationship" list="card-link-relationships" required maxlength="48" value="{{.Relationship}}"></label>
 <label>URL<input type="url" name="url" required maxlength="2048" value="{{.URL}}"></label>
@@ -15,7 +15,7 @@
 <button>Save reference</button>
 </form>
 <form method="post" action="/cards/{{.CardID}}/links/{{.ID}}/remove" data-async>
-<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}
 <input type="hidden" name="expected_revision" value="{{.Revision}}">
 <button>Remove reference</button>
 </form>
@@ -24,7 +24,7 @@
 {{else}}<p>No additional references.</p>{{end}}
 <details data-dialog-editor><summary>Add reference</summary>
 <form method="post" action="/cards/{{.Card.ID}}/links" data-async>
-<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
 <label>Relationship<input name="relationship" list="card-link-relationships" required maxlength="48" value="reference"></label>
 <label>URL<input type="url" name="url" required maxlength="2048" placeholder="https://example.com/project"></label>
 <label>Label (optional)<input name="label" maxlength="200"></label>

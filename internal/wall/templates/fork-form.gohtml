@@ -1,5 +1,5 @@
 <form method="post" action="/cards/{{.Card.ID}}/fork" data-fork-form>
-<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
 <input type="hidden" name="post_id" value="{{.ForkPostID}}">
 <label>New discussion title<input name="title" maxlength="200" required value="{{.ForkTitle}}" autofocus></label>
 <p class="meta" data-fork-private {{if not .ForkPrivate}}hidden{{end}}>This private-note fork starts untagged (owner-only).</p>
