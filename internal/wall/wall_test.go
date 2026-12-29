@@ -315,7 +315,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	if e != nil || !thread.Posts[0].Done {
 		t.Fatal("MCP did not mark comment done", e)
 	}
-	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_fork_card", Arguments: map[string]any{"id": thread.Card.ID, "title": "Follow-up", "post_id": thread.Posts[0].ID, "request_id": "test-fork", "initial_post": "Investigate follow-up"}})
+	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_fork_card", Arguments: map[string]any{"id": thread.Card.ID, "title": "Follow-up", "post_id": thread.Posts[0].ID, "request_id": "test-fork", "initial_post": "Investigate follow-up", "next_actor": "owner"}})
 	if e != nil || result.IsError {
 		t.Fatalf("MCP fork: %+v %v", result, e)
 	}

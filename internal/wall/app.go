@@ -674,7 +674,7 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	if r.MultipartForm != nil {
 		files = r.MultipartForm.File["attachment"]
 	}
-	c, e := a.store.CaptureAttachmentsWithMetadata(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment, formPostMetadata(r), files, a.cfg.Attachments)
+	c, e := a.store.CaptureAttachmentsWithMetadata(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), StatusReason: r.FormValue("status_reason"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment, formPostMetadata(r), files, a.cfg.Attachments)
 	if e != nil {
 		if errors.Is(e, errAttachmentLimit) {
 			a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
@@ -695,7 +695,7 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	v := Update{ID: r.PathValue("id"), ExpectedRevision: &revision}
 	// Each contextual form changes only its own fields. An explicit empty
 	// value clears that field; an omitted field leaves it untouched.
-	for _, key := range []string{"title", "status", "link", "tags", "labels", "defer", "expected_revision"} {
+	for _, key := range []string{"title", "status", "status_reason", "next_actor", "link", "tags", "labels", "defer", "expected_revision"} {
 		if len(r.PostForm[key]) > 1 {
 			a.browserFail(w, r, ErrInvalid)
 			return
@@ -708,6 +708,11 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	if r.PostForm.Has("status") {
 		value := r.PostForm.Get("status")
 		v.Status = &value
+		v.StatusReason = r.PostForm.Get("status_reason")
+	}
+	if r.PostForm.Has("next_actor") {
+		value := r.PostForm.Get("next_actor")
+		v.NextActor = &value
 	}
 	if r.PostForm.Has("link") {
 		value := r.PostForm.Get("link")
@@ -729,7 +734,7 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		}
 		v.DeferUntil = &value
 	}
-	if v.Title == nil && v.Status == nil && v.Link == nil && v.Tags == nil && v.Labels == nil && v.DeferUntil == nil {
+	if v.Title == nil && v.Status == nil && v.Link == nil && v.Tags == nil && v.Labels == nil && v.DeferUntil == nil && v.NextActor == nil {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}

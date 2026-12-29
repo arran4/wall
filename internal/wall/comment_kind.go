@@ -17,6 +17,8 @@ const (
 var ErrOpenActions = fmt.Errorf("%w: unresolved actionable comments", ErrConflict)
 
 type PostMetadata struct {
+	NextActor          string
+	ExpectedRevision   *int64
 	Acknowledgement    AppendAcknowledgement
 	Kind               string
 	SourceRefs         []string
@@ -97,6 +99,9 @@ func countComments(q cardQueryer, cardID string) (total, open, legacy int, e err
 // only inbox cards without pending legacy work or a future defer date can be
 // completed automatically. Explicit blocked/scheduled routing stays intact.
 func (s *Store) applyCommentAggregate(tx *sql.Tx, p Principal, cardID string) error {
+	return s.applyCommentAggregateWithNextActor(tx, p, cardID, "")
+}
+func (s *Store) applyCommentAggregateWithNextActor(tx *sql.Tx, p Principal, cardID, desired string) error {
 	before, e := scanCard(tx.QueryRow("SELECT "+cols+" FROM cards c WHERE c.id=?", cardID))
 	if e != nil {
 		return e
@@ -110,10 +115,22 @@ func (s *Store) applyCommentAggregate(tx *sql.Tx, p Principal, cardID string) er
 	} else if before.Status == "inbox" && before.ActionCount > 0 && before.OpenActions == 0 && before.OpenLegacyComments == 0 && before.DeferUntil <= s.stamp() {
 		status = "done"
 	}
-	if status == "" {
+	if status == "done" {
+		desired = NextNone
+	}
+	if status == "inbox" && desired == "" {
+		desired = NextOwner
+	}
+	if status == "" && desired == "" {
 		return nil
 	}
-	after, changed, e := s.applyWorkflowAction(tx, before, RelationAction{Status: status})
+	if ownerTerminalStatus(before.Status) || before.Status == "hold" {
+		if desired != "" {
+			return ErrConflict
+		}
+		return nil
+	}
+	after, changed, e := s.applyWorkflowAction(tx, before, RelationAction{Status: status, NextActor: desired}, workflowStatusAuthority{Actor: p, Source: "comment"})
 	if e != nil {
 		return e
 	}
@@ -168,7 +185,7 @@ func (s *Store) ClassifyComment(p Principal, cardID string, postID int64, expect
 			return e
 		}
 	}
-	if _, e = tx.Exec("UPDATE posts SET kind=? WHERE id=?", kind, postID); e != nil {
+	if _, e = tx.Exec("UPDATE posts SET kind=?,intended_actor=NULL WHERE id=?", kind, postID); e != nil {
 		return e
 	}
 	if _, e = tx.Exec("INSERT INTO post_kind_edits(post_id,actor,old_kind,new_kind,created) VALUES(?,?,?,?,?)", postID, p.ID, current, kind, s.stamp()); e != nil {

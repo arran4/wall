@@ -198,8 +198,8 @@ try {
   await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
   await waitDOM("document.querySelector('.queue-pills .unread-pill')",'New menu missing');
   const menuQueries=await evaluate(`Array.from(document.querySelector('.queue-pills .unread-pill').parentElement.querySelectorAll('a')).map(a=>new URL(a.href).searchParams.get('q'))`);
-  assert.ok(menuQueries[0].includes('new()') && menuQueries[0].includes('inbox'));
-  assert.ok(menuQueries[1].includes('NOT(new())') && menuQueries[1].includes('inbox'));
+  assert.ok(menuQueries[0].includes('new()') && menuQueries[0].includes('actionfor("owner")'));
+  assert.ok(menuQueries[1].includes('NOT(new())') && menuQueries[1].includes('actionfor("owner")'));
   assert.equal(menuQueries[2],'=new()');
   const currentQueueQuery=await evaluate("document.querySelector('input[name=q]').value");
   await evaluate("document.querySelector('.queue-pills .unread-pill').parentElement.open=true;document.querySelector('.queue-pills .unread-pill').parentElement.querySelector('button').click()");

@@ -43,7 +43,7 @@ func TestMCPRequireInitialPostAtomic(t *testing.T) {
 	if e = json.Unmarshal(raw, &guidance); e != nil {
 		t.Fatal(e)
 	}
-	if guidance.DefaultVersion != "wall-basics-v5" {
+	if guidance.DefaultVersion != "wall-basics-v6" {
 		t.Fatal(guidance)
 	}
 	for _, text := range []string{"nonblank initial_post", "current verified state", "blockers", "who needs to act next only when", "durable context for another agent", "not be mistaken for owner tasks"} {
@@ -79,7 +79,7 @@ func TestMCPRequireInitialPostAtomic(t *testing.T) {
 		return n
 	}
 	baseline := rows("cards")
-	args := map[string]any{"title": "Review", "namespace": "project:test", "external_id": "stable", "tags": []string{"project:test"}}
+	args := map[string]any{"title": "Review", "namespace": "project:test", "external_id": "stable", "next_actor": "owner", "tags": []string{"project:test"}}
 	call("wall_upsert_card", args, true)
 	for _, bad := range []any{"", " \n\t ", "\u200b\u200d", 3, strings.Repeat("x", 24001)} {
 		args["initial_post"] = bad
@@ -127,7 +127,7 @@ func TestMCPRequireInitialPostAtomic(t *testing.T) {
 	if e != nil || x.Card.Title != "Retitled" || len(x.Posts) != 1 {
 		t.Fatal(x, e)
 	}
-	fork := map[string]any{"id": first.ID, "title": "New discussion", "request_id": "stable-fork"}
+	fork := map[string]any{"id": first.ID, "title": "New discussion", "request_id": "stable-fork", "next_actor": "assigned_agent"}
 	call("wall_fork_card", fork, true)
 	fork["initial_post"] = " \n"
 	call("wall_fork_card", fork, true)

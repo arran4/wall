@@ -189,6 +189,11 @@ func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment
 		if _, e = tx.Exec("DELETE FROM card_assignments WHERE card_id=?", id); e != nil {
 			return c, e
 		}
+		if c.NextActor == NextAssignedAgent {
+			if _, e = tx.Exec("UPDATE cards SET next_actor=? WHERE id=?", NextNone, id); e != nil {
+				return c, e
+			}
+		}
 	} else {
 		if e = validateAssignment(tx, assignment); e != nil {
 			return c, e

@@ -87,7 +87,7 @@ func TestMCPCardBatchAtomicScopedRetry(t *testing.T) {
 		t.Fatal(e)
 	}
 	create := func(event, id, title string) CardBatchItem {
-		return CardBatchItem{EventID: event, Namespace: "project:a", ExternalID: id, Create: &BatchCreate{Title: title, InitialPost: "Context for " + title, InitialKind: CommentInformation, Tags: []string{"project:a"}}}
+		return CardBatchItem{EventID: event, Namespace: "project:a", ExternalID: id, Create: &BatchCreate{NextActor: NextOwner, Title: title, InitialPost: "Context for " + title, InitialKind: CommentInformation, Tags: []string{"project:a"}}}
 	}
 	first := create("first", "a", "First")
 	first.Posts = []BatchPost{{Body: "Private checkpoint", AgentNote: true, Kind: CommentInformation}}
@@ -122,7 +122,7 @@ func TestMCPCardBatchAtomicScopedRetry(t *testing.T) {
 		t.Fatal(replay, before, counts())
 	}
 	changed := first
-	changed.Create = &BatchCreate{Title: "Changed", InitialPost: "Changed", Tags: []string{"project:a"}}
+	changed.Create = &BatchCreate{NextActor: NextOwner, Title: "Changed", InitialPost: "Changed", Tags: []string{"project:a"}}
 	if x := must(client, CardBatch{Items: []CardBatchItem{changed}}).Items[0]; x.ErrorCode != "conflict" || x.CardID != "" {
 		t.Fatal(x)
 	}
@@ -205,7 +205,7 @@ func TestMCPCardBatchAtomicScopedRetry(t *testing.T) {
 func TestCardBatchConcurrentReplay(t *testing.T) {
 	s, _ := newStore(t)
 	p, _ := agent(t, s, "writer", "project:a")
-	b := CardBatch{Items: []CardBatchItem{{EventID: "same", Namespace: "project:a", ExternalID: "one", Create: &BatchCreate{Title: "One", InitialPost: "One action", Tags: []string{"project:a"}}, Posts: []BatchPost{{Body: "Follow-up", AgentNote: false}}}}}
+	b := CardBatch{Items: []CardBatchItem{{EventID: "same", Namespace: "project:a", ExternalID: "one", Create: &BatchCreate{NextActor: NextOwner, Title: "One", InitialPost: "One action", Tags: []string{"project:a"}}, Posts: []BatchPost{{Body: "Follow-up", AgentNote: false}}}}}
 	result := make([]CardBatchReceipt, 2)
 	errs := make([]error, 2)
 	var wg sync.WaitGroup

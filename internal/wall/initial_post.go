@@ -11,12 +11,14 @@ type putWithInitialPostArgs struct {
 	Put
 	InitialPost string `json:"initial_post"`
 	InitialKind string `json:"initial_kind,omitempty"`
+	NextActor   string `json:"next_actor"`
 }
 
 type forkWithInitialPostArgs struct {
 	Fork
 	InitialPost string `json:"initial_post"`
 	InitialKind string `json:"initial_kind,omitempty"`
+	NextActor   string `json:"next_actor"`
 }
 
 // The server requires actual content, not whitespace or invisible-only text.

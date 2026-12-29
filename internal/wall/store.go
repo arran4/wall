@@ -120,6 +120,8 @@ func randomID(n int) (string, error) {
 func hash(v string) string { h := sha256.Sum256([]byte(v)); return hex.EncodeToString(h[:]) }
 
 type Card struct {
+	NextActor          string          `json:"next_actor"`
+	StatusReason       string          `json:"status_reason,omitempty"`
 	ID                 string          `json:"id"`
 	Title              string          `json:"title"`
 	Status             string          `json:"status"`
@@ -141,6 +143,9 @@ type Card struct {
 }
 type Post struct {
 	AcknowledgedThroughPost *int64 `json:"acknowledged_through_post,omitempty"`
+	IntendedActor           string `json:"intended_actor,omitempty"`
+	CardRevision            int64  `json:"card_revision,omitempty"`
+	NextActor               string `json:"next_actor,omitempty"`
 	CardURL                 string `json:"card_url,omitempty"`
 	PostURL                 string `json:"post_url,omitempty"`
 
@@ -205,16 +210,20 @@ type Page struct {
 	NextOffset  *int             `json:"next_offset,omitempty"`
 }
 type Put struct {
-	Title      string   `json:"title"`
-	Status     string   `json:"status,omitempty"`
-	Link       string   `json:"link,omitempty"`
-	Namespace  string   `json:"namespace,omitempty"`
-	ExternalID string   `json:"external_id,omitempty"`
-	Tags       []string `json:"tags,omitempty"`
-	Labels     []string `json:"labels,omitempty"`
-	DeferUntil int64    `json:"defer_until_ms,omitempty"`
+	StatusReason string   `json:"status_reason,omitempty"`
+	NextActor    string   `json:"-"`
+	Title        string   `json:"title"`
+	Status       string   `json:"status,omitempty"`
+	Link         string   `json:"link,omitempty"`
+	Namespace    string   `json:"namespace,omitempty"`
+	ExternalID   string   `json:"external_id,omitempty"`
+	Tags         []string `json:"tags,omitempty"`
+	Labels       []string `json:"labels,omitempty"`
+	DeferUntil   int64    `json:"defer_until_ms,omitempty"`
 }
 type Update struct {
+	StatusReason     string    `json:"status_reason,omitempty"`
+	NextActor        *string   `json:"next_actor,omitempty"`
 	ExpectedRevision *int64    `json:"expected_revision,omitempty"`
 	EventID          string    `json:"event_id,omitempty"`
 	ID               string    `json:"id"`
@@ -259,9 +268,6 @@ func contains(ts []string, t string) bool {
 	}
 	return false
 }
-func statusValid(v string) bool {
-	return v == "inbox" || v == "done" || v == "blocked" || v == "scheduled"
-}
 func linkValid(v string) bool {
 	if v == "" {
 		return true
@@ -295,13 +301,13 @@ func grants(q cardQueryer, p Principal) ([]string, error) {
 	return out, rows.Err()
 }
 
-const cols = "c.id,c.title,c.status,COALESCE((SELECT l.url FROM card_links l WHERE l.card_id=c.id AND l.relationship='primary'),''),c.namespace,c.external_id,c.created,c.updated,c.defer_until,c.revision"
+const cols = "c.id,c.title,c.status,COALESCE((SELECT l.url FROM card_links l WHERE l.card_id=c.id AND l.relationship='primary'),''),c.namespace,c.external_id,c.created,c.updated,c.defer_until,c.revision,c.next_actor"
 
 type scanner interface{ Scan(...any) error }
 
 func scanCard(r scanner) (Card, error) {
 	var c Card
-	e := r.Scan(&c.ID, &c.Title, &c.Status, &c.Link, &c.Namespace, &c.ExternalID, &c.Created, &c.Updated, &c.DeferUntil, &c.Revision)
+	e := r.Scan(&c.ID, &c.Title, &c.Status, &c.Link, &c.Namespace, &c.ExternalID, &c.Created, &c.Updated, &c.DeferUntil, &c.Revision, &c.NextActor)
 	return c, e
 }
 func (s *Store) get(p Principal, id string) (Card, error) {
@@ -367,6 +373,9 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if c.DeferUntil > 0 {
 		c.Tags = append(c.Tags, "defer:"+time.UnixMilli(c.DeferUntil).UTC().Format("2006-01-02"))
 	}
+	if e = q.QueryRow("SELECT COALESCE((SELECT reason FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT 1),'')", c.ID).Scan(&c.StatusReason); e != nil {
+		return e
+	}
 	if c.ActionCount, c.OpenActions, c.OpenLegacyComments, e = countComments(q, c.ID); e != nil {
 		return e
 	}
@@ -396,6 +405,7 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	} else if f.Status == "inbox" {
 		add("c.defer_until<=?", s.stamp())
 	}
+	f.Status = canonicalStatus(f.Status)
 	if f.Status != "all" {
 		if !statusValid(f.Status) {
 			return out, ErrInvalid
@@ -518,14 +528,14 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	if limit > 200 || after < 0 {
 		return out, ErrInvalid
 	}
-	rows, e := s.db.Query("SELECT id,actor,author,body,private,created,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),kind,summary_refs,COALESCE((SELECT resolved_ms FROM post_done WHERE post_id=posts.id),0),COALESCE((SELECT resolved_by FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT resolved_author FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT evidence FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT outcome FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT follow_up_post_id FROM post_done WHERE post_id=posts.id),0) FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
+	rows, e := s.db.Query("SELECT id,actor,author,body,private,created,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),kind,summary_refs,COALESCE(intended_actor,''),COALESCE((SELECT resolved_ms FROM post_done WHERE post_id=posts.id),0),COALESCE((SELECT resolved_by FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT resolved_author FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT evidence FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT outcome FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT follow_up_post_id FROM post_done WHERE post_id=posts.id),0) FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
 	if e != nil {
 		return out, e
 	}
 	for rows.Next() {
 		var v Post
 		var refs string
-		if e = rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created, &v.Done, &v.Kind, &refs, &v.ResolvedAt, &v.ResolvedBy, &v.ResolvedAuthor, &v.ResolvedEvidence, &v.ResolutionOutcome, &v.FollowUpPostID); e != nil {
+		if e = rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created, &v.Done, &v.Kind, &refs, &v.IntendedActor, &v.ResolvedAt, &v.ResolvedBy, &v.ResolvedAuthor, &v.ResolvedEvidence, &v.ResolutionOutcome, &v.FollowUpPostID); e != nil {
 			rows.Close()
 			return out, e
 		}
@@ -610,8 +620,9 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	if v.Status == "" {
 		v.Status = "inbox"
 	}
-	if !statusValid(v.Status) {
-		return c, ErrInvalid
+	v.Status = canonicalStatus(v.Status)
+	if e := validateWorkflowStatus("", v.Status, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner}); e != nil {
+		return c, e
 	}
 	ts, e := tagsValid(v.Tags)
 	if e != nil {
@@ -656,7 +667,10 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 			return c, e
 		}
 	}
-	if requireInitial && v.Status == "done" {
+	if v.NextActor != "" && !nextActorValid(v.NextActor) {
+		return c, ErrInvalid
+	}
+	if requireInitial && terminalStatus(v.Status) {
 		return c, fmt.Errorf("%w: create a discussion with an unresolved initial post; resolve completed actions separately", ErrInvalid)
 	}
 	id, e := randomID(16)
@@ -664,10 +678,31 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 		return c, e
 	}
 	now := s.stamp()
+	if v.NextActor != "" && !p.Owner {
+		assignment, e = creationAssignment(tx, p, ts, v.Namespace)
+		if e != nil {
+			return c, e
+		}
+	}
+	next := v.NextActor
+	if next == "" {
+		next = NextOwner
+	}
+	if terminalStatus(v.Status) {
+		next = NextNone
+	}
+	if next == NextAssignedAgent && assignment == nil {
+		return c, ErrConflict
+	}
+	if assignment != nil && p.Owner {
+		copy := *assignment
+		copy.Pending = true
+		assignment = &copy
+	}
 	if e = validateAssignment(tx, assignment); e != nil {
 		return c, e
 	}
-	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,defer_until) VALUES(?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Namespace, v.ExternalID, now, now, v.DeferUntil); e != nil {
+	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,defer_until,next_actor) VALUES(?,?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Namespace, v.ExternalID, now, now, v.DeferUntil, next); e != nil {
 		return c, e
 	}
 	if e = setPrimaryLink(tx, id, v.Link); e != nil {
@@ -683,11 +718,14 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 			return c, e
 		}
 	}
+	if e = recordStatusTransition(tx, Card{}, Card{ID: id, Status: v.Status, Revision: 1}, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner}, now); e != nil {
+		return c, e
+	}
 	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
 		return c, e
 	}
 	if assignment != nil {
-		if _, e = tx.Exec("INSERT INTO card_assignments(card_id,agent_id,tag,pending) VALUES(?,?,?,1)", id, assignment.AgentID, assignment.Tag); e != nil {
+		if _, e = tx.Exec("INSERT INTO card_assignments(card_id,agent_id,tag,pending) VALUES(?,?,?,?)", id, assignment.AgentID, assignment.Tag, assignment.Pending); e != nil {
 			return c, e
 		}
 	}
@@ -699,7 +737,11 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 		if meta.Kind == CommentAction && !done && v.Status == "done" {
 			return c, ErrOpenActions
 		}
-		res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs) VALUES(?,?,?,?,0,?,?,?)", id, p.ID, p.Name, body, now, meta.Kind, refs)
+		intent := ""
+		if meta.Kind == CommentAction && next != NextNone && v.NextActor != "" {
+			intent = next
+		}
+		res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs,intended_actor) VALUES(?,?,?,?,0,?,?,?,NULLIF(?,''))", id, p.ID, p.Name, body, now, meta.Kind, refs, intent)
 		if e != nil {
 			return c, e
 		}
@@ -753,7 +795,7 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 	return out, tx.Commit()
 }
 
-func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update) (Card, error) {
+func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool) (Card, error) {
 	c, e := getCard(tx, p, v.ID)
 	if e != nil {
 		return c, e
@@ -785,15 +827,40 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update) (Card, error) {
 			return c, ErrInvalid
 		}
 	}
+	auth := workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner || c.Status == "done"}
 	if v.Status != nil {
-		if !statusValid(*v.Status) {
-			return c, ErrInvalid
+		status := canonicalStatus(*v.Status)
+		if (ownerStatus(c.Status) || ownerStatus(status)) && c.Status != status && v.ExpectedRevision == nil {
+			return c, ErrConflict
 		}
-		if *v.Status == "done" && c.OpenActions > 0 {
+		if e = validateWorkflowStatus(c.Status, status, v.StatusReason, auth); e != nil {
+			return c, e
+		}
+		if status == "done" && c.OpenActions > 0 {
 			return c, ErrOpenActions
 		}
-		c.Status = *v.Status
+		c.Status = status
+	} else if v.StatusReason != "" {
+		return c, ErrInvalid
 	}
+	if v.NextActor != nil {
+		if v.ExpectedRevision == nil || (!p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
+			return c, ErrInvalid
+		}
+		if e = validateNextActor(tx, p, c, *v.NextActor); e != nil {
+			return c, e
+		}
+		c.NextActor = *v.NextActor
+	}
+	if terminalStatus(c.Status) {
+		if v.NextActor != nil && *v.NextActor != NextNone {
+			return c, ErrInvalid
+		}
+		c.NextActor = NextNone
+	} else if terminalStatus(before.Status) && v.NextActor == nil {
+		c.NextActor = NextOwner
+	}
+
 	if v.Link != nil {
 		if !linkValid(*v.Link) {
 			return c, ErrInvalid
@@ -860,14 +927,14 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update) (Card, error) {
 	labelsChanged := !slices.Equal(labels, before.Labels)
 	tagsChanged := v.Tags != nil && !slices.Equal(ts, previousTags)
 	changed := c.Title != before.Title || c.Status != before.Status || c.Link != before.Link ||
-		c.DeferUntil != before.DeferUntil || tagsChanged || labelsChanged
+		c.DeferUntil != before.DeferUntil || c.NextActor != before.NextActor || tagsChanged || labelsChanged
 
 	if !changed && v.EventID == "" {
 		return before, nil
 	}
 	if changed {
 		c.Updated = s.stamp()
-		res, err := tx.Exec("UPDATE cards SET title=?,status=?,defer_until=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.DeferUntil, c.Updated, c.ID, before.Revision)
+		res, err := tx.Exec("UPDATE cards SET title=?,status=?,defer_until=?,next_actor=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.DeferUntil, c.NextActor, c.Updated, c.ID, before.Revision)
 		if err != nil {
 			return c, err
 		}
@@ -925,6 +992,14 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update) (Card, error) {
 		}
 	}
 	if changed {
+		if e = recordStatusTransition(tx, before, c, v.StatusReason, auth, s.stamp()); e != nil {
+			return c, e
+		}
+		if c.NextActor == NextAssignedAgent && v.NextActor != nil {
+			if e = validateNextActor(tx, p, c, c.NextActor); e != nil {
+				return c, e
+			}
+		}
 		if e = recordChange(tx, c.ID, "card_updated", 0, "", ""); e != nil {
 			return c, e
 		}
@@ -1002,7 +1077,8 @@ func (s *Store) appendEventMetadataFiles(p Principal, id, body string, private b
 
 func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, uploadIDs []string, limits AttachmentLimits, meta PostMetadata, recordReceipt bool) (Post, error) {
 	var out Post
-	if _, e := getCard(tx, p, id); e != nil {
+	card, e := getCard(tx, p, id)
+	if e != nil {
 		return out, e
 	}
 	if e := requireWrite(tx, p); e != nil {
@@ -1052,7 +1128,9 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		Kind                string      `json:",omitempty"`
 		SourceRefs          []string    `json:",omitempty"`
 		ResolutionEvidence  string      `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence})
+		NextActor           string      `json:",omitempty"`
+		ExpectedRevision    *int64      `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision})
 	if e != nil {
 		return out, e
 	}
@@ -1065,6 +1143,26 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 				out.DisplayAuthor, err = canonicalAgentLabel(tx, out.Actor, out.Author)
 			}
 			return out, err
+		}
+	}
+	if meta.NextActor != "" {
+		if private || eventID == "" || meta.ExpectedRevision == nil || *meta.ExpectedRevision < 1 {
+			return out, ErrInvalid
+		}
+		if *meta.ExpectedRevision != card.Revision {
+			return out, ErrConflict
+		}
+		if e = validateNextActor(tx, p, card, meta.NextActor); e != nil {
+			return out, e
+		}
+	} else if meta.ExpectedRevision != nil {
+		return out, ErrInvalid
+	}
+	route := meta.NextActor
+	if route == "" && !private {
+		route, e = defaultOwnerReplyDestination(tx, p, card, meta)
+		if e != nil {
+			return out, e
 		}
 	}
 	if e = checkAcknowledgement(tx, p, id, ack); e != nil {
@@ -1089,7 +1187,11 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		staged = append(staged, v)
 	}
 	now := s.stamp()
-	res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs) VALUES(?,?,?,?,?,?,?,?)", id, p.ID, p.Name, body, private, now, meta.Kind, refs)
+	intent := ""
+	if meta.Kind == CommentAction && route != NextNone {
+		intent = route
+	}
+	res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs,intended_actor) VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''))", id, p.ID, p.Name, body, private, now, meta.Kind, refs, intent)
 	if e != nil {
 		return out, e
 	}
@@ -1097,7 +1199,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 	if e != nil {
 		return out, e
 	}
-	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Done: done, Kind: meta.Kind, SourceRefs: meta.SourceRefs, Images: []ImageRef{}}
+	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Done: done, Kind: meta.Kind, SourceRefs: meta.SourceRefs, IntendedActor: intent, Images: []ImageRef{}}
 	if out.DisplayAuthor, e = canonicalAgentLabel(tx, p.ID, p.Name); e != nil {
 		return out, e
 	}
@@ -1161,10 +1263,18 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 			return out, e
 		}
 	}
-	if !private && meta.Kind == CommentAction {
-		if e = s.applyCommentAggregate(tx, p, id); e != nil {
+	if !private && (meta.Kind == CommentAction || route != "") {
+		if e = s.applyCommentAggregateWithNextActor(tx, p, id, route); e != nil {
 			return out, e
 		}
+	}
+	if !private && (meta.Kind != CommentLegacy || route != "") {
+		current, err := getCard(tx, p, id)
+		if err != nil {
+			return out, err
+		}
+		out.CardRevision = current.Revision
+		out.NextActor = current.NextActor
 	}
 	if out.AcknowledgedThroughPost, e = acknowledgePriorPosts(tx, p, id, pid, ack); e != nil {
 		return out, e

@@ -65,8 +65,8 @@ func (s *Store) SetPostResolution(p Principal, cardID string, postID int64, in R
 		return out, e
 	}
 	defer tx.Rollback()
-	var kind string
-	if e = tx.QueryRow("SELECT kind FROM posts WHERE id=?", postID).Scan(&kind); e != nil {
+	var kind, intended string
+	if e = tx.QueryRow("SELECT kind,COALESCE(intended_actor,'') FROM posts WHERE id=?", postID).Scan(&kind, &intended); e != nil {
 		return out, e
 	}
 	if kind == CommentInformation || kind == CommentSummary {
@@ -126,7 +126,27 @@ func (s *Store) SetPostResolution(p Principal, cardID string, postID int64, in R
 			return out, e
 		}
 		if !private && (kind == CommentAction || (kind == CommentLegacy && in.Done)) {
-			if e = s.applyCommentAggregate(tx, p, cardID); e != nil {
+			route := ""
+			if p.Owner && in.Done && in.Outcome == "completed" && kind == CommentAction && intended == NextOwner {
+				c, err := getCard(tx, p, cardID)
+				if err != nil {
+					return out, err
+				}
+				if c.Status == "inbox" && c.NextActor == NextOwner {
+					n, err := pendingOwnerActions(tx, cardID)
+					if err != nil {
+						return out, err
+					}
+					_, ok, err := actionAssignee(tx, cardID)
+					if err != nil {
+						return out, err
+					}
+					if n == 0 && ok {
+						route = NextAssignedAgent
+					}
+				}
+			}
+			if e = s.applyCommentAggregateWithNextActor(tx, p, cardID, route); e != nil {
 				return out, e
 			}
 		}
@@ -158,6 +178,7 @@ func visiblePost(q cardQueryer, p Principal, id string, postID int64) (bool, err
 }
 
 type Fork struct {
+	NextActor string `json:"-"`
 	ID        string `json:"id"`
 	PostID    int64  `json:"post_id,omitempty"`
 	Title     string `json:"title"`
@@ -237,7 +258,17 @@ func (s *Store) fork(p Principal, v Fork, body string, meta PostMetadata) (Card,
 		return out, e
 	}
 	defer tx.Rollback()
-	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,defer_until) VALUES(?,?,?,?,?,?,?,?)", id, v.Title, "inbox", "", "", now, now, 0); e != nil {
+	next := v.NextActor
+	if next == "" {
+		next = NextOwner
+	}
+	if !nextActorValid(next) {
+		return out, ErrInvalid
+	}
+	if p.Owner && next == NextAssignedAgent {
+		return out, ErrConflict
+	}
+	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,defer_until,next_actor) VALUES(?,?,?,?,?,?,?,?,?)", id, v.Title, "inbox", "", "", now, now, 0, next); e != nil {
 		return out, e
 	}
 	if !private {
@@ -248,6 +279,15 @@ func (s *Store) fork(p Principal, v Fork, body string, meta PostMetadata) (Card,
 			if _, e = tx.Exec("INSERT INTO tags VALUES(?,?)", id, t); e != nil {
 				return out, e
 			}
+		}
+	}
+	if v.NextActor != "" && !p.Owner {
+		assignment, e := creationAssignment(tx, p, src.Tags, src.Namespace)
+		if e != nil {
+			return out, e
+		}
+		if _, e = tx.Exec("INSERT INTO card_assignments(card_id,agent_id,tag,pending) VALUES(?,?,?,0)", id, assignment.AgentID, assignment.Tag); e != nil {
+			return out, e
 		}
 	}
 	if _, e = tx.Exec("INSERT INTO card_forks(child_id,parent_id,post_id,actor,request_id) VALUES(?,?,NULLIF(?,0),?,?)", id, v.ID, v.PostID, p.ID, v.RequestID); e != nil {
@@ -261,7 +301,11 @@ func (s *Store) fork(p Principal, v Fork, body string, meta PostMetadata) (Card,
 		if e != nil {
 			return out, e
 		}
-		res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs) VALUES(?,?,?,?,0,?,?,?)", id, p.ID, p.Name, body, now, meta.Kind, refs)
+		intent := ""
+		if meta.Kind == CommentAction && v.NextActor != "" && next != NextNone {
+			intent = next
+		}
+		res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs,intended_actor) VALUES(?,?,?,?,0,?,?,?,NULLIF(?,''))", id, p.ID, p.Name, body, now, meta.Kind, refs, intent)
 		if e != nil {
 			return out, e
 		}
