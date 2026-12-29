@@ -82,7 +82,7 @@ func (s *Store) applyReplyDisposition(tx *sql.Tx, p Principal, id, disposition s
 	if disposition == ReplyComplete {
 		action = RelationAction{Status: "done", NextActor: NextNone}
 	}
-	after, changed, e := s.applyWorkflowAction(tx, before, action, workflowStatusAuthority{Actor: p, Source: "reply", OwnerAuthorized: true})
+	after, changed, e := s.applyWorkflowAction(tx, before, action, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: true})
 	if e == nil && changed {
 		e = s.applyRelations(tx, p, before, after)
 	}

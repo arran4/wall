@@ -214,3 +214,80 @@ func TestReplyDispositionHTTPReceiptAndNativeDraft(t *testing.T) {
 		t.Fatal(w.Code, w.Header())
 	}
 }
+
+func TestReplyDispositionEligibilityTerminalAndExplicitCompletion(t *testing.T) {
+	s, _ := newStore(t)
+	p, _ := agent(t, s, "writer", "project:eligibility")
+	makeCard := func(id, kind string) Card {
+		t.Helper()
+		c, e := s.PutWithInitialPostKind(p, Put{Title: id, Namespace: "project:eligibility", ExternalID: id, Tags: []string{"project:eligibility"}, NextActor: NextOwner}, "Initial context", kind)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return c
+	}
+	c := makeCard("explicit completion", CommentInformation)
+	post, e := s.appendBrowserReply(c.ID, "Outcome was verified", "complete", PostMetadata{ReplyDisposition: ReplyComplete, Kind: CommentInformation, ExpectedRevision: &c.Revision}, nil, DefaultAttachmentLimits())
+	if e != nil || post.CardStatus != "done" || post.NextActor != NextNone || post.CardRevision != c.Revision+1 || post.Done {
+		t.Fatal(post, e)
+	}
+	h, e := s.StatusHistory(owner, c.ID, 10)
+	if e != nil || len(h) != 2 || h[0].To != "done" || h[0].Source != "manual" {
+		t.Fatal(h, e)
+	}
+	unassigned, e := s.Put(owner, Put{Title: "Unassigned"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	reject := func(c Card) {
+		t.Helper()
+		if _, e := s.appendBrowserReply(c.ID, "No writer", "bad", PostMetadata{ReplyDisposition: ReplyQueueAgent, Kind: CommentInformation, ExpectedRevision: &c.Revision}, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrConflict) {
+			t.Fatal(c.ID, e)
+		}
+	}
+	reject(unassigned)
+	c = makeCard("multiple owner actions", CommentAction)
+	if _, e = s.AppendEventWithMetadata(p, c.ID, "Another owner decision", false, nil, "second", PostMetadata{Kind: CommentAction, NextActor: NextOwner, ExpectedRevision: &c.Revision}); e != nil {
+		t.Fatal(e)
+	}
+	thread, e := s.Get(owner, c.ID, 0, 100)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if choice, e := s.defaultReplyDisposition(thread.Card); e != nil || choice != ReplyUnchanged {
+		t.Fatal(choice, e)
+	}
+	c = makeCard("read-only", CommentInformation)
+	if _, e = s.db.Exec("UPDATE agents SET can_write=0 WHERE id=?", p.ID); e != nil {
+		t.Fatal(e)
+	}
+	reject(c)
+	if _, e = s.db.Exec("UPDATE agents SET can_write=1,revoked=1 WHERE id=?", p.ID); e != nil {
+		t.Fatal(e)
+	}
+	reject(c)
+	if _, e = s.db.Exec("UPDATE agents SET revoked=0 WHERE id=?", p.ID); e != nil {
+		t.Fatal(e)
+	}
+	for _, status := range []string{"abandoned", "failed", "hold"} {
+		c = makeCard(status, CommentInformation)
+		current, e := s.Update(owner, Update{ID: c.ID, ExpectedRevision: &c.Revision, Status: &status, StatusReason: "Owner choice"})
+		if e != nil {
+			t.Fatal(e)
+		}
+		reject(current)
+		post, e := s.appendBrowserReply(current.ID, "Record decision without route change", "report", PostMetadata{ReplyDisposition: ReplyUnchanged, Kind: CommentInformation, ExpectedRevision: &current.Revision}, nil, DefaultAttachmentLimits())
+		if e != nil || post.CardStatus != status || post.Done {
+			t.Fatal(post, e)
+		}
+		if _, e = s.appendBrowserReply(current.ID, "False complete", "complete", PostMetadata{ReplyDisposition: ReplyComplete, Kind: CommentInformation, ExpectedRevision: &current.Revision}, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrConflict) {
+			t.Fatal(status, e)
+		}
+	}
+	// Even the owner of another tenant cannot use a receipt or card ID to
+	// cross the physical tenant store boundary.
+	other, _ := newStore(t)
+	if _, e = other.appendBrowserReply(c.ID, "other tenant", "report", PostMetadata{ReplyDisposition: ReplyUnchanged, Kind: CommentInformation, ExpectedRevision: &c.Revision}, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrNotFound) {
+		t.Fatal(e)
+	}
+}
