@@ -1,15 +1,18 @@
 <section class="panel" data-wall-frame="references">
 <h2>External references</h2>
-<p class="meta">Ordinary links for this card. They are not monitored resources or action rules.</p>
-<datalist id="card-link-relationships"><option value="reference"><option value="source"><option value="dependency"><option value="documentation"><option value="related"></datalist>
+<p class="meta">Ordinary external references, including documents, repositories and issues. They do not grant access, monitor the destination or create rules. Internal forks and dependencies are in <a data-nav href="{{.OriginURL (printf "/cards/%s?tab=relationships" .Card.ID)}}">Relationships</a>; provider checks are in <a data-nav href="{{.OriginURL (printf "/cards/%s?tab=external" .Card.ID)}}">Monitored resources</a>.</p>
+{{if .Card.Link}}<div class="legacy-reference">
+<p><span class="tag">Existing reference</span> <a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">{{.Card.Link}} ↗</a></p>
+<p class="meta">This is the older card-link field. Edit it in the card header; add up to 50 additional typed references below.</p>
+</div>{{end}}
 {{range .CardLinks}}
 <div>
-<p><span class="tag">{{.Relationship}}</span> <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{if .Label}}{{.Label}}{{else}}{{.URL}}{{end}} ↗</a>{{if .Label}} <small>{{.URL}}</small>{{end}}</p>
+<p><a class="tag" data-nav href="{{$.QueuePredicateURL "link.type" .Relationship false}}" title="Find cards with this reference type">{{referenceTypeLabel .Relationship}}</a> <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{if .Label}}{{.Label}}{{else}}{{.URL}}{{end}} ↗</a>{{if .Label}} <small>{{.URL}}</small>{{end}}</p>
 <details data-dialog-editor><summary>Edit or remove reference</summary>
 <form method="post" action="/cards/{{.CardID}}/links/{{.ID}}" data-async>
 <input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}
 <input type="hidden" name="expected_revision" value="{{.Revision}}">
-<label>Relationship<input name="relationship" list="card-link-relationships" required maxlength="48" value="{{.Relationship}}"></label>
+{{template "reference-type-field.gohtml" .Relationship}}
 <label>URL<input type="url" name="url" required maxlength="2048" value="{{.URL}}"></label>
 <label>Label (optional)<input name="label" maxlength="200" value="{{.Label}}"></label>
 <button>Save reference</button>
@@ -21,11 +24,11 @@
 </form>
 </details>
 </div>
-{{else}}<p>No additional references.</p>{{end}}
+{{else}}{{if not .Card.Link}}<p>No external references.</p>{{end}}{{end}}
 <details data-dialog-editor><summary>Add reference</summary>
 <form method="post" action="/cards/{{.Card.ID}}/links" data-async>
 <input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
-<label>Relationship<input name="relationship" list="card-link-relationships" required maxlength="48" value="reference"></label>
+{{template "reference-type-field.gohtml" "reference"}}
 <label>URL<input type="url" name="url" required maxlength="2048" placeholder="https://example.com/project"></label>
 <label>Label (optional)<input name="label" maxlength="200"></label>
 <button>Add reference</button>

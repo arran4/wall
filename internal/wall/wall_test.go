@@ -409,7 +409,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 			if n.Data == "a" && strings.HasPrefix(attrs["href"], "/cards/"+child.ID+"?origin=") {
 				for ancestor := n.Parent; ancestor != nil; ancestor = ancestor.Parent {
 					for _, attr := range ancestor.Attr {
-						if attr.Key == "data-wall-frame" && attr.Val == "links" {
+						if attr.Key == "data-wall-frame" && attr.Val == "relationships" {
 							backlink = true
 						}
 					}
@@ -424,7 +424,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	if backlink {
 		t.Fatal("discussion renders link panel unexpectedly")
 	}
-	linkResp, e := client.Get(base + "/cards/" + thread.Card.ID + "?tab=links")
+	linkResp, e := client.Get(base + "/cards/" + thread.Card.ID + "?tab=relationships")
 	if e != nil {
 		t.Fatal(e)
 	}

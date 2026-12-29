@@ -585,11 +585,21 @@ try {
   }`});
   await send('Fetch.enable',{patterns:[{urlPattern:'*/assets/post-blocks.mjs',requestStage:'Request'}]});
   await send('Page.navigate',{url:base+path+'?tab=links'});
-  await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.body.textContent.includes('Synthetic fallback fork')",'parent fork links missing from Links tab');
+  await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.querySelector('[data-wall-frame=references]') && !document.body.textContent.includes('Synthetic fallback fork')",'ordinary references mixed with internal forks');
   await waitDOM("window.wallControlsAtSocket!==undefined && document.documentElement.classList.contains('has-post-block-controls')", 'Wall and post controls did not initialize');
   assert.ok(delayedPostBlockRequests>0,'the post-block module was not actually delayed');
   assert.equal(await evaluate('window.wallControlsAtSocket'),true,'Wall connected before post controls were installed');
   await send('Fetch.disable');
+  // Reference type uses stable known keys and an explicit custom choice.
+  await evaluate("Array.from(document.querySelectorAll('[data-wall-frame=references] summary')).find(e=>e.textContent==='Add reference').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal select[name=relationship]')",'reference type picker missing');
+  await evaluate(`(()=>{const f=document.querySelector('.wall-editor-dialog:modal form');f.elements.relationship.value='repository';f.elements.url.value='https://example.test/synthetic/repo';f.elements.label.value='Synthetic repository reference';if(f.elements.custom_relationship.offsetParent!==null)throw Error('custom input visible for known type');f.requestSubmit();return true})()`);
+  await waitDOM("document.querySelector('[data-wall-frame=references] a[href=\"https://example.test/synthetic/repo\"]') && !document.querySelector('.wall-editor-dialog:modal')",'known typed reference not saved');
+  await evaluate("Array.from(document.querySelectorAll('[data-wall-frame=references] summary')).find(e=>e.textContent==='Add reference').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal select[name=relationship]')",'custom type picker missing');
+  await evaluate(`(()=>{const f=document.querySelector('.wall-editor-dialog:modal form');f.elements.relationship.value='__custom';if(f.elements.custom_relationship.offsetParent===null)throw Error('custom input not shown');f.elements.custom_relationship.value='invoice-custom';f.elements.url.value='https://example.test/synthetic/invoice';f.requestSubmit();return true})()`);
+  await waitDOM("Array.from(document.querySelectorAll('[data-wall-frame=references] a.tag')).some(a=>a.textContent==='invoice-custom')",'custom typed reference not saved');
+  assert.ok(await evaluate("Array.from(document.querySelectorAll('[data-wall-frame=references] a.tag')).some(a=>a.textContent==='Repository'&&decodeURIComponent(a.href).includes('link.type'))"),'reference type not search-linked');
   await evaluate("document.querySelector('.card-tabs a[href*=\"tab=relationships\"]').click()");
   await waitDOM("document.querySelector('[data-wall-frame=relationships]') && document.body.textContent.includes('Synthetic fallback fork') && !document.querySelector('#reply')",'relationships tab did not show visible fork without discussion clutter');
 

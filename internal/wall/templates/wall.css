@@ -52,3 +52,5 @@ input[type=checkbox][name=post_done]{width:auto}
 .capture-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:12px}.capture-actions button{margin:0;flex:0 0 auto}form[action="/cards"]>details>summary{cursor:pointer;margin:8px 0}.capture-actions button[data-capture-cancel]{background:white;color:var(--ink)}[data-capture-reason][hidden]{display:none!important}
 
 .comment-labels{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}.comment-labels .pill{padding:3px 7px;font-size:12px}.comment-labels .card-popover{left:0;right:auto}.reply-advanced{margin:8px 0}.comment-action-options [data-supersede-result] select{white-space:normal}
+
+@supports selector(:has(*)){.reference-type-fields:not(:has(select option[value="__custom"]:checked)) .custom-reference-type{display:none}}.legacy-reference{border-bottom:1px solid var(--border);margin-bottom:8px}.legacy-reference a{overflow-wrap:anywhere}

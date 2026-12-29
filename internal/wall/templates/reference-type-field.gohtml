@@ -1,0 +1,7 @@
+{{$field := referenceTypeField .}}<div class="reference-type-fields">
+<label>Reference type<select name="relationship" required>
+{{range $field.Options}}<option value="{{.Key}}" {{if eq .Key $field.Selected}}selected{{end}}>{{.Label}}</option>{{end}}
+<option value="__custom" {{if eq $field.Selected "__custom"}}selected{{end}}>Custom type</option>
+</select></label>
+<label class="custom-reference-type">Custom type (safe key, e.g. invoice)<input name="custom_relationship" maxlength="48" value="{{$field.Custom}}" placeholder="letters, digits, _ or -"></label>
+</div>

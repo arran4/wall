@@ -348,7 +348,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_card_link", Annotations: mutableToolHints(false), Description: "Attach an ordinary typed external reference to a scoped card. Supply card_id, relationship (e.g. dependency, source, reference), URL and optional label. Same relationship/URL/label returns existing reference. To edit supply its id and expected_revision. No resource action or network request."}, func(_ context.Context, _ *mcp.CallToolRequest, v SetCardLink) (*mcp.CallToolResult, CardLink, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_card_link", Annotations: mutableToolHints(false), Description: "Attach an ordinary typed external reference to a scoped card. Supply card_id, relationship (the stable reference type key, e.g. repository, issue, pull_request, document, spreadsheet, release, workflow, reference, or a safe custom key), URL and optional label. A type never implies repository identity, an access grant or monitoring. Same relationship/URL/label returns existing reference. To edit supply its id and expected_revision. No resource action or network request."}, func(_ context.Context, _ *mcp.CallToolRequest, v SetCardLink) (*mcp.CallToolResult, CardLink, error) {
 		x, e := a.store.PutLink(p, v)
 		if e == nil {
 			x.CardURL = a.cardCanonicalURL(x.CardID)
