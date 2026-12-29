@@ -13,27 +13,60 @@ function keyedChildren(parent) {
  return records;
 }
 
+function rememberFrame(node){
+ snapshots.set(node,node.outerHTML);
+ if(["header","heading","pills"].includes(node.dataset.wallFrame))
+  for(const child of node.children)rememberFrame(child);
+}
+
+function nestedFrame(id,current,next){
+ if(!current||!next)return null;
+ const old=keyedChildren(current),fresh=keyedChildren(next);
+ if(!old||!fresh||!old.size||!fresh.size||[...old.values()].some(node=>!snapshots.has(node)))return null;
+ const children=new Map();
+ if(id==="header"){
+  for(const childID of ["heading","pills"]){
+   const nested=nestedFrame(childID,old.get(childID),fresh.get(childID));
+   if(nested)children.set(childID,nested);
+  }
+ }
+ return {id,current,next,old,fresh,children};
+}
+function syncFrameAttributes(current,next){
+ // Only structural containers, never native details/dialogs with local state.
+ for(const attr of Array.from(current.attributes||[]))
+  if(!next.hasAttribute(attr.name))current.removeAttribute(attr.name);
+ for(const attr of Array.from(next.attributes||[]))
+  if(current.getAttribute(attr.name)!==attr.value)current.setAttribute(attr.name,attr.value);
+}
+
 export function rememberDiscussion(main) {
- if (!main?.dataset.card) return;
- for (const child of main.children) snapshots.set(child, child.outerHTML);
+ if (!main) return;
+ snapshots.set(main, main.outerHTML);
+ for (const child of main.children) rememberFrame(child);
  const thread = main.querySelector("[data-wall-frame=thread]");
  if (thread) for (const child of thread.children) snapshots.set(child, child.outerHTML);
+ const rows=main.querySelector("[data-wall-frame=queue] tbody");
+ if(rows)for(const child of rows.children)snapshots.set(child,child.outerHTML);
 }
 
 // A new post is inserted into the existing thread. Unchanged nodes stay
 // attached in place, so native disclosure, focus, selection and timers survive.
-function applyKeyed(parent, incoming, old, fresh, force, thread = null) {
+function applyKeyed(parent, incoming, old, fresh, force, nested = new Map()) {
  const desired = [], keep = new Set();
  for (const [id, node] of fresh) {
   const prior = old.get(id), signature = node.outerHTML;
   let chosen = node;
-  if (thread && id === "thread" && prior) {
-   applyKeyed(prior,node,thread.old,thread.fresh,new Set());
+  const child=nested.get(id);
+  if (child && prior && !force.has(id)) {
+   applyKeyed(child.current,child.next,child.old,child.fresh,force,child.children);
+   syncFrameAttributes(prior,node);
    chosen = prior;
   } else if (prior && !force.has(id) && snapshots.get(prior) === signature) {
    chosen = prior;
   }
   snapshots.set(chosen, signature);
+  if(chosen===node&&["header","heading","pills"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
   desired.push(chosen);keep.add(chosen);
  }
  // Remove obsolete nodes first: existing keyed nodes never need to detach
@@ -52,14 +85,44 @@ export function patchDiscussion(current,next,forceFrames = []) {
  const oldThread=old.get("thread"),newThread=fresh.get("thread");
  let thread=null;
  if (oldThread&&newThread) {
-  thread={old:keyedChildren(oldThread),fresh:keyedChildren(newThread)};
+  thread={id:"thread",current:oldThread,next:newThread,old:keyedChildren(oldThread),fresh:keyedChildren(newThread)};
   if (!thread.old||!thread.fresh) return false;
  }
  // Without an initial server snapshot, a full refresh is safer than keeping
  // potentially stale client state. Validate everything before the first edit.
  if ([...old.values()].some(node=>!snapshots.has(node))) return false;
  if (thread&&[...thread.old.values()].some(node=>!snapshots.has(node))) return false;
- applyKeyed(current,next,old,fresh,new Set(forceFrames),thread);
+ const signature=next.outerHTML;
+ const nested=new Map();
+ if(thread)nested.set("thread",thread);
+ const header=nestedFrame("header",old.get("header"),fresh.get("header"));
+ if(header)nested.set("header",header);
+ applyKeyed(current,next,old,fresh,new Set(forceFrames),nested);
  current.dataset.title=next.dataset.title;
+ snapshots.set(current,signature);
+ return true;
+}
+
+
+export function sameServerFragment(current,next){
+ return Boolean(current&&next&&current.id===next.id&&snapshots.get(current)===next.outerHTML);
+}
+
+// Queue navigation/filters and unchanged rows remain live DOM objects. Only
+// changed rows, the pagination frame, or an explicitly changed form replace.
+export function patchQueue(current,next,forceFrames=[]){
+ if(!current||current.dataset.card||next.dataset.card||current.id!==next.id)return false;
+ const old=keyedChildren(current),fresh=keyedChildren(next);
+ if(!old||!fresh||!old.size||!fresh.size||[...old.values()].some(node=>!snapshots.has(node)))return false;
+ const oldQueue=old.get("queue"),newQueue=fresh.get("queue");
+ if(!oldQueue||!newQueue)return false;
+ const a=oldQueue.querySelector("tbody"),b=newQueue.querySelector("tbody");
+ if(!a||!b)return false;
+ const rows={id:"queue",current:a,next:b,old:keyedChildren(a),fresh:keyedChildren(b)};
+ if(!rows.old||!rows.fresh||[...rows.old.values()].some(node=>!snapshots.has(node)))return false;
+ const signature=next.outerHTML;
+ applyKeyed(current,next,old,fresh,new Set(forceFrames),new Map([["queue",rows]]));
+ current.dataset.title=next.dataset.title;
+ snapshots.set(current,signature);
  return true;
 }

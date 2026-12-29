@@ -15,13 +15,21 @@
 <label>Or check blocker<select name="blocker"><option value="">None</option><option>authentication_required</option><option>rate_limited</option><option>ambiguous</option><option>unavailable</option></select></label>
 <label>Evidence URL<input name="evidence_url" type="url" value="{{.URL}}"></label><label>Observed commit SHA (if applicable)<input name="commit_sha"></label><label>Observed branch (if applicable)<input name="branch"></label><label>Provider updated time (UTC epoch milliseconds, if known)<input name="provider_updated_ms" type="number" min="0"></label><button>Record report</button></form></details>
 <h3>State actions</h3>
-<table><thead><tr><th>When verified state changes to</th><th>Only if card meets</th><th>Action</th><th>Remove</th></tr></thead><tbody>
-{{$resource := .}}{{range .Mappings}}<tr><td>{{.State}}</td><td>{{if .Condition.Status}}Status {{.Condition.Status}}{{end}}{{range .Condition.All}}<span class="tag">Has {{.}}</span>{{end}}{{range .Condition.None}}<span class="tag">Not {{.}}</span>{{end}}{{range .Condition.Any}}<span class="tag">Any {{.}}</span>{{end}}</td><td>{{if .Action.Status}}Set {{.Action.Status}}{{end}}{{range .Action.Add}}<span class="tag">Add {{.}}</span>{{end}}{{range .Action.Remove}}<span class="tag">Remove {{.}}</span>{{end}}</td><td><form method="post" action="/cards/{{$.Card.ID}}/resources/{{$resource.ID}}/mapping/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="expected_revision" value="{{$resource.Revision}}"><input type="hidden" name="state" value="{{.State}}"><button>Remove</button></form></td></tr>{{else}}<tr><td colspan="4">No state actions.</td></tr>{{end}}
-</tbody></table>
-<details data-dialog-editor><summary>Set or replace state action</summary><form method="post" action="/cards/{{$.Card.ID}}/resources/{{.ID}}/mapping"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="expected_revision" value="{{.Revision}}">
-<label>Verified state<select name="state">{{range .States}}<option>{{.}}</option>{{end}}</select></label>
-<label>Only if current status<select name="condition_status"><option value="">Any</option>{{template "options.gohtml"}}</select></label><label>All workflow labels<input name="all"></label><label>No workflow labels<input name="none"></label><label>Any workflow label<input name="any"></label>
-<label>Set status<select name="set_status"><option value="">Unchanged</option>{{template "options.gohtml"}}</select></label><label>Add workflow labels<input name="add"></label><label>Remove workflow labels<input name="remove"></label><button>Save action</button></form></details>
+<p class="meta">A verified state transition is bound to this exact resource, not a URL or an agent report. Optional Target queries use the shared workflow status/label grammar.</p>
+{{$resource := .}}
+{{range .Mappings}}<details data-dialog-editor><summary>When verified state becomes <strong>{{.State}}</strong></summary>
+<form method="post" action="/cards/{{$.Card.ID}}/resources/{{$resource.ID}}/mapping">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="expected_revision" value="{{$resource.Revision}}"><input type="hidden" name="expected_card_revision" value="{{$.Card.Revision}}"><input type="hidden" name="original_state" value="{{.State}}">
+<label>Rule<textarea name="rule_text" rows="8" maxlength="24000" required>{{.RuleText}}</textarea></label><button>Save rule</button></form>
+<form method="post" action="/cards/{{$.Card.ID}}/resources/{{$resource.ID}}/mapping/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="expected_revision" value="{{$resource.Revision}}"><input type="hidden" name="state" value="{{.State}}"><button>Remove rule</button></form></details>{{else}}<p>No state actions.</p>{{end}}
+<details data-dialog-editor><summary>Add or replace state action</summary><form method="post" action="/cards/{{$.Card.ID}}/resources/{{.ID}}/mapping"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="expected_revision" value="{{.Revision}}"><input type="hidden" name="expected_card_revision" value="{{$.Card.Revision}}">
+<p>Valid verified states: {{range .States}}<code>{{.}}</code> {{end}}</p>
+<label>Rule<textarea name="rule_text" rows="8" maxlength="24000" required>if
+ - Resource: "{{.ID}}"
+ - VerifiedState: ""
+ - Target: Status("blocked")
+then
+ - Target.SetStatus("inbox")</textarea></label><button>Save action</button></form></details>
 <form method="post" action="/cards/{{$.Card.ID}}/resources/{{.ID}}/pause"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="expected_revision" value="{{.Revision}}"><input type="hidden" name="paused" value="{{if .Paused}}0{{else}}1{{end}}"><button>{{if .Paused}}Resume checks{{else}}Pause checks{{end}}</button></form>
 </details>
 {{else}}<p>No structured external resources linked.</p>{{end}}

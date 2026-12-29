@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {rememberDiscussion, patchDiscussion} from "./templates/discussion-fragments.mjs";
+import {rememberDiscussion, patchDiscussion, sameServerFragment, patchQueue} from "./templates/discussion-fragments.mjs";
 
 // Minimal DOM abstraction to verify identity and placement, independent of
 // clipboard, browser APIs and implementation-specific HTML serialization.
@@ -17,7 +17,7 @@ class Node {
   this.children.splice(at,0,node);node.parent=this;
  }
  remove(){if(this.parent){this.parent.children.splice(this.parent.children.indexOf(this),1);this.parent=null}}
- querySelector(selector){return selector==="[data-wall-frame=thread]"?this.children.find(c=>c.dataset.wallFrame==="thread"):null}
+ querySelector(selector){if(selector==="[data-wall-frame=thread]")return this.children.find(c=>c.dataset.wallFrame==="thread");if(selector==="[data-wall-frame=queue] tbody")return this.children.find(c=>c.dataset.wallFrame==="queue")?.querySelector("tbody");if(selector==="tbody")return this.children[0];return null}
 }
 function card(posts,header="header") {
  const main=new Node("wall-card:a","main",[new Node("",header,[],"header"),new Node("","thread",posts,"thread"),new Node("reply","reply")]);
@@ -55,4 +55,29 @@ test("invalid keys fail before modifying any existing nodes",()=>{
  assert.equal(patchDiscussion(old,bad),false);
  assert.equal(old.children[1].children[0],a);
  assert.equal(a.html,"old");
+});
+
+function queue(rows){
+ const main=new Node("wall-list","main",[new Node("","search",[],"queue-search"),new Node("","table",[new Node("","tbody",rows)],"queue")]);
+ main.dataset.card="";main.dataset.title="Wall";
+ return main;
+}
+test("identical queue HTML compares against server snapshot, not local draft",()=>{
+ const old=queue([new Node("row-a","card a")]);rememberDiscussion(old);
+ old.children[0].html="local typed draft";
+ assert.equal(sameServerFragment(old,queue([new Node("row-a","card a")])),true);
+ assert.equal(sameServerFragment(old,queue([new Node("row-a","changed")])),false);
+});
+test("a changed queue row is replaced while unchanged selected row and search stay attached",()=>{
+ const a=new Node("row-a","card a"),b=new Node("row-b","card b"),old=queue([a,b]);rememberDiscussion(old);
+ const search=old.children[0],table=old.children[1],body=table.children[0];a.localState.selected=true;
+ const fresh=queue([new Node("row-b","updated b"),new Node("row-a","card a")]);
+ const same=queue([new Node("row-b","updated b"),new Node("row-a","card a")]);
+ assert.equal(patchQueue(old,fresh),true);
+ assert.equal(old.children[0],search);
+ assert.equal(old.children[1],table);
+ assert.equal(body.children[1],a);
+ assert.equal(a.localState.selected,true);
+ assert.notEqual(body.children[0],b);
+ assert.equal(sameServerFragment(old,same),true);
 });
