@@ -7,6 +7,17 @@ export function parseChips(value){
 export function joinChips(chips,pending=""){
  return parseChips([...chips,pending].join(",")).join(", ");
 }
+// Match the bounded category palette used by server-rendered card pills.
+export function chipCategory(value){
+ const colon=value.indexOf(":");
+ if(colon<1)return "";
+ const prefix=value.slice(0,colon).toLowerCase();
+ const known=["project","agent","outcome","priority","kind","source"].indexOf(prefix);
+ if(known>=0)return "category-"+known;
+ let hash=2166136261;
+ for(const byte of new TextEncoder().encode(prefix))hash=Math.imul(hash^byte,16777619)>>>0;
+ return "category-"+(hash%6);
+}
 let sequence=0;
 function enhance(source){
  if(source.dataset.chipEnhanced)return;
@@ -30,7 +41,7 @@ function enhance(source){
   list.replaceChildren();
   for(const value of chips){
    const button=document.createElement("button");
-   button.type="button";button.className="pill "+(kind==="access"?"access-pill":"workflow-pill");
+   button.type="button";button.className="pill "+(kind==="access"?"access-pill":"workflow-pill")+" "+chipCategory(value);
    const name=document.createElement("span"),cross=document.createElement("span");
    name.textContent=value;cross.textContent=" ×";cross.setAttribute("aria-hidden","true");
    button.append(name,cross);button.setAttribute("aria-label","Remove "+value);

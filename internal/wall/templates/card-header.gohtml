@@ -2,8 +2,8 @@
 <section class="panel card-header" data-wall-frame="header" data-read-through="{{.ReadThrough}}" data-unread="{{.Card.Unread}}" data-read-csrf="{{.CSRF}}">
 <div class="card-heading">
 <h1>{{.Card.Title}}</h1>
-<details class="card-menu">
-<summary class="pill">Edit details</summary>
+<details class="card-menu" data-dialog-editor>
+<summary class="pill">Edit</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
 {{template "card-revision.gohtml" .}}
@@ -14,7 +14,7 @@
 </div></details>
 </div>
 <div class="card-pills" aria-label="Card state">
-<details class="card-menu">
+<details class="card-menu" data-dialog-editor>
 <summary class="pill state-pill {{.Card.Status}}"><span class="sr-only">Status: </span>{{.Card.Status}}</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
@@ -28,7 +28,7 @@
 </div><button type="reset" data-close-card-menu>Cancel</button>
 </form>
 </div></details>
-<details class="card-menu">
+<details class="card-menu" data-dialog-editor>
 <summary class="pill {{if .Card.Unread}}unread-pill{{end}}">{{if .Card.Unread}}Unread{{else}}Read{{end}}</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/read" data-async>
@@ -37,7 +37,7 @@
 <button>{{if .Card.Unread}}Mark read{{else}}Mark unread{{end}}</button><button type="reset" data-close-card-menu>Cancel</button>
 </form>
 </div></details>
-<details class="card-menu">
+<details class="card-menu" data-dialog-editor>
 <summary class="pill {{if .Deferred}}deferred-pill{{end}}">{{if .Deferred}}Deferred until {{date .Card.DeferUntil}}{{else if .Card.DeferUntil}}Past deferral {{date .Card.DeferUntil}}{{else}}Not deferred{{end}}</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
@@ -47,8 +47,8 @@
 <button>Save deferral</button><button type="reset" data-close-card-menu>Cancel</button>
 </form>
 </div></details>
-<details class="card-menu">
-<summary class="pill">Workflow labels {{if .Card.Labels}}({{len .Card.Labels}}){{end}}</summary>
+<details class="card-menu" data-dialog-editor>
+<summary class="pill">Labels +</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
 {{template "card-revision.gohtml" .}}
@@ -58,11 +58,10 @@
 </form>
 </div></details>
 {{template "assignment.gohtml" .}}
-{{range .Card.Labels}}<details class="queue-label"><summary class="pill workflow-pill">{{.}}</summary><div class="queue-label-options"><a data-nav href="{{$.QueueTagURL . true false}}">Find cards with label</a><a data-nav href="{{$.QueueTagURL . true true}}">Find cards without label</a></div></details>{{end}}
-</div>
-<div class="card-access" aria-label="Access tags">
-<details class="card-menu">
-<summary class="pill access-pill">Access permissions</summary>
+{{range .Card.Labels}}<details class="queue-label"><summary class="pill workflow-pill {{labelCategory .}}" title="Workflow label">{{.}}</summary><div class="queue-label-options"><a data-nav href="{{$.QueueTagURL . true false}}">Find cards with label</a><a data-nav href="{{$.QueueTagURL . true true}}">Find cards without label</a></div></details>{{end}}
+
+<details class="card-menu" data-dialog-editor>
+<summary class="pill access-pill">Access +</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
 {{template "card-revision.gohtml" .}}
@@ -71,10 +70,9 @@
 <button>Save access tags</button><button type="reset" data-close-card-menu>Cancel</button>
 </form>
 </div></details>
-{{range .Card.Tags}}{{if not (isDeferTag .)}}<details class="queue-label"><summary class="pill access-pill">{{.}}</summary><div class="queue-label-options"><a data-nav href="{{$.QueueTagURL . false false}}">Find cards with access tag</a><a data-nav href="{{$.QueueTagURL . false true}}">Find cards without access tag</a></div></details>{{end}}{{end}}
+{{range .Card.Tags}}{{if not (isDeferTag .)}}<details class="queue-label"><summary class="pill access-pill {{labelCategory .}}" title="Access tag">{{.}}</summary><div class="queue-label-options"><a data-nav href="{{$.QueueTagURL . false false}}">Find cards with access tag</a><a data-nav href="{{$.QueueTagURL . false true}}">Find cards without access tag</a></div></details>{{end}}{{end}}
 </div>
-{{if .Card.Link}}<p><a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Primary record ↗</a></p>{{end}}
-<p class="meta">{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated}}</p>
+<p class="meta card-updated">{{if .Card.Link}}<a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Primary record ↗</a> · {{end}}{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated}}</p>
 <datalist id="card-label-options">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 <datalist id="card-tag-options">{{range .AccessTagCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 </section>
