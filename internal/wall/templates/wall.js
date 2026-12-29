@@ -399,6 +399,11 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   dirty=dirtyForms.size>0;menu.open=false;menu.querySelector("summary").focus();
  }
  document.addEventListener("click",e=>{const button=e.target.closest("[data-close-card-menu]");if(button){e.preventDefault();closeCardMenu(button.closest("details.card-menu"))}});
+ document.addEventListener("keydown",e=>{
+  const summary=e.target.closest("[data-local-comment-menu] > summary");
+  if(!summary||!["Enter"," "].includes(e.key)||e.repeat)return;
+  e.preventDefault();summary.click();
+ });
  document.addEventListener("toggle",e=>{
   const menu=e.target;
   if(menu.matches?.("[data-local-comment-menu]")&&menu.open&&!menu.contains(document.activeElement))menu.querySelector(":scope > summary")?.focus();

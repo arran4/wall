@@ -5,7 +5,8 @@ export async function testLocalCommentPills({base,path,send,evaluate,waitDOM,sub
  await waitDOM("document.readyState==='complete'&&document.querySelector('form[action=\"/cards\"]')",'local pill capture missing');
  await submit('/cards',{title:'Local pill fixture',body:'Initial informational comment',post_kind:'information'});
  await waitDOM("document.querySelector('h1')?.textContent==='Local pill fixture'&&document.querySelector('[data-comment-role-editor]')",'local pill card missing');
- await evaluate("document.querySelector('[data-comment-role-editor]>summary').focus()");
+ await evaluate("(()=>{const summary=document.querySelector('[data-comment-role-editor]>summary'),post=summary.closest('.post').closest('[id^=post-]');if(post.matches('details'))post.open=true;summary.focus();return true})()");
+ await waitDOM("document.activeElement.matches('[data-comment-role-editor]>summary')",'role trigger not focusable');
  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
  await waitDOM("document.querySelector('[data-comment-role-editor][open] button[value=action]')&&!document.querySelector('.wall-editor-dialog:modal')",'role did not open anchored');
@@ -32,7 +33,7 @@ export async function testLocalCommentPills({base,path,send,evaluate,waitDOM,sub
  await waitDOM("!document.querySelector('[data-comment-label-editor][open]')&&document.activeElement.matches('[data-comment-label-editor]>summary')",'Escape did not restore local trigger');
  assert.ok(await evaluate("window.pillDraft.elements.body.value==='Keep this unsent reply'&&document.querySelector('[data-comment-label-editor] .chip-list button[aria-label=\"Remove review\"]')"),'cancel lost reply or committed label removal');
  await send('Emulation.clearDeviceMetricsOverride');
- await send('Page.navigate',{url:base+path});
+ await evaluate(`(()=>{const saved=window.confirm;window.confirm=()=>true;const a=document.createElement("a");a.href=${JSON.stringify(path)};a.dataset.nav="";document.body.append(a);a.click();a.remove();window.confirm=saved;return true})()`);
  await waitDOM("location.pathname==="+JSON.stringify(path)+"&&document.readyState==='complete'&&document.querySelector('#reply')",'local pill test return failed');
  console.log('Native local role and label chips, preserved reply guard, WSS, outside click, narrow layout and keyboard focus passed');
 }
