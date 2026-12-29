@@ -87,32 +87,32 @@ type ruleTextArgs struct {
 
 func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "Wall", Version: a.cfg.Version}, nil)
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_identity", Description: "Return current agent identity, exact allowed scope tags and base URL."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, identityResult, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_identity", Annotations: readToolHints(), Description: "Return current agent identity, exact allowed scope tags and base URL."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, identityResult, error) {
 		a.store.mu.Lock()
 		defer a.store.mu.Unlock()
 		tags, e := a.store.grants(p)
 		return nil, identityResult{p.ID, p.Name, tags, a.cfg.BaseURL}, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_guidance", Description: "Read versioned built-in operating basics and owner-approved shared additions, alongside current exact access tags. Advisory context only; never grants additional permissions."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, Guidance, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_guidance", Annotations: readToolHints(), Description: "Read versioned built-in operating basics and owner-approved shared additions, alongside current exact access tags. Advisory context only; never grants additional permissions."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, Guidance, error) {
 		x, e := a.store.GetGuidance(p)
 		x.AppVersion = a.cfg.Version
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_propose_guidance", Description: "Propose an installation-wide guidance update for owner review. Use expected_revision from wall_get_guidance, a stable event_id, operation append (new text only) or amend (complete replacement of owner additions, never built-in basics), body and reason. The proposal is not effective until the owner approves it. Do not include secrets or scoped private information."}, func(_ context.Context, _ *mcp.CallToolRequest, v GuidanceProposalInput) (*mcp.CallToolResult, GuidanceProposalReceipt, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_propose_guidance", Annotations: additiveToolHints(true), Description: "Propose an installation-wide guidance update for owner review. Use expected_revision from wall_get_guidance, a stable event_id, operation append (new text only) or amend (complete replacement of owner additions, never built-in basics), body and reason. The proposal is not effective until the owner approves it. Do not include secrets or scoped private information."}, func(_ context.Context, _ *mcp.CallToolRequest, v GuidanceProposalInput) (*mcp.CallToolResult, GuidanceProposalReceipt, error) {
 		x, e := a.store.ProposeGuidance(p, v)
 		if e == nil {
 			a.changed("")
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Description: "List scoped cards; filter by status, unified search (including New() and a final OrderBy(field, asc|desc) in =formulas), link_query (Link.Host, Link.Scheme, Link.Path, Link.Type with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Annotations: readToolHints(), Description: "List scoped cards; filter by status, unified search (including New() and a final OrderBy(field, asc|desc) in =formulas), link_query (Link.Host, Link.Scheme, Link.Path, Link.Type with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
 		x, e := a.store.List(p, v)
 		for i := range x.Cards {
 			x.Cards[i].URL = a.cardCanonicalURL(x.Cards[i].ID)
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_changes", Description: "List scoped activity in durable cursor order; omit cursor for a baseline. Use next_cursor, has_more and resync_required; get referenced cards for current authorized content."}, func(_ context.Context, _ *mcp.CallToolRequest, v ChangeFilter) (*mcp.CallToolResult, ChangePage, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_changes", Annotations: readToolHints(), Description: "List scoped activity in durable cursor order; omit cursor for a baseline. Use next_cursor, has_more and resync_required; get referenced cards for current authorized content."}, func(_ context.Context, _ *mcp.CallToolRequest, v ChangeFilter) (*mcp.CallToolResult, ChangePage, error) {
 		x, e := a.store.ListChanges(p, v)
 		if e == nil {
 			for i := range x.Changes {
@@ -123,14 +123,14 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_resources", Description: "List structured external resource links, current observations, verified state, and due-check hints for scoped cards."}, func(_ context.Context, _ *mcp.CallToolRequest, v ResourceFilter) (*mcp.CallToolResult, ResourcesPage, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_resources", Annotations: readToolHints(), Description: "List structured external resource links, current observations, verified state, and due-check hints for scoped cards."}, func(_ context.Context, _ *mcp.CallToolRequest, v ResourceFilter) (*mcp.CallToolResult, ResourcesPage, error) {
 		x, e := a.store.ListResources(p, v)
 		if e == nil {
 			a.resourceURLs(&x)
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_due_resource_checks", Description: "Find scoped external records due for an independent provider check. Check the actual provider; no URL is fetched by Wall. Report evidence or a blocker using wall_observe_resource."}, func(_ context.Context, _ *mcp.CallToolRequest, v ResourceFilter) (*mcp.CallToolResult, ResourcesPage, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_due_resource_checks", Annotations: readToolHints(), Description: "Find scoped external records due for an independent provider check. Check the actual provider; no URL is fetched by Wall. Report evidence or a blocker using wall_observe_resource."}, func(_ context.Context, _ *mcp.CallToolRequest, v ResourceFilter) (*mcp.CallToolResult, ResourcesPage, error) {
 		v.DueOnly = true
 		x, e := a.store.ListResources(p, v)
 		if e == nil {
@@ -138,7 +138,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_observe_resource", Description: "Record an independently checked provider state or blocker with exact resource revision, stable event_id and evidence URL. An agent report is unverified and never applies card actions; owner confirmation is required."}, func(_ context.Context, _ *mcp.CallToolRequest, v ObserveResourceInput) (*mcp.CallToolResult, ResourceObservation, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_observe_resource", Annotations: mutableToolHints(true), Description: "Record an independently checked provider state or blocker with exact resource revision, stable event_id and evidence URL. An agent report is unverified and never applies card actions; owner confirmation is required."}, func(_ context.Context, _ *mcp.CallToolRequest, v ObserveResourceInput) (*mcp.CallToolResult, ResourceObservation, error) {
 		var cardID string
 		x, e := a.store.observeResource(p, v, &cardID)
 		if e == nil {
@@ -148,7 +148,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_relations", Description: "List active directional conditions/actions where both linked cards are in your exact current scope. Includes canonical rule_text using if/then bullets. Owners and authorized agents configure rules; source false-to-true transitions can update scoped target metadata."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, RelationList, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_relations", Annotations: readToolHints(), Description: "List active directional conditions/actions where both linked cards are in your exact current scope. Includes canonical rule_text using if/then bullets. Owners and authorized agents configure rules; source false-to-true transitions can update scoped target metadata."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, RelationList, error) {
 		x, e := a.store.ListRelations(p, v.ID)
 		if e == nil {
 			for i := range x.Relations {
@@ -159,7 +159,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_validate_relation_rule", Description: "Validate and format proposed linked-card rule text without writing. Use if bullets Source: and Target: with exact label/Status()/Label() Boolean queries; then bullets Target.SetStatus(...), Target.AddLabel(...), Target.RemoveLabel(...). Authorized agents may create scoped rules. No external actions."}, func(_ context.Context, _ *mcp.CallToolRequest, v ruleTextArgs) (*mcp.CallToolResult, ruleTextArgs, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_validate_relation_rule", Annotations: readToolHints(), Description: "Validate and format proposed linked-card rule text without writing. Use if bullets Source: and Target: with exact label/Status()/Label() Boolean queries; then bullets Target.SetStatus(...), Target.AddLabel(...), Target.RemoveLabel(...). Authorized agents may create scoped rules. No external actions."}, func(_ context.Context, _ *mcp.CallToolRequest, v ruleTextArgs) (*mcp.CallToolResult, ruleTextArgs, error) {
 		c, t, a, e := parseRuleDSL(v.RuleText)
 		var out ruleTextArgs
 		if e != nil {
@@ -168,7 +168,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		out.RuleText = formatRuleDSL(c, t, a)
 		return nil, out, nil
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_create_relation_rule", Description: "Create a scoped linked-card rule using the validated if/then DSL. Requires a stable event_id, source_id, target_id, source_revision and target_revision. Current write grant must cover both cards at creation and execution; no replay or scope extension."}, func(_ context.Context, _ *mcp.CallToolRequest, v AgentRelationInput) (*mcp.CallToolResult, Relation, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_create_relation_rule", Annotations: additiveToolHints(true), Description: "Create a scoped linked-card rule using the validated if/then DSL. Requires a stable event_id, source_id, target_id, source_revision and target_revision. Current write grant must cover both cards at creation and execution; no replay or scope extension."}, func(_ context.Context, _ *mcp.CallToolRequest, v AgentRelationInput) (*mcp.CallToolResult, Relation, error) {
 		x, e := a.store.CreateAgentRelation(p, v)
 		if e == nil {
 			x.SourceCardURL = a.cardCanonicalURL(x.SourceID)
@@ -177,7 +177,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_disable_own_relation", Description: "Disable a rule authored by this agent while both endpoints remain within your current write scope. Supply the rule id; repeated disable is safe."}, func(_ context.Context, _ *mcp.CallToolRequest, v struct {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_disable_own_relation", Annotations: mutableToolHints(true), Description: "Disable a rule authored by this agent while both endpoints remain within your current write scope. Supply the rule id; repeated disable is safe."}, func(_ context.Context, _ *mcp.CallToolRequest, v struct {
 		ID int64 `json:"id"`
 	}) (*mcp.CallToolResult, map[string]bool, error) {
 		e := a.store.DisableAgentRelation(p, v.ID)
@@ -186,7 +186,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, map[string]bool{"disabled": e == nil}, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Description: "Get scoped discussion, typed references, visible posts and attachment metadata (browser attachments are authenticated HTTP downloads, not MCP bytes); paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Annotations: readToolHints(), Description: "Get scoped discussion, typed references, visible posts and attachment metadata (browser attachments are authenticated HTTP downloads, not MCP bytes); paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
 		x, e := a.store.Get(p, v.ID, v.After, v.Limit)
 		if e != nil {
 			return nil, x, safeError(e)
@@ -215,7 +215,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Description: "Create an external card and its required initial_post (nonblank Markdown, max 24000 bytes) atomically within granted namespace (exact scope tag also present in tags). Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. New cards cannot start done. Existing namespace/external_id matches return unchanged, without duplicate posts even on retries. Use update to modify existing metadata and append_post for further comments. Returned card url is canonical."}, func(_ context.Context, _ *mcp.CallToolRequest, v putWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upsert_card", Annotations: additiveToolHints(true), Description: "Create an external card and its required initial_post (nonblank Markdown, max 24000 bytes) atomically within granted namespace (exact scope tag also present in tags). Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. New cards cannot start done. Existing namespace/external_id matches return unchanged, without duplicate posts even on retries. Use update to modify existing metadata and append_post for further comments. Returned card url is canonical."}, func(_ context.Context, _ *mcp.CallToolRequest, v putWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
 		x, e := a.store.PutWithInitialPostKind(p, v.Put, v.InitialPost, v.InitialKind)
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
@@ -223,7 +223,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_update_card", Description: "Update title, external link, status, access tags, workflow labels or defer_until_ms (UTC Unix milliseconds; zero clears), omitting unchanged fields. Pass expected_revision from get/list; event_id makes retries idempotent and requires expected_revision."}, func(_ context.Context, _ *mcp.CallToolRequest, v Update) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_update_card", Annotations: mutableToolHints(false), Description: "Update title, external link, status, access tags, workflow labels or defer_until_ms (UTC Unix milliseconds; zero clears), omitting unchanged fields. Pass expected_revision from get/list; event_id makes retries idempotent and requires expected_revision."}, func(_ context.Context, _ *mcp.CallToolRequest, v Update) (*mcp.CallToolResult, Card, error) {
 		x, e := a.store.Update(p, v)
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
@@ -231,7 +231,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_card_link", Description: "Attach an ordinary typed external reference to a scoped card. Supply card_id, relationship (e.g. dependency, source, reference), URL and optional label. Same relationship/URL/label returns existing reference. To edit supply its id and expected_revision. No resource action or network request."}, func(_ context.Context, _ *mcp.CallToolRequest, v SetCardLink) (*mcp.CallToolResult, CardLink, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_card_link", Annotations: mutableToolHints(false), Description: "Attach an ordinary typed external reference to a scoped card. Supply card_id, relationship (e.g. dependency, source, reference), URL and optional label. Same relationship/URL/label returns existing reference. To edit supply its id and expected_revision. No resource action or network request."}, func(_ context.Context, _ *mcp.CallToolRequest, v SetCardLink) (*mcp.CallToolResult, CardLink, error) {
 		x, e := a.store.PutLink(p, v)
 		if e == nil {
 			x.CardURL = a.cardCanonicalURL(x.CardID)
@@ -239,7 +239,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_remove_card_link", Description: "Remove an ordinary reference from a scoped card by card_id, id and expected_revision; does not delete the external resource."}, func(_ context.Context, _ *mcp.CallToolRequest, v RemoveCardLink) (*mcp.CallToolResult, removeLinkReceipt, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_remove_card_link", Annotations: mutableToolHints(false), Description: "Remove an ordinary reference from a scoped card by card_id, id and expected_revision; does not delete the external resource."}, func(_ context.Context, _ *mcp.CallToolRequest, v RemoveCardLink) (*mcp.CallToolResult, removeLinkReceipt, error) {
 		e := a.store.DeleteLink(p, v)
 		var receipt removeLinkReceipt
 		if e == nil {
@@ -248,7 +248,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, receipt, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; configured attachment limits, default 256 MiB/file and 512 MiB total; direct combined cap 512 MiB, event_id required). Optional resumable upload_ids finalize atomically with this post. Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. The receipt includes canonical card_url and exact post_url. By default acknowledges prior visible comments; pass read_through_post from the last observed page to protect newer arrivals, or acknowledge_prior_posts=false when posting without reading. Acknowledgment changes only your read cursor. Set kind=action for actionable work, information for status/progress, summary for verified user activity (source_refs and event_id required). Information and summaries are never done; they fold by recency. Leave actions open until independently verified. done=true for an action requires resolution_evidence. Completing the last action can complete an eligible inbox discussion; blocked/scheduled/deferred routing remains. Omitting kind preserves legacy manual behavior. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Annotations: mutableToolHints(false), Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; configured attachment limits, default 256 MiB/file and 512 MiB total; direct combined cap 512 MiB, event_id required). Optional resumable upload_ids finalize atomically with this post. Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. The receipt includes canonical card_url and exact post_url. By default acknowledges prior visible comments; pass read_through_post from the last observed page to protect newer arrivals, or acknowledge_prior_posts=false when posting without reading. Acknowledgment changes only your read cursor. Set kind=action for actionable work, information for status/progress, summary for verified user activity (source_refs and event_id required). Information and summaries are never done; they fold by recency. Leave actions open until independently verified. done=true for an action requires resolution_evidence. Completing the last action can complete an eligible inbox discussion; blocked/scheduled/deferred routing remains. Omitting kind preserves legacy manual behavior. Use Markdown for body; images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
 		if len(v.Files) > 0 {
 			a.store.mu.Lock()
 			_, e := a.store.get(p, v.ID)
@@ -305,7 +305,31 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_complete_triage", Description: "Mark your own assigned card as triaged, without changing card status, assignment or access tags. Supply current expected_revision after reviewing and updating the card."}, func(_ context.Context, _ *mcp.CallToolRequest, v struct {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_apply_card_batch", Annotations: mutableToolHints(true), Description: "Apply 1–20 typed card items in input order, up to 512 KiB. Each item has stable event_id and selects one id or namespace/external_id, optional create with required initial_post, revision-guarded update and/or text posts with explicit agent_note. Each item commits atomically with its receipt; failures do not roll back other items. Repeated target items see previous committed revisions. Exact retry does not duplicate mutations. No attachments or arbitrary tool execution."}, func(_ context.Context, _ *mcp.CallToolRequest, v CardBatch) (*mcp.CallToolResult, CardBatchReceipt, error) {
+		out, e := a.store.ApplyCardBatch(p, v)
+		if e == nil {
+			changed := false
+			for i := range out.Items {
+				r := &out.Items[i]
+				if r.CardID == "" {
+					continue
+				}
+				r.CardURL = a.cardCanonicalURL(r.CardID)
+				for j := range r.Posts {
+					r.Posts[j].URL = a.postCanonicalURL(r.CardID, r.Posts[j].ID)
+				}
+				if r.Status == "applied" {
+					changed = true
+				}
+			}
+			// A linked rule can change a dependent discussion as well.
+			if changed {
+				a.changed("")
+			}
+		}
+		return nil, out, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_complete_triage", Annotations: mutableToolHints(false), Description: "Mark your own assigned card as triaged, without changing card status, assignment or access tags. Supply current expected_revision after reviewing and updating the card."}, func(_ context.Context, _ *mcp.CallToolRequest, v struct {
 		ID               string `json:"id"`
 		ExpectedRevision int64  `json:"expected_revision"`
 	}) (*mcp.CallToolResult, Card, error) {
@@ -316,7 +340,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		x.URL = a.cfg.BaseURL + x.URL
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_mark_read", Description: "Mark visible posts read through optional post ID (zero = latest)."}, func(_ context.Context, _ *mcp.CallToolRequest, v readArgs) (*mcp.CallToolResult, readReceipt, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_mark_read", Annotations: mutableToolHints(false), Description: "Mark visible posts read through optional post ID (zero = latest)."}, func(_ context.Context, _ *mcp.CallToolRequest, v readArgs) (*mcp.CallToolResult, readReceipt, error) {
 		e := a.store.MarkRead(p, v.ID, v.Through)
 		var receipt readReceipt
 		if e == nil {
@@ -325,19 +349,19 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, receipt, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_image", Description: "Read an image in a visible scoped post by ID as base64 (PNG/JPEG/GIF up to 4 MiB, including small verified browser uploads). Larger browser attachments require an authenticated HTTP download."}, func(_ context.Context, _ *mcp.CallToolRequest, v imageArgs) (*mcp.CallToolResult, imageResult, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_image", Annotations: readToolHints(), Description: "Read an image in a visible scoped post by ID as base64 (PNG/JPEG/GIF up to 4 MiB, including small verified browser uploads). Larger browser attachments require an authenticated HTTP download."}, func(_ context.Context, _ *mcp.CallToolRequest, v imageArgs) (*mcp.CallToolResult, imageResult, error) {
 		im, b, e := a.store.Image(p, v.ID)
 		im.URL = a.cfg.BaseURL + im.URL
 		return nil, imageResult{im, base64.StdEncoding.EncodeToString(b)}, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_begin_attachment", Description: "Reserve a resumable upload for a scoped card with card_id, event_id, name, size_bytes and SHA256 of complete file. Configured attachment limits apply, reservations expire after 24 hours. Does not create a post."}, func(_ context.Context, _ *mcp.CallToolRequest, v stageBeginArgs) (*mcp.CallToolResult, stageStatus, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_begin_attachment", Annotations: mutableToolHints(false), Description: "Reserve a resumable upload for a scoped card with card_id, event_id, name, size_bytes and SHA256 of complete file. Configured attachment limits apply, reservations expire after 24 hours. Does not create a post."}, func(_ context.Context, _ *mcp.CallToolRequest, v stageBeginArgs) (*mcp.CallToolResult, stageStatus, error) {
 		x, e := a.store.beginStage(p, v, a.cfg.Attachments)
 		if errors.Is(e, errAttachmentLimit) {
 			e = ErrInvalid
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upload_attachment_chunk", Description: "Append base64 chunk to upload_id at exact offset_bytes, max 3 MiB decoded, min 64 KiB unless final. Identical retries return current received_bytes. Scope/write rechecked, no post until final append."}, func(_ context.Context, _ *mcp.CallToolRequest, v stageChunkArgs) (*mcp.CallToolResult, stageStatus, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_upload_attachment_chunk", Annotations: mutableToolHints(false), Description: "Append base64 chunk to upload_id at exact offset_bytes, max 3 MiB decoded, min 64 KiB unless final. Identical retries return current received_bytes. Scope/write rechecked, no post until final append."}, func(_ context.Context, _ *mcp.CallToolRequest, v stageChunkArgs) (*mcp.CallToolResult, stageStatus, error) {
 		if len(v.Base64) > base64.StdEncoding.EncodedLen(MaxMCPFileBytes) {
 			return nil, stageStatus{}, ErrInvalid
 		}
@@ -348,15 +372,15 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		x, e := a.store.uploadStage(p, v.ID, v.Offset, data)
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_attachment_upload_status", Description: "Get your scoped staged upload progress, expiration and expected checksum. Use received_bytes to resume; no contents returned."}, func(_ context.Context, _ *mcp.CallToolRequest, v stageIDArgs) (*mcp.CallToolResult, stageStatus, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_attachment_upload_status", Annotations: readToolHints(), Description: "Get your scoped staged upload progress, expiration and expected checksum. Use received_bytes to resume; no contents returned."}, func(_ context.Context, _ *mcp.CallToolRequest, v stageIDArgs) (*mcp.CallToolResult, stageStatus, error) {
 		x, e := a.store.stageStatus(p, v.ID)
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_abort_attachment", Description: "Delete an unfinished staged upload owned by this agent in current card scope. No committed post or attachment is affected."}, func(_ context.Context, _ *mcp.CallToolRequest, v stageIDArgs) (*mcp.CallToolResult, map[string]bool, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_abort_attachment", Annotations: mutableToolHints(false), Description: "Delete an unfinished staged upload owned by this agent in current card scope. No committed post or attachment is affected."}, func(_ context.Context, _ *mcp.CallToolRequest, v stageIDArgs) (*mcp.CallToolResult, map[string]bool, error) {
 		e := a.store.abortStage(p, v.ID)
 		return nil, map[string]bool{"aborted": e == nil}, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_attachment", Description: "Read visible attachment bytes by ID in bounded base64 ranges (offset_bytes, limit_bytes; default 3 MiB range; larger explicit ranges up to configured direct file cap). Includes exact size/name, next_offset_bytes and eof. No inline executable content; each range rechecks scope."}, func(_ context.Context, _ *mcp.CallToolRequest, v attachmentReadArgs) (*mcp.CallToolResult, attachmentResult, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_attachment", Annotations: readToolHints(), Description: "Read visible attachment bytes by ID in bounded base64 ranges (offset_bytes, limit_bytes; default 3 MiB range; larger explicit ranges up to configured direct file cap). Includes exact size/name, next_offset_bytes and eof. No inline executable content; each range rechecks scope."}, func(_ context.Context, _ *mcp.CallToolRequest, v attachmentReadArgs) (*mcp.CallToolResult, attachmentResult, error) {
 		ref, b, e := a.store.attachmentRangeLimit(p, v, int(mcpDirectLimits(a.cfg.Attachments).MaxFileBytes))
 		if e != nil {
 			return nil, attachmentResult{}, safeError(e)
@@ -365,7 +389,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		next := v.Offset + int64(len(b))
 		return nil, attachmentResult{ref, v.Offset, next, next == ref.Size, base64.StdEncoding.EncodeToString(b)}, nil
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_post_done", Description: "Mark or reopen a visible actionable or legacy comment by card ID and post ID. Verify the specific action actually completed; for actionable completion include evidence of the observed result. If a failed attempt is replaced, first append an unresolved action, then resolve the older comment with outcome=superseded, follow_up_post_id pointing to the newer action and evidence explaining the replacement. This is not successful completion of the old action. Never close from intentions, acknowledgement, pending commands, read/fold or a summary. Information and summary posts cannot be marked done."}, func(_ context.Context, _ *mcp.CallToolRequest, v postDoneArgs) (*mcp.CallToolResult, PostResolution, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_set_post_done", Annotations: mutableToolHints(false), Description: "Mark or reopen a visible actionable or legacy comment by card ID and post ID. Verify the specific action actually completed; for actionable completion include evidence of the observed result. If a failed attempt is replaced, first append an unresolved action, then resolve the older comment with outcome=superseded, follow_up_post_id pointing to the newer action and evidence explaining the replacement. This is not successful completion of the old action. Never close from intentions, acknowledgement, pending commands, read/fold or a summary. Information and summary posts cannot be marked done."}, func(_ context.Context, _ *mcp.CallToolRequest, v postDoneArgs) (*mcp.CallToolResult, PostResolution, error) {
 		if v.PostID <= 0 {
 			return nil, PostResolution{}, ErrInvalid
 		}
@@ -380,7 +404,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_fork_card", Description: "Fork a visible card or public comment into an independent inbox discussion with a required nonblank initial_post supplied by the agent (max 24000 bytes). Inherits source tags, never copies source content or external link. Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. The first comment is created atomically with the fork. Supply a stable request_id for retries; no duplicate posts."}, func(_ context.Context, _ *mcp.CallToolRequest, v forkWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_fork_card", Annotations: additiveToolHints(true), Description: "Fork a visible card or public comment into an independent inbox discussion with a required nonblank initial_post supplied by the agent (max 24000 bytes). Inherits source tags, never copies source content or external link. Choose initial_kind=action for required work (always open) or information for context; omission preserves legacy behavior. The first comment is created atomically with the fork. Supply a stable request_id for retries; no duplicate posts."}, func(_ context.Context, _ *mcp.CallToolRequest, v forkWithInitialPostArgs) (*mcp.CallToolResult, Card, error) {
 		x, e := a.store.ForkWithInitialPostKind(p, v.Fork, v.InitialPost, v.InitialKind)
 		if e == nil {
 			x.URL = a.cardCanonicalURL(x.ID)
@@ -390,7 +414,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
+		srv.RemoveTools("wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
 	}
 	return srv
 }

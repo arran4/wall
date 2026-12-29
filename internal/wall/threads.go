@@ -146,8 +146,11 @@ func (s *Store) SetPostResolution(p Principal, cardID string, postID int64, in R
 // visiblePost checks the post belongs to the supplied card and is visible.
 // Caller has already checked card access and holds the store lock.
 func (s *Store) visiblePost(p Principal, id string, postID int64) (bool, error) {
+	return visiblePost(s.db, p, id, postID)
+}
+func visiblePost(q cardQueryer, p Principal, id string, postID int64) (bool, error) {
 	var private bool
-	e := s.db.QueryRow("SELECT private FROM posts WHERE id=? AND card_id=? AND (? OR private=0 OR actor=?)", postID, id, p.Owner, p.ID).Scan(&private)
+	e := q.QueryRow("SELECT private FROM posts WHERE id=? AND card_id=? AND (? OR private=0 OR actor=?)", postID, id, p.Owner, p.ID).Scan(&private)
 	if errors.Is(e, sql.ErrNoRows) {
 		return false, ErrNotFound
 	}
