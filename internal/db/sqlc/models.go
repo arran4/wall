@@ -8,6 +8,45 @@ import (
 	"database/sql"
 )
 
+type AccountPasskey struct {
+	ID         string
+	Name       string
+	Credential []byte
+	Created    int64
+}
+
+type AccountPasskeyChallenge struct {
+	ID       string
+	Kind     string
+	Binding  string
+	Name     string
+	Username string
+	Expires  int64
+	Data     []byte
+}
+
+type AccountPasskeyUser struct {
+	ID     int64
+	Handle []byte
+}
+
+type AccountRecoveryCode struct {
+	Hash string
+}
+
+type AccountTotp struct {
+	ID       int64
+	Secret   string
+	LastStep int64
+}
+
+type AccountTotpPending struct {
+	ID          int64
+	Secret      string
+	SessionHash string
+	Expires     int64
+}
+
 type Agent struct {
 	ID        string
 	Name      string
@@ -23,11 +62,12 @@ type AgentTag struct {
 }
 
 type Attachment struct {
-	ID     string
-	PostID int64
-	Name   string
-	Mime   string
-	Size   int64
+	ID          string
+	PostID      int64
+	Name        string
+	Mime        string
+	Size        int64
+	LegacyImage int64
 }
 
 type AttachmentChunk struct {
@@ -44,8 +84,8 @@ type Card struct {
 	ExternalID string
 	Created    int64
 	Updated    int64
-	DeferUntil int64
 	Revision   int64
+	NextActor  string
 }
 
 type CardAssignment struct {
@@ -53,6 +93,14 @@ type CardAssignment struct {
 	AgentID string
 	Tag     string
 	Pending int64
+}
+
+type CardBatchReceipt struct {
+	Actor    string
+	EventID  string
+	CardID   string
+	Digest   string
+	Response []byte
 }
 
 type CardChange struct {
@@ -94,6 +142,19 @@ type CardRelation struct {
 	TargetConditionJson string
 	ActionJson          string
 	Enabled             int64
+	Creator             sql.NullString
+}
+
+type CardStatusHistory struct {
+	ID         int64
+	CardID     string
+	FromStatus string
+	ToStatus   string
+	Revision   int64
+	Actor      string
+	Source     string
+	Reason     string
+	Created    int64
 }
 
 type ChangeCursorKey struct {
@@ -104,6 +165,20 @@ type ChangeCursorKey struct {
 type ChangeScopeEpoch struct {
 	AgentID string
 	Epoch   int64
+}
+
+type CollectionNoteRevision struct {
+	Principal      string
+	Label          string
+	Revision       int64
+	Body           string
+	Updated        int64
+	Author         string
+	ShareTag       string
+	SourceUrl      string
+	SourceRevision string
+	EventID        string
+	EventDigest    string
 }
 
 type GuidanceCurrent struct {
@@ -135,14 +210,6 @@ type GuidanceRevision struct {
 	Shared  int64
 	Author  string
 	Created int64
-}
-
-type Image struct {
-	ID     string
-	PostID int64
-	Mime   string
-	Name   string
-	Data   []byte
 }
 
 type MutationReceipt struct {
@@ -206,17 +273,47 @@ type Owner struct {
 }
 
 type Post struct {
-	ID      int64
-	CardID  string
-	Actor   string
-	Author  string
-	Body    string
-	Private int64
-	Created int64
+	ID            int64
+	CardID        string
+	Actor         string
+	Author        string
+	Body          string
+	Private       int64
+	Created       int64
+	Kind          string
+	SummaryRefs   string
+	IntendedActor sql.NullString
 }
 
 type PostDone struct {
-	PostID int64
+	PostID         int64
+	ResolvedMs     int64
+	ResolvedBy     string
+	ResolvedAuthor string
+	Evidence       string
+	Outcome        string
+	FollowUpPostID sql.NullInt64
+}
+
+type PostKindEdit struct {
+	ID      int64
+	PostID  int64
+	Actor   string
+	OldKind string
+	NewKind string
+	Created int64
+}
+
+type PostResolutionHistory struct {
+	ID             int64
+	PostID         int64
+	Actor          string
+	Author         string
+	Done           int64
+	Evidence       string
+	Outcome        string
+	FollowUpPostID sql.NullInt64
+	Created        int64
 }
 
 type QueueSetting struct {
@@ -228,6 +325,13 @@ type Read struct {
 	CardID   string
 	Actor    string
 	LastPost int64
+}
+
+type RelationCreateReceipt struct {
+	Actor   string
+	EventID string
+	Digest  string
+	RuleID  int64
 }
 
 type RelationRun struct {
@@ -318,4 +422,23 @@ type StagedAttachmentChunk struct {
 type Tag struct {
 	CardID string
 	Tag    string
+}
+
+type TimedAction struct {
+	ID            string
+	CardID        string
+	Actor         string
+	DueMs         int64
+	ConditionJson string
+	ActionJson    string
+	State         string
+	Outcome       string
+	Created       int64
+	Finished      int64
+}
+
+type UserPreference struct {
+	Principal string
+	Name      string
+	Value     string
 }

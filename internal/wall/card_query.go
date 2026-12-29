@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|deferred|assigned|triagepending|link\\.[a-z]+)\\s*\\(")
+var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|deferred|assigned|triagepending|actionfor|assignedto|link\\.[a-z]+)\\s*\\(")
 
 func isCardQuery(input string) bool {
 	return strings.HasPrefix(strings.TrimSpace(input), "=") || cardQueryPrefix.MatchString(input) || isLinkQuery(input)
@@ -62,7 +62,7 @@ type cardSort struct {
 }
 
 func (s cardSort) sql() string {
-	column := map[string]string{"updated": "c.updated", "created": "c.created", "title": "c.title COLLATE NOCASE", "status": "c.status", "deferred": "c.defer_until"}[s.field]
+	column := map[string]string{"updated": "c.updated", "created": "c.created", "title": "c.title COLLATE NOCASE", "status": "c.status", "deferred": timedDueColumn}[s.field]
 	if column == "" {
 		return "c.updated DESC,c.id"
 	}
@@ -235,8 +235,16 @@ func cardAtomValue(p *tagQueryParser, token queryToken) (string, string, error) 
 			return "", "", ErrInvalid
 		}
 	case "status":
-		value = strings.ToLower(value)
+		value = canonicalStatus(strings.ToLower(value))
 		if !statusValid(value) {
+			return "", "", ErrInvalid
+		}
+	case "actionfor":
+		if !nextActorValid(value) {
+			return "", "", ErrInvalid
+		}
+	case "assignedto":
+		if len(value) != 32 || !regexp.MustCompile(`^[0-9a-f]+$`).MatchString(value) {
 			return "", "", ErrInvalid
 		}
 	case "text":
@@ -303,9 +311,24 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 			q, args := cardAssignmentPredicate(p, kind == "triagepending")
 			parser.args = append(parser.args, args...)
 			return q, nil
+		case "actionfor":
+			q, args, e := actionForPredicate(p, value, now)
+			parser.args = append(parser.args, args...)
+			return q, e
+		case "assignedto":
+			if !p.Owner && value != p.ID {
+				return "", ErrScope
+			}
+			parser.args = append(parser.args, value)
+			q := "EXISTS(SELECT 1 FROM card_assignments x WHERE x.card_id=c.id AND x.agent_id=?)"
+			if !p.Owner {
+				own, args := cardAssignmentPredicate(p, false)
+				parser.args = append(parser.args, args...)
+				q = "(" + q + " AND " + own + ")"
+			}
+			return q, nil
 		case "deferred":
-			parser.args = append(parser.args, now)
-			return "c.defer_until>?", nil
+			return "c.status='hold'", nil
 		default:
 			return "", ErrInvalid
 		}
@@ -327,7 +350,13 @@ func canonicalCardSearch(input string) (string, cardSort, error) {
 		if err != nil {
 			return "", err
 		}
-		if kind == "read" || kind == "unread" || kind == "new" || kind == "deferred" || kind == "assigned" || kind == "triagepending" {
+		if kind == "deferred" {
+			return "status(\"hold\")", nil
+		}
+		if kind == "status" {
+			value = canonicalStatus(value)
+		}
+		if kind == "read" || kind == "unread" || kind == "new" || kind == "assigned" || kind == "triagepending" {
 			return kind + "()", nil
 		}
 		return kind + "(" + strconv.Quote(value) + ")", nil
@@ -395,7 +424,7 @@ func combineLegacySearch(search, tags, labels string) (string, error) {
 func addCardSearchTerm(search, field, value string, exclude bool) (string, error) {
 	field = strings.ToLower(field)
 	switch field {
-	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type":
+	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "actionfor", "assignedto":
 	case "read", "unread", "new", "deferred", "assigned", "triagepending":
 		value = ""
 	default:

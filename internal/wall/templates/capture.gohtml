@@ -3,7 +3,7 @@
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Initial post<textarea rows="6" name="body" maxlength="24000" placeholder="Capture the thought, task or issue here."></textarea></label>
 {{template "attachment-fields.gohtml" .}}
-<label><input type="checkbox" name="post_done" value="1"> Initial comment is done</label>
+<label>Comment type<select name="post_kind"><option value="legacy">Unclassified (manual)</option><option value="action">Actionable step</option><option value="information">Information / progress</option></select></label><label>Disposition reason (required for abandoned or failed)<input name="status_reason" maxlength="2000"></label><label><input type="checkbox" name="post_done" value="1"> Initial actionable or unclassified comment is done</label>
 <label>Title (optional)<input name="title" maxlength="200" placeholder="Defaults to the first line of your post"></label>
 <label>Assign for triage<select name="assignment">
 <option value="">No agent (keep unassigned)</option>
@@ -13,14 +13,14 @@
 <label>Workflow labels (optional)<input name="labels" data-chip-editor="workflow" placeholder="review, outcome:passed" list="capture-label-options"></label>
 <datalist id="capture-label-options">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 <details><summary>Advanced fields</summary>
-<label>Status<select name="status">{{template "options.gohtml"}}</select></label>
+<label>Status<select name="status"><option value="inbox">Inbox</option><option value="blocked">Blocked</option><option value="planned">Planned</option><option value="backlog">Backlog</option><option value="hold">Hold</option><option value="done">Done</option><option value="abandoned">Abandoned</option><option value="failed">Failed</option></select></label>
 <label>External link<input type="url" name="link" placeholder="https://example.com/issues/1"></label>
 <label>Additional access tags<input name="tags" data-chip-editor="access" placeholder="project:example" list="capture-tag-options"></label>
 <datalist id="capture-tag-options">{{range .AccessTagCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 <p class="meta">Access tags grant visibility; workflow labels do not. Separate exact names with commas.</p>
 <label>Optional namespace (matching tag)<input name="namespace"></label>
 <label>Optional external ID<input name="external"></label>
-<label>Defer until (UTC date)<input name="defer" type="date"></label>
+<label>Schedule for ({{.Timezone}}, optional)<input name="defer" type="datetime-local" step="60"></label>
 </details>
 <button>Open discussion</button>
 </form></details></section>

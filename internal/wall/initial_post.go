@@ -10,11 +10,15 @@ import (
 type putWithInitialPostArgs struct {
 	Put
 	InitialPost string `json:"initial_post"`
+	InitialKind string `json:"initial_kind,omitempty"`
+	NextActor   string `json:"next_actor"`
 }
 
 type forkWithInitialPostArgs struct {
 	Fork
 	InitialPost string `json:"initial_post"`
+	InitialKind string `json:"initial_kind,omitempty"`
+	NextActor   string `json:"next_actor"`
 }
 
 // The server requires actual content, not whitespace or invisible-only text.
@@ -35,19 +39,33 @@ func cleanInitialPost(body string) (string, error) {
 // transaction; an existing scoped match remains unchanged. The ordinary Put
 // and browser capture paths retain their existing contracts.
 func (s *Store) PutWithInitialPost(p Principal, v Put, body string) (Card, error) {
+	return s.PutWithInitialPostKind(p, v, body, "")
+}
+func (s *Store) PutWithInitialPostKind(p Principal, v Put, body, kind string) (Card, error) {
 	body, e := cleanInitialPost(body)
 	if e != nil {
 		return Card{}, e
 	}
-	return s.put(p, v, body, nil, false, nil, true)
+	meta, _, _, e := normalizePostMetadata(p, false, "", PostMetadata{Kind: kind})
+	if e != nil {
+		return Card{}, e
+	}
+	return s.put(p, v, body, nil, meta, nil, true)
 }
 
 // ForkWithInitialPost creates a source backlink and first open comment
 // atomically; a retry returns the existing visible fork without a new post.
 func (s *Store) ForkWithInitialPost(p Principal, v Fork, body string) (Card, error) {
+	return s.ForkWithInitialPostKind(p, v, body, "")
+}
+func (s *Store) ForkWithInitialPostKind(p Principal, v Fork, body, kind string) (Card, error) {
 	body, e := cleanInitialPost(body)
 	if e != nil {
 		return Card{}, e
 	}
-	return s.fork(p, v, body)
+	meta, _, _, e := normalizePostMetadata(p, false, "", PostMetadata{Kind: kind})
+	if e != nil {
+		return Card{}, e
+	}
+	return s.fork(p, v, body, meta)
 }

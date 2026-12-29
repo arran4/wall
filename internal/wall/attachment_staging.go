@@ -60,13 +60,16 @@ func (s *Store) pruneStages() error {
 	return e
 }
 func (s *Store) stageForAgent(p Principal, id string) (stageStatus, error) {
+	return stageForAgent(s.db, p, id, s.stamp())
+}
+func stageForAgent(db cardQueryer, p Principal, id string, stamp int64) (stageStatus, error) {
 	q, args := scope(p)
-	args = append([]any{id, p.ID, s.stamp()}, args...)
-	v, e := scanStage(s.db.QueryRow("SELECT u.id,u.card_id,u.name,u.size,u.sha256,u.received,u.expires FROM staged_attachments u JOIN cards c ON c.id=u.card_id WHERE u.id=? AND u.actor=? AND u.expires>? AND "+q, args...))
+	args = append([]any{id, p.ID, stamp}, args...)
+	v, e := scanStage(db.QueryRow("SELECT u.id,u.card_id,u.name,u.size,u.sha256,u.received,u.expires FROM staged_attachments u JOIN cards c ON c.id=u.card_id WHERE u.id=? AND u.actor=? AND u.expires>? AND "+q, args...))
 	if e != nil {
 		return v, e
 	}
-	if e = s.requireWrite(p); e != nil {
+	if e = requireWrite(db, p); e != nil {
 		return stageStatus{}, e
 	}
 	return v, nil
@@ -176,9 +179,7 @@ func (s *Store) abortStage(p Principal, id string) error {
 func (s *Store) stageStatus(p Principal, id string) (stageStatus, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e := s.pruneStages(); e != nil {
-		return stageStatus{}, e
-	}
+	// stageForAgent excludes expired uploads; housekeeping prunes them.
 	return s.stageForAgent(p, id)
 }
 

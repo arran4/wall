@@ -15,6 +15,7 @@
 </div>
 <div class="card-pills" aria-label="Card state" data-wall-frame="pills">
 {{template "status-pill.gohtml" .}}
+{{if not (or (eq .Card.Status "done") (eq .Card.Status "abandoned") (eq .Card.Status "failed"))}}<details class="card-menu" data-dialog-editor data-wall-frame="next-actor"><summary class="pill">Next: {{.Card.NextActor}}</summary><div class="card-popover"><form method="post" action="/cards/{{.Card.ID}}/update" data-async>{{template "card-revision.gohtml" .}}<label>Next action<select name="next_actor"><option value="owner" {{if eq .Card.NextActor "owner"}}selected{{end}}>Owner</option>{{if .Card.Assignment}}<option value="assigned_agent" {{if eq .Card.NextActor "assigned_agent"}}selected{{end}}>Assigned agent</option>{{end}}<option value="none" {{if eq .Card.NextActor "none"}}selected{{end}}>None</option></select></label><button>Set next action</button></form></div></details>{{end}}
 <details class="card-menu" data-dialog-editor data-wall-frame="read-state">
 <summary class="pill {{if .Card.Unread}}unread-pill{{end}}">{{if .Card.Unread}}New{{else}}Read{{end}}</summary>
 <div class="card-popover">
@@ -25,16 +26,7 @@
 <button>Mark unread</button><button type="reset" data-close-card-menu>Cancel</button>
 </form>{{end}}
 </div></details>
-<details class="card-menu" data-dialog-editor data-wall-frame="defer">
-<summary class="pill {{if .Deferred}}deferred-pill{{end}}">{{if .Deferred}}Deferred until {{date .Card.DeferUntil}}{{else if .Card.DeferUntil}}Past deferral {{date .Card.DeferUntil}}{{else}}Not deferred{{end}}</summary>
-<div class="card-popover">
-<form method="post" action="/cards/{{.Card.ID}}/update" data-async>
-{{template "card-revision.gohtml" .}}
-<label>Defer until (UTC date)<input type="date" name="defer" value="{{date .Card.DeferUntil}}"></label>
-<p class="meta">Leave empty to clear the deferral.</p>
-<button>Save deferral</button><button type="reset" data-close-card-menu>Cancel</button>
-</form>
-</div></details>
+{{template "schedule.gohtml" .}}
 <details class="card-menu" data-dialog-editor data-wall-frame="labels-editor">
 <summary class="pill">Labels +</summary>
 <div class="card-popover">
@@ -60,7 +52,7 @@
 </div></details>
 {{range .Card.Tags}}{{if not (isDeferTag .)}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . true)}}{{end}}{{end}}
 </div>
-<p class="meta card-updated" data-wall-frame="card-updated">{{if .Card.Link}}<a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Primary record ↗</a> · {{end}}{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated}}</p>
+<p class="meta card-updated" data-wall-frame="card-updated">{{if .Card.Link}}<a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Primary record ↗</a> · {{end}}{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated $.Timezone}}</p>
 <datalist id="card-label-options">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 <datalist id="card-tag-options">{{range .AccessTagCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 {{template "pill-catalogs.gohtml" .}}</section>

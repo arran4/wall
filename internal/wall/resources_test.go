@@ -94,7 +94,7 @@ func TestResourceOwnerConfirmationMappingAndScope(t *testing.T) {
 	s, now := newStore(t)
 	alpha, _ := agent(t, s, "alpha", "project:alpha")
 	beta, _ := agent(t, s, "beta", "project:beta")
-	card, e := s.Put(owner, Put{Title: "Synthetic source", Status: "blocked", Tags: []string{"project:alpha"}, Labels: []string{"pending", "ready"}, DeferUntil: 1234})
+	card, e := s.Put(owner, Put{Title: "Synthetic source", Status: "blocked", Tags: []string{"project:alpha"}, Labels: []string{"pending", "ready"}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -161,7 +161,7 @@ func TestResourceOwnerConfirmationMappingAndScope(t *testing.T) {
 		t.Fatal(c, e)
 	}
 	got := relationGet(t, s, card.ID)
-	if got.Status != "inbox" || got.DeferUntil != 1234 || got.Revision != 2 || !reflect.DeepEqual(got.Tags, card.Tags) || !contains(got.Labels, "project:beta") || contains(got.Labels, "pending") {
+	if got.Status != "inbox" || got.DeferUntil != 0 || got.Revision != 2 || !reflect.DeepEqual(got.Tags, card.Tags) || !contains(got.Labels, "project:beta") || contains(got.Labels, "pending") {
 		t.Fatal(got)
 	}
 	if _, e = s.Get(beta, card.ID, 0, 10); !errors.Is(e, ErrNotFound) {

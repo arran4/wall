@@ -1,6 +1,7 @@
 package wall
 
 import (
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -167,29 +168,71 @@ func TestCaptureNoJSOwnerForm(t *testing.T) {
 }
 
 func TestAssignmentTableAdditiveCompatibility(t *testing.T) {
-	s, _ := newStore(t)
-	card, e := s.Put(owner, Put{Title: "Old card", Tags: []string{"project:old"}})
+	db, e := sql.Open("sqlite", ":memory:")
 	if e != nil {
 		t.Fatal(e)
 	}
-	var beforeVersion int
-	if e = s.db.QueryRow("PRAGMA user_version").Scan(&beforeVersion); e != nil {
-		t.Fatal(e)
-	}
-	// Simulate a database created before the optional assignment table existed.
-	if _, e = s.db.Exec("DROP TABLE card_assignments"); e != nil {
-		t.Fatal(e)
-	}
-	reopened, e := OpenStore(s.db, s.now)
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	tx, e := db.Begin()
 	if e != nil {
 		t.Fatal(e)
 	}
-	thread, e := reopened.Get(owner, card.ID, 0, 10)
+	if e = applyLegacy(tx, 0, 17, true); e != nil {
+		t.Fatal(e)
+	}
+	if e = tx.Commit(); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = db.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated) VALUES('old','Old card','inbox','','',1,1); INSERT INTO tags VALUES('old','project:old')"); e != nil {
+		t.Fatal(e)
+	}
+	reopened, e := OpenStore(db)
+	if e != nil {
+		t.Fatal(e)
+	}
+	thread, e := reopened.Get(owner, "old", 0, 10)
 	if e != nil || thread.Card.Assignment != nil || thread.Card.Title != "Old card" || len(thread.Card.Tags) != 1 {
 		t.Fatal(thread, e)
 	}
 	var v int
-	if e = reopened.db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != beforeVersion {
+	if e = reopened.db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != gooseBaselineVersion {
 		t.Fatal(v, e)
+	}
+}
+
+func TestCaptureActionMetadataAndAssignmentAtomic(t *testing.T) {
+	s, _ := newStore(t)
+	a, _, e := s.AddAgent("Review", []string{"agent:review"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	assignment := &CardAssignment{AgentID: a.ID, Tag: "agent:review"}
+	done := true
+	if _, e = s.CaptureWithMetadata(Put{Title: "Invalid completed info"}, "Progress only", assignment, PostMetadata{Kind: CommentInformation, Done: &done}); !errors.Is(e, ErrInvalid) {
+		t.Fatal(e)
+	}
+	if _, e = s.CaptureWithMetadata(Put{Title: "Invalid finished action", Status: "done"}, "Still open", assignment, PostMetadata{Kind: CommentAction}); !errors.Is(e, ErrOpenActions) {
+		t.Fatal(e)
+	}
+	page, e := s.List(owner, Filter{Status: "all"})
+	if e != nil || len(page.Cards) != 0 {
+		t.Fatal(page, e)
+	}
+	c, e := s.CaptureWithMetadata(Put{}, "Review package", assignment, PostMetadata{Kind: CommentAction})
+	if e != nil || c.Status != "inbox" || c.OpenActions != 1 || c.Assignment == nil || !c.Assignment.Pending {
+		t.Fatal(c, e)
+	}
+	x, e := s.Get(owner, c.ID, 0, 10)
+	if e != nil || len(x.Posts) != 1 || x.Posts[0].Kind != CommentAction || x.Posts[0].Done {
+		t.Fatal(x, e)
+	}
+	c, e = s.CaptureWithMetadata(Put{}, "Already verified", nil, PostMetadata{Kind: CommentAction, Done: &done, ResolutionEvidence: "Verified exact result"})
+	if e != nil || c.Status != "done" || c.OpenActions != 0 {
+		t.Fatal(c, e)
+	}
+	x, e = s.Get(owner, c.ID, 0, 10)
+	if e != nil || !x.Posts[0].Done || x.Posts[0].ResolvedEvidence != "Verified exact result" || x.Posts[0].ResolutionOutcome != "completed" {
+		t.Fatal(x, e)
 	}
 }

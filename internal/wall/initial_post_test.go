@@ -43,7 +43,7 @@ func TestMCPRequireInitialPostAtomic(t *testing.T) {
 	if e = json.Unmarshal(raw, &guidance); e != nil {
 		t.Fatal(e)
 	}
-	if guidance.DefaultVersion != "wall-basics-v4-url-ack-v2" {
+	if guidance.DefaultVersion != "wall-basics-v6" {
 		t.Fatal(guidance)
 	}
 	for _, text := range []string{"nonblank initial_post", "current verified state", "blockers", "who needs to act next only when", "durable context for another agent", "not be mistaken for owner tasks"} {
@@ -79,7 +79,7 @@ func TestMCPRequireInitialPostAtomic(t *testing.T) {
 		return n
 	}
 	baseline := rows("cards")
-	args := map[string]any{"title": "Review", "namespace": "project:test", "external_id": "stable", "tags": []string{"project:test"}}
+	args := map[string]any{"title": "Review", "namespace": "project:test", "external_id": "stable", "next_actor": "owner", "tags": []string{"project:test"}}
 	call("wall_upsert_card", args, true)
 	for _, bad := range []any{"", " \n\t ", "\u200b\u200d", 3, strings.Repeat("x", 24001)} {
 		args["initial_post"] = bad
@@ -102,9 +102,10 @@ func TestMCPRequireInitialPostAtomic(t *testing.T) {
 	if rows("cards") != baseline || rows("posts") != 0 {
 		t.Fatal("partial upsert survived rollback")
 	}
+	args["initial_kind"] = "action"
 	args["initial_post"] = "  Action for owner: Review the exact diff  "
 	first := call("wall_upsert_card", args, false)
-	if first.ID == "" || first.URL != base+"/cards/"+first.ID || first.Status != "inbox" {
+	if first.ID == "" || first.URL != base+"/cards/"+first.ID || first.Status != "inbox" || first.OpenActions != 1 {
 		t.Fatal(first)
 	}
 	retry := call("wall_upsert_card", args, false)
@@ -117,7 +118,7 @@ func TestMCPRequireInitialPostAtomic(t *testing.T) {
 		t.Fatal(retry)
 	}
 	x, e := s.Get(p, first.ID, 0, 10)
-	if e != nil || len(x.Posts) != 1 || x.Posts[0].Body != "Action for owner: Review the exact diff" || x.Posts[0].Done || x.Posts[0].Actor != p.ID || x.Posts[0].Private {
+	if e != nil || len(x.Posts) != 1 || x.Posts[0].Body != "Action for owner: Review the exact diff" || x.Posts[0].Done || x.Posts[0].Kind != CommentAction || x.Posts[0].Actor != p.ID || x.Posts[0].Private {
 		t.Fatal(x, e)
 	}
 	// Updating metadata does not require a new initial post.
@@ -126,7 +127,7 @@ func TestMCPRequireInitialPostAtomic(t *testing.T) {
 	if e != nil || x.Card.Title != "Retitled" || len(x.Posts) != 1 {
 		t.Fatal(x, e)
 	}
-	fork := map[string]any{"id": first.ID, "title": "New discussion", "request_id": "stable-fork"}
+	fork := map[string]any{"id": first.ID, "title": "New discussion", "request_id": "stable-fork", "next_actor": "assigned_agent"}
 	call("wall_fork_card", fork, true)
 	fork["initial_post"] = " \n"
 	call("wall_fork_card", fork, true)
@@ -135,6 +136,7 @@ func TestMCPRequireInitialPostAtomic(t *testing.T) {
 	if rows("cards") != baseline+1 || rows("posts") != 1 || rows("card_forks") != 0 {
 		t.Fatal("partial fork survived rollback")
 	}
+	fork["initial_kind"] = "information"
 	fork["initial_post"] = "Investigate the separate step."
 	child := call("wall_fork_card", fork, false)
 	if child.ID == first.ID || child.URL != base+"/cards/"+child.ID {
@@ -145,7 +147,7 @@ func TestMCPRequireInitialPostAtomic(t *testing.T) {
 		t.Fatal(retry)
 	}
 	x, e = s.Get(p, child.ID, 0, 10)
-	if e != nil || len(x.Posts) != 1 || x.Posts[0].Body != "Investigate the separate step." || x.Posts[0].Done || x.Parent == nil || x.Parent.ID != first.ID {
+	if e != nil || len(x.Posts) != 1 || x.Posts[0].Body != "Investigate the separate step." || x.Posts[0].Done || x.Posts[0].Kind != CommentInformation || x.Parent == nil || x.Parent.ID != first.ID {
 		t.Fatal(x, e)
 	}
 	if rows("cards") != baseline+2 || rows("posts") != 2 || rows("card_forks") != 1 {

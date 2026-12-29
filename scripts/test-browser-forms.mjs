@@ -1,5 +1,6 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
+import {testTimedBrowser} from './test-timed-browser.mjs';
 import {createHash,createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
@@ -22,6 +23,7 @@ let socket;
 let callback;
 const pending = new Map();
 let seq = 0, delayedPostBlockRequests = 0;
+const observedFrames=[];
 async function waitFor(read, message) {
   const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {
@@ -77,6 +79,7 @@ try {
   await new Promise((resolve,reject) => { socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true}); });
   socket.addEventListener('message', event => {
     const msg=JSON.parse(event.data);
+    if(msg.method==="Network.webSocketFrameReceived"){try{const f=JSON.parse(msg.params.response.payloadData);if(f.type==="fragment")observedFrames.push(f)}catch{}}
     if(msg.method==="Fetch.requestPaused"){
       delayedPostBlockRequests++;
       setTimeout(()=>send("Fetch.continueRequest",{requestId:msg.params.requestId}).catch(()=>{}),750);
@@ -88,6 +91,7 @@ try {
     if(msg.error) item.reject(Error(msg.error.message)); else item.resolve(msg.result);
   });
   await send('Page.enable');
+  await send('Network.enable');
   await send('Page.navigate',{url:base+'/login'});
   const password='synthetic-browser-password-123';
   await submit('/bootstrap',{token:'synthetic-ci-only-bootstrap-token',username:'initial-fixture',password,confirm:password});
@@ -174,6 +178,7 @@ try {
   await submit('/cards',{title:'Synthetic browser discussion',tags:'pilot:browser',body:'```copy\necho synthetic\n```'});
   await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
   const path=await evaluate('location.pathname');
+  await testTimedBrowser({base,path,send,evaluate,waitDOM,submit});
   await evaluate("document.querySelector('.card-pills .state-pill').click()");
   await waitDOM("document.querySelector('.wall-editor-dialog:modal')", 'status editor not modal');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
@@ -195,8 +200,8 @@ try {
   await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
   await waitDOM("document.querySelector('.queue-pills .unread-pill')",'New menu missing');
   const menuQueries=await evaluate(`Array.from(document.querySelector('.queue-pills .unread-pill').parentElement.querySelectorAll('a')).map(a=>new URL(a.href).searchParams.get('q'))`);
-  assert.ok(menuQueries[0].includes('new()') && menuQueries[0].includes('inbox'));
-  assert.ok(menuQueries[1].includes('NOT(new())') && menuQueries[1].includes('inbox'));
+  assert.ok(menuQueries[0].includes('new()') && menuQueries[0].includes('actionfor("owner")'));
+  assert.ok(menuQueries[1].includes('NOT(new())') && menuQueries[1].includes('actionfor("owner")'));
   assert.equal(menuQueries[2],'=new()');
   const currentQueueQuery=await evaluate("document.querySelector('input[name=q]').value");
   await evaluate("document.querySelector('.queue-pills .unread-pill').parentElement.open=true;document.querySelector('.queue-pills .unread-pill').parentElement.querySelector('button').click()");
@@ -205,10 +210,6 @@ try {
   await evaluate("Array.from(document.querySelectorAll('.queue td:first-child a[data-nav]')).find(a=>a.textContent==='Synthetic browser discussion').click()");
   await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.querySelector('#reply')",'discussion return from queue New test failed');
 
-  await evaluate("document.querySelector('.card-header input[name=defer]').closest('details').open=true;document.querySelector('.card-header input[name=defer]').value='2099-01-01';document.querySelector('.card-header input[name=defer]').form.requestSubmit()");
-  await waitDOM("document.querySelector('.deferred-pill')?.textContent.includes('2099-01-01')",'contextual deferral failed');
-  await evaluate("document.querySelector('.card-header input[name=defer]').closest('details').open=true;document.querySelector('.card-header input[name=defer]').value='';document.querySelector('.card-header input[name=defer]').form.requestSubmit()");
-  await waitDOM("!document.querySelector('.deferred-pill')",'contextual deferral clear failed');
   console.log('Native card state pills and partial mutations passed');
 
   await submit(path+'/posts',{body:'Synthetic browser reply'});
@@ -261,11 +262,39 @@ try {
     form.elements.attachment.files=transfer.files;form.elements.attachment.dispatchEvent(new Event('change',{bubbles:true}));form.elements.body.value='Synthetic image preview';form.requestSubmit();
   })()`);
   await waitDOM("document.querySelector('.post [data-wall-view-image]')", 'authorized attachment not equipped for viewer');
+  await send('Page.addScriptToEvaluateOnNewDocument',{source:`{
+    const NativeSocket=window.WebSocket;
+    window.WebSocket=class extends NativeSocket {
+      constructor(...args){super(...args);if(new URL(args[0],location.href).pathname==='/ws')window.viewerAtSocket=document.querySelector('.post [data-wall-view-image]')}
+    };
+  }`});
+  const priorViewerFrames=observedFrames.length;
+  await send('Page.navigate',{url:base+path});
+  await waitDOM("window.viewerAtSocket && document.querySelector('.post [data-wall-view-image]')",'viewer not installed before live socket');
+  await waitFor(()=>observedFrames.length>priorViewerFrames,'initial card snapshot did not arrive');
+  assert.ok(await evaluate("window.viewerAtSocket===document.querySelector('.post [data-wall-view-image]')"),'initial identical frame replaced image trigger');
+
   await evaluate("window.viewerTrigger=document.querySelector('.post [data-wall-view-image]');window.viewerTrigger.click()");
   await waitDOM("document.querySelector('#wall-image-viewer:modal') && document.querySelector('#wall-image-viewer img').naturalWidth>0", 'image viewer did not open');
   assert.ok(await evaluate("new URL(document.querySelector('[data-image-download]').href).search==='?download=1'"));
   await evaluate("document.querySelector('[data-image-action=actual]').click();document.querySelector('[data-image-action=in]').click()");
   await waitDOM("document.querySelector('[data-image-status]').textContent.includes('125%')",'viewer zoom failed');
+  await evaluate("document.querySelector('[data-image-action=rotate-right]').click()");
+  await waitDOM("document.querySelector('#wall-image-viewer img').style.transform.includes('rotate(90deg)')",'rotate clockwise failed');
+  const viewerFrameCount=observedFrames.length;
+  const unrelatedViewerUpdate=await send("Runtime.evaluate",{expression:`(async()=>{
+    const target=${JSON.stringify(capturePath)},response=await fetch(target),doc=new DOMParser().parseFromString(await response.text(),'text/html');
+    const revision=doc.querySelector('input[name=expected_revision]').value,csrf=doc.querySelector('input[name=csrf]').value;
+    return (await fetch(target+'/update',{method:'POST',body:new URLSearchParams({csrf,expected_revision:revision,title:'Viewer unrelated card'})})).ok;
+  })()`,awaitPromise:true,returnByValue:true});
+  assert.equal(unrelatedViewerUpdate.result.value,true);
+  await waitFor(()=>observedFrames.length>viewerFrameCount,'unrelated viewer update did not produce frame');
+  assert.ok(await evaluate("window.viewerTrigger===document.querySelector('.post [data-wall-view-image]')&&document.querySelector('#wall-image-viewer').open&&document.querySelector('#wall-image-viewer img').style.transform.includes('rotate(90deg)')"),'live unrelated frame disturbed viewer rotation or trigger');
+
+  await evaluate("document.querySelector('[data-image-action=fit]').click()");
+  assert.ok(await evaluate("document.querySelector('#wall-image-viewer img').style.transform.includes('rotate(90deg)')"),'fit discarded image rotation');
+  await evaluate("document.querySelector('[data-image-action=rotate-left]').click()");
+  await waitDOM("document.querySelector('#wall-image-viewer img').style.transform.includes('rotate(0deg)')",'rotate counterclockwise failed');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await waitDOM("!document.querySelector('#wall-image-viewer').open && document.activeElement===window.viewerTrigger",'viewer Escape did not restore focus');

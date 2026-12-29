@@ -42,6 +42,15 @@ type App struct {
 	nextLogin    time.Time
 }
 type pageData struct {
+	Timezone                                                  *time.Location
+	TimezoneSet                                               bool
+	TimezoneNames                                             []string
+	CollectionHistory                                         []CollectionNote
+	CollectionNote                                            CollectionNote
+	CollectionView, CollectionSearch                          string
+	Collection                                                *LabelCollection
+	Collections                                               []LabelCollection
+	TimerIssues                                               []TimerAudit
 	Title, View, CSRF, Error, Token, BaseURL, Version, Search string
 	ProtocolPrefix                                            string
 	CanInvite                                                 bool
@@ -108,19 +117,34 @@ func (d pageData) ReleaseURL() string {
 
 // Queue presets are complete quick-fill expressions; current search is
 // preserved only by contextual add/exclude actions.
+func (p pageData) QueuePath() string {
+	if p.Collection != nil {
+		return p.Collection.URL
+	}
+	return "/"
+}
+func (p pageData) QueueSearchURL(q string) string {
+	return p.QueuePath() + "?" + url.Values{"q": {q}}.Encode()
+}
+func (p pageData) QueueNextURL() string {
+	if p.NextOffset == nil {
+		return ""
+	}
+	return p.QueuePath() + "?" + url.Values{"q": {p.Search}, "offset": {strconv.Itoa(*p.NextOffset)}}.Encode()
+}
 func (p pageData) QueueViewURL(view string) string {
 	q, e := queueViewSearch(view, "")
 	if e != nil {
-		return queueSearchURL("")
+		return p.QueueSearchURL("")
 	}
-	return queueSearchURL(q)
+	return p.QueueSearchURL(q)
 }
 func (p pageData) QueueCurrentURL() string {
 	q := url.Values{"q": {p.Search}}
 	if p.QueueOffset != 0 {
 		q.Set("offset", strconv.Itoa(p.QueueOffset))
 	}
-	return "/?" + q.Encode()
+	return p.QueuePath() + "?" + q.Encode()
 }
 
 func (p pageData) QueueTagURL(tag string, labels, exclude bool) string {
@@ -130,12 +154,12 @@ func (p pageData) QueueTagURL(tag string, labels, exclude bool) string {
 	}
 	search, e := combineLegacySearch(p.Search, p.TagQuery, p.LabelQuery)
 	if e != nil {
-		return queueSearchURL(p.Search)
+		return p.QueueSearchURL(p.Search)
 	}
 	if result, e := addCardSearchTerm(search, field, tag, exclude); e == nil {
-		return queueSearchURL(result)
+		return p.QueueSearchURL(result)
 	}
-	return queueSearchURL(p.Search)
+	return p.QueueSearchURL(p.Search)
 }
 func (p pageData) QueueNewURL(exclude, all bool) string {
 	search := p.Search
@@ -143,9 +167,9 @@ func (p pageData) QueueNewURL(exclude, all bool) string {
 		search = ""
 	}
 	if result, e := addCardSearchTerm(search, "new", "", exclude); e == nil {
-		return queueSearchURL(result)
+		return p.QueueSearchURL(result)
 	}
-	return queueSearchURL(search)
+	return p.QueueSearchURL(search)
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -183,17 +207,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
-		if t == 0 {
-			return ""
-		}
-		return time.UnixMilli(t).UTC().Format("2006-01-02 15:04 UTC")
-	}, "date": func(t int64) string {
-		if t == 0 {
-			return ""
-		}
-		return time.UnixMilli(t).UTC().Format("2006-01-02")
-	}, "tags": func(ts []string) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
 		var out []string
 		for _, t := range ts {
 			if !strings.HasPrefix(t, "defer:") {
@@ -217,7 +231,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "invite.js", "chip-editor.mjs", "passkey.mjs"} {
+	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "passkey.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -266,16 +280,26 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /tags", a.view(a.tagsPage))
 	m.HandleFunc("GET /settings", a.view(a.settings))
 	m.HandleFunc("GET /settings/queue", a.view(a.queueSettings))
+	m.HandleFunc("POST /collections/{label}/notes", a.action(a.editCollectionNote))
+	m.HandleFunc("GET /collections/{label}", a.view(a.collection))
+	m.HandleFunc("GET /projects", a.view(a.projects))
 	m.HandleFunc("POST /settings/queue", a.action(a.saveSettings))
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
+	m.HandleFunc("GET /settings/schedules", a.view(a.scheduleAuditPage))
+	m.HandleFunc("GET /settings/timezone", a.view(a.timezonePage))
+	m.HandleFunc("POST /settings/timezone", a.action(a.saveTimezone))
+	m.HandleFunc("POST /settings/timezone/auto", a.action(a.detectTimezone))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
+	m.HandleFunc("POST /cards/{id}/schedule", a.action(a.scheduleFromBrowser))
+	m.HandleFunc("POST /cards/{id}/schedule/cancel", a.action(a.cancelScheduleFromBrowser))
 	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
 	m.HandleFunc("POST /cards/{id}/pill", a.action(a.editPill))
 	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
+	m.HandleFunc("POST /cards/{id}/posts/{post}/kind", a.action(a.postKind))
 	m.HandleFunc("GET /cards/{id}/fork", a.view(a.forkPage))
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
 	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
@@ -338,9 +362,15 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 	d.Version = a.cfg.Version
 	d.Now = a.store.stamp()
 	d.AttachmentLimits = a.cfg.Attachments
+	d.Timezone = time.UTC
 	name := "page.gohtml"
 	if d.CSRF != "" {
 		d.AccountName = a.store.AccountName()
+		loc, set, err := a.store.userTimezone(owner)
+		if err != nil {
+			slog.Error("timezone preference", "error", err)
+		}
+		d.Timezone, d.TimezoneSet = loc, set
 	}
 	if r.Header.Get("X-Wall-Fragment") == "1" && status == http.StatusOK && d.View != "login" && d.Token == "" {
 		name = "content.gohtml"
@@ -678,7 +708,12 @@ func parseDefer(s string) (int64, error) {
 	return v.UnixMilli(), nil
 }
 func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
-	d, e := parseDefer(r.FormValue("defer"))
+	zone, _, e := a.store.userTimezone(owner)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	d, e := parseDeferIn(r.FormValue("defer"), zone.String())
 	if e != nil {
 		a.browserFail(w, r, ErrInvalid)
 		return
@@ -692,7 +727,7 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	if r.MultipartForm != nil {
 		files = r.MultipartForm.File["attachment"]
 	}
-	c, e := a.store.CaptureAttachments(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment, r.FormValue("post_done") == "1", files, a.cfg.Attachments)
+	c, e := a.store.CaptureAttachmentsWithMetadata(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), StatusReason: r.FormValue("status_reason"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment, formPostMetadata(r), files, a.cfg.Attachments)
 	if e != nil {
 		if errors.Is(e, errAttachmentLimit) {
 			a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
@@ -713,7 +748,7 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	v := Update{ID: r.PathValue("id"), ExpectedRevision: &revision}
 	// Each contextual form changes only its own fields. An explicit empty
 	// value clears that field; an omitted field leaves it untouched.
-	for _, key := range []string{"title", "status", "link", "tags", "labels", "defer", "expected_revision"} {
+	for _, key := range []string{"title", "status", "status_reason", "next_actor", "link", "tags", "labels", "defer", "expected_revision"} {
 		if len(r.PostForm[key]) > 1 {
 			a.browserFail(w, r, ErrInvalid)
 			return
@@ -726,6 +761,11 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	if r.PostForm.Has("status") {
 		value := r.PostForm.Get("status")
 		v.Status = &value
+		v.StatusReason = r.PostForm.Get("status_reason")
+	}
+	if r.PostForm.Has("next_actor") {
+		value := r.PostForm.Get("next_actor")
+		v.NextActor = &value
 	}
 	if r.PostForm.Has("link") {
 		value := r.PostForm.Get("link")
@@ -747,7 +787,7 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		}
 		v.DeferUntil = &value
 	}
-	if v.Title == nil && v.Status == nil && v.Link == nil && v.Tags == nil && v.Labels == nil && v.DeferUntil == nil {
+	if v.Title == nil && v.Status == nil && v.Link == nil && v.Tags == nil && v.Labels == nil && v.DeferUntil == nil && v.NextActor == nil {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
@@ -763,7 +803,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
 	if r.MultipartForm != nil {
 		files := append(r.MultipartForm.File["attachment"], r.MultipartForm.File["image"]...)
-		if _, e := a.store.AppendAttachmentsWithDone(owner, id, r.FormValue("body"), files, a.cfg.Attachments, r.FormValue("post_done") == "1"); e != nil {
+		if _, e := a.store.AppendAttachmentsWithMetadata(owner, id, r.FormValue("body"), files, a.cfg.Attachments, formPostMetadata(r)); e != nil {
 			if errors.Is(e, errAttachmentLimit) {
 				a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
 				return
@@ -771,7 +811,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			a.browserFail(w, r, e)
 			return
 		}
-	} else if _, e := a.store.AppendEventWithDone(owner, id, r.FormValue("body"), false, nil, "", r.FormValue("post_done") == "1"); e != nil {
+	} else if _, e := a.store.AppendEventWithMetadata(owner, id, r.FormValue("body"), false, nil, "", formPostMetadata(r)); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
@@ -799,7 +839,7 @@ func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
 		a.changed(id)
 		if r.PostForm.Get("read_state") == "dismiss" {
 			dest := loginDestination(r.PostForm.Get("return_to"))
-			if parsed, err := url.ParseRequestURI(dest); err != nil || parsed.Path != "/" {
+			if parsed, err := url.ParseRequestURI(dest); err != nil || !queueReturnPath(parsed) {
 				dest = "/"
 			}
 			http.Redirect(w, r, dest, http.StatusSeeOther)
@@ -946,7 +986,15 @@ func (a *App) postDone(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	if e = a.store.SetPostDone(owner, id, postID, v == "1"); e != nil {
+	followUp := int64(0)
+	if raw := r.FormValue("follow_up_post_id"); raw != "" {
+		followUp, e = strconv.ParseInt(raw, 10, 64)
+		if e != nil {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+	}
+	if _, e = a.store.SetPostResolution(owner, id, postID, ResolutionInput{Done: v == "1", Evidence: r.FormValue("resolution_evidence"), Outcome: r.FormValue("resolution_outcome"), FollowUpPostID: followUp}); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}

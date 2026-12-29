@@ -161,7 +161,7 @@ func TestAppendEventIsolationAndAtomicReceipt(t *testing.T) {
 		t.Fatal("mutation survived aborted receipt", x, err)
 	}
 	var imageCount int
-	if err = s.db.QueryRow("SELECT count(*) FROM images").Scan(&imageCount); err != nil || imageCount != 1 {
+	if err = s.db.QueryRow("SELECT count(*) FROM attachments WHERE legacy_image=1").Scan(&imageCount); err != nil || imageCount != 1 {
 		t.Fatal("image survived aborted receipt", imageCount, err)
 	}
 	if _, err = s.db.Exec("DROP TRIGGER fail_receipt"); err != nil {

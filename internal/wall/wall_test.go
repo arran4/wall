@@ -105,6 +105,10 @@ func TestScopeAndWorkflow(t *testing.T) {
 		t.Fatal("mark read", e)
 	}
 	due := now.Add(time.Hour).UnixMilli()
+	c = relationGet(t, s, c.ID)
+	if _, e = s.SetAssignment(owner, c.ID, c.Revision, &CardAssignment{AgentID: alpha.ID, Tag: "project:alpha"}, false); e != nil {
+		t.Fatal(e)
+	}
 	if _, e = s.Update(alpha, Update{ID: c.ID, DeferUntil: &due}); e != nil {
 		t.Fatal(e)
 	}
@@ -112,11 +116,14 @@ func TestScopeAndWorkflow(t *testing.T) {
 	if e != nil || len(p.Cards) != 0 {
 		t.Fatal("deferred inbox", e)
 	}
-	p, e = s.List(alpha, Filter{Deferred: true, Status: "all"})
+	p, e = s.List(alpha, Filter{Status: "scheduled"})
 	if e != nil || len(p.Cards) != 1 {
 		t.Fatal("deferred view", e)
 	}
 	*now = now.Add(2 * time.Hour)
+	if _, e = s.ProcessDueTimers(10); e != nil {
+		t.Fatal(e)
+	}
 	p, e = s.List(alpha, Filter{})
 	if e != nil || len(p.Cards) != 1 {
 		t.Fatal("due", e)
@@ -253,7 +260,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	for _, v := range list.Tools {
 		names = append(names, v.Name)
 	}
-	want := []string{"wall_abort_attachment", "wall_append_post", "wall_attachment_upload_status", "wall_begin_attachment", "wall_complete_triage", "wall_fork_card", "wall_get_attachment", "wall_get_card", "wall_get_guidance", "wall_get_image", "wall_identity", "wall_list_cards", "wall_list_changes", "wall_list_due_resource_checks", "wall_list_relations", "wall_list_resources", "wall_mark_read", "wall_observe_resource", "wall_propose_guidance", "wall_remove_card_link", "wall_set_card_link", "wall_set_post_done", "wall_update_card", "wall_upload_attachment_chunk", "wall_upsert_card", "wall_validate_relation_rule"}
+	want := []string{"wall_abort_attachment", "wall_append_post", "wall_apply_card_batch", "wall_attachment_upload_status", "wall_begin_attachment", "wall_cancel_schedule", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_fork_card", "wall_get_attachment", "wall_get_card", "wall_get_collection_note", "wall_get_guidance", "wall_get_image", "wall_identity", "wall_list_cards", "wall_list_changes", "wall_list_collections", "wall_list_due_resource_checks", "wall_list_relations", "wall_list_resources", "wall_list_timed_actions", "wall_mark_read", "wall_observe_resource", "wall_propose_guidance", "wall_remove_card_link", "wall_schedule_card", "wall_set_card_link", "wall_set_post_done", "wall_update_card", "wall_update_collection_note", "wall_upload_attachment_chunk", "wall_upsert_card", "wall_validate_relation_rule"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("tool list %v", names)
 	}
@@ -315,7 +322,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	if e != nil || !thread.Posts[0].Done {
 		t.Fatal("MCP did not mark comment done", e)
 	}
-	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_fork_card", Arguments: map[string]any{"id": thread.Card.ID, "title": "Follow-up", "post_id": thread.Posts[0].ID, "request_id": "test-fork", "initial_post": "Investigate follow-up"}})
+	result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_fork_card", Arguments: map[string]any{"id": thread.Card.ID, "title": "Follow-up", "post_id": thread.Posts[0].ID, "request_id": "test-fork", "initial_post": "Investigate follow-up", "next_actor": "owner"}})
 	if e != nil || result.IsError {
 		t.Fatalf("MCP fork: %+v %v", result, e)
 	}

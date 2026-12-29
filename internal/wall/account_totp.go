@@ -3,15 +3,11 @@ package wall
 import (
 	"crypto/subtle"
 	"database/sql"
-	_ "embed"
 	"errors"
 	"time"
 
 	"github.com/pquerna/otp/totp"
 )
-
-//go:embed schema-account-factors.sql
-var schemaAccountFactors string
 
 func (s *Store) hasTOTP() bool {
 	var n int

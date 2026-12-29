@@ -1,6 +1,6 @@
 // Install post controls before SPA navigation or live discussion fragments.
 import "./post-blocks.mjs";
-import "./image-viewer.mjs";
+import { installImageViewer } from "./image-viewer.mjs";
 import { installChipEditor } from "./chip-editor.mjs";
 import { patchDiscussion, patchQueue, sameServerFragment, rememberDiscussion } from "./discussion-fragments.mjs";
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
@@ -8,6 +8,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
  if(!status()||location.pathname==="/oauth/consent")return;
  rememberDiscussion(main());
+ installImageViewer(document);
  installAttachmentEditor(document);
  installChipEditor(document);
  let dirty=false,generation=1,pending=null,socket=null,subscribed=null;
@@ -50,7 +51,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  const note=t=>status().textContent=t, route=()=>location.pathname+location.search;
  const uploading=()=>Boolean(main()?.querySelector("[data-uploading=true]"));
  function subscription(){
-  const path=location.pathname==="/"||location.pathname==="/guidance"||/^\/cards\/[a-f0-9]{32}$/.test(location.pathname)?route():"";
+  const path=location.pathname==="/"||location.pathname==="/guidance"||location.pathname==="/projects"||location.pathname.startsWith("/collections/")||/^\/cards\/[a-f0-9]{32}$/.test(location.pathname)?route():"";
   subscribed={path,generation};
   if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"subscribe",...subscribed}));
  }

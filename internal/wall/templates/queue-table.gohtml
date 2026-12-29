@@ -1,0 +1,14 @@
+<section class="panel queue" data-wall-frame="queue"><table><thead><tr><th>Discussion</th><th>Labels and access</th><th>Updated</th></tr></thead><tbody>
+{{range .Cards}}{{$card := .}}<tr data-wall-frame="row-{{.ID}}"><td><a data-nav href="{{.URL}}">{{.Title}}</a>{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener noreferrer">↗</a>{{end}}</td>
+<td><div class="queue-pills" aria-label="State and workflow labels">
+{{template "status-pill.gohtml" ($.WithCard .)}}
+{{if .Assignment}}{{template "assignment.gohtml" ($.WithCard .)}}{{end}}
+{{if .Unread}}<details class="queue-label"><summary class="pill unread-pill" title="New replies">New</summary><div class="queue-label-options">
+<form method="post" action="/cards/{{.ID}}/read" data-async><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="read_state" value="dismiss"><input type="hidden" name="through" value="{{index $.QueueReadThrough .ID}}"><input type="hidden" name="return_to" value="{{$.QueueCurrentURL}}"><button>Dismiss New</button></form>
+<a data-nav href="{{$.QueueNewURL false false}}">Add New to query</a><a data-nav href="{{$.QueueNewURL true false}}">Add NOT New to query</a><a data-nav href="{{$.QueueNewURL false true}}">Search all New</a>
+</div></details>{{else}}<details class="queue-label"><summary class="pill">Read</summary><div class="queue-label-options"><form method="post" action="/cards/{{.ID}}/read" data-async><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="read_state" value="unread"><input type="hidden" name="return_to" value="{{$.QueueCurrentURL}}"><button>Mark unread</button></form><a data-nav href="{{$.QueuePredicateURL "read" "" false}}">Include Read in query</a><a data-nav href="{{$.QueuePredicateURL "read" "" true}}">Exclude Read from query</a></div></details>{{end}}
+{{template "schedule.gohtml" ($.WithCard .)}}
+{{template "queue-label-editor.gohtml" (queueLabelEditor $ .)}}
+{{range .Labels}}{{template "individual-pill.gohtml" (pillEditor $ $card . false)}}{{end}}
+{{range .Tags}}{{if not (isDeferTag .)}}{{template "individual-pill.gohtml" (pillEditor $ $card . true)}}{{end}}{{end}}
+</div></td><td>{{time .Updated $.Timezone}}</td></tr>{{else}}<tr data-wall-frame="queue-empty"><td colspan="3">No cards in this view.</td></tr>{{end}}</tbody></table></section>{{if .NextOffset}}<p data-wall-frame="queue-pagination"><a data-nav href="{{.QueueNextURL}}">Next page →</a></p>{{end}}

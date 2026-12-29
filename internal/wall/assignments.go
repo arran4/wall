@@ -100,9 +100,15 @@ func (s *Store) Capture(v Put, body string, assignment *CardAssignment) (Card, e
 	return s.CaptureWithDone(v, body, assignment, false)
 }
 func (s *Store) CaptureWithDone(v Put, body string, assignment *CardAssignment, done bool) (Card, error) {
-	return s.CaptureAttachments(v, body, assignment, done, nil, DefaultAttachmentLimits())
+	return s.CaptureWithMetadata(v, body, assignment, PostMetadata{Done: &done})
+}
+func (s *Store) CaptureWithMetadata(v Put, body string, assignment *CardAssignment, meta PostMetadata) (Card, error) {
+	return s.CaptureAttachmentsWithMetadata(v, body, assignment, meta, nil, DefaultAttachmentLimits())
 }
 func (s *Store) CaptureAttachments(v Put, body string, assignment *CardAssignment, done bool, files []*multipart.FileHeader, limits AttachmentLimits) (Card, error) {
+	return s.CaptureAttachmentsWithMetadata(v, body, assignment, PostMetadata{Done: &done}, files, limits)
+}
+func (s *Store) CaptureAttachmentsWithMetadata(v Put, body string, assignment *CardAssignment, meta PostMetadata, files []*multipart.FileHeader, limits AttachmentLimits) (Card, error) {
 	if e := validateAttachmentFiles(files, limits); e != nil {
 		return Card{}, e
 	}
@@ -137,7 +143,7 @@ func (s *Store) CaptureAttachments(v Put, body string, assignment *CardAssignmen
 	if assignment != nil && !contains(v.Tags, assignment.Tag) {
 		v.Tags = append(v.Tags, assignment.Tag)
 	}
-	return s.put(owner, v, body, assignment, done, files, false)
+	return s.put(owner, v, body, assignment, meta, files, false)
 }
 
 func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment *CardAssignment, complete bool) (Card, error) {
@@ -182,6 +188,11 @@ func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment
 		}
 		if _, e = tx.Exec("DELETE FROM card_assignments WHERE card_id=?", id); e != nil {
 			return c, e
+		}
+		if c.NextActor == NextAssignedAgent {
+			if _, e = tx.Exec("UPDATE cards SET next_actor=? WHERE id=?", NextNone, id); e != nil {
+				return c, e
+			}
 		}
 	} else {
 		if e = validateAssignment(tx, assignment); e != nil {

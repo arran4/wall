@@ -44,6 +44,7 @@ func conditionAtom(p *queryParser[conditionPredicate], t queryToken) (conditionP
 	}
 	switch field {
 	case "status":
+		value = canonicalStatus(value)
 		if !statusValid(value) {
 			return nil, ErrInvalid
 		}
@@ -141,7 +142,17 @@ func parseTargetAction(bullet string, action *RelationAction) error {
 		if action.Status != "" || !statusValid(value) {
 			return fmt.Errorf("%w: %s", ErrInvalid, "invalid or repeated status")
 		}
-		action.Status = value
+		action.Status = canonicalStatus(value)
+	case "target.statusreason":
+		if action.StatusReason != "" || !tokens[2].quoted || len(value) > 2000 || strings.TrimSpace(value) == "" {
+			return fmt.Errorf("%w: invalid status reason", ErrInvalid)
+		}
+		action.StatusReason = value
+	case "target.setnextactor":
+		if action.NextActor != "" || !nextActorValid(value) {
+			return fmt.Errorf("%w: invalid next actor", ErrInvalid)
+		}
+		action.NextActor = value
 	case "target.addlabel", "target.removelabel":
 		if !tagRE.MatchString(value) || strings.HasPrefix(value, "defer:") {
 			return fmt.Errorf("%w: %s", ErrInvalid, "invalid workflow label")
@@ -152,7 +163,7 @@ func parseTargetAction(bullet string, action *RelationAction) error {
 			action.Remove = append(action.Remove, value)
 		}
 	default:
-		return fmt.Errorf("%w: %s", ErrInvalid, "unsupported action; only target status and workflow labels can change")
+		return fmt.Errorf("%w: %s", ErrInvalid, "unsupported action; only target status, next actor and workflow labels can change")
 	}
 	return nil
 }
@@ -197,7 +208,13 @@ func formatRuleDSL(source, target Condition, action RelationAction) string {
 func formatTargetActions(action RelationAction) []string {
 	var out []string
 	if action.Status != "" {
-		out = append(out, " - Target.SetStatus("+strconv.Quote(action.Status)+")")
+		out = append(out, " - Target.SetStatus("+strconv.Quote(canonicalStatus(action.Status))+")")
+	}
+	if action.StatusReason != "" {
+		out = append(out, " - Target.StatusReason("+strconv.Quote(action.StatusReason)+")")
+	}
+	if action.NextActor != "" {
+		out = append(out, " - Target.SetNextActor("+strconv.Quote(action.NextActor)+")")
 	}
 	for _, t := range action.Add {
 		out = append(out, " - Target.AddLabel("+strconv.Quote(t)+")")

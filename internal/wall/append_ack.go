@@ -23,11 +23,14 @@ func (v AppendAcknowledgement) validate(p Principal) error {
 // An explicit watermark must identify a prior post visible to this agent on
 // this exact card. A zero watermark intentionally acknowledges nothing.
 func (s *Store) checkAcknowledgement(p Principal, cardID string, v AppendAcknowledgement) error {
+	return checkAcknowledgement(s.db, p, cardID, v)
+}
+func checkAcknowledgement(q cardQueryer, p Principal, cardID string, v AppendAcknowledgement) error {
 	if e := v.validate(p); e != nil {
 		return e
 	}
 	if v.enabled(p) && v.ReadThroughPost != nil && *v.ReadThroughPost != 0 {
-		_, e := s.visiblePost(p, cardID, *v.ReadThroughPost)
+		_, e := visiblePost(q, p, cardID, *v.ReadThroughPost)
 		return e
 	}
 	return nil

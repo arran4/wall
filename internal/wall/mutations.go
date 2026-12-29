@@ -27,12 +27,15 @@ func mutationDigest(eventID string, input any) (string, error) {
 
 // Caller holds the store lock and has already checked current card access.
 func (s *Store) lookupMutation(p Principal, cardID, op, eventID, digest string, out any) (bool, error) {
+	return lookupMutation(s.db, p, cardID, op, eventID, digest, out)
+}
+func lookupMutation(q cardQueryer, p Principal, cardID, op, eventID, digest string, out any) (bool, error) {
 	if eventID == "" {
 		return false, nil
 	}
 	var savedDigest string
 	var response []byte
-	err := s.db.QueryRow("SELECT digest,response FROM mutation_receipts WHERE actor=? AND card_id=? AND operation=? AND event_id=?", p.ID, cardID, op, eventID).Scan(&savedDigest, &response)
+	err := q.QueryRow("SELECT digest,response FROM mutation_receipts WHERE actor=? AND card_id=? AND operation=? AND event_id=?", p.ID, cardID, op, eventID).Scan(&savedDigest, &response)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
