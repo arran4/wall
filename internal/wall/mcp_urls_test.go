@@ -152,4 +152,19 @@ func TestMCPCanonicalCardAndPostURLs(t *testing.T) {
 	if len(relations.Relations) != 1 || relations.Relations[0].SourceCardURL != cardURL || relations.Relations[0].TargetCardURL != base+"/cards/"+target.ID {
 		t.Fatal(relations)
 	}
+	var link CardLink
+	call(a, "wall_set_card_link", map[string]any{"card_id": card.ID, "relationship": "reference", "url": "https://example.test/reference"}, &link)
+	if link.CardURL != cardURL {
+		t.Fatal(link)
+	}
+	call(a, "wall_get_card", map[string]any{"id": card.ID}, &thread)
+	if len(thread.Links) != 1 || thread.Links[0].CardURL != cardURL {
+		t.Fatal(thread)
+	}
+	var removed removeLinkReceipt
+	call(a, "wall_remove_card_link", map[string]any{"card_id": card.ID, "id": link.ID, "expected_revision": link.Revision}, &removed)
+	if !removed.Removed || removed.CardURL != cardURL {
+		t.Fatal(removed)
+	}
+
 }

@@ -21,11 +21,12 @@ import (
 var assets embed.FS
 
 type Config struct {
-	BaseURL        string
-	CookieSecure   bool
-	BootstrapToken string
-	Version        string
-	Attachments    AttachmentLimits
+	BaseURL          string
+	CookieSecure     bool
+	BootstrapToken   string
+	Version          string
+	Attachments      AttachmentLimits
+	RememberDuration time.Duration
 }
 type App struct {
 	store     *Store
@@ -55,6 +56,7 @@ type pageData struct {
 	GuidanceProposals                                         []GuidanceProposal
 	ErrorStatus                                               int
 	Resources                                                 []ResourceView
+	CardLinks                                                 []CardLink
 	TagQuery, LabelQuery, FilterError                         string
 	OAuth                                                     oauthRequest
 	OAuthTags                                                 []string
@@ -65,7 +67,38 @@ type pageData struct {
 	AccessTagCatalog, LabelCatalog                            []tagCatalogEntry
 	AccountName                                               string
 	NamedAccount                                              bool
+	Deferred                                                  bool
+	Now                                                       int64
+	ReadThrough                                               int64
+	ReturnTo                                                  string
+	Remember                                                  bool
 	AttachmentLimits                                          AttachmentLimits
+}
+
+// Queue state links retain existing text and tag/label expressions.
+func (p pageData) QueueViewURL(view string) string {
+	values := url.Values{"view": {view}, "q": {p.Search}, "tags": {p.TagQuery}, "labels": {p.LabelQuery}}
+	return "/?" + values.Encode()
+}
+
+// QueueTagURL adds an exact tag or label predicate to the current filter.
+func (p pageData) QueueTagURL(tag string, labels, exclude bool) string {
+	view := p.View
+	if view == "card" {
+		view = "all"
+	}
+	field := "Tag"
+	if labels {
+		field = "Label"
+	}
+	search, err := combineLegacySearch(p.Search, p.TagQuery, p.LabelQuery)
+	if err == nil {
+		if result, err := addCardSearchTerm(search, field, tag, exclude); err == nil {
+			return "/?" + (url.Values{"view": {view}, "q": {result}}).Encode()
+		}
+	}
+	// Keep the current search if an invalid old bookmark is being displayed.
+	return "/?" + (url.Values{"view": {view}, "q": {p.Search}, "tags": {p.TagQuery}, "labels": {p.LabelQuery}}).Encode()
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -76,6 +109,12 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	cfg.BaseURL = u.Scheme + "://" + u.Host
 	if u.Scheme == "https" && !cfg.CookieSecure {
 		return nil, fmt.Errorf("HTTPS base URL requires secure session cookies")
+	}
+	if cfg.RememberDuration == 0 {
+		cfg.RememberDuration = DefaultRememberDuration
+	}
+	if cfg.RememberDuration < sessionLifetime || cfg.RememberDuration > 90*24*time.Hour || cfg.RememberDuration%time.Second != 0 {
+		return nil, fmt.Errorf("remember duration must be between 12h and 90 days, in whole seconds")
 	}
 	cfg.Attachments, e = cfg.Attachments.normalized()
 	if e != nil {
@@ -94,7 +133,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "time": func(t int64) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
 		if t == 0 {
 			return ""
 		}
@@ -150,7 +189,7 @@ func (a *App) Handler() http.Handler {
 		if c != nil {
 			a.store.Logout(c.Value)
 		}
-		http.SetCookie(w, &http.Cookie{Name: "wall_session", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(w, &http.Cookie{Name: "wall_session", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteLaxMode})
 		http.Redirect(w, r, "/login", 303)
 	}))
 	m.HandleFunc("GET /{$}", a.view(a.list))
@@ -171,12 +210,16 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
 	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
 	m.HandleFunc("POST /cards/{id}/relations", a.action(a.createRelation))
+	m.HandleFunc("POST /cards/{id}/links", a.action(a.saveCardLink))
+	m.HandleFunc("POST /cards/{id}/links/{link}", a.action(a.saveCardLink))
+	m.HandleFunc("POST /cards/{id}/links/{link}/remove", a.action(a.removeCardLink))
 	m.HandleFunc("POST /cards/{id}/resources", a.action(a.resourceCreate))
 	m.HandleFunc("POST /cards/{id}/resources/{resource}/observe", a.action(a.resourceObserve))
 	m.HandleFunc("POST /cards/{id}/resources/{resource}/confirm", a.action(a.resourceConfirm))
 	m.HandleFunc("POST /cards/{id}/resources/{resource}/mapping", a.action(a.resourceMapping))
 	m.HandleFunc("POST /cards/{id}/resources/{resource}/mapping/remove", a.action(a.resourceRemoveMapping))
 	m.HandleFunc("POST /cards/{id}/resources/{resource}/pause", a.action(a.resourcePause))
+	m.HandleFunc("POST /cards/{id}/relations/{rule}/replace", a.action(a.replaceRelation))
 	m.HandleFunc("POST /cards/{id}/relations/{rule}/disable", a.action(a.disableRelation))
 	m.HandleFunc("POST /cards/{id}/done", a.action(a.done))
 	m.HandleFunc("POST /agents", a.action(a.newAgent))
@@ -215,6 +258,7 @@ func (a *App) draw(w http.ResponseWriter, r *http.Request, d pageData) {
 func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, status int) {
 	d.BaseURL = a.cfg.BaseURL
 	d.Version = a.cfg.Version
+	d.Now = a.store.stamp()
 	d.AttachmentLimits = a.cfg.Attachments
 	name := "page.gohtml"
 	if d.CSRF != "" {
@@ -248,7 +292,7 @@ func (a *App) view(next func(http.ResponseWriter, *http.Request, Session)) http.
 	return func(w http.ResponseWriter, r *http.Request) {
 		s, e := a.session(r)
 		if e != nil {
-			http.Redirect(w, r, "/login", 303)
+			http.Redirect(w, r, "/login?next="+url.QueryEscape(loginDestination(r.URL.RequestURI())), 303)
 			return
 		}
 		next(w, r, s)
@@ -301,25 +345,27 @@ func (a *App) actionBounded(next func(http.ResponseWriter, *http.Request, Sessio
 }
 func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
 	oauth := a.oauthLoginRequest(r.URL.Query().Get("oauth"))
+	next := loginDestination(r.URL.Query().Get("next"))
 	if _, e := a.session(r); e == nil {
 		if oauth != "" {
 			http.Redirect(w, r, "/oauth/consent?request="+oauth, 303)
 			return
 		}
-		http.Redirect(w, r, "/", 303)
+		http.Redirect(w, r, next, 303)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Sign in", View: "login", HasOwner: a.store.HasOwner(), NamedAccount: a.store.AccountName() != "", OAuthLogin: oauth})
+	a.draw(w, r, pageData{Title: "Sign in", View: "login", HasOwner: a.store.HasOwner(), NamedAccount: a.store.AccountName() != "", OAuthLogin: oauth, ReturnTo: next})
 }
-func (a *App) cookie(w http.ResponseWriter, tok string) {
-	http.SetCookie(w, &http.Cookie{Name: "wall_session", Value: tok, Path: "/", HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime / time.Second)})
+func (a *App) cookie(w http.ResponseWriter, tok string) { a.cookieFor(w, tok, sessionLifetime) }
+func (a *App) cookieFor(w http.ResponseWriter, tok string, lifetime time.Duration) {
+	http.SetCookie(w, &http.Cookie{Name: "wall_session", Value: tok, Path: "/", HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteLaxMode, MaxAge: int(lifetime / time.Second)})
 }
 func (a *App) authForm(w http.ResponseWriter, r *http.Request) bool {
 	if !a.sameOrigin(r) {
 		a.browserError(w, r, http.StatusForbidden, "Request origin is not allowed. Reload Wall from its configured address.")
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 2048)
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
 	if e := r.ParseForm(); e != nil {
 		a.browserFormError(w, r, e)
 		return false
@@ -357,27 +403,32 @@ func (a *App) bootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.cookie(w, tok)
-	http.Redirect(w, r, "/", 303)
+	http.Redirect(w, r, loginDestination(r.FormValue("next")), 303)
 }
 func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	if !a.authForm(w, r) {
 		return
 	}
-	tok, _, e := a.store.LoginAccount(r.FormValue("username"), r.FormValue("password"))
+	remember := r.FormValue("remember") == "1"
+	lifetime := sessionLifetime
+	if remember {
+		lifetime = a.cfg.RememberDuration
+	}
+	tok, _, e := a.store.loginAccountFor(r.FormValue("username"), r.FormValue("password"), lifetime)
 	if e != nil {
 		if !errors.Is(e, ErrInvalid) {
 			a.browserFail(w, r, e)
 			return
 		}
-		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect sign-in credentials", HasOwner: true, NamedAccount: a.store.AccountName() != "", OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth"))}, http.StatusUnauthorized)
+		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect sign-in credentials", HasOwner: true, NamedAccount: a.store.AccountName() != "", OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth")), ReturnTo: loginDestination(r.FormValue("next")), Remember: remember}, http.StatusUnauthorized)
 		return
 	}
-	a.cookie(w, tok)
+	a.cookieFor(w, tok, lifetime)
 	if oauth := a.oauthLoginRequest(r.FormValue("oauth")); oauth != "" {
 		http.Redirect(w, r, "/oauth/consent?request="+oauth, 303)
 		return
 	}
-	http.Redirect(w, r, "/", 303)
+	http.Redirect(w, r, loginDestination(r.FormValue("next")), 303)
 }
 func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 	q := r.URL.Query()
@@ -390,9 +441,43 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	buttons := queueButtons(shortcuts, v, q.Get("q"), q.Get("tags"), q.Get("labels"))
+	search, tags, labels := q.Get("q"), q.Get("tags"), q.Get("labels")
+	badQuery := func(message string) {
+		a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: search, QueueButtons: queueButtons(shortcuts, v, search, tags, labels), FilterError: message}, http.StatusBadRequest)
+	}
+	if _, _, e := compileTagQuery(tags, false); e != nil {
+		badQuery("Access tag expression is invalid.")
+		return
+	}
+	if _, _, e := compileTagQuery(labels, true); e != nil {
+		badQuery("Workflow label expression is invalid.")
+		return
+	}
+	if _, _, e := compileCardSearch(owner, search, a.store.stamp()); e != nil {
+		badQuery("Search expression is invalid. Use text or =AND(Tag(project:a) NOT(Label(archived))).")
+		return
+	}
+	search, e = combineLegacySearch(search, tags, labels)
+	if e != nil {
+		badQuery("Cannot combine search expressions.")
+		return
+	}
+	if action := q.Get("add"); action != "" {
+		if action != "include" && action != "exclude" {
+			badQuery("Unknown filter action.")
+			return
+		}
+		search, e = addCardSearchTerm(search, q.Get("field"), q.Get("value"), action == "exclude")
+		if e != nil {
+			badQuery("Invalid filter value.")
+			return
+		}
+		values := url.Values{"view": {v}, "q": {search}}
+		http.Redirect(w, r, "/?"+values.Encode(), http.StatusSeeOther)
+		return
+	}
 	off, _ := strconv.Atoi(q.Get("offset"))
-	f := Filter{Status: v, Search: q.Get("q"), TagQuery: q.Get("tags"), LabelQuery: q.Get("labels"), Limit: 50, Offset: off}
+	f := Filter{Status: v, Search: search, Limit: 50, Offset: off}
 	if v == "deferred" {
 		f.Status = "all"
 		f.Deferred = true
@@ -401,27 +486,17 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		f.Status = "all"
 		f.Unread = true
 	}
-	for _, filter := range []struct {
-		name, expression string
-		labels           bool
-	}{{"Access tag", f.TagQuery, false}, {"Workflow label", f.LabelQuery, true}} {
-		if _, _, e := compileTagQuery(filter.expression, filter.labels); e != nil {
-			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, QueueButtons: buttons, FilterError: filter.name + " expression is invalid. Use exact names, AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
-			return
-		}
-	}
-	if isLinkQuery(f.Search) {
-		if _, _, e := compileLinkQuery(f.Search); e != nil {
-			a.drawStatus(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery, QueueButtons: buttons, FilterError: "Link expression is invalid. Use Link.Host(github.com), Link.Scheme(https), Link.Path(/example), AND, OR, NOT, or parentheses."}, http.StatusBadRequest)
-			return
-		}
-	}
+	buttons := queueButtons(shortcuts, v, search, "", "")
 	x, e := a.store.List(owner, f)
 	if e != nil {
+		if errors.Is(e, ErrInvalid) {
+			badQuery("Search expression is invalid or exceeds its length or nesting limit.")
+			return
+		}
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: f.Search, TagQuery: f.TagQuery, LabelQuery: f.LabelQuery})
+	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: search})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
@@ -440,7 +515,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources})
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -495,23 +570,53 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	http.Redirect(w, r, c.URL, 303)
 }
 func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
-	t, status, link, tags := r.FormValue("title"), r.FormValue("status"), r.FormValue("link"), splitTags(r.FormValue("tags"))
-	var labels *[]string
-	if r.Form.Has("labels") {
-		x := splitTags(r.FormValue("labels"))
-		labels = &x
-	}
-	d, e := parseDefer(r.FormValue("defer"))
-	if e != nil {
-		a.browserFail(w, r, e)
-		return
-	}
-	revision, e := strconv.ParseInt(r.FormValue("expected_revision"), 10, 64)
+	revision, e := strconv.ParseInt(r.PostForm.Get("expected_revision"), 10, 64)
 	if e != nil || revision < 1 {
 		a.browserFail(w, r, fmt.Errorf("%w: missing revision; reload the card", ErrConflict))
 		return
 	}
-	c, e := a.store.Update(owner, Update{ID: r.PathValue("id"), Title: &t, Status: &status, Link: &link, Tags: &tags, Labels: labels, DeferUntil: &d, ExpectedRevision: &revision})
+	v := Update{ID: r.PathValue("id"), ExpectedRevision: &revision}
+	// Each contextual form changes only its own fields. An explicit empty
+	// value clears that field; an omitted field leaves it untouched.
+	for _, key := range []string{"title", "status", "link", "tags", "labels", "defer", "expected_revision"} {
+		if len(r.PostForm[key]) > 1 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+	}
+	if r.PostForm.Has("title") {
+		value := r.PostForm.Get("title")
+		v.Title = &value
+	}
+	if r.PostForm.Has("status") {
+		value := r.PostForm.Get("status")
+		v.Status = &value
+	}
+	if r.PostForm.Has("link") {
+		value := r.PostForm.Get("link")
+		v.Link = &value
+	}
+	if r.PostForm.Has("tags") {
+		value := splitTags(r.PostForm.Get("tags"))
+		v.Tags = &value
+	}
+	if r.PostForm.Has("labels") {
+		value := splitTags(r.PostForm.Get("labels"))
+		v.Labels = &value
+	}
+	if r.PostForm.Has("defer") {
+		value, err := parseDefer(r.PostForm.Get("defer"))
+		if err != nil {
+			a.browserFail(w, r, err)
+			return
+		}
+		v.DeferUntil = &value
+	}
+	if v.Title == nil && v.Status == nil && v.Link == nil && v.Tags == nil && v.Labels == nil && v.DeferUntil == nil {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	c, e := a.store.Update(owner, v)
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
@@ -540,7 +645,29 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 }
 func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
-	if e := a.store.MarkRead(owner, id, 0); e != nil {
+	var e error
+	switch r.PostForm.Get("read_state") {
+	case "", "read":
+		e = a.store.MarkRead(owner, id, 0)
+	case "unread":
+		e = a.store.MarkUnread(owner, id)
+	case "opened":
+		through, err := strconv.ParseInt(r.PostForm.Get("through"), 10, 64)
+		if err != nil || through < 0 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		if e = a.store.MarkReadThrough(owner, id, through); e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+		a.changed(id)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	default:
+		e = ErrInvalid
+	}
+	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
