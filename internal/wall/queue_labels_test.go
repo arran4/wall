@@ -42,7 +42,7 @@ func TestQueueLabelEdit(t *testing.T) {
 	if w := submit(card.Revision, sess.CSRF, "new", "//outside.test", "Synthetic"); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
-	if w := submit(card.Revision, sess.CSRF, "new", "all", "Synthetic"); w.Code != 303 || w.Header().Get("Location") != "/?offset=50&q=Synthetic&view=all" {
+	if w := submit(card.Revision, sess.CSRF, "new", "all", "Synthetic"); w.Code != 303 || w.Header().Get("Location") != "/?offset=50&q=Synthetic" {
 		t.Fatal(w.Code, w.Header())
 	}
 	if w := submit(card.Revision, sess.CSRF, "stale", "all", "Synthetic"); w.Code != 409 {
@@ -52,7 +52,7 @@ func TestQueueLabelEdit(t *testing.T) {
 	if e != nil || len(thread.Card.Labels) != 1 || thread.Card.Labels[0] != "new" || len(thread.Card.Tags) != 1 || thread.Card.Tags[0] != "agent:reviewer" {
 		t.Fatal(thread, e)
 	}
-	if w := submit(thread.Card.Revision, sess.CSRF, "", "inbox", ""); w.Code != 303 {
+	if w := submit(thread.Card.Revision, sess.CSRF, "", "inbox", ""); w.Code != 303 || strings.Contains(w.Header().Get("Location"), "view=") || !strings.Contains(w.Header().Get("Location"), "q=") {
 		t.Fatal(w.Code)
 	}
 	thread, e = s.Get(owner, card.ID, 0, 10)

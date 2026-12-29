@@ -21,7 +21,7 @@ func loginDestination(raw string) string {
 	switch u.Path {
 	case "/":
 		keys = []string{"view", "q", "tags", "labels", "offset", "link_query"}
-	case "/account", "/agents", "/guidance", "/tags", "/settings":
+	case "/account", "/agents", "/guidance", "/tags", "/settings", "/settings/queue":
 	default:
 		if !loginCardPath.MatchString(u.Path) {
 			return "/"

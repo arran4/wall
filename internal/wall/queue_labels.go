@@ -18,7 +18,7 @@ func queueLabelEditor(page pageData, card Card) queueLabelData {
 // Queue labels are a revision-checked workflow-label-only mutation. A
 // return URL is constructed from queue state, never accepted from the form.
 func (a *App) queueLabels(w http.ResponseWriter, r *http.Request, s Session) {
-	for _, key := range []string{"expected_revision", "labels", "return_view", "return_q", "return_offset"} {
+	for _, key := range []string{"expected_revision", "labels", "return_q", "return_offset"} {
 		if len(r.PostForm[key]) != 1 {
 			a.browserFail(w, r, ErrInvalid)
 			return
@@ -30,8 +30,22 @@ func (a *App) queueLabels(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	view, search := r.PostForm.Get("return_view"), r.PostForm.Get("return_q")
+	// Legacy rendered forms carried a view; translate it, never keep a
+	// hidden secondary filter on the new queue.
+	if len(r.PostForm["return_view"]) > 1 {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	if view != "" {
+		q, e := queueViewSearch(view, search)
+		if e != nil {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		search = q
+	}
 	offset, e := strconv.Atoi(r.PostForm.Get("return_offset"))
-	if e != nil || offset < 0 || offset > 100000 || len(search) > maxCardSearch || (!statusValid(view) && view != "all" && view != "deferred" && view != "unread" && view != "triage") {
+	if e != nil || offset < 0 || offset > 100000 || len(search) > maxCardSearch {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
@@ -46,7 +60,7 @@ func (a *App) queueLabels(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed(c.ID)
-	q := url.Values{"view": {view}, "q": {search}}
+	q := url.Values{"q": {search}}
 	if offset != 0 {
 		q.Set("offset", strconv.Itoa(offset))
 	}

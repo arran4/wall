@@ -142,7 +142,7 @@ try {
   await waitDOM("!document.querySelector('.wall-editor-dialog') && Array.from(document.querySelectorAll('.workflow-pill')).some(e=>e.textContent==='project:retained'&&e.classList.contains('category-0'))",'modal chip did not persist');
   const captureFile=await send('Runtime.evaluate',{expression:`fetch(document.querySelector('.markdown-body a[href^="/attachments/"]').href).then(r=>r.text())`,awaitPromise:true,returnByValue:true});
   assert.equal(captureFile.result.value,'capture contents');
-  await evaluate("document.querySelector('.header-inbox').click()");
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
   await waitDOM("location.pathname==='/' && document.querySelector('form[action=\"/cards\"] .chip-editor')",'return to queue failed');
   // Edit labels from the queue without navigating into the card.
   await evaluate("document.querySelector('.queue-label-editor summary').click()");
@@ -169,7 +169,7 @@ try {
   await waitDOM("document.querySelector('.state-pill').classList.contains('inbox')",'contextual status restore failed');
   await evaluate("document.querySelector('.card-pills form[action$=\"/read\"]').closest('details').open=true;document.querySelector('.card-pills form[action$=\"/read\"] button').click()");
   await waitDOM("document.querySelector('.card-pills .unread-pill')",'contextual mark unread failed');
-  await evaluate("document.querySelector('.header-inbox').click()");
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
   await waitDOM("location.pathname==='/' && document.querySelector('.queue-pills .unread-pill')",'unread queue pill missing');
   await evaluate("Array.from(document.querySelectorAll('.queue td:first-child a[data-nav]')).find(a=>a.textContent==='Synthetic browser discussion').click()");
   await waitDOM("location.pathname.startsWith('/cards/') && !document.querySelector('.card-pills .unread-pill')",'visible card opening did not dismiss unread');
@@ -178,6 +178,21 @@ try {
 
   await evaluate("document.querySelector('.card-pills .unread-pill').parentElement.open=true;document.querySelector('.card-pills form[action$=\"/read\"] button').click()");
   await waitDOM("!document.querySelector('.card-pills .unread-pill')",'contextual mark read failed');
+  await evaluate("document.querySelector('.card-pills form[action$=\"/read\"]').closest('details').open=true;document.querySelector('.card-pills form[action$=\"/read\"] button').click()");
+  await waitDOM("document.querySelector('.card-pills .unread-pill')",'could not mark New for queue dismiss test');
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
+  await waitDOM("document.querySelector('.queue-pills .unread-pill')",'New menu missing');
+  const menuQueries=await evaluate(`Array.from(document.querySelector('.queue-pills .unread-pill').parentElement.querySelectorAll('a')).map(a=>new URL(a.href).searchParams.get('q'))`);
+  assert.ok(menuQueries[0].includes('new()') && menuQueries[0].includes('inbox'));
+  assert.ok(menuQueries[1].includes('NOT(new())') && menuQueries[1].includes('inbox'));
+  assert.equal(menuQueries[2],'=new()');
+  const currentQueueQuery=await evaluate("document.querySelector('input[name=q]').value");
+  await evaluate("document.querySelector('.queue-pills .unread-pill').parentElement.open=true;document.querySelector('.queue-pills .unread-pill').parentElement.querySelector('button').click()");
+  await waitDOM("!document.querySelector('.queue-pills .unread-pill')",'explicit queue New dismissal failed');
+  assert.equal(await evaluate("document.querySelector('input[name=q]').value"),currentQueueQuery);
+  await evaluate("Array.from(document.querySelectorAll('.queue td:first-child a[data-nav]')).find(a=>a.textContent==='Synthetic browser discussion').click()");
+  await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.querySelector('#reply')",'discussion return from queue New test failed');
+
   await evaluate("document.querySelector('.card-header input[name=defer]').closest('details').open=true;document.querySelector('.card-header input[name=defer]').value='2099-01-01';document.querySelector('.card-header input[name=defer]').form.requestSubmit()");
   await waitDOM("document.querySelector('.deferred-pill')?.textContent.includes('2099-01-01')",'contextual deferral failed');
   await evaluate("document.querySelector('.card-header input[name=defer]').closest('details').open=true;document.querySelector('.card-header input[name=defer]').value='';document.querySelector('.card-header input[name=defer]').form.requestSubmit()");
@@ -370,32 +385,34 @@ try {
   console.log('Native WSS HTML push without GET and dirty draft preservation passed');
   await send('Page.navigate',{url:base+'/?view=all&tags='+encodeURIComponent('pilot:browser AND NOT archived')});
   await waitDOM("document.querySelector('input[name=q]').value.includes('Tag(\"pilot:browser\")') && document.body.textContent.includes('Synthetic browser discussion')",'exact access-tag query missing');
-  await waitDOM("document.querySelector('.queue-nav [aria-current=page]').textContent==='All'",'active queue filter missing');
-  await evaluate("document.querySelector('.queue-nav a[href*=\\\"view=blocked\\\"]').click()");
-  await waitDOM("new URL(location.href).searchParams.get('view')==='blocked' && new URL(location.href).searchParams.get('q').includes('Tag(\"pilot:browser\")') && document.querySelector('.queue-nav [aria-current=page]').textContent==='Blocked'",'status filter lost context or selection');
+  assert.ok(await evaluate("!document.querySelector('.queue-nav [aria-current=page]')"),'custom expression unexpectedly marked as a preset');
+  await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.textContent==='Blocked').click()");
+  await waitDOM("new URL(location.href).searchParams.get('q')==='=status(\"blocked\")' && !new URL(location.href).searchParams.has('view') && document.querySelector('.queue-nav [aria-current=page]').textContent==='Blocked'",'preset did not quick-fill the search formula');
   await evaluate("document.querySelector('.account-menu').open=true");
   await waitDOM("document.querySelector('.account-menu').open && document.querySelector('.account-options a[href=\\\"/agents\\\"]') && document.querySelector('.account-options form[action=\\\"/logout\\\"]')",'account menu missing controls');
   await evaluate("document.querySelector('.account-options a[href=\\\"/agents\\\"]').click()");
   await waitDOM("location.pathname==='/agents' && !document.querySelector('.account-menu').open && document.body.textContent.includes('Agent access')",'account navigation failed');
   console.log('Native queue status filter context and account menu passed');
-  await evaluate("document.querySelector('.header-inbox').click()");
-  await waitDOM("new URL(location.href).searchParams.get('view')==='inbox' && document.querySelector('.queue-nav [aria-current=page]').textContent==='Inbox'",'explicit Inbox navigation failed');
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
+  await waitDOM("location.pathname==='/' && document.querySelector('.queue-nav [aria-current=page]').textContent==='Inbox'",'explicit Queue navigation failed');
   await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/settings\"]').click()");
-  await waitDOM("location.pathname==='/settings' && document.querySelector('form.queue-shortcuts')",'settings navigation failed');
+  await waitDOM("location.pathname==='/settings' && document.querySelector('a[href=\"/settings/queue\"]')",'settings navigation failed');
+  await evaluate("document.querySelector('a[href=\"/settings/queue\"]').click()");
+  await waitDOM("location.pathname==='/settings/queue' && document.querySelector('form.queue-shortcuts')",'dedicated queue settings missing');
   await evaluate(`(() => {
     const form=document.querySelector('form.queue-shortcuts');
-    form.elements.namedItem('7-name').value='Browser pilot filter';
-    form.elements.namedItem('7-search').value='=Tag(pilot:browser)';
+    form.elements.namedItem('8-name').value='Browser pilot filter';
+    form.elements.namedItem('8-search').value='=Tag(pilot:browser)';
     form.querySelector('button[value=save]').click();
   })()`).catch(error => { if (!String(error).includes('context') && !String(error).includes('target')) throw error; });
   await waitDOM("document.querySelector('legend') && document.body.textContent.includes('Browser pilot filter')",'settings save failed');
-  await evaluate("document.querySelector('.header-inbox').click()");
+  await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/\"]').click()");
   await waitDOM("Array.from(document.querySelectorAll('.queue-nav a')).some(a=>a.textContent==='Browser pilot filter')",'saved queue button missing');
   await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.textContent==='Browser pilot filter').click()");
   await waitDOM("new URL(location.href).searchParams.get('q')==='=Tag(pilot:browser)' && document.body.textContent.includes('Synthetic browser discussion')",'saved queue filter failed');
   await evaluate("document.querySelector('.queue-nav a[href=\"/tags\"]').click()");
   await waitDOM("location.pathname==='/tags' && document.body.textContent.includes('pilot:browser') && document.body.textContent.includes('Workflow labels')",'tag catalog missing');
-  console.log('Native configurable queue buttons, tag catalog, and explicit Inbox passed');
+  console.log('Native configurable formula quick-fills, tag catalog, and Queue navigation passed');
 
   await send('Page.navigate',{url:base+'/?view=all&labels='+encodeURIComponent('pilot:browser')});
   await waitDOM("document.querySelector('input[name=q]').value.includes('Label(\"pilot:browser\")') && document.body.textContent.includes('No cards in this view.')",'label incorrectly matched access tag');

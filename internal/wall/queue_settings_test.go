@@ -35,9 +35,9 @@ func TestQueueSettingsAndTagCatalog(t *testing.T) {
 		handler.ServeHTTP(w, r)
 		return w
 	}
-	for _, path := range []string{"/agents", "/guidance", "/settings", "/tags"} {
+	for _, path := range []string{"/agents", "/guidance", "/settings", "/settings/queue", "/tags"} {
 		w := request("GET", path, nil, true)
-		for _, want := range []string{`class="header-inbox" href="/?view=inbox"`, `href="/settings"`, `☰ Menu`} {
+		for _, want := range []string{`data-nav href="/">Queue</a>`, `href="/settings"`, `☰ Menu`} {
 			if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 				t.Fatalf("%s: %d missing %q", path, w.Code, want)
 			}
@@ -47,7 +47,7 @@ func TestQueueSettingsAndTagCatalog(t *testing.T) {
 		t.Fatalf("unauthed settings %d", w.Code)
 	}
 	defaults, e := s.queueShortcuts(owner)
-	if e != nil || len(defaults) != 7 {
+	if e != nil || len(defaults) != 8 {
 		t.Fatal(defaults, e)
 	}
 	form := url.Values{
@@ -113,7 +113,53 @@ func TestQueueSettingsAndTagCatalog(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	defaults, e = s.queueShortcuts(owner)
-	if e != nil || len(defaults) != 7 {
+	if e != nil || len(defaults) != 8 {
 		t.Fatal(defaults, e)
+	}
+}
+
+// Legacy view URLs and the formula quick-fill must select the same cards. The
+// formula remains visible and editable rather than hiding a second filter.
+func TestQueueViewFormulaParity(t *testing.T) {
+	s, _ := newStore(t)
+	now := s.stamp()
+	for _, v := range []Put{{Title: "Inbox", Status: "inbox"}, {Title: "Deferred", Status: "inbox", DeferUntil: now + 86400000}, {Title: "Blocked", Status: "blocked"}, {Title: "Done", Status: "done"}} {
+		if _, e := s.Put(owner, v); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, view := range []string{"inbox", "blocked", "done", "deferred", "unread", "all", "triage"} {
+		old := Filter{Status: view}
+		switch view {
+		case "deferred":
+			old.Status = "all"
+			old.Deferred = true
+		case "unread":
+			old.Status = "all"
+			old.Unread = true
+		case "triage":
+			old.Status = "all"
+			old.TriagePending = true
+		}
+		expected, e := s.List(owner, old)
+		if e != nil {
+			t.Fatal(e)
+		}
+		q, e := queueViewSearch(view, "")
+		if e != nil {
+			t.Fatal(e)
+		}
+		actual, e := s.List(owner, Filter{Status: "all", Search: q})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if len(actual.Cards) != len(expected.Cards) {
+			t.Fatalf("%s formula %s differs", view, q)
+		}
+		for i := range actual.Cards {
+			if actual.Cards[i].ID != expected.Cards[i].ID {
+				t.Fatal(view, actual, expected)
+			}
+		}
 	}
 }
