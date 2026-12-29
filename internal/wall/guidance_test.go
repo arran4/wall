@@ -173,8 +173,14 @@ func TestGuidanceOwnerFormsAndMCP(t *testing.T) {
 		}
 		return g
 	}
-	if g := get(); g.Owner != nil || g.EffectiveRevision != defaultGuidanceVersion {
+	if g := get(); g.Owner != nil || g.EffectiveRevision != defaultGuidanceVersion || g.DefaultVersion != "wall-basics-v5" {
 		t.Fatal(g)
+	} else {
+		for _, phrase := range []string{"general project and task tracking", "Keep agent-only work and internal notes out of the owner's actionable inbox", "Action for owner:", "exact machine/host, repository", "self-contained, copy-pasteable verification", "observed independent evidence", "one concrete question", "Do not mark it completed from the failed attempt"} {
+			if !strings.Contains(g.Defaults, phrase) {
+				t.Fatalf("live guidance missing %q", phrase)
+			}
+		}
 	}
 	current, e := s.GetGuidance(owner)
 	if e != nil || current.Owner == nil {
