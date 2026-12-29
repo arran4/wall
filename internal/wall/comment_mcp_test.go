@@ -1,0 +1,89 @@
+package wall
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func TestCommentKindsMCPAndRenderedProvenance(t *testing.T) {
+	s, now := newStore(t)
+	if e := s.Bootstrap("synthetic-password"); e != nil {
+		t.Fatal(e)
+	}
+	ownerToken, _, e := s.Login("synthetic-password")
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, token, e := s.AddAgent("OAuth: Generic Client", []string{"project:sample", "agent:chatgpt"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	card := relationPut(t, s, "Workstream", "inbox", "project:sample")
+	server := httptest.NewUnstartedServer(nil)
+	base := "http://" + server.Listener.Addr().String()
+	app, e := NewApp(s, Config{BaseURL: base})
+	if e != nil {
+		t.Fatal(e)
+	}
+	server.Config.Handler = app.Handler()
+	server.Start()
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	client, e := mcp.NewClient(&mcp.Implementation{Name: "synthetic", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: base + "/mcp", HTTPClient: &http.Client{Transport: bearerTransport{token}}, DisableStandaloneSSE: true}, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer client.Close()
+	call := func(name string, args map[string]any, wantError bool) *mcp.CallToolResult {
+		r, e := client.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if wantError {
+			if e == nil && (r == nil || !r.IsError) {
+				t.Fatal("expected MCP refusal", name, r)
+			}
+			return r
+		}
+		if e != nil || r.IsError {
+			t.Fatal(name, r, e)
+		}
+		return r
+	}
+	appendPost := func(args map[string]any) Post {
+		args["id"] = card.ID
+		r := call("wall_append_post", args, false)
+		b, e := json.Marshal(r.StructuredContent)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var post Post
+		if e = json.Unmarshal(b, &post); e != nil {
+			t.Fatal(e)
+		}
+		return post
+	}
+	task := appendPost(map[string]any{"kind": "action", "body": "Merge PR", "event_id": "task"})
+	*now = now.Add(time.Minute)
+	call("wall_set_post_done", map[string]any{"id": card.ID, "post_id": task.ID, "done": true}, true)
+	call("wall_set_post_done", map[string]any{"id": card.ID, "post_id": task.ID, "done": true, "evidence": "Actual merged state verified on provider"}, false)
+	summary := appendPost(map[string]any{"kind": "summary", "body": "User confirmed the reviewed changes", "source_refs": []string{"source:chat-1"}, "event_id": "summary"})
+	if summary.Done || summary.DisplayAuthor != "agent:chatgpt" || !strings.HasPrefix(summary.Author, "OAuth:") {
+		t.Fatal(summary)
+	}
+	req := httptest.NewRequest(http.MethodGet, card.URL, nil)
+	req.AddCookie(&http.Cookie{Name: "wall_session", Value: ownerToken})
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, req)
+	body := w.Body.String()
+	for _, phrase := range []string{"User summary by agent:chatgpt", "Actual merged state verified on provider", "Resolved 2030-01-02 00:01 UTC", "Created 2030-01-02 00:00 UTC", "source:chat-1"} {
+		if w.Code != 200 || !strings.Contains(body, phrase) {
+			t.Fatal(w.Code, "missing", phrase)
+		}
+	}
+}

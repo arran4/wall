@@ -11,6 +11,10 @@ import (
 // rewriting its text, author, timestamps, or attachments. An agent has the
 // same scope restrictions as for reading the post.
 func (s *Store) SetPostDone(p Principal, cardID string, postID int64, done bool) error {
+	return s.SetPostDoneWithEvidence(p, cardID, postID, done, "")
+}
+
+func (s *Store) SetPostDoneWithEvidence(p Principal, cardID string, postID int64, done bool, evidence string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e := s.requireWrite(p); e != nil {
@@ -34,22 +38,31 @@ func (s *Store) SetPostDone(p Principal, cardID string, postID int64, done bool)
 		return e
 	}
 	defer tx.Rollback()
-	var res sql.Result
-	if done {
-		res, e = tx.Exec("INSERT INTO post_done(post_id) VALUES(?) ON CONFLICT DO NOTHING", postID)
-	} else {
-		res, e = tx.Exec("DELETE FROM post_done WHERE post_id=?", postID)
+	var kind string
+	if e = tx.QueryRow("SELECT kind FROM posts WHERE id=?", postID).Scan(&kind); e != nil {
+		return e
 	}
+	if kind == CommentInformation || kind == CommentSummary {
+		return fmt.Errorf("%w: informational comments are not completed tasks", ErrInvalid)
+	}
+	evidence = strings.TrimSpace(evidence)
+	if len(evidence) > 2000 || (kind == CommentAction && done && !p.Owner && evidence == "") {
+		return fmt.Errorf("%w: verified completion evidence is required", ErrInvalid)
+	}
+	changed, e := writePostResolution(tx, p, postID, done, s.stamp(), evidence)
 	if e != nil {
 		return e
 	}
-	n, e := res.RowsAffected()
-	if e != nil {
-		return e
-	}
-	if n != 0 {
+	if changed {
 		if e = recordChange(tx, cardID, "post_resolved", postID, actor, ""); e != nil {
 			return e
+		}
+		if !private {
+			if kind == CommentAction || (kind == CommentLegacy && done) {
+				if e = s.applyCommentAggregate(tx, p, cardID); e != nil {
+					return e
+				}
+			}
 		}
 	}
 	return tx.Commit()
