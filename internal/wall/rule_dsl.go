@@ -110,28 +110,8 @@ func parseRuleDSL(text string) (Condition, Condition, RelationAction, error) {
 			}
 			continue
 		}
-		tokens, e := tokenizeQuery(bullet, 8192, 256)
-		if e != nil || len(tokens) != 4 || tokens[0].quoted || tokens[1].quoted || tokens[1].text != "(" || tokens[3].quoted || tokens[3].text != ")" {
-			return fail(i+1, "expected Target.SetStatus(...), Target.AddLabel(...) or Target.RemoveLabel(...)")
-		}
-		value := tokens[2].text
-		switch strings.ToLower(tokens[0].text) {
-		case "target.setstatus":
-			if action.Status != "" || !statusValid(value) {
-				return fail(i+1, "invalid or repeated status")
-			}
-			action.Status = value
-		case "target.addlabel", "target.removelabel":
-			if !tagRE.MatchString(value) || strings.HasPrefix(value, "defer:") {
-				return fail(i+1, "invalid workflow label")
-			}
-			if strings.EqualFold(tokens[0].text, "Target.AddLabel") {
-				action.Add = append(action.Add, value)
-			} else {
-				action.Remove = append(action.Remove, value)
-			}
-		default:
-			return fail(i+1, "unsupported action; only target status and workflow labels can change")
+		if e := parseTargetAction(bullet, &action); e != nil {
+			return fail(i+1, strings.TrimPrefix(e.Error(), ErrInvalid.Error()+": "))
 		}
 	}
 	if section != 2 || source.empty() {
@@ -148,6 +128,35 @@ func parseRuleDSL(text string) (Condition, Condition, RelationAction, error) {
 	}
 	return source, target, action, nil
 }
+
+// Keep the same narrow typed action vocabulary for linked-card and external rules.
+func parseTargetAction(bullet string, action *RelationAction) error {
+	tokens, e := tokenizeQuery(bullet, 8192, 256)
+	if e != nil || len(tokens) != 4 || tokens[0].quoted || tokens[1].quoted || tokens[1].text != "(" || tokens[3].quoted || tokens[3].text != ")" {
+		return fmt.Errorf("%w: %s", ErrInvalid, "expected Target.SetStatus(...), Target.AddLabel(...) or Target.RemoveLabel(...)")
+	}
+	value := tokens[2].text
+	switch strings.ToLower(tokens[0].text) {
+	case "target.setstatus":
+		if action.Status != "" || !statusValid(value) {
+			return fmt.Errorf("%w: %s", ErrInvalid, "invalid or repeated status")
+		}
+		action.Status = value
+	case "target.addlabel", "target.removelabel":
+		if !tagRE.MatchString(value) || strings.HasPrefix(value, "defer:") {
+			return fmt.Errorf("%w: %s", ErrInvalid, "invalid workflow label")
+		}
+		if strings.EqualFold(tokens[0].text, "Target.AddLabel") {
+			action.Add = append(action.Add, value)
+		} else {
+			action.Remove = append(action.Remove, value)
+		}
+	default:
+		return fmt.Errorf("%w: %s", ErrInvalid, "unsupported action; only target status and workflow labels can change")
+	}
+	return nil
+}
+
 func (c Condition) expressions() []string {
 	if len(c.Queries) > 0 {
 		return c.Queries
@@ -181,6 +190,12 @@ func formatRuleDSL(source, target Condition, action RelationAction) string {
 		out = append(out, " - Target: "+q)
 	}
 	out = append(out, "then")
+	out = append(out, formatTargetActions(action)...)
+	return strings.Join(out, "\n")
+}
+
+func formatTargetActions(action RelationAction) []string {
+	var out []string
 	if action.Status != "" {
 		out = append(out, " - Target.SetStatus("+strconv.Quote(action.Status)+")")
 	}
@@ -190,5 +205,5 @@ func formatRuleDSL(source, target Condition, action RelationAction) string {
 	for _, t := range action.Remove {
 		out = append(out, " - Target.RemoveLabel("+strconv.Quote(t)+")")
 	}
-	return strings.Join(out, "\n")
+	return out
 }
