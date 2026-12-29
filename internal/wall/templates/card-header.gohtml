@@ -8,7 +8,7 @@
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
 {{template "card-revision.gohtml" .}}
 <label>Title<input name="title" required maxlength="200" value="{{.Card.Title}}"></label>
-<label>External link<input type="url" name="link" value="{{.Card.Link}}"></label>
+<label>Primary external link<input type="url" name="link" value="{{.Card.Link}}"></label>
 <button>Save details</button><button type="reset" data-close-card-menu>Cancel</button>
 </form>
 </div></details>
@@ -72,6 +72,6 @@
 </div></details>
 {{range .Card.Tags}}{{if not (isDeferTag .)}}<details class="queue-label"><summary class="pill access-pill">{{.}}</summary><div class="queue-label-options"><a data-nav href="{{$.QueueTagURL . false false}}">Find cards with access tag</a><a data-nav href="{{$.QueueTagURL . false true}}">Find cards without access tag</a></div></details>{{end}}{{end}}
 </div>
-{{if .Card.Link}}<p><a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Open linked record ↗</a></p>{{end}}
+{{if .Card.Link}}<p><a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Primary record ↗</a></p>{{end}}
 <p class="meta">{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated}}</p>
 </section>

@@ -176,6 +176,9 @@ func OpenStore(db *sql.DB, clocks ...func() time.Time) (*Store, error) {
 			return nil, e
 		}
 	}
+	if _, e = tx.Exec(schemaCardLinks); e != nil {
+		return nil, e
+	}
 	if e = tx.Commit(); e != nil {
 		return nil, e
 	}
@@ -227,6 +230,7 @@ type ImageRef struct {
 }
 type Thread struct {
 	ReadThrough int64      `json:"-"`
+	Links       []CardLink `json:"links"`
 	Card        Card       `json:"card"`
 	Posts       []Post     `json:"posts"`
 	NextAfter   int64      `json:"next_after,omitempty"`
@@ -477,7 +481,7 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 		add(query, args...)
 	} else if f.Search != "" {
 		v := strings.ToLower(f.Search)
-		add("(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR instr(lower(c.link),?)>0 OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND instr(lower("+resourceURLExpression+"),?)>0) OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0))", v, v, v, v, p.Owner, p.ID, v)
+		add("(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR instr(lower(c.link),?)>0 OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND instr(lower("+resourceURLExpression+"),?)>0) OR EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND (instr(lower(l.url),?)>0 OR instr(lower(l.label),?)>0)) OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0))", v, v, v, v, v, v, p.Owner, p.ID, v)
 	}
 	if f.Unread {
 		add("(COALESCE((SELECT last_post FROM reads WHERE card_id=c.id AND actor=?),0)<0 OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND x.actor!=? AND (? OR x.private=0 OR x.actor=?) AND x.id>COALESCE((SELECT last_post FROM reads WHERE card_id=c.id AND actor=?),0)))", p.ID, p.ID, p.Owner, p.ID, p.ID)
@@ -524,6 +528,10 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		return out, e
 	}
 	out.Card = c
+	out.Links, e = s.cardLinks(id)
+	if e != nil {
+		return out, e
+	}
 	if e = s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?)", id, p.Owner, p.ID).Scan(&out.ReadThrough); e != nil {
 		return out, e
 	}
