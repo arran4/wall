@@ -65,6 +65,7 @@ type pageData struct {
 	Card                                                        Card
 	Posts                                                       []Post
 	NextAfter                                                   int64
+	DiscussionAfter                                             int64
 	Parent                                                      *ForkLink
 	Children                                                    []ForkLink
 	ForkPostID                                                  int64
@@ -699,7 +700,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	if next.ID != "" {
 		nextURL = originCardURL(next, o)
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -856,6 +857,11 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 }
 func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
+	after, e := discussionAfter(r)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
 	if r.MultipartForm != nil {
 		files := append(r.MultipartForm.File["attachment"], r.MultipartForm.File["image"]...)
 		if _, e := a.store.AppendAttachmentsWithMetadata(owner, id, r.FormValue("body"), files, a.cfg.Attachments, formPostMetadata(r)); e != nil {
@@ -871,7 +877,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed(id)
-	http.Redirect(w, r, "/cards/"+id+"#reply", 303)
+	http.Redirect(w, r, discussionPageURL(id, after, "reply"), 303)
 }
 func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
@@ -1041,6 +1047,11 @@ func (a *App) postDone(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
+	after, e := discussionAfter(r)
+	if e != nil || after >= postID {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
 	followUp := int64(0)
 	if raw := r.FormValue("follow_up_post_id"); raw != "" {
 		followUp, e = strconv.ParseInt(raw, 10, 64)
@@ -1054,7 +1065,7 @@ func (a *App) postDone(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed(id)
-	http.Redirect(w, r, postURL(id, postID), http.StatusSeeOther)
+	http.Redirect(w, r, discussionPageURL(id, after, fmt.Sprintf("post-%d", postID)), http.StatusSeeOther)
 }
 func (a *App) fork(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
