@@ -219,7 +219,7 @@ func cardAssignmentPredicate(p Principal, pending bool) (string, []any) {
 
 func cardTextPredicate(p Principal, text string) (string, []any) {
 	v := strings.ToLower(text)
-	return "(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND instr(lower(" + resourceURLExpression + "),?)>0) OR EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND (instr(lower(l.url),?)>0 OR instr(lower(l.label),?)>0)) OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0))", []any{v, v, v, v, v, p.Owner, p.ID, v}
+	return "(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR EXISTS(SELECT 1 FROM card_reference_revisions n WHERE n.card_id=c.id AND n.revision=(SELECT MAX(n2.revision) FROM card_reference_revisions n2 WHERE n2.card_id=c.id) AND (instr(lower(n.description),?)>0 OR instr(lower(n.body),?)>0)) OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND instr(lower(" + resourceURLExpression + "),?)>0) OR EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND (instr(lower(l.url),?)>0 OR instr(lower(l.label),?)>0)) OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0))", []any{v, v, v, v, v, v, v, p.Owner, p.ID, v}
 }
 
 func cardAtomValue(p *tagQueryParser, token queryToken) (string, string, error) {
