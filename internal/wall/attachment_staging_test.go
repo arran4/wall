@@ -44,6 +44,21 @@ func TestMCPResumableLargeAttachment(t *testing.T) {
 		return session
 	}
 	client, peer := connect(token), connect(peerToken)
+	_, readToken, e := s.AddAgent("reader", []string{"project:alpha"}, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	reader := connect(readToken)
+	discovery, e := reader.ListTools(ctx, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, tool := range discovery.Tools {
+		switch tool.Name {
+		case "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment":
+			t.Fatalf("read-only agent discovered staging tool %s", tool.Name)
+		}
+	}
 	call := func(c *mcp.ClientSession, name string, args map[string]any, dst any) {
 		t.Helper()
 		r, e := c.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})

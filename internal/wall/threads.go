@@ -181,6 +181,9 @@ func postURL(id string, postID int64) string {
 // all source tags, not any newly supplied tags, and never copies source
 // content or external links. Private-note forks are owner-only and untagged.
 func (s *Store) Fork(p Principal, v Fork) (Card, error) {
+	return s.fork(p, v, "", PostMetadata{})
+}
+func (s *Store) fork(p Principal, v Fork, body string, meta PostMetadata) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Card
@@ -248,6 +251,23 @@ func (s *Store) Fork(p Principal, v Fork) (Card, error) {
 	}
 	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
 		return out, e
+	}
+	if body != "" {
+		meta, refs, _, e := normalizePostMetadata(p, false, "", meta)
+		if e != nil {
+			return out, e
+		}
+		res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs) VALUES(?,?,?,?,0,?,?,?)", id, p.ID, p.Name, body, now, meta.Kind, refs)
+		if e != nil {
+			return out, e
+		}
+		post, e := res.LastInsertId()
+		if e != nil {
+			return out, e
+		}
+		if e = recordChange(tx, id, "post_appended", post, "", ""); e != nil {
+			return out, e
+		}
 	}
 	actor := ""
 	if private {

@@ -61,7 +61,7 @@ Back up the SQLite data using a SQLite-consistent online backup or stop the serv
 
 ### Browser attachments
 
-The web capture and reply forms accepts files including logs, documents, archives and images. It defaults to 12 files per post, 256 MiB per file, 512 MiB total, and a five-minute transfer deadline. These limits also apply to general MCP attachments; the direct MCP combined request is capped at 512 MiB:
+The web capture and reply forms accept files including logs, documents, archives and images. It defaults to 12 files per post, 256 MiB per file, 512 MiB total, and a five-minute transfer deadline. These limits also apply to general MCP attachments; the direct MCP combined request is capped at 512 MiB:
 
 | Environment | CLI option | Default |
 | --- | --- | --- |
