@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"io/fs"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -184,7 +185,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs"} {
+	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "chip-editor.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -219,7 +220,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /settings", a.view(a.settings))
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
-	m.HandleFunc("POST /cards", a.action(a.newCard))
+	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
 	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
@@ -578,7 +579,17 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices})
+	accessCatalog, e := a.store.tagCatalog(owner, false)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	labelCatalog, e := a.store.tagCatalog(owner, true)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -623,8 +634,16 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	c, e := a.store.CaptureWithDone(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment, r.FormValue("post_done") == "1")
+	var files []*multipart.FileHeader
+	if r.MultipartForm != nil {
+		files = r.MultipartForm.File["attachment"]
+	}
+	c, e := a.store.CaptureAttachments(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment, r.FormValue("post_done") == "1", files, a.cfg.Attachments)
 	if e != nil {
+		if errors.Is(e, errAttachmentLimit) {
+			a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
+			return
+		}
 		a.browserFail(w, r, e)
 		return
 	}

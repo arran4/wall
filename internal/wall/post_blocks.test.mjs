@@ -81,3 +81,4 @@ test("expand fallback toggles presentation without editing source", () => {
 import "./discussion_fragments.test.mjs";
 
 import "./image_viewer.test.mjs";
+import "./chip_editor.test.mjs";
