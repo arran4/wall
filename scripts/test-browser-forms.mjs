@@ -23,6 +23,7 @@ let socket;
 let callback;
 const pending = new Map();
 let seq = 0, delayedPostBlockRequests = 0;
+let timezoneResponse;
 const observedFrames=[];
 async function waitFor(read, message) {
   const deadline = Date.now() + 20000;
@@ -48,7 +49,7 @@ function send(method, params = {}) {
 }
 async function evaluate(expression) {
   const answer = await send('Runtime.evaluate', {expression, returnByValue: true});
-  if (answer.exceptionDetails) throw Error(answer.exceptionDetails.text);
+  if (answer.exceptionDetails) throw Error(answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text);
   return answer.result?.value;
 }
 async function waitDOM(expression, description) {
@@ -81,6 +82,7 @@ try {
     const msg=JSON.parse(event.data);
     if(msg.method==="Network.webSocketFrameReceived"){try{const f=JSON.parse(msg.params.response.payloadData);if(f.type==="fragment")observedFrames.push(f)}catch{}}
     if(msg.method==="Fetch.requestPaused"){
+      if(msg.params.request.url.endsWith("/settings/timezone/auto")){timezoneResponse=msg.params;return;}
       delayedPostBlockRequests++;
       setTimeout(()=>send("Fetch.continueRequest",{requestId:msg.params.requestId}).catch(()=>{}),750);
       return;
@@ -92,11 +94,25 @@ try {
   });
   await send('Page.enable');
   await send('Network.enable');
+  await send('Emulation.setTimezoneOverride',{timezoneId:'Asia/Tokyo'});
+  await send('Fetch.enable',{patterns:[{urlPattern:'*/settings/timezone/auto',requestStage:'Response'}]});
   await send('Page.navigate',{url:base+'/login'});
   const password='synthetic-browser-password-123';
   await submit('/bootstrap',{token:'synthetic-ci-only-bootstrap-token',username:'initial-fixture',password,confirm:password});
   await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))", 'native bootstrap rejected');
   console.log('Native bootstrap passed');
+  // A late preference response must not reload the authenticated document.
+  // Let the normal scoped WSS snapshot render the saved zone while the HTTP
+  // response is paused, then open capture and release the response.
+  await waitFor(()=>timezoneResponse,'automatic time zone request missing');
+  assert.equal(timezoneResponse.responseStatusCode,204);
+  await waitDOM("Boolean(document.querySelector('form[action=\"/cards\"] .chip-editor')) && document.querySelector('form[action=\"/cards\"]').textContent.includes('Asia/Tokyo')",'saved time zone not rendered through WSS');
+  await evaluate("window.__wallTimezoneDocumentProbe=true;document.querySelector('form[action=\"/cards\"]').closest('details').open=true;true");
+  await send('Fetch.continueResponse',{requestId:timezoneResponse.requestId});
+  await send('Fetch.disable');
+  await delay(1000);
+  assert.equal(await evaluate("window.__wallTimezoneDocumentProbe===true && document.querySelector('form[action=\"/cards\"]')?.closest('details')?.open"),true,'late timezone detection replaced the document or capture');
+  console.log('Native timezone detection preserved the authenticated capture');
   await submit('/logout',{});
   await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))", 'native logout rejected');
   await delay(1100); // existing auth attempt rate limit
