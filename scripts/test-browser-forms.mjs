@@ -99,6 +99,52 @@ try {
   await submit('/login',{username:'initial-fixture',password});
   await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))", 'native login rejected');
   console.log('Native logout and login passed');
+  // New discussion shares the attachment editor and exact-tag chips.
+  await waitDOM("document.querySelector('form[action=\"/cards\"] .chip-editor')",'capture chips missing');
+  await evaluate(`(() => {
+    const form=document.querySelector('form[action="/cards"]');
+    form.closest('details').open=true;
+    const label=form.elements.labels.closest('label'), editor=label.nextElementSibling;
+    const input=editor.querySelector('input');
+    input.value='needs-triage';input.dispatchEvent(new Event('input',{bubbles:true}));
+    editor.querySelector('.chip-entry button').click();
+    input.value='extra';input.dispatchEvent(new Event('input',{bubbles:true}));
+    editor.querySelector('.chip-entry button').click();
+    editor.querySelector('[aria-label="Remove extra"]').click();
+    if(form.elements.labels.value!=='needs-triage')throw Error('chip submission mismatch');
+    const textarea=form.elements.body;
+    textarea.value='Initial capture file';textarea.setSelectionRange(textarea.value.length,textarea.value.length);
+    const transfer=new DataTransfer();transfer.items.add(new File(['capture contents'],'capture.log',{type:'text/plain'}));
+    textarea.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
+    form.requestSubmit();
+    return true;
+  })()`);
+  await waitDOM("location.pathname.startsWith('/cards/') && document.querySelector('h1').textContent==='Initial capture file' && document.querySelector('.markdown-body a[href^=\"/attachments/\"]') && Array.from(document.querySelectorAll('.workflow-pill')).some(e=>e.textContent==='needs-triage')",'capture attachment or label missing');
+  // The chip editor moves into the existing modal and resets on cancel.
+  await waitDOM("document.querySelector('.card-header input[data-chip-editor] ~ *') || document.querySelector('.card-header .chip-editor')",'card chip editor missing');
+  await evaluate("Array.from(document.querySelectorAll('.card-menu summary')).find(e=>e.textContent==='Labels +').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal .chip-editor')",'label editor not modal');
+  await evaluate(`(() => {
+    const dialog=document.querySelector('.wall-editor-dialog'),input=dialog.querySelector('.chip-entry input');
+    input.value='project:temporary';input.dispatchEvent(new Event('input',{bubbles:true}));
+    dialog.querySelector('.chip-entry button').click();
+    if(!dialog.querySelector('.chip-list .category-0'))throw Error('chip category mismatch');
+    dialog.querySelector('[data-close-card-menu]').click();
+    return true;
+  })()`);
+  await waitDOM("!document.querySelector('.wall-editor-dialog') && document.querySelector('.card-header input[name=labels]').value==='needs-triage'",'cancel did not restore labels');
+  await evaluate("Array.from(document.querySelectorAll('.card-menu summary')).find(e=>e.textContent==='Labels +').click()");
+  await evaluate(`(() => {
+    const dialog=document.querySelector('.wall-editor-dialog'),input=dialog.querySelector('.chip-entry input');
+    input.value='project:retained';input.dispatchEvent(new Event('input',{bubbles:true}));
+    dialog.querySelector('.chip-entry button').click();dialog.querySelector('form').requestSubmit();return true;
+  })()`);
+  await waitDOM("!document.querySelector('.wall-editor-dialog') && Array.from(document.querySelectorAll('.workflow-pill')).some(e=>e.textContent==='project:retained'&&e.classList.contains('category-0'))",'modal chip did not persist');
+  const captureFile=await send('Runtime.evaluate',{expression:`fetch(document.querySelector('.markdown-body a[href^="/attachments/"]').href).then(r=>r.text())`,awaitPromise:true,returnByValue:true});
+  assert.equal(captureFile.result.value,'capture contents');
+  await evaluate("document.querySelector('.header-inbox').click()");
+  await waitDOM("location.pathname==='/' && document.querySelector('form[action=\"/cards\"] .chip-editor')",'return to queue failed');
+  console.log('Native capture chips and initial attachment passed');
   await evaluate("document.querySelector('form[action=\"/cards\"]').closest('details').open=true");
   await submit('/cards',{title:'Synthetic browser discussion',tags:'pilot:browser',body:'```copy\necho synthetic\n```'});
   await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
