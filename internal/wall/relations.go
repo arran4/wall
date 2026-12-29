@@ -12,10 +12,11 @@ import (
 // Condition matches exact workflow labels, not prefixes: all must be present, none may
 // be present, and if any is populated then at least one must be present.
 type Condition struct {
-	Status string   `json:"status,omitempty"`
-	All    []string `json:"all,omitempty"`
-	None   []string `json:"none,omitempty"`
-	Any    []string `json:"any,omitempty"`
+	Queries []string `json:"queries,omitempty"`
+	Status  string   `json:"status,omitempty"`
+	All     []string `json:"all,omitempty"`
+	None    []string `json:"none,omitempty"`
+	Any     []string `json:"any,omitempty"`
 }
 
 type RelationAction struct {
@@ -49,15 +50,25 @@ type RelationView struct {
 	SourceChips   []ConditionChip `json:"source_chips"`
 	TargetChips   []ConditionChip `json:"target_chips"`
 	LastOutcome   string          `json:"last_outcome,omitempty"`
+	RuleText      string          `json:"rule_text"`
 }
 type RelationList struct {
 	Relations []RelationView `json:"relations"`
 }
 
 func (c Condition) empty() bool {
-	return c.Status == "" && len(c.All) == 0 && len(c.None) == 0 && len(c.Any) == 0
+	return len(c.Queries) == 0 && c.Status == "" && len(c.All) == 0 && len(c.None) == 0 && len(c.Any) == 0
 }
 func (c Condition) matches(card Card) bool {
+	if len(c.Queries) > 0 {
+		for _, q := range c.Queries {
+			p, e := compileConditionQuery(q)
+			if e != nil || !p(card) {
+				return false
+			}
+		}
+		return true
+	}
 	if c.Status != "" && c.Status != card.Status {
 		return false
 	}
@@ -82,6 +93,14 @@ func (c Condition) matches(card Card) bool {
 	return true
 }
 func (c Condition) chips(card Card) []ConditionChip {
+	if len(c.Queries) > 0 {
+		out := []ConditionChip{}
+		for _, q := range c.Queries {
+			p, e := compileConditionQuery(q)
+			out = append(out, ConditionChip{q, e == nil && p(card)})
+		}
+		return out
+	}
 	out := []ConditionChip{}
 	if c.Status != "" {
 		out = append(out, ConditionChip{"Status: " + c.Status, c.Status == card.Status})
@@ -102,6 +121,22 @@ func (c Condition) chips(card Card) []ConditionChip {
 	return out
 }
 func (c *Condition) validate() error {
+	if len(c.Queries) > 0 {
+		if c.Status != "" || len(c.All)+len(c.None)+len(c.Any) > 0 || len(c.Queries) > 122 {
+			return ErrInvalid
+		}
+		total := 0
+		for _, q := range c.Queries {
+			total += len(q)
+			if _, e := compileConditionQuery(q); e != nil {
+				return e
+			}
+		}
+		if total > maxRuleLength {
+			return ErrInvalid
+		}
+		return nil
+	}
 	if c.Status != "" && !statusValid(c.Status) {
 		return ErrInvalid
 	}
@@ -204,6 +239,55 @@ func (s *Store) CreateRelation(p Principal, v Relation) (Relation, error) {
 	if !p.Owner {
 		return Relation{}, ErrScope
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, e := s.db.Begin()
+	if e != nil {
+		return Relation{}, e
+	}
+	defer tx.Rollback()
+	v, e = insertRelation(tx, p, v)
+	if e != nil {
+		return Relation{}, e
+	}
+	return v, tx.Commit()
+}
+
+// Replace a rule atomically, retaining the old rule and its audit history.
+// A new rule still waits for a future transition and cannot replay old state.
+func (s *Store) ReplaceRelation(p Principal, id int64, cardID, text string) (Relation, error) {
+	if !p.Owner {
+		return Relation{}, ErrScope
+	}
+	c, t, a, e := parseRuleDSL(text)
+	if e != nil {
+		return Relation{}, e
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, e := s.db.Begin()
+	if e != nil {
+		return Relation{}, e
+	}
+	defer tx.Rollback()
+	previous, e := scanRelation(tx.QueryRow("SELECT "+relationCols+" FROM card_relations WHERE id=? AND enabled=1 AND (source_id=? OR target_id=?)", id, cardID, cardID))
+	if errors.Is(e, sql.ErrNoRows) {
+		return Relation{}, ErrNotFound
+	}
+	if e != nil {
+		return Relation{}, e
+	}
+	if _, e = tx.Exec("UPDATE card_relations SET enabled=0 WHERE id=?", id); e != nil {
+		return Relation{}, e
+	}
+	v, e := insertRelation(tx, p, Relation{SourceID: previous.SourceID, TargetID: previous.TargetID, Condition: c, TargetCondition: t, Action: a})
+	if e != nil {
+		return Relation{}, e
+	}
+	return v, tx.Commit()
+}
+
+func insertRelation(tx *sql.Tx, p Principal, v Relation) (Relation, error) {
 	if v.SourceID == "" || v.TargetID == "" || v.SourceID == v.TargetID || v.Condition.empty() {
 		return Relation{}, ErrInvalid
 	}
@@ -216,13 +300,7 @@ func (s *Store) CreateRelation(p Principal, v Relation) (Relation, error) {
 	if e := v.Action.validate(); e != nil {
 		return Relation{}, e
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	tx, e := s.db.Begin()
-	if e != nil {
-		return Relation{}, e
-	}
-	defer tx.Rollback()
+	var e error
 	if _, e = relationCard(tx, p, v.SourceID); e != nil {
 		return Relation{}, e
 	}
@@ -256,7 +334,7 @@ func (s *Store) CreateRelation(p Principal, v Relation) (Relation, error) {
 		return Relation{}, e
 	}
 	v.Enabled = true
-	return v, tx.Commit()
+	return v, nil
 }
 func (s *Store) DisableRelation(p Principal, id int64, cardID string) error {
 	if !p.Owner {
@@ -306,7 +384,7 @@ func (s *Store) ListRelations(p Principal, cardID string) (RelationList, error) 
 		if !p.Owner && !r.Enabled {
 			continue
 		}
-		v := RelationView{Relation: r, SourceTitle: source.Title, TargetTitle: target.Title, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target)}
+		v := RelationView{Relation: r, SourceTitle: source.Title, TargetTitle: target.Title, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target), RuleText: formatRuleDSL(r.Condition, r.TargetCondition, r.Action)}
 		if !p.Owner {
 			v.ID = 0
 		}
