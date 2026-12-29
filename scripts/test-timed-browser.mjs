@@ -10,7 +10,7 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
     };
     const open=async()=>{
         await waitDOM("Boolean(document.querySelector('[data-wall-frame=schedule] summary'))", "schedule control missing");
-        await evaluate("document.querySelector('[data-wall-frame=schedule] summary').click()");
+        await evaluate("document.querySelector('.card-actions-menu').open=true;document.querySelector('[data-wall-frame=schedule] summary').click()");
         await waitDOM("document.querySelector('.wall-editor-dialog:modal form[action$=\"/schedule/preview\"]')",'schedule not modal');
     };
     const status=async value=>waitDOM("document.querySelector('.state-pill')?.classList.contains("+JSON.stringify(value)+")",'timed status did not become '+value);

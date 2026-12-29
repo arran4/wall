@@ -49,3 +49,5 @@ input[type=checkbox][name=post_done]{width:auto}
 .reply-composer>summary{font-weight:600;cursor:pointer}.reply-composer[open]>summary{margin-bottom:.8rem}.close-next-panel{padding:8px 12px}.close-next-panel form{margin:0;display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 
 .capture-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:12px}.capture-actions button{margin:0;flex:0 0 auto}form[action="/cards"]>details>summary{cursor:pointer;margin:8px 0}.capture-actions button[data-capture-cancel]{background:white;color:var(--ink)}[data-capture-reason][hidden]{display:none!important}
+
+.card-actions-menu>div>.card-menu>summary{cursor:pointer;padding:6px 10px}.card-actions-menu .card-popover{right:0}.card-actions-menu>div>form{margin:0}.card-actions-menu>div>form button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:6px 10px}.card-actions-menu>div>form button:hover{background:#eef3f8}

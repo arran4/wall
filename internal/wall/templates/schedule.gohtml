@@ -1,6 +1,6 @@
 {{if and (not (terminalStatus .Card.Status)) (ne .Card.Status "hold")}}
 <details class="card-menu" data-dialog-editor data-wall-frame="schedule">
-<summary class="pill {{if .Card.Schedule}}deferred-pill{{end}}">{{if .Card.Schedule}}Wake {{time .Card.Schedule.DueMS .Timezone}}{{else}}Snooze / Schedule{{end}}</summary>
+<summary{{if ne .View "card"}} class="pill {{if .Card.Schedule}}deferred-pill{{end}}"{{end}}>{{if .Card.Schedule}}Wake {{time .Card.Schedule.DueMS .Timezone}}{{else}}Snooze / Schedule{{end}}</summary>
 <div class="card-popover">
 {{if .Card.Schedule}}<p class="meta">Return to {{.Card.Schedule.ReturnStatus}} · {{.Card.Schedule.ReturnActor}}{{if .Card.Schedule.Issue}} · {{.Card.Schedule.Issue}}{{end}}</p>{{end}}
 {{if .ScheduleSettings}}<form method="post" action="/cards/{{.Card.ID}}/schedule/preview" data-schedule-preview>
