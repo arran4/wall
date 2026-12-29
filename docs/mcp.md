@@ -20,6 +20,7 @@ Agents should poll `wall_list_cards` with `{"status":"all","triage_pending":true
 | wall_propose_guidance | Suggest installation-wide additions or amendments for owner approval (write scope) |
 | wall_complete_triage | Mark your own assigned card as triaged, with the current card revision; does not complete or unassign the card |
 | wall_get_card | Read one card, chronological posts and image references; after_post/limit pagination |
+| wall_apply_card_batch | Atomically apply each of up to 20 typed scoped card mutations; ordered partial outcomes and stable receipts |
 | wall_upsert_card | Atomically create with a nonblank initial_post by (namespace, external ID), or return unchanged existing match |
 | wall_update_card | Update title/link/status/access tags/workflow labels/deferral; omitted values remain unchanged |
 | wall_list_resources | List external resource references and evidence for scoped cards |
@@ -27,6 +28,8 @@ Agents should poll `wall_list_cards` with `{"status":"all","triage_pending":true
 | wall_observe_resource | Record a revisioned agent observation or blocker; never applies a card action |
 | wall_list_relations | Read active directional rules when both endpoint cards are visible; inspect canonical rule text and current condition chips |
 | wall_validate_relation_rule | Validate and format if/then rule text without changing any card |
+| wall_create_relation_rule | Create a scoped rule with both endpoint revisions and stable event ID (write grant required) |
+| wall_disable_own_relation | Disable an agent-authored rule in current write scope |
 | wall_append_post | Append post (normal reply or agent-only note), optional initial done state, up to three validated base64 images |
 | wall_mark_read | Advance this agent's read cursor through a post ID or latest visible post |
 | wall_set_post_done | Set a visible comment's shared done state by card ID and post ID, or reopen |
@@ -53,7 +56,7 @@ Use `wall_identity` and then `wall_list_cards` to see assigned work. Use `status
 
 A retry returns the same card ID; it does not replace the thread or reset status. Append a public reply with `wall_append_post` using the card ID and body; set `agent_note:true` for an owner-and-author-only note. Use `kind:action` for an actionable comment and leave it unresolved until verified completion; `kind:information` for status/progress, and `kind:summary` for a user activity summary with source_refs and a stable event ID. Information and summaries are never done. Mark an actionable step done only with evidence of the actual completed outcome. An owner can reopen a resolved comment, and a repeated event ID cannot undo their decision. Update via `wall_update_card`, not recreating the card.
 
-To fold a completed comment, call `wall_set_post_done` with `{"id":"card-id","post_id":42,"done":true}`. Set `done:false` to reopen it. The shared flag is separate from the immutable comment; agents may change it only for comments they can read. It does not mark a card done or change read cursors.
+To fold a completed comment, call `wall_set_post_done` with `{"id":"card-id","post_id":42,"done":true,"evidence":"Verified the requested outcome"}`. Set `done:false` to reopen it. The shared flag is separate from the immutable comment; agents may change it only for comments they can read. Completing the last actionable comment can complete an eligible inbox discussion; read cursors remain independent.
 
 To split work, call `wall_fork_card` with `{"id":"card-id","post_id":42,"title":"Follow-up task","request_id":"issue-42-follow-up","initial_post":"Investigate the follow-up action."}`. Omit `post_id` to fork the whole discussion. Use the same request ID for retries; the same actor/source/comment/request returns the existing child without resetting it. The new card is an independent inbox discussion with exactly the source's current non-deferral tags. Posts, attachments, external links, and external IDs are not copied. The agent cannot fork private notes; the owner can create an initially untagged private-note fork through the web UI. `wall_get_card` exposes `parent` and `children` backlinks only when both endpoint cards and the source post are visible to that principal. Source URLs include the relevant comment anchor.
 
@@ -114,7 +117,7 @@ The experimental [parallel metadata reconciliation package](reconciliation.md) d
 
 ## Linked card actions
 
-See [linked card actions](relations.md) for owner-configured conditions, label semantics, action execution and scope. Use `wall_list_relations` with `{"id":"card-id"}` to discover applicable visible rules; agents can create scoped rules and disable their own rules. Use `wall_validate_relation_rule` with `{"rule_text":"if\n - Source: Status(done)\nthen\n - Target.SetStatus(inbox)"}` to validate and format a proposed rule. `wall_create_relation_rule` requires `source_id`, `target_id`, `source_revision`, `target_revision`, `event_id` and `rule_text`; retain the event ID for an identical retry. The returned rule ID can be passed to `wall_disable_own_relation`. Both endpoints must remain covered by the creator’s current write grant when a rule executes, including cascades. Owner-only management remains unavailable to agents. `wall_update_card` accepts `labels` as an exact list, independently of `tags`.
+See [linked card actions](relations.md) for owner-configured conditions, label semantics, action execution and scope. Use `wall_list_relations` with `{"id":"card-id"}` to discover applicable visible rules; agents can create scoped rules and disable their own rules. Discover available tools from the connected server; older deployments may not yet expose rule writes, and read-only grants omit write tools. If rule creation is unavailable, mark genuinely blocked work blocked and cite its exact prerequisite URL rather than claim completion. Use `wall_validate_relation_rule` with `{"rule_text":"if\n - Source: Status(done)\nthen\n - Target.SetStatus(inbox)"}` to validate and format a proposed rule. `wall_create_relation_rule` requires `source_id`, `target_id`, `source_revision`, `target_revision`, `event_id` and `rule_text`; retain the event ID for an identical retry. The returned rule ID can be passed to `wall_disable_own_relation`. Both endpoints must remain covered by the creator’s current write grant when a rule executes, including cascades. Owner-only management remains unavailable to agents. `wall_update_card` accepts `labels` as an exact list, independently of `tags`.
 
 ## Agent guidance
 
@@ -161,6 +164,25 @@ Combine predicates with `NOT`, `AND`, `OR` and parentheses, with the same preced
 
 In Wall's browser reply editor, paste files or images into the message, drop files on the message field, or choose attachments. Wall inserts Markdown references immediately and keeps files staged locally until you post. Duplicate filenames are renamed for that comment. The progress indicator distinguishes sending and saving; errors retain the draft and staged files. The native file picker continues to work without JavaScript (attachments then appear after the comment).
 
+
+### Batch synchronization
+
+Use `wall_apply_card_batch` to reduce round trips for selected discussions. It accepts `items` (1–20, at most 512 KiB of typed JSON); each item has a unique stable `event_id` and either an exact card `id` or a `namespace` and `external_id` pair. An item may have `create` (title, exact granted tags, required nonblank initial_post, optional initial_kind, status, link, workflow labels), an explicit `update` (expected_revision and the usual named metadata fields), and up to 10 text `posts` (body, explicit agent_note boolean, optional comment kind, evidence and read-acknowledgment options). Files and arbitrary tool execution are not accepted in this first batch interface; use the existing attachment tools and scoped append for those.
+
+An example, using a namespace already granted to this agent:
+
+```json
+{"items":[
+  {"event_id":"sync:task-one:v1","namespace":"project:example","external_id":"task-one","create":{"title":"Review example","tags":["project:example"],"initial_post":"Evaluate the proposed change against its acceptance criteria.","initial_kind":"action"}},
+  {"event_id":"sync:task-two:v1","namespace":"project:example","external_id":"task-two","create":{"title":"Track progress","tags":["project:example"],"initial_post":"Record the verified current state.","initial_kind":"information"}}
+]}
+```
+
+Each item commits its card, initial comment, explicit updates, subsequent posts, normal scoped changes, and one receipt in a transaction. A failed item rolls back all its effects; successful items remain committed if another fails. Items run in input order. Repeated card targets with distinct event IDs see earlier committed revisions; a later metadata update must specify the resulting revision. Existing matching create inputs do not overwrite or append their initial post again. Use an explicit update or subsequent posts when needed. Duplicate event IDs or malformed/oversized envelopes are rejected before mutation.
+
+Results are ordered by item and report `applied`, `unchanged`, `replayed`, or `error` with a sanitized error code (for example, `conflict`, `not_found`, `open_actions`). An authorized success includes the exact card ID, revision, canonical card URL and new comment IDs/URLs; failed or currently inaccessible items disclose no card metadata. An exact successful retry returns the original receipt without another mutation or read acknowledgment, even after a lost response. Reused event IDs with changed payload conflict. Access and write permissions are rechecked before receipt replay. Revision in a replay is the original receipt, not current state; fetch again before further edits.
+
+Tool annotations describe server behavior independently of OAuth authorization. Read-only and local-only tools advertise those hints; write tools advertise their actual potential effects and only guaranteed idempotence. Appending can also change read or workflow state and is conservatively marked mutable. Batch retains normal write authorization; host consent dialogs are controlled by the host, not Wall.
 
 ### Creating a discussion
 

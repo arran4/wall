@@ -276,7 +276,10 @@ func scope(p Principal) (string, []any) {
 	return "EXISTS(SELECT 1 FROM tags t JOIN agent_tags a ON a.tag=t.tag JOIN agents g ON g.id=a.agent_id WHERE t.card_id=c.id AND a.agent_id=? AND g.revoked=0)", []any{p.ID}
 }
 func (s *Store) grants(p Principal) ([]string, error) {
-	rows, e := s.db.Query("SELECT t.tag FROM agent_tags t JOIN agents a ON a.id=t.agent_id WHERE a.id=? AND a.revoked=0 ORDER BY tag", p.ID)
+	return grants(s.db, p)
+}
+func grants(q cardQueryer, p Principal) ([]string, error) {
+	rows, e := q.Query("SELECT t.tag FROM agent_tags t JOIN agents a ON a.id=t.agent_id WHERE a.id=? AND a.revoked=0 ORDER BY tag", p.ID)
 	if e != nil {
 		return nil, e
 	}
@@ -302,9 +305,12 @@ func scanCard(r scanner) (Card, error) {
 	return c, e
 }
 func (s *Store) get(p Principal, id string) (Card, error) {
+	return getCard(s.db, p, id)
+}
+func getCard(db cardQueryer, p Principal, id string) (Card, error) {
 	q, a := scope(p)
 	a = append([]any{id}, a...)
-	c, e := scanCard(s.db.QueryRow("SELECT "+cols+" FROM cards c WHERE c.id=? AND "+q, a...))
+	c, e := scanCard(db.QueryRow("SELECT "+cols+" FROM cards c WHERE c.id=? AND "+q, a...))
 	if errors.Is(e, sql.ErrNoRows) {
 		e = ErrNotFound
 	}
@@ -580,8 +586,21 @@ func (s *Store) Put(p Principal, v Put) (Card, error) {
 func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment, meta PostMetadata, files []*multipart.FileHeader, requireInitial bool) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	tx, e := s.db.Begin()
+	if e != nil {
+		return Card{}, e
+	}
+	defer tx.Rollback()
+	out, e := s.putTx(tx, p, v, body, assignment, meta, files, requireInitial)
+	if e != nil {
+		return out, e
+	}
+	return out, tx.Commit()
+}
+
+func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *CardAssignment, meta PostMetadata, files []*multipart.FileHeader, requireInitial bool) (Card, error) {
 	var c Card
-	if e := s.requireWrite(p); e != nil {
+	if e := requireWrite(tx, p); e != nil {
 		return c, e
 	}
 	v.Title = strings.TrimSpace(v.Title)
@@ -606,7 +625,7 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 		return c, ErrInvalid
 	}
 	if !p.Owner {
-		allow, e := s.grants(p)
+		allow, e := grants(tx, p)
 		if e != nil {
 			return c, e
 		}
@@ -621,16 +640,16 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 	}
 	if v.ExternalID != "" {
 		var id string
-		e = s.db.QueryRow("SELECT id FROM cards WHERE namespace=? AND external_id=?", v.Namespace, v.ExternalID).Scan(&id)
+		e = tx.QueryRow("SELECT id FROM cards WHERE namespace=? AND external_id=?", v.Namespace, v.ExternalID).Scan(&id)
 		if e == nil {
 			if !requireInitial && (body != "" || assignment != nil || len(files) > 0) {
 				return c, fmt.Errorf("%w: card with external ID already exists", ErrConflict)
 			}
-			c, e = s.get(p, id)
+			c, e = getCard(tx, p, id)
 			if e != nil {
 				return c, ErrScope
 			}
-			e = s.enrich(p, &c)
+			e = enrichCard(tx, p, &c)
 			return c, e
 		}
 		if !errors.Is(e, sql.ErrNoRows) {
@@ -645,11 +664,6 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 		return c, e
 	}
 	now := s.stamp()
-	tx, e := s.db.Begin()
-	if e != nil {
-		return c, e
-	}
-	defer tx.Rollback()
 	if e = validateAssignment(tx, assignment); e != nil {
 		return c, e
 	}
@@ -718,23 +732,33 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 			}
 		}
 	}
-	if e = tx.Commit(); e != nil {
-		return c, e
-	}
-	c, e = s.get(p, id)
+	c, e = getCard(tx, p, id)
 	if e == nil {
-		e = s.enrich(p, &c)
+		e = enrichCard(tx, p, &c)
 	}
 	return c, e
 }
 func (s *Store) Update(p Principal, v Update) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c, e := s.get(p, v.ID)
+	tx, e := s.db.Begin()
+	if e != nil {
+		return Card{}, e
+	}
+	defer tx.Rollback()
+	out, e := s.updateTx(tx, p, v)
+	if e != nil {
+		return out, e
+	}
+	return out, tx.Commit()
+}
+
+func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update) (Card, error) {
+	c, e := getCard(tx, p, v.ID)
 	if e != nil {
 		return c, e
 	}
-	if e := s.requireWrite(p); e != nil {
+	if e := requireWrite(tx, p); e != nil {
 		return c, e
 	}
 	if v.ExpectedRevision != nil && *v.ExpectedRevision < 1 || v.EventID != "" && v.ExpectedRevision == nil {
@@ -745,13 +769,13 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 		return c, e
 	}
 	var prior Card
-	if found, err := s.lookupMutation(p, c.ID, "update", v.EventID, digest, &prior); found || err != nil {
+	if found, err := lookupMutation(tx, p, c.ID, "update", v.EventID, digest, &prior); found || err != nil {
 		return prior, err
 	}
 	if v.ExpectedRevision != nil && *v.ExpectedRevision != c.Revision {
 		return c, fmt.Errorf("%w: card revision changed; refresh the card", ErrConflict)
 	}
-	if e = s.enrich(p, &c); e != nil {
+	if e = enrichCard(tx, p, &c); e != nil {
 		return c, e
 	}
 	before := c
@@ -792,7 +816,7 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 			return c, ErrInvalid
 		}
 		if !p.Owner {
-			allow, e := s.grants(p)
+			allow, e := grants(tx, p)
 			if e != nil {
 				return c, e
 			}
@@ -841,11 +865,6 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 	if !changed && v.EventID == "" {
 		return before, nil
 	}
-	tx, e := s.db.Begin()
-	if e != nil {
-		return c, e
-	}
-	defer tx.Rollback()
 	if changed {
 		c.Updated = s.stamp()
 		res, err := tx.Exec("UPDATE cards SET title=?,status=?,defer_until=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.DeferUntil, c.Updated, c.ID, before.Revision)
@@ -921,9 +940,6 @@ func (s *Store) Update(p Principal, v Update) (Card, error) {
 	if e = recordMutation(tx, p, c.ID, "update", v.EventID, digest, c); e != nil {
 		return c, e
 	}
-	if e = tx.Commit(); e != nil {
-		return c, e
-	}
 	return c, nil
 }
 
@@ -972,11 +988,24 @@ func (s *Store) appendEventFiles(p Principal, id, body string, private bool, ima
 func (s *Store) appendEventMetadataFiles(p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, uploadIDs []string, limits AttachmentLimits, meta PostMetadata) (Post, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out Post
-	if _, e := s.get(p, id); e != nil {
+	tx, e := s.db.Begin()
+	if e != nil {
+		return Post{}, e
+	}
+	defer tx.Rollback()
+	out, e := s.appendEventMetadataFilesTx(tx, p, id, body, private, images, files, eventID, uploadIDs, limits, meta, true)
+	if e != nil {
 		return out, e
 	}
-	if e := s.requireWrite(p); e != nil {
+	return out, tx.Commit()
+}
+
+func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body string, private bool, images []ImageInput, files []FileInput, eventID string, uploadIDs []string, limits AttachmentLimits, meta PostMetadata, recordReceipt bool) (Post, error) {
+	var out Post
+	if _, e := getCard(tx, p, id); e != nil {
+		return out, e
+	}
+	if e := requireWrite(tx, p); e != nil {
 		return out, e
 	}
 	body = strings.TrimSpace(body)
@@ -1027,16 +1056,18 @@ func (s *Store) appendEventMetadataFiles(p Principal, id, body string, private b
 	if e != nil {
 		return out, e
 	}
-	if found, err := s.lookupMutation(p, id, "append", eventID, digest, &out); found || err != nil {
-		if err == nil {
-			if out.Kind == "" {
-				out.Kind = CommentLegacy
+	if recordReceipt {
+		if found, err := lookupMutation(tx, p, id, "append", eventID, digest, &out); found || err != nil {
+			if err == nil {
+				if out.Kind == "" {
+					out.Kind = CommentLegacy
+				}
+				out.DisplayAuthor, err = canonicalAgentLabel(tx, out.Actor, out.Author)
 			}
-			out.DisplayAuthor, err = canonicalAgentLabel(s.db, out.Actor, out.Author)
+			return out, err
 		}
-		return out, err
 	}
-	if e = s.checkAcknowledgement(p, id, ack); e != nil {
+	if e = checkAcknowledgement(tx, p, id, ack); e != nil {
 		return out, e
 	}
 	var staged []stageStatus
@@ -1047,7 +1078,7 @@ func (s *Store) appendEventMetadataFiles(p Principal, id, body string, private b
 			return out, ErrInvalid
 		}
 		seen[uid] = true
-		v, e := s.stageForAgent(p, uid)
+		v, e := stageForAgent(tx, p, uid, s.stamp())
 		if e != nil {
 			return out, e
 		}
@@ -1057,11 +1088,6 @@ func (s *Store) appendEventMetadataFiles(p Principal, id, body string, private b
 		stagedBytes += v.Size
 		staged = append(staged, v)
 	}
-	tx, e := s.db.Begin()
-	if e != nil {
-		return out, e
-	}
-	defer tx.Rollback()
 	now := s.stamp()
 	res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs) VALUES(?,?,?,?,?,?,?,?)", id, p.ID, p.Name, body, private, now, meta.Kind, refs)
 	if e != nil {
@@ -1143,11 +1169,10 @@ func (s *Store) appendEventMetadataFiles(p Principal, id, body string, private b
 	if out.AcknowledgedThroughPost, e = acknowledgePriorPosts(tx, p, id, pid, ack); e != nil {
 		return out, e
 	}
-	if e = recordMutation(tx, p, id, "append", eventID, digest, out); e != nil {
-		return out, e
-	}
-	if e = tx.Commit(); e != nil {
-		return out, e
+	if recordReceipt {
+		if e = recordMutation(tx, p, id, "append", eventID, digest, out); e != nil {
+			return out, e
+		}
 	}
 	return out, nil
 }

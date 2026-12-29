@@ -56,6 +56,14 @@ type CardAssignment struct {
 	Pending int64
 }
 
+type CardBatchReceipt struct {
+	Actor    string
+	EventID  string
+	CardID   string
+	Digest   string
+	Response []byte
+}
+
 type CardChange struct {
 	Seq           int64
 	CardID        string
