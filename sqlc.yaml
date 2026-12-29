@@ -16,6 +16,7 @@ sql:
       - internal/wall/schema-v11.sql
       - internal/wall/schema-v12.sql
       - internal/wall/schema-v13.sql
+      - internal/db/migrations
     queries: internal/db/queries
     gen:
       go:
