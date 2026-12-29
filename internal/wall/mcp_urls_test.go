@@ -74,7 +74,7 @@ func TestMCPCanonicalCardAndPostURLs(t *testing.T) {
 	appendArgs := map[string]any{"id": card.ID, "body": "Private example", "agent_note": true, "event_id": "post:url"}
 	call(a, "wall_append_post", appendArgs, &post)
 	wantPostURL := base + postURL(card.ID, post.ID)
-	if post.CardURL != cardURL || post.PostURL != wantPostURL {
+	if post.CardURL != cardURL || post.PostURL != wantPostURL || post.AcknowledgedThroughPost == nil || *post.AcknowledgedThroughPost != 0 {
 		t.Fatal(post)
 	}
 	var replay Post
@@ -141,6 +141,23 @@ func TestMCPCanonicalCardAndPostURLs(t *testing.T) {
 	deny(o, "wall_observe_resource", params)
 	if e = s.db.QueryRow("SELECT response FROM resource_receipts WHERE event_id='provider:url'").Scan(&stored); e != nil || strings.Contains(stored, "card_url") {
 		t.Fatal("URL persisted in resource receipt", stored, e)
+	}
+	seen, e := s.Append(owner, card.ID, "Observed", false, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Append(owner, card.ID, "Later arrival", false, nil); e != nil {
+		t.Fatal(e)
+	}
+	var ack Post
+	call(a, "wall_append_post", map[string]any{"id": card.ID, "body": "Acknowledged", "event_id": "ack:mcp", "read_through_post": seen.ID}, &ack)
+	if ack.AcknowledgedThroughPost == nil || *ack.AcknowledgedThroughPost != seen.ID {
+		t.Fatal(ack)
+	}
+	var opt Post
+	call(a, "wall_append_post", map[string]any{"id": card.ID, "body": "Not yet read", "event_id": "opt:mcp", "acknowledge_prior_posts": false}, &opt)
+	if opt.AcknowledgedThroughPost != nil {
+		t.Fatal(opt)
 	}
 	var resources ResourcesPage
 	call(a, "wall_list_resources", map[string]any{"card_id": card.ID}, &resources)
