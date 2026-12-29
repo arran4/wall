@@ -33,5 +33,10 @@ input[type=checkbox][name=post_done]{width:auto}
 #global-capture-dialog{max-height:85vh;overflow:auto;width:min(720px,94vw)}
 #global-capture-dialog .panel{padding:0;border:0;margin:0;box-shadow:none}
 
+.parent-context-dialog { width:min(66rem,95vw); max-height:90vh; overflow:auto; }
+.parent-context-dialog > .parent-context { margin:0; border:0; padding:0; }
+.parent-context-dialog > button { position:sticky; top:0; float:right; z-index:1; }
+.parent-context-post { margin-block:0.8rem; }
+
 .card-description:empty { display: none; }
 .card-description { overflow-wrap: anywhere; }
