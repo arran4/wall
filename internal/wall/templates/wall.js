@@ -8,6 +8,14 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
  if(!status()||location.pathname==="/oauth/consent")return;
  rememberDiscussion(main());
+ let explicitPostAnchor="";
+ function openPostAnchor(){
+  const hash=location.hash;explicitPostAnchor=hash;if(!/^#post-[0-9]+$/.test(hash))return;
+  const post=document.getElementById(hash.slice(1));
+  if(post?.matches("details.resolved-post"))post.open=true;
+  post?.scrollIntoView({block:"nearest"});
+ }
+ window.addEventListener("hashchange",openPostAnchor);
  installImageViewer(document);
  installAttachmentEditor(document);
  installChipEditor(document);
@@ -155,7 +163,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   const doc=new DOMParser().parseFromString(html,"text/html"),next=doc.querySelector("main[data-wall]");
   if(!next)return false;
   if(live&&!forceFrames.length&&sameServerFragment(main(),next))return true;
-  if(!live||(!patchDiscussion(main(),next,forceFrames)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}document.title=next.dataset.title+" · Wall";refreshComposeLink();dirty=false;dirtyForms.clear();pending=null;note("");return true;
+  if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}document.title=next.dataset.title+" · Wall";refreshComposeLink();dirty=false;dirtyForms.clear();pending=null;note("");return true;
  }
  function offer(event){
   pending=event;note("New activity. ");
@@ -175,7 +183,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(new URL(r.url).pathname==="/login"){location.assign(new URL(r.url).pathname+new URL(r.url).search);return}
    if(!r.ok){if(force){location.assign(url);return}throw Error(await responseError(r))}
    const html=await r.text();if(n!==generation||(!force&&dirty))return;
-   if(!replace(html,forceFrames.length>0,forceFrames))return;if(push)history.pushState({},"",r.redirected?r.url:url);syncOrigin();subscription();if(opened)openedCard();
+   if(!replace(html,forceFrames.length>0,forceFrames))return;if(push)history.pushState({},"",r.redirected?r.url:url);syncOrigin();if(opened)openPostAnchor();else explicitPostAnchor="";subscription();if(opened)openedCard();
   }catch(e){note(e.message);subscription()}
  }
  document.addEventListener("input",e=>{const f=e.target.closest("main form,#global-capture-dialog form");if(f&&!e.target.closest("#fork-dialog")){dirty=true;dirtyForms.add(f)}});
@@ -274,5 +282,6 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   ws.onclose=()=>{clearInterval(beat);clearTimeout(reconnect);reconnect=setTimeout(connect,5000)};
  }
  connect();
+ openPostAnchor();
  openedCard();
 })();

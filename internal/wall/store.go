@@ -169,6 +169,7 @@ type Post struct {
 	DisplayAuthor         string          `json:"display_author,omitempty"`
 	ResolvedDisplayAuthor string          `json:"resolved_display_author,omitempty"`
 	Folded                bool            `json:"-"`
+	HistoryFold           bool            `json:"-"`
 	Images                []ImageRef      `json:"images"`
 	Attachments           []AttachmentRef `json:"attachments,omitempty"`
 }
@@ -546,7 +547,7 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		out.Posts = out.Posts[:limit]
 		out.NextAfter = out.Posts[len(out.Posts)-1].ID
 	}
-	if e = s.decorateVisiblePosts(id, out.Posts, out.NextAfter); e != nil {
+	if e = s.decorateVisiblePosts(foldScope{principal: p, cardID: id}, out.Posts); e != nil {
 		return out, e
 	}
 	return out, nil
@@ -574,12 +575,15 @@ func scanVisiblePosts(rows *sql.Rows) ([]Post, error) {
 	return posts, rows.Err()
 }
 
-func (s *Store) decorateVisiblePosts(id string, posts []Post, nextAfter int64) error {
+func (s *Store) decorateVisiblePosts(scope foldScope, posts []Post) error {
+	if e := s.projectPostFolds(scope, posts); e != nil {
+		return e
+	}
 	var e error
 	for i := range posts {
 		post := &posts[i]
 		if post.FollowUpPostID != 0 {
-			post.FollowUpPostURL = postURL(id, post.FollowUpPostID)
+			post.FollowUpPostURL = postURL(scope.cardID, post.FollowUpPostID)
 		}
 		if post.DisplayAuthor, e = canonicalAgentLabel(s.db, post.Actor, post.Author); e != nil {
 			return e
@@ -588,12 +592,6 @@ func (s *Store) decorateVisiblePosts(id string, posts []Post, nextAfter int64) e
 			if post.ResolvedDisplayAuthor, e = canonicalAgentLabel(s.db, post.ResolvedBy, post.ResolvedAuthor); e != nil {
 				return e
 			}
-		}
-		post.Folded = post.Kind == CommentInformation || post.Kind == CommentSummary
-		if post.Folded {
-			post.Folded = i < len(posts)-1 || nextAfter != 0
-		} else {
-			post.Folded = post.Done
 		}
 		images, e := s.queries.ListPostLegacyImages(context.Background(), post.ID)
 		if e != nil {

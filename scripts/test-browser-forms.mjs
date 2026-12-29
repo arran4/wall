@@ -811,7 +811,7 @@ try {
   assert.equal(callbackURL.searchParams.get('iss'),base);
   const exchange=await fetch(base+'/oauth/token',{method:'POST',body:new URLSearchParams({grant_type:'authorization_code',client_id,redirect_uri:redirect,resource:base+'/mcp',code_verifier:verifier,code:callbackURL.searchParams.get('code')})});
   assert.equal(exchange.status,200);
-  assert.equal((await exchange.json()).scope,'wall:read wall:write');
+  const exchanged=await exchange.json();assert.equal(exchanged.scope,'wall:read wall:write');
   console.log('Native OAuth owner consent and callback passed');
   await send('Page.navigate',{url:base+'/'});
   await waitDOM("Boolean(document.querySelector('footer')) && location.pathname==='/'",'Wall navigation after consent failed');
@@ -819,6 +819,42 @@ try {
   await evaluate("Array.from(document.querySelectorAll('.queue-nav details a')).find(a=>a.textContent==='Agent OAuth: Synthetic browser OAuth').click()");
   await waitDOM("document.title==='Agent OAuth: Synthetic browser OAuth · Wall' && /assignedto/i.test(document.querySelector('input[name=q]').value) && /actionfor/i.test(document.querySelector('input[name=q]').value)",'agent quick fill did not use stable assignment and semantic title');
   console.log('Native owner agent queue picker and semantic title passed');
+  // The normal OAuth grant supplies a real agent, not an impersonated owner.
+  // Append through the production MCP endpoint and owner form; WSS computes
+  // both examples against the currently visible history.
+  let rpcID=0;
+  const mcpCall=async(name,args)=>{
+    const response=await fetch(base+'/mcp',{method:'POST',headers:{Authorization:'Bearer '+exchanged.access_token,'Content-Type':'application/json',Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-06-18'},body:JSON.stringify({jsonrpc:'2.0',id:++rpcID,method:'tools/call',params:{name,arguments:args}})});
+    assert.equal(response.status,200);const result=await response.json();assert.ok(!result.error&&!result.result?.isError,JSON.stringify(result));return result.result.structuredContent;
+  };
+  await send('Page.navigate',{url:base+path});
+  await waitDOM("document.querySelector('#reply form') && document.readyState==='complete'",'history folding fixture missing');
+  const agentPost=async(body,kind='information')=>mcpCall('wall_append_post',{id:path.split('/').at(-1),body,kind,event_id:'history:'+body});
+  const ownerPost=async(body)=>{
+    const r=await send('Runtime.evaluate',{expression:`(async()=>{const f=document.querySelector('#reply form');const response=await fetch(f.action,{method:'POST',body:new URLSearchParams({csrf:f.elements.csrf.value,body:${JSON.stringify(body)},post_kind:'legacy'})});return response.ok})()`,awaitPromise:true,returnByValue:true});assert.equal(r.result.value,true);
+  };
+  const firstBoundary=await agentPost('History left boundary');
+  for(const body of ['History owner one','History owner two','History owner three'])await ownerPost(body);
+  const rightBoundary=await agentPost('History right boundary');
+  const postsFor=names=>`[...document.querySelectorAll('[data-wall-frame=thread]>[id^=post-]')].filter(p=>${JSON.stringify(names)}.includes(p.querySelector('.post-body')?.textContent.trim()))`;
+  const userBodies=['History owner one','History owner two','History owner three'];
+  await waitDOM(`${postsFor(userBodies)}.length===3 && ${postsFor(userBodies)}.every(p=>p.tagName==='ARTICLE') && document.getElementById('post-${rightBoundary.id}')?.tagName==='ARTICLE'`,'newest exchange folded prematurely');
+  await ownerPost('History newest reply');
+  await waitDOM(`${postsFor(userBodies)}.every(p=>p.matches('details.history-post:not([open])')) && document.getElementById('post-${rightBoundary.id}')?.matches('details.resolved-post') && ${postsFor(['History newest reply'])}[0]?.tagName==='ARTICLE'`,'resolved-context history run did not fold in live frame');
+  assert.ok(await evaluate(`${postsFor(userBodies)}.every(p=>p.querySelector('summary').textContent.includes('History · User comment')&&!p.querySelector('summary').textContent.includes('Done'))`),'historical owner comments mislabeled done');
+  const ownerID=await evaluate(`${postsFor(userBodies)}[0].id`);
+  await evaluate(`document.getElementById(${JSON.stringify(ownerID)}).open=true`);
+  await agentPost('Unresolved action after history','action');
+  await waitDOM("document.body.textContent.includes('Unresolved action after history')",'real agent action missing');
+  await ownerPost('Reply is not resolution');
+  await waitDOM(`${postsFor(['Reply is not resolution'])}[0]?.tagName==='ARTICLE'`, 'newest owner reply missing');
+  assert.ok(await evaluate(`document.getElementById(${JSON.stringify(ownerID)}).open && ${postsFor(['Unresolved action after history'])}[0]?.tagName==='ARTICLE'`),'manual expansion lost or agent action falsely resolved');
+  const anchor=Number(ownerID.slice(5));
+  await send('Page.navigate',{url:base+path+'?after='+(anchor-1)+'#'+ownerID});
+  await waitDOM(`document.getElementById(${JSON.stringify(ownerID)})?.matches('details.history-post[open]')`,'explicit permalink failed to expand paginated history');
+  assert.ok(await evaluate("document.querySelector('[data-wall-frame=thread]') && document.getElementById("+JSON.stringify(ownerID)+")"),'deep-link lost historical post');
+  console.log('Native owner history runs, real MCP agent boundaries, WSS expansion, unresolved action and paginated anchor passed');
+
   const footer=await evaluate("document.querySelector('footer').textContent");
   await send('Page.navigate',{url:base+'/synthetic-missing-page'});
   await waitDOM("Boolean(document.querySelector('[data-wall-error]')) && document.body.textContent.includes('404')", 'native error page missing');

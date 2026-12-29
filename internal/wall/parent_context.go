@@ -53,15 +53,12 @@ func (s *Store) ParentContext(p Principal, childID string, before int64, limit i
 	// At a specific comment fork, the source ID is the exact upper bound.
 	// Whole-card forks have no stored source ID; use the child's creation
 	// timestamp, without guessing a later parent boundary.
-	q := "SELECT " + visiblePostColumns + " FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?)"
-	args := []any{parentID, p.Owner, p.ID}
-	if sourcePost != 0 {
-		q += " AND id<=?"
-		args = append(args, sourcePost)
-	} else {
-		q += " AND created<=?"
-		args = append(args, child.Created)
+	scope := foldScope{principal: p, cardID: parentID, throughID: sourcePost}
+	if sourcePost == 0 {
+		scope.throughCreated = &child.Created
 	}
+	where, args := scope.where()
+	q := "SELECT " + visiblePostColumns + " FROM posts WHERE " + where
 	if before != 0 {
 		q += " AND id<?"
 		args = append(args, before)
@@ -79,7 +76,7 @@ func (s *Store) ParentContext(p Principal, childID string, before int64, limit i
 		out.Before = out.Posts[len(out.Posts)-1].ID
 	}
 	slices.Reverse(out.Posts)
-	if e = s.decorateVisiblePosts(parentID, out.Posts, 0); e != nil {
+	if e = s.decorateVisiblePosts(scope, out.Posts); e != nil {
 		return ParentContext{}, e
 	}
 	return out, nil
