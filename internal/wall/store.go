@@ -209,6 +209,8 @@ type Card struct {
 	URL        string   `json:"url"`
 }
 type Post struct {
+	CardURL     string          `json:"card_url,omitempty"`
+	PostURL     string          `json:"post_url,omitempty"`
 	ID          int64           `json:"id"`
 	Actor       string          `json:"actor"`
 	Author      string          `json:"author"`
