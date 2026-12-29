@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"mime/multipart"
 	"net/http"
 	"strconv"
 	"strings"
@@ -102,7 +103,22 @@ func (s *Store) CaptureWithDone(v Put, body string, assignment *CardAssignment, 
 	return s.CaptureWithMetadata(v, body, assignment, PostMetadata{Done: &done})
 }
 func (s *Store) CaptureWithMetadata(v Put, body string, assignment *CardAssignment, meta PostMetadata) (Card, error) {
+	return s.CaptureAttachmentsWithMetadata(v, body, assignment, meta, nil, DefaultAttachmentLimits())
+}
+func (s *Store) CaptureAttachments(v Put, body string, assignment *CardAssignment, done bool, files []*multipart.FileHeader, limits AttachmentLimits) (Card, error) {
+	return s.CaptureAttachmentsWithMetadata(v, body, assignment, PostMetadata{Done: &done}, files, limits)
+}
+func (s *Store) CaptureAttachmentsWithMetadata(v Put, body string, assignment *CardAssignment, meta PostMetadata, files []*multipart.FileHeader, limits AttachmentLimits) (Card, error) {
+	if e := validateAttachmentFiles(files, limits); e != nil {
+		return Card{}, e
+	}
 	body = strings.TrimSpace(body)
+	if body == "" && len(files) > 0 && strings.TrimSpace(v.Title) == "" {
+		v.Title = "Attachment: " + files[0].Filename
+		if len(v.Title) > 200 {
+			v.Title = "New attachment"
+		}
+	}
 	if len(body) > 24000 {
 		return Card{}, ErrInvalid
 	}
@@ -127,7 +143,7 @@ func (s *Store) CaptureWithMetadata(v Put, body string, assignment *CardAssignme
 	if assignment != nil && !contains(v.Tags, assignment.Tag) {
 		v.Tags = append(v.Tags, assignment.Tag)
 	}
-	return s.put(owner, v, body, assignment, meta)
+	return s.put(owner, v, body, assignment, meta, files)
 }
 
 func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment *CardAssignment, complete bool) (Card, error) {

@@ -13,6 +13,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"mime/multipart"
 	_ "modernc.org/sqlite"
 	"net/url"
 	"path"
@@ -701,9 +702,9 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	return out, nil
 }
 func (s *Store) Put(p Principal, v Put) (Card, error) {
-	return s.put(p, v, "", nil, PostMetadata{})
+	return s.put(p, v, "", nil, PostMetadata{}, nil)
 }
-func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment, meta PostMetadata) (Card, error) {
+func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment, meta PostMetadata, files []*multipart.FileHeader) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var c Card
@@ -749,7 +750,7 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 		var id string
 		e = s.db.QueryRow("SELECT id FROM cards WHERE namespace=? AND external_id=?", v.Namespace, v.ExternalID).Scan(&id)
 		if e == nil {
-			if body != "" || assignment != nil {
+			if body != "" || assignment != nil || len(files) > 0 {
 				return c, fmt.Errorf("%w: card with external ID already exists", ErrConflict)
 			}
 			c, e = s.get(p, id)
@@ -800,7 +801,7 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 			return c, e
 		}
 	}
-	if body != "" {
+	if body != "" || len(files) > 0 {
 		meta, refs, done, e := normalizePostMetadata(p, false, "", meta)
 		if e != nil {
 			return c, e
@@ -815,6 +816,14 @@ func (s *Store) put(p Principal, v Put, body string, assignment *CardAssignment,
 		post, e := res.LastInsertId()
 		if e != nil {
 			return c, e
+		}
+		if len(files) > 0 {
+			buf := make([]byte, attachmentChunkBytes)
+			for _, file := range files {
+				if _, e = insertAttachment(tx, post, file, buf); e != nil {
+					return c, e
+				}
+			}
 		}
 		if e = recordChange(tx, id, "post_appended", post, "", ""); e != nil {
 			return c, e

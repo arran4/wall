@@ -136,21 +136,8 @@ func (s *Store) AppendAttachmentsWithMetadata(p Principal, id, body string, file
 	if len(body) > 24000 || len(body) == 0 && len(files) == 0 {
 		return out, ErrInvalid
 	}
-	if len(files) > limits.MaxFiles {
-		return out, errAttachmentLimit
-	}
-	var total int64
-	for _, fh := range files {
-		if fh.Size <= 0 {
-			return out, ErrInvalid
-		}
-		if fh.Size > limits.MaxFileBytes || fh.Size > limits.MaxTotalBytes-total {
-			return out, errAttachmentLimit
-		}
-		total += fh.Size
-		if _, e := attachmentName(fh.Filename); e != nil {
-			return out, e
-		}
+	if e := validateAttachmentFiles(files, limits); e != nil {
+		return out, e
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -214,6 +201,26 @@ func (s *Store) AppendAttachmentsWithMetadata(p Principal, id, body string, file
 	}
 	return out, tx.Commit()
 }
+func validateAttachmentFiles(files []*multipart.FileHeader, limits AttachmentLimits) error {
+	if len(files) > limits.MaxFiles {
+		return errAttachmentLimit
+	}
+	var total int64
+	for _, fh := range files {
+		if fh.Size <= 0 {
+			return ErrInvalid
+		}
+		if fh.Size > limits.MaxFileBytes || fh.Size > limits.MaxTotalBytes-total {
+			return errAttachmentLimit
+		}
+		total += fh.Size
+		if _, e := attachmentName(fh.Filename); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
 func insertAttachment(tx *sql.Tx, pid int64, fh *multipart.FileHeader, buf []byte) (AttachmentRef, error) {
 	var a AttachmentRef
 	f, e := fh.Open()
