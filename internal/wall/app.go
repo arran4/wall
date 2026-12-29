@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,6 +75,19 @@ type pageData struct {
 	Remember                                                  bool
 	AttachmentLimits                                          AttachmentLimits
 	AssignmentChoices                                         []assignmentChoice
+}
+
+const wallRepositoryURL = "https://github.com/arran4/wall"
+
+var releaseVersion = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+// ReleaseURL only links release builds. Development and snapshot builds
+// may have arbitrary version values and must not create a misleading link.
+func (d pageData) ReleaseURL() string {
+	if !releaseVersion.MatchString(d.Version) {
+		return ""
+	}
+	return wallRepositoryURL + "/releases/tag/" + d.Version
 }
 
 // Queue state links retain existing text and tag/label expressions.
@@ -274,7 +288,13 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 		slog.Error("render failed", "error", e)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><title>Wall error</title><h1>500 · Internal Server Error</h1><p>Wall could not display this page.</p><p><a href=\"/\">Return to Wall</a></p><footer>Wall %s</footer></html>", template.HTMLEscapeString(a.cfg.Version))
+		fmt.Fprint(w, "<!doctype html><html lang=\"en\"><title>Wall error</title><h1>500 · Internal Server Error</h1><p>Wall could not display this page.</p><p><a href=\"/\">Return to Wall</a></p><footer><a href=\"https://github.com/arran4/wall\">Wall</a> ")
+		if releaseURL := d.ReleaseURL(); releaseURL != "" {
+			fmt.Fprintf(w, "<a href=\"%s\">%s</a>", template.HTMLEscapeString(releaseURL), template.HTMLEscapeString(d.Version))
+		} else {
+			fmt.Fprint(w, template.HTMLEscapeString(d.Version))
+		}
+		fmt.Fprint(w, "</footer></html>")
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

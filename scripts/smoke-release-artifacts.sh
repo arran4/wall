@@ -23,7 +23,13 @@ WALL_BOOTSTRAP_TOKEN=synthetic-ci-only-bootstrap-token "$scratch/amd/wall" serve
 pid=$!
 for _ in $(seq 1 40); do
   if curl -fsS http://127.0.0.1:18089/healthz | grep -qx ok; then
-    curl -fsS http://127.0.0.1:18089/login | grep -Fq "Wall $expected"
+    page="$(curl -fsS http://127.0.0.1:18089/login)"
+    grep -Fq '<footer><a href="https://github.com/arran4/wall">Wall</a> ' <<< "$page"
+    if [[ "$expected" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+      grep -Fq "href=\"https://github.com/arran4/wall/releases/tag/$expected\">$expected</a>" <<< "$page"
+    else
+      grep -Fq ">Wall</a> $expected</footer>" <<< "$page"
+    fi
     if [[ "${1:-}" == --browser ]]; then
       node ../scripts/test-browser-forms.mjs http://127.0.0.1:18089
     fi
