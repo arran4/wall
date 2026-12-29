@@ -168,7 +168,7 @@ func (s *Store) activateTOTP(session Session, code string) (string, []string, er
 		}
 		codes = append(codes, code)
 	}
-	if _, e = tx.Exec("DELETE FROM sessions"); e != nil {
+	if _, e = tx.Exec("DELETE FROM account_passkey_challenges; DELETE FROM sessions"); e != nil {
 		return "", nil, e
 	}
 	token, _, e := s.createSessionTx(tx, sessionLifetime)
@@ -195,7 +195,7 @@ func (s *Store) disableTOTP(session Session, password, code string) (string, err
 	if e = s.verifyFactorTx(tx, code); e != nil {
 		return "", e
 	}
-	if _, e = tx.Exec("DELETE FROM account_totp; DELETE FROM account_totp_pending; DELETE FROM account_recovery_codes; DELETE FROM sessions"); e != nil {
+	if _, e = tx.Exec("DELETE FROM account_totp; DELETE FROM account_totp_pending; DELETE FROM account_recovery_codes; DELETE FROM account_passkey_challenges; DELETE FROM sessions"); e != nil {
 		return "", e
 	}
 	token, _, e := s.createSessionTx(tx, sessionLifetime)

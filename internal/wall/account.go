@@ -67,7 +67,7 @@ func (s *Store) changeAccountWithFactor(session Session, current, username, pass
 	if e != nil {
 		return "", e
 	}
-	if _, e = tx.Exec("DELETE FROM account_totp_pending; DELETE FROM sessions"); e != nil {
+	if _, e = tx.Exec("DELETE FROM account_totp_pending; DELETE FROM account_passkey_challenges; DELETE FROM sessions"); e != nil {
 		return "", e
 	}
 	if _, e = tx.Exec("INSERT INTO sessions VALUES(?,?,?)", hash(tok), csrf, s.now().Add(sessionLifetime).UnixMilli()); e != nil {
