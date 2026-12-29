@@ -212,6 +212,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/resources/{resource}/mapping", a.action(a.resourceMapping))
 	m.HandleFunc("POST /cards/{id}/resources/{resource}/mapping/remove", a.action(a.resourceRemoveMapping))
 	m.HandleFunc("POST /cards/{id}/resources/{resource}/pause", a.action(a.resourcePause))
+	m.HandleFunc("POST /cards/{id}/relations/{rule}/replace", a.action(a.replaceRelation))
 	m.HandleFunc("POST /cards/{id}/relations/{rule}/disable", a.action(a.disableRelation))
 	m.HandleFunc("POST /cards/{id}/done", a.action(a.done))
 	m.HandleFunc("POST /agents", a.action(a.newAgent))
