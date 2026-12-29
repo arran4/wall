@@ -112,3 +112,14 @@ func TestQueueOriginHTTPAndNativeRedirect(t *testing.T) {
 		t.Fatal(w.Code, w.Header())
 	}
 }
+
+func TestQueueTitlePreservesPresetWithoutLeakingQuery(t *testing.T) {
+	q, _ := queueViewSearch("inbox", "")
+	if got := queueTitle(queueButtons(defaultQueueShortcuts(), "all", q, "", ""), q); got != "Inbox" {
+		t.Fatal(got)
+	}
+	custom := "private unshared search phrase"
+	if got := queueTitle(queueButtons(defaultQueueShortcuts(), "all", custom, "", ""), custom); got != "Search" {
+		t.Fatal(got)
+	}
+}

@@ -483,12 +483,14 @@ try {
   await waitDOM("document.querySelector('h1').textContent==='Origin fixture A'",'previous did not skip moved card');
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Back to')).click()");
   await waitDOM("location.pathname==='/' && document.querySelector('input[name=q]').value==="+JSON.stringify(originQuery)+" && !document.body.textContent.includes('Origin fixture B')",'back did not return fresh original queue');
+  assert.equal(await evaluate('document.title'),'Search · Wall');
   console.log('Native origin context, status move, sorted next/previous and fresh back queue passed');
 
 
 
   await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.textContent==='Blocked').click()");
   await waitDOM("new URL(location.href).searchParams.get('q')==='=status(\"blocked\")' && !new URL(location.href).searchParams.has('view') && document.querySelector('.queue-nav [aria-current=page]').textContent==='Blocked'",'preset did not quick-fill the search formula');
+  assert.equal(await evaluate('document.title'),'Blocked · Wall');
   await evaluate("document.querySelector('.account-menu').open=true");
   await waitDOM("document.querySelector('.account-menu').open && document.querySelector('.account-options a[href=\\\"/agents\\\"]') && document.querySelector('.account-options form[action=\\\"/logout\\\"]')",'account menu missing controls');
   await evaluate("document.querySelector('.account-options a[href=\\\"/agents\\\"]').click()");

@@ -562,7 +562,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Wall", View: "queue", CSRF: s.CSRF, Cards: x.Cards, QueueReadThrough: x.ReadThrough, QueueButtons: buttons, NextOffset: x.NextOffset, QueueOffset: off, Search: search, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	a.draw(w, r, pageData{Title: queueTitle(buttons, search), View: "queue", CSRF: s.CSRF, Cards: x.Cards, QueueReadThrough: x.ReadThrough, QueueButtons: buttons, NextOffset: x.NextOffset, QueueOffset: off, Search: search, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	tab := r.URL.Query().Get("tab")

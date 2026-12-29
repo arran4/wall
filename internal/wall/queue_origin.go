@@ -167,6 +167,17 @@ func (s *Store) adjacentQueueCard(p Principal, o queueOrigin, previous bool) (Ca
 	}
 	return c, nil
 }
+func queueTitle(buttons []queueButton, search string) string {
+	for _, button := range buttons {
+		if button.Current {
+			return button.Name
+		}
+	}
+	if search == "" {
+		return "Queue"
+	}
+	return "Search"
+}
 func (p pageData) QueueCardURL(c Card) string {
 	name := "Search results"
 	for _, button := range p.QueueButtons {
