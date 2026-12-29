@@ -203,7 +203,7 @@ func TestChangeCursorV3MigrationRestart(t *testing.T) {
 		t.Fatal("restart replay", replay, e)
 	}
 	var v int
-	if e = db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != 17 {
+	if e = db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != gooseBaselineVersion {
 		t.Fatal(v, e)
 	}
 }

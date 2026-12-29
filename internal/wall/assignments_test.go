@@ -177,7 +177,7 @@ func TestAssignmentTableAdditiveCompatibility(t *testing.T) {
 		t.Fatal(e)
 	}
 	// Simulate a database created before the optional assignment table existed.
-	if _, e = s.db.Exec("DROP TABLE card_assignments"); e != nil {
+	if _, e = s.db.Exec("DROP TABLE card_assignments; DROP TABLE goose_db_version; PRAGMA user_version=17"); e != nil {
 		t.Fatal(e)
 	}
 	reopened, e := OpenStore(s.db, s.now)
@@ -189,7 +189,7 @@ func TestAssignmentTableAdditiveCompatibility(t *testing.T) {
 		t.Fatal(thread, e)
 	}
 	var v int
-	if e = reopened.db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != beforeVersion {
+	if e = reopened.db.QueryRow("PRAGMA user_version").Scan(&v); e != nil || v != gooseBaselineVersion {
 		t.Fatal(v, e)
 	}
 }

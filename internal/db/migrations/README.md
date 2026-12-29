@@ -1,0 +1,1 @@
+Add future numbered Goose SQL migrations here. The initial verified legacy baseline is registered in Go. Do not duplicate the pre-Goose SQL history. The first SQL migration must be numbered after the final baseline version.
