@@ -57,7 +57,7 @@ func TestGooseAdoptEveryLegacyVersion(t *testing.T) {
 				}
 			}
 			if v >= 13 {
-				exec("INSERT INTO attachments VALUES('attachment',42,'test','text/plain',3); INSERT INTO attachment_chunks VALUES('attachment',0,x'010203')")
+				exec("INSERT INTO attachments(id,post_id,name,mime,size) VALUES('attachment',42,'test','text/plain',3); INSERT INTO attachment_chunks VALUES('attachment',0,x'010203')")
 			}
 			if v == 17 {
 				exec("INSERT INTO card_assignments VALUES('c','a','agent:a',1); INSERT INTO staged_attachments(id,card_id,actor,event_id,name,size,sha256,received,expires) VALUES('upload','c','a','event','file',3,'checksum',3,9999999999999); INSERT INTO staged_attachment_chunks VALUES('upload',0,x'010203')")
@@ -127,7 +127,7 @@ func TestGooseAdoptEveryLegacyVersion(t *testing.T) {
 			if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != gooseBaselineVersion {
 				t.Fatal(version, err)
 			}
-			if err := db.QueryRow("SELECT count(*) FROM goose_db_version").Scan(&count); err != nil || count != 2 {
+			if err := db.QueryRow("SELECT count(*) FROM goose_db_version").Scan(&count); err != nil || count != 3 {
 				t.Fatal(count, err)
 			}
 		})
@@ -176,7 +176,7 @@ func TestGooseFutureMigrationAndDowngrade(t *testing.T) {
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	files := fstest.MapFS{
-		fmt.Sprintf("%05d_test.sql", gooseBaselineVersion+1): {Data: []byte("-- +goose Up\nCREATE TABLE future_data (id INTEGER PRIMARY KEY);\n-- +goose Down\nDROP TABLE future_data;\n")},
+		fmt.Sprintf("%05d_test.sql", gooseBaselineVersion+100): {Data: []byte("-- +goose Up\nCREATE TABLE future_data (id INTEGER PRIMARY KEY);\n-- +goose Down\nDROP TABLE future_data;\n")},
 	}
 	if err := migrateStoreWith(db, files); err != nil {
 		t.Fatal(err)
@@ -227,7 +227,7 @@ func TestGooseRebuildPreservesChildrenAndRestoresForeignKeys(t *testing.T) {
 			t.Fatal(err)
 		}
 		db.SetMaxOpenConns(1)
-		if _, err = OpenStore(db); err != nil {
+		if err = migrateStoreWith(db, nil); err != nil {
 			t.Fatal(err)
 		}
 		_, err = db.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated) VALUES('a','A','inbox','','',1,1),('b','B','done','','',1,1); INSERT INTO card_links(id,card_id,relationship,url,label) VALUES('child','a','dependency','https://example.test',''); INSERT INTO posts(id,card_id,actor,author,body,private,created) VALUES(42,'a','owner','Owner','Text',0,1); INSERT INTO attachments(id,post_id,name,mime,size) VALUES('attachment',42,'file','text/plain',3); INSERT INTO attachment_chunks VALUES('attachment',0,x'010203'); INSERT INTO card_relations(source_id,target_id,condition_json,target_condition_json,action_json) VALUES('a','b','[]','[]','[]')")

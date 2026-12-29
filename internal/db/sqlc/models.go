@@ -23,11 +23,12 @@ type AgentTag struct {
 }
 
 type Attachment struct {
-	ID     string
-	PostID int64
-	Name   string
-	Mime   string
-	Size   int64
+	ID          string
+	PostID      int64
+	Name        string
+	Mime        string
+	Size        int64
+	LegacyImage int64
 }
 
 type AttachmentChunk struct {
@@ -136,14 +137,6 @@ type GuidanceRevision struct {
 	Shared  int64
 	Author  string
 	Created int64
-}
-
-type Image struct {
-	ID     string
-	PostID int64
-	Mime   string
-	Name   string
-	Data   []byte
 }
 
 type MutationReceipt struct {
