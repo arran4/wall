@@ -138,8 +138,8 @@ try {
     editor.querySelector('.chip-entry button').click();
     input.value='extra';input.dispatchEvent(new Event('input',{bubbles:true}));
     editor.querySelector('.chip-entry button').click();
-    editor.querySelector('[aria-label="Remove extra"]').click();
-    if(form.elements.labels.value!=='needs-triage')throw Error('chip submission mismatch');
+    form.querySelector('[data-capture-chips="workflow"] [aria-label="Remove extra"]').click();
+    if(form.elements.labels.value!=='needs-triage'||!form.querySelector('[data-capture-chips="workflow"] .workflow-pill'))throw Error('chip submission or header pill mismatch');
     const textarea=form.elements.body;
     textarea.value='Initial capture file';textarea.setSelectionRange(textarea.value.length,textarea.value.length);
     const transfer=new DataTransfer();transfer.items.add(new File(['capture contents'],'capture.log',{type:'text/plain'}));
@@ -810,6 +810,14 @@ try {
   await waitDOM("document.querySelector('#global-capture-dialog:modal #global-capture-title')?.textContent==='New card' && document.activeElement.name==='body'",'global new discussion did not open focused modal');
   assert.ok(await evaluate("(()=>{const d=document.querySelector('#global-capture-dialog'),f=d.querySelector('form'),buttons=f.querySelector('.capture-actions');return d.querySelectorAll('h2').length===1&&!d.querySelector('[data-wall-frame=capture]>details')&&buttons.querySelector('button').textContent==='Create card'&&buttons.querySelector('[data-capture-cancel]')&&f.querySelector('[data-capture-reason]').hidden&&f.elements.status_reason.disabled})()"),'capture layout duplicated heading or misplaced controls');
   assert.ok(await evaluate("(()=>{const a=[...document.querySelectorAll('#global-capture-dialog .capture-actions button')].map(x=>x.getBoundingClientRect());return a.length===2&&Math.abs(a[0].top-a[1].top)<2})()"),'capture actions not aligned on wide screen');
+  assert.ok(await evaluate("(()=>{const f=document.querySelector('#global-capture-dialog form');return f.elements.body.required&&!f.elements.post_done&&f.querySelector('.capture-header').compareDocumentPosition(f.elements.body)&Node.DOCUMENT_POSITION_FOLLOWING})()"),'capture header/required initial comment regression');
+  await evaluate(`(()=>{const f=document.querySelector('#global-capture-dialog form');const src=f.elements.labels,menu=src.closest('details');menu.open=true;const editor=src.closest('label').nextElementSibling,input=editor.querySelector('input');input.value='project:capture-proof';input.dispatchEvent(new Event('input',{bubbles:true}));editor.querySelector('.chip-entry button').click();menu.querySelector('[data-close-card-menu]').click();return true})()`);
+  assert.ok(await evaluate("(()=>{const f=document.querySelector('#global-capture-dialog form');return f.elements.labels.value==='project:capture-proof'&&f.querySelector('[data-capture-chips=workflow] .workflow-pill.category-0')?.textContent.includes('project:capture-proof')&&!f.elements.labels.closest('details').open})()"),'selected label not visible as header pill');
+  await evaluate(`(()=>{const f=document.querySelector('#global-capture-dialog form');const src=f.elements.tags,menu=src.closest('details');menu.open=true;const editor=src.closest('label').nextElementSibling,input=editor.querySelector('input');input.value='project:temp-access';input.dispatchEvent(new Event('input',{bubbles:true}));editor.querySelector('.chip-entry button').click();menu.querySelector('[data-close-card-menu]').click();return true})()`);
+  assert.ok(await evaluate("(()=>{const f=document.querySelector('#global-capture-dialog form');return f.querySelector('[data-capture-chips=access] .access-pill')?.textContent.includes('project:temp-access')&&f.elements.tags.value==='project:temp-access'})()"),'access pill not represented separately');
+  await evaluate("(()=>{const f=document.querySelector('#global-capture-dialog form');f.querySelector('[data-capture-chips=access] [aria-label=\"Remove project:temp-access\"]').click();f.elements.tags.closest('details').querySelector('[data-close-card-menu]').click();f.querySelector('[data-capture-chips=workflow] [aria-label=\"Remove project:capture-proof\"]').click();f.elements.labels.closest('details').querySelector('[data-close-card-menu]').click();return true})()");
+  assert.ok(await evaluate("(()=>{const f=document.querySelector('#global-capture-dialog form');return !f.elements.tags.value&&!f.elements.labels.value})()"),'removing local chips left submitted values');
+
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:780,deviceScaleFactor:1,mobile:false});
   assert.ok(await evaluate("(()=>{const d=document.querySelector('#global-capture-dialog'),a=[...d.querySelectorAll('.capture-actions button')].map(x=>x.getBoundingClientRect());return d.getBoundingClientRect().width<=innerWidth&&a.length===2&&Math.abs(a[0].top-a[1].top)<2})()"),'capture actions overflow or stack unnecessarily on narrow screen');
   await send('Emulation.clearDeviceMetricsOverride');
@@ -818,6 +826,11 @@ try {
   await evaluate("(()=>{const f=document.querySelector('#global-capture-dialog form');f.elements.status.value='inbox';f.elements.status.dispatchEvent(new Event('change',{bubbles:true}));f.elements.status.closest('details').open=false;return true})()");
   assert.ok(await evaluate("document.querySelector('#global-capture-dialog form').elements.status_reason.disabled"),'normal capture submits hidden reason');
 
+  // Reject invalid metadata on the server without replacing the local draft.
+  await evaluate(`(()=>{const f=document.querySelector('#global-capture-dialog form');f.elements.body.value='Keep invalid draft';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));f.elements.title.value=' ';f.elements.namespace.value='missing-access-tag';f.elements.external.value='invalid';f.requestSubmit();return true})()`);
+  await waitDOM("document.querySelector('#global-capture-dialog [data-capture-error]:not([hidden])')?.textContent",'invalid capture did not report a local error');
+  assert.equal(await evaluate("document.querySelector('#global-capture-dialog form').elements.body.value"),'Keep invalid draft');
+  await evaluate("(()=>{const f=document.querySelector('#global-capture-dialog form');f.elements.namespace.value='';f.elements.external.value='';f.elements.title.value='';return true})()");
   const standaloneURL=await evaluate("document.querySelector('a[data-new-discussion]').href");
   assert.equal(new URL(standaloneURL).pathname,'/new');
   await evaluate(`(()=>{
@@ -850,7 +863,15 @@ try {
   await send('Page.navigate',{url:standaloneURL});
   await waitDOM("location.pathname==='/new' && document.querySelector('main form[action=\"/cards\"]') && !document.querySelector('#global-capture-dialog')",'standalone real compose link failed');
   assert.equal(await evaluate("document.querySelectorAll('main form[action=\"/cards\"]').length"),1);
-  await evaluate("document.querySelector('[data-wall-frame=compose-back] a').click()");
+  await waitDOM("document.querySelector('main form[action=\"/cards\"] .chip-editor')",'standalone capture chips missing');
+  await evaluate(`(()=>{const f=document.querySelector('main form[action="/cards"]');f.elements.body.value='Keep standalone draft';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));f.elements.namespace.value='missing-access-tag';f.elements.external.value='invalid';f.requestSubmit();return true})()`);
+  await waitDOM("document.querySelector('main [data-capture-inline-error]:not([hidden])')?.textContent",'standalone invalid capture lost local error');
+  assert.equal(await evaluate("document.querySelector('main form[action=\"/cards\"]').elements.body.value"),'Keep standalone draft');
+  await evaluate(`(()=>{const f=document.querySelector('main form[action="/cards"]');f.elements.namespace.value='';f.elements.external.value='';f.elements.body.value='Standalone capture once';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));f.requestSubmit();f.dispatchEvent(new SubmitEvent('submit',{bubbles:true,cancelable:true}));return true})()`);
+  await waitDOM("location.pathname.startsWith('/cards/')&&document.querySelector('h1')?.textContent==='Standalone capture once'",'standalone valid capture failed');
+  const oneCapture=await send('Runtime.evaluate',{expression:`fetch('/?q='+encodeURIComponent('Standalone capture once')).then(r=>r.text()).then(t=>[...new DOMParser().parseFromString(t,'text/html').querySelectorAll('tr[data-wall-frame^=row-] td:first-child a')].filter(a=>a.textContent==='Standalone capture once').length)`,awaitPromise:true,returnByValue:true});
+  assert.equal(oneCapture.result.value,1,'repeated standalone submit created duplicate cards');
+  await evaluate("document.querySelector('[aria-label=\"Originating queue\"] a').click()");
   await waitDOM("document.title==='Blocked · Wall'",'standalone compose back lost queue');
   console.log('Native global modal draft, file capture, focus and real standalone compose link passed');
 

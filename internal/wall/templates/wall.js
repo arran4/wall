@@ -139,21 +139,39 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(!form?.matches('form[action="/cards"]'))return;
   const reason=form.querySelector("[data-capture-reason]"),status=form.elements.status;
   if(!reason||!status)return;
-  const required=["abandoned","failed","skipped"].includes(status.value);
-  reason.hidden=!required;reason.querySelector("input").disabled=!required;reason.querySelector("input").required=required;
+  const required=["abandoned","failed","skipped"].includes(status.value),show=required||status.value==="blocked";
+  reason.hidden=!show;reason.querySelector("input").disabled=!show;reason.querySelector("input").required=required;
+  const pill=form.querySelector("[data-capture-status-pill]");
+  if(pill){pill.className="pill state-pill "+status.value;pill.textContent=status.selectedOptions[0]?.textContent||"Inbox"}
+  const option=form.elements.assignment?.selectedOptions[0],agent=form.querySelector("[data-capture-agent-pill]"),access=form.querySelector("[data-capture-assignment-access]");
+  if(agent)agent.textContent=option?.dataset.agentName?"Triage: "+option.dataset.agentName:"Unassigned";
+  if(access){const tag=option?.dataset.accessTag||"";access.hidden=!tag;access.textContent=tag?tag+" (triage)":"";access.title="Access granted by the selected triage assignment on create";}
+  const title=form.elements.title,body=form.elements.body;
+  if(title&&body){const first=body.value.split("\n").map(s=>s.trim()).find(Boolean)||"";title.placeholder=first?Array.from(first).slice(0,79).join("")+(Array.from(first).length>79?"…":""):"Defaults to the first line of your post"}
+  if(form.elements.attachment?.files.length)form.querySelector("[data-capture-files]")?.setAttribute("open","");
  }
  function captureReasons(root=document){for(const form of root.querySelectorAll('form[action="/cards"]'))captureReason(form)}
- document.addEventListener("change",e=>{if(e.target.name==="status")captureReason(e.target.form)});
+ for(const event of ["input","change"])document.addEventListener(event,e=>captureReason(e.target.form));
+ for(const event of ["paste","drop"])document.addEventListener(event,e=>{
+  if(!(e.clipboardData||e.dataTransfer)?.files.length)return;
+  const form=e.target.closest?.('form[action="/cards"]');
+  form?.querySelector("[data-capture-files]")?.setAttribute("open","");
+ },true);
  document.addEventListener("reset",e=>queueMicrotask(()=>captureReason(e.target)));
  captureReasons();
  function captureError(message){
   if(!globalCapture){note(message);return}
   const alert=globalCapture.dialog.querySelector("[data-capture-error]");alert.textContent=message;alert.hidden=false;
  }
+ function captureFormError(form,message){
+  if(globalCapture?.form===form){captureError(message);return}
+  const alert=form.querySelector("[data-capture-inline-error]");
+  if(alert){alert.textContent=message;alert.hidden=false}else note(message);
+ }
  function closeCapture(discard=true){
   if(!globalCapture)return;
   const {dialog,trigger,form}=globalCapture;
-  if(discard&&form.dataset.uploading==="true"){captureError("Wait for the attachment upload to finish.");return}
+  if(discard&&(form.dataset.uploading==="true"||form.dataset.captureSubmitting==="true")){captureError("Wait for the card submission to finish.");return}
   if(discard&&dirtyForms.has(form)&&!confirm("Discard the new card draft?"))return;
   globalCapture=null;dirtyForms.delete(form);dirty=dirtyForms.size>0;
   dialog.close();dialog.remove();
@@ -359,26 +377,40 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(!f.matches("form[data-async]"))return;
   if(f.matches("form[data-attachment-editor]")&&f.elements.attachment.files.length){
    e.preventDefault();dirty=true;dirtyForms.add(f);
-   if(f.dataset.uploading==="true")return;
+   if(f.dataset.uploading==="true"||f.dataset.captureSubmitting==="true")return;
+   const capture=f.matches('form[action="/cards"]');
+   if(capture)f.dataset.captureSubmitting="true";
    try{
     const url=await submitAttachmentEditor(f);
+    if(capture){
+     if(!/^\/cards\/[a-f0-9]{32}$/.test(new URL(url,location.href).pathname))throw Error("No card creation receipt received. Draft retained; check the queue before retrying.");
+     const submit=f.querySelector(".capture-actions button:not([data-capture-cancel])");if(submit)submit.disabled=true;
+    }
     if(editor&&editor.content.contains(f))closeEditor(false);
     if(globalCapture?.form===f)closeCapture(false);
     dirty=false;dirtyForms.clear();navigate(url,url!==location.href,true,false,f.closest("#reply")?["reply"]:[]);
-   }catch(e){if(globalCapture?.form===f)captureError(e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}
+   }catch(e){if(capture){delete f.dataset.captureSubmitting;captureFormError(f,e.message)}else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}
    return;
   }
-  e.preventDefault();if(f.dataset.replySubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header,.queue-label-editor,form[data-close-next]")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
+  e.preventDefault();if(f.dataset.replySubmitting==="true"||f.dataset.captureSubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;if(f.closest(".card-header,.queue-label-editor,form[data-close-next]")&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits?"))return;dirty=true;
+  const isCapture=f.matches('form[action="/cards"]'),captureSubmit=isCapture?f.querySelector(".capture-actions button:not([data-capture-cancel])"):null;
+  let captureSaved=false;
   try{const reply=f.matches("[data-reply]");if(reply){f.dataset.replySubmitting="true";dirtyForms.add(f)}
-    const r=await fetch(f.getAttribute("action"),{method:"POST",body:new FormData(f,e.submitter),credentials:"same-origin",headers:reply?{"X-Wall-Reply":"1"}:{}});
+    const body=new FormData(f,e.submitter);
+    if(isCapture){f.dataset.captureSubmitting="true";dirtyForms.add(f);f.querySelector("[data-capture-inline-error]")?.setAttribute("hidden","");globalCapture?.dialog.querySelector("[data-capture-error]")?.setAttribute("hidden","");if(captureSubmit)captureSubmit.disabled=true}
+    const r=await fetch(f.getAttribute("action"),{method:"POST",body,credentials:"same-origin",headers:reply?{"X-Wall-Reply":"1"}:{}});
     if(!r.ok)throw Error(await responseError(r));
     let dest=r.url;
+    if(isCapture){
+      if(!r.redirected||!/^\/cards\/[a-f0-9]{32}$/.test(new URL(r.url,location.href).pathname))throw Error("No card creation receipt received. Your draft is retained; sign in separately if needed or check the queue before retrying.");
+      captureSaved=true;
+    }
     if(reply){
       if(r.url&&new URL(r.url).pathname==="/login")throw Error("Session expired. Your draft is retained; sign in separately before retrying.");
       if(r.status!==204||!r.headers.get("X-Wall-Reply-Location")||!r.headers.get("X-Wall-Reply-Post"))throw Error("No save receipt received. Draft retained. Check the card or retry the same submission.");
       dest=new URL(r.headers.get("X-Wall-Reply-Location"),location.href).href;
     }
-    const frame=f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);dirty=false;dirtyForms.clear();navigate(dest,dest!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[])}catch(e){if(globalCapture?.form===f)captureError(e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}finally{delete f.dataset.replySubmitting}
+    const frame=f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);dirty=false;dirtyForms.clear();navigate(dest,dest!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[])}catch(e){if(f.matches('form[action="/cards"]'))captureFormError(f,e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}finally{delete f.dataset.replySubmitting;if(!captureSaved){delete f.dataset.captureSubmitting;if(captureSubmit)captureSubmit.disabled=false}}
  });
  function closeCardMenu(menu){
   if(editor?.details===menu){closeEditor();return}
