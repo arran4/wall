@@ -13,6 +13,7 @@ const (
 	ReplyQueueAgent = "queue_agent"
 	ReplyComplete   = "complete"
 	ReplyUnchanged  = "unchanged"
+	ReplySchedule   = "schedule"
 )
 
 // Default to the explicit agent handoff only where the existing conservative
@@ -39,7 +40,24 @@ func (s *Store) defaultReplyDisposition(card Card) (string, error) {
 }
 
 func validateReplyDisposition(q cardQueryer, p Principal, card Card, meta PostMetadata) error {
+	if (meta.ReplyDisposition == ReplySchedule) != (meta.ReplySchedule != nil) {
+		return ErrInvalid
+	}
 	switch meta.ReplyDisposition {
+	case ReplySchedule:
+		c := meta.ReplySchedule
+		if c.CardID != card.ID || c.Revision != card.Revision || !nextActorValid(c.Actor) ||
+			!statusValid(c.Status) || c.Status == "scheduled" || terminalStatus(c.Status) || ownerStatus(c.Status) {
+			return ErrInvalid
+		}
+		if card.Status == "hold" || terminalStatus(card.Status) {
+			return ErrConflict
+		}
+		if card.Status == "blocked" && c.Actor != card.NextActor {
+			return ErrConflict
+		}
+		return checkSchedulePreference(q, *c)
+
 	case ReplyQueueAgent:
 		if card.Status != "inbox" {
 			return fmt.Errorf("%w: explicitly return this card to the inbox first", ErrConflict)
@@ -70,16 +88,22 @@ func validateReplyDisposition(q cardQueryer, p Principal, card Card, meta PostMe
 	}
 }
 
-func (s *Store) applyReplyDisposition(tx *sql.Tx, p Principal, id, disposition string) error {
+func (s *Store) applyReplyDisposition(tx *sql.Tx, p Principal, id string, meta PostMetadata) (string, error) {
+	disposition := meta.ReplyDisposition
 	if disposition == ReplyUnchanged {
-		return nil
+		return "", nil
 	}
 	before, e := getCard(tx, p, id)
 	if e != nil {
-		return e
+		return "", e
 	}
 	if e = enrichCard(tx, p, &before); e != nil {
-		return e
+		return "", e
+	}
+	if disposition == ReplySchedule {
+		c := meta.ReplySchedule
+		result, e := s.scheduleCardTx(tx, p, before, ScheduleInput{CardID: id, ExpectedRevision: c.Revision, DueMS: c.DueMS, Action: RelationAction{Status: c.Status, NextActor: c.Actor}})
+		return result.TimerID, e
 	}
 	action := RelationAction{NextActor: NextAssignedAgent}
 	if disposition == ReplyComplete {
@@ -89,7 +113,7 @@ func (s *Store) applyReplyDisposition(tx *sql.Tx, p Principal, id, disposition s
 	if e == nil && changed {
 		e = s.applyRelations(tx, p, before, after)
 	}
-	return e
+	return "", e
 }
 
 // Browser multipart files are already bounded and spooled by net/http. Hash

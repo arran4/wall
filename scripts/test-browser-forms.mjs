@@ -287,6 +287,35 @@ try {
   await submit(completionPath+'/posts',{body:'Verified objective complete',reply_disposition:'complete',post_kind:'information'});
   await waitDOM("document.querySelector('.state-pill.done')&&document.body.textContent.includes('Verified objective complete')",'explicit complete reply did not commit card transition');
 
+  const scheduleFixture=await send('Runtime.evaluate',{expression:`(async()=>{
+    const f=document.querySelector('#reply form');
+    const r=await fetch('/cards',{method:'POST',body:new URLSearchParams({csrf:f.elements.csrf.value,title:'Atomic reply scheduling fixture',body:'Starting context',post_kind:'information'})});
+    if(!r.ok)throw Error('schedule fixture create failed');return new URL(r.url).pathname;
+  })()`,awaitPromise:true,returnByValue:true});
+  const schedulePath=scheduleFixture.result.value;
+  await send('Page.navigate',{url:base+schedulePath});
+  await waitDOM("document.querySelector('[data-reply-schedule-option]')?.disabled===false",'reply schedule option did not enhance');
+  await evaluate(`(()=>{const f=document.querySelector('#reply form');f.closest('details').open=true;
+    window.scheduleForm=f;window.scheduleEvent=f.elements.reply_event.value;
+    f.elements.body.value='Check status at the confirmed wake time';
+    f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
+    f.elements.reply_disposition.value='schedule';
+    f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));
+    f.elements.due_preset.value='2';f.requestSubmit();return true;
+  })()`);
+  await waitDOM("document.querySelector('[data-reply-schedule-time]')?.textContent.includes('Absolute time:')&&document.querySelector('[data-reply-submit]')?.textContent==='Post reply and schedule'",'exact reply wake preview absent');
+  assert.ok(await evaluate("window.scheduleForm===document.querySelector('#reply form')&&window.scheduleForm.elements.body.value==='Check status at the confirmed wake time'&&window.scheduleForm.elements.reply_event.value===window.scheduleEvent&&document.querySelector('.state-pill.inbox')&&document.querySelectorAll('.thread > [id^=post-]').length===1"),'preview mutated card or lost draft');
+  await evaluate(`(()=>{window.scheduleReceiptFetch=window.fetch;window.fetch=async(...args)=>{if(args[1]?.headers?.['X-Wall-Reply']==='1'){window.fetch=window.scheduleReceiptFetch;const r=await window.scheduleReceiptFetch(...args);if(r.status!==204||!r.headers.get('X-Wall-Reply-Timer'))throw Error('schedule save failed');throw Error('Synthetic reply schedule lost receipt')}return window.scheduleReceiptFetch(...args)};window.scheduleToken=window.scheduleForm.elements.reply_schedule_token.value;window.scheduleForm.requestSubmit();return true})()`);
+  await waitDOM("document.querySelector('[data-reply-error]')?.textContent.includes('Synthetic reply schedule lost receipt')",'lost scheduled reply receipt not shown');
+  assert.ok(await evaluate("window.scheduleForm.elements.reply_schedule_token.value===window.scheduleToken&&window.scheduleForm.elements.reply_event.value===window.scheduleEvent"),'scheduled reply retry changed frozen token');
+  await evaluate("window.scheduleForm.requestSubmit();true");
+  await waitDOM("document.querySelector('.state-pill.scheduled')&&document.querySelector('#reply form')!==window.scheduleForm&&[...document.querySelectorAll('.thread > [id^=post-]')].filter(p=>p.textContent.includes('Check status at the confirmed wake time')).length===1",'atomic reply schedule retry did not persist once');
+  await submit(schedulePath+'/posts',{body:'Ordinary reply retains the pending schedule',reply_disposition:'unchanged'});
+  await waitDOM("document.querySelector('.state-pill.scheduled')&&document.body.textContent.includes('Ordinary reply retains the pending schedule')",'ordinary reply changed the schedule');
+  console.log('Native exact reply schedule preview, lost receipt retry and ordinary reply preserve schedule passed');
+  await send('Page.navigate',{url:base+completionPath});
+  await waitDOM("document.querySelector('.state-pill.done')&&document.querySelector('#reply form')",'return from reply schedule fixture failed');
+
   await evaluate(`(()=>{const f=document.querySelector('#reply form');window.longReplyForm=f;window.longReplyEvent=f.elements.reply_event.value;
     f.elements.body.value='漢'.repeat(40000);f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
     f.elements.post_labels.value='question, review';f.elements.reply_disposition.value='unchanged';f.requestSubmit();return true;})()`);
@@ -1068,6 +1097,10 @@ try {
   await delay(1100);
   await submit('/login',{username:'independent-browser-user',password:invitedPassword});
   await waitDOM("location.pathname==='/' && document.body.textContent.includes('independent-browser-user')",'independent login failed');
+  await send('Page.navigate',{url:base+'/settings/schedule-shortcuts'});
+  await waitDOM("location.pathname==='/settings/schedule-shortcuts' && document.querySelector('form[action=\"/settings/schedule-shortcuts\"]')",'independent schedule settings did not load');
+  const independentShortcuts=await evaluate("Array.from(document.querySelectorAll('fieldset legend')).map(e=>e.textContent)");
+  assert.ok(independentShortcuts.includes('Tomorrow 9am') && independentShortcuts.includes('Next midnight') && !independentShortcuts.includes('Native eight hours'),'invited tenant inherited another account schedule shortcuts');
   console.log('Native invitation, independent account and foreign card denial passed');
   await send('Page.navigate',{url:base+'/account'});
   await waitDOM("document.querySelector('form[data-passkey-register]') && !document.querySelector('form[data-passkey-register]').hidden",'second tenant passkey registration UI missing');

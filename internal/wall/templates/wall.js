@@ -39,6 +39,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  function closeEditor(reset=true){
   if(!editor||editor.submitting)return;
   const {details,summary,dialog,content}=editor;editor=null;
+  const schedule=content.querySelector("[data-schedule-preview]");if(schedule){content.querySelector("[data-schedule-confirm]")?.remove();schedule.hidden=false;const err=schedule.querySelector("[data-schedule-error]");if(err)err.textContent="";}
   if(reset)for(const f of content.querySelectorAll("form")){f.reset();dirtyForms.delete(f)}
   if(details.hasAttribute("data-comment-menu"))for(const section of content.querySelectorAll("details"))section.open=false;
   dialog.close();for(const node of [...content.childNodes])details.insertBefore(node,dialog);
@@ -270,8 +271,67 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(trigger?.isConnected)trigger.focus();
  },true);
  document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav]");if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(dirty&&!confirm("Discard unsaved edit?"))return;const menu=a.closest("details.account-menu");if(menu)menu.open=false;if(editor)closeEditor();dirty=false;dirtyForms.clear();navigate(a.href,true,true)});
+ function prepareReplySchedule(f){
+  if(f.dataset.uploading==="true"||f.dataset.replySubmitting==="true")return;
+  const option=f.querySelector("[data-reply-schedule-option]");
+  if(option&&!option.dataset.unavailable)option.disabled=false;
+  const panel=f.querySelector("[data-reply-schedule]");
+  if(!panel)return;
+  const active=f.elements.reply_disposition.value==="schedule";
+  panel.hidden=!active;
+  const confirmed=Boolean(f.elements.reply_schedule_token.value);
+  panel.querySelector("[data-reply-schedule-choose]").hidden=confirmed;
+  panel.querySelector("[data-reply-schedule-confirm]").hidden=!confirmed;
+  const button=f.querySelector("[data-reply-submit]");const label=active?(confirmed?"Post reply and schedule":"Preview exact wake time"):"Post reply";if(button.textContent!==label)button.textContent=label;
+ }
+ // A newly swapped reply frame has native controls disabled until enhanced.
+ const enableReplySchedules=()=>{for(const f of document.querySelectorAll("form[data-reply]"))prepareReplySchedule(f)};
+ new MutationObserver(enableReplySchedules).observe(document.body,{childList:true,subtree:true});
+ enableReplySchedules();
+ document.addEventListener("change",e=>{
+  const f=e.target.closest("form[data-reply]");
+  if(f&&e.target.name==="reply_disposition")prepareReplySchedule(f);
+ });
+ document.addEventListener("click",e=>{
+  const edit=e.target.closest("[data-reply-schedule-edit]");if(!edit)return;
+  const f=edit.closest("form[data-reply]");f.elements.reply_schedule_token.value="";
+  prepareReplySchedule(f);f.elements.due_preset.focus();
+ });
+ async function previewReplySchedule(f){
+  if(f.dataset.replyPreviewing)return;
+  f.dataset.replyPreviewing="true";dirty=true;dirtyForms.add(f);
+  const button=f.querySelector("[data-reply-submit]");button.disabled=true;
+  try{
+   const fields=new URLSearchParams({csrf:f.elements.csrf.value,expected_revision:f.elements.reply_revision.value});
+   for(const k of ["preference_version","due_preset","due_local","return_status","return_actor"])fields.set(k,f.elements[k].value);
+   const selection=fields.toString();
+   const r=await fetch(f.action.replace(/\/posts$/,"/schedule/preview"),{method:"POST",body:fields,credentials:"same-origin",headers:{"X-Wall-Fragment":"1"}});
+   if(!r.ok||r.redirected)throw Error(await responseError(r));
+   const panel=new DOMParser().parseFromString(await r.text(),"text/html").querySelector("[data-schedule-confirm]");
+   const token=panel?.querySelector("input[name=schedule_token]")?.value;
+   if(!token)throw Error("No exact wake time returned. Your reply is retained.");
+   if(f.elements.reply_disposition.value!=="schedule")return;
+   for(const k of ["preference_version","due_preset","due_local","return_status","return_actor"])fields.set(k,f.elements[k].value);
+   if(fields.toString()!==selection)throw Error("Wake choice changed. Preview the current choice again.");
+   // Never render arbitrary server markup in the reply editor.
+   f.querySelector("[data-reply-schedule-time]").textContent=[...panel.querySelectorAll(":scope > p:not([role=alert])")].map(p=>p.textContent.trim()).join(" ");
+   f.elements.reply_schedule_token.value=token;
+   f.querySelector("[data-reply-error]").hidden=true;
+   prepareReplySchedule(f);
+  }catch(err){replyError(f,err.message)}
+  finally{delete f.dataset.replyPreviewing;button.disabled=false;if(f.elements.reply_schedule_token.value)button.focus()}
+ }
  document.addEventListener("submit",async e=>{
   const f=e.target;
+  if(f.matches("form[data-reply]")&&f.elements.reply_disposition.value==="schedule"&&!f.elements.reply_schedule_token.value){
+   e.preventDefault();await previewReplySchedule(f);return;
+  }
+  if(f.matches("form[data-schedule-preview]")&&editor?.content.contains(f)){
+   e.preventDefault();if(f.dataset.previewing)return;const active=editor;f.dataset.previewing="1";
+   const alert=f.querySelector("[data-schedule-error]");alert.textContent="";
+   try{const r=await fetch(f.action,{method:"POST",body:new FormData(f),credentials:"same-origin",headers:{"X-Wall-Fragment":"1"}});if(!r.ok||r.redirected)throw Error(await responseError(r));const panel=new DOMParser().parseFromString(await r.text(),"text/html").querySelector("[data-schedule-confirm]");if(!panel)throw Error("No schedule preview returned.");if(editor===active){f.hidden=true;f.after(panel);dirtyForms.delete(f);dirty=dirtyForms.size>0;panel.querySelector("button").focus();}}
+   catch(err){if(editor===active)alert.textContent=err.message}finally{delete f.dataset.previewing}return;
+  }
   if(globalCapture?.form===f&&[...dirtyForms].some(other=>other!==f)&&!confirm("Discard other unsaved edits and open the new card?")){e.preventDefault();return}
   if(f.matches("#fork-dialog form[data-fork-form]")){
    e.preventDefault();if(forkSubmitting)return;
@@ -345,13 +405,14 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
       if(r.status!==204||!r.headers.get("X-Wall-Reply-Location")||!r.headers.get("X-Wall-Reply-Post"))throw Error("No save receipt received. Draft retained. Check the card or retry the same submission.");
       dest=new URL(r.headers.get("X-Wall-Reply-Location"),location.href).href;
     }
-    const frame=f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);dirty=false;dirtyForms.clear();navigate(dest,dest!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[])}catch(e){if(globalCapture?.form===f)captureError(e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}finally{delete f.dataset.replySubmitting}
+    const frame=f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);dirty=false;dirtyForms.clear();navigate(dest,dest!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[])}catch(e){if(globalCapture?.form===f)captureError(e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else if(f.closest("[data-schedule-confirm]")){f.closest("[data-schedule-confirm]").querySelector("[data-schedule-confirm-error]").textContent=e.message}else note(e.message)}finally{delete f.dataset.replySubmitting}
  });
  function closeCardMenu(menu){
   if(editor?.details===menu){closeEditor();return}
   for(const f of menu.querySelectorAll("form")){f.reset();dirtyForms.delete(f)}
   dirty=dirtyForms.size>0;menu.open=false;menu.querySelector("summary").focus();
  }
+ document.addEventListener("click",e=>{const edit=e.target.closest("[data-schedule-edit]");if(edit&&editor?.content.contains(edit)){e.preventDefault();edit.closest("[data-schedule-confirm]").remove();const form=editor.content.querySelector("[data-schedule-preview]");form.hidden=false;form.querySelector("select").focus()}});
  document.addEventListener("click",e=>{const button=e.target.closest("[data-close-card-menu]");if(button){e.preventDefault();closeCardMenu(button.closest("details.card-menu"))}});
  document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;const menu=e.target.closest("details.card-menu[open]");if(menu){e.preventDefault();closeCardMenu(menu)}});
  window.addEventListener("beforeunload",e=>{if(dirty&&(globalCapture||main()?.querySelector("form[data-attachment-editor]"))){e.preventDefault();e.returnValue=""}});

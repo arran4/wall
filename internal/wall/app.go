@@ -51,6 +51,8 @@ type pageData struct {
 	Timezone                                                          *time.Location
 	TimezoneSet                                                       bool
 	TimezoneNames                                                     []string
+	ScheduleSettings                                                  *scheduleSettings
+	ScheduleConfirmation                                              *scheduleConfirmation
 	TimerIssues                                                       []TimerAudit
 	CollectionHistory                                                 []CollectionNote
 	CollectionNote                                                    CollectionNote
@@ -119,6 +121,8 @@ type pageData struct {
 	PostLabelCatalog                                                  []string
 	AttentionPostIDs                                                  string
 	ReplyEventID, ReplyBody, ReplyKind, ReplyDisposition, ReplyLabels string
+	ReplySchedule                                                     *scheduleConfirmation
+	ReplyScheduleToken                                                string
 	ReplyRetryURL, ReplyFileNotice                                    string
 	ReplyExpectedRevision                                             int64
 }
@@ -325,6 +329,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /groups/{id}/delete", a.action(a.deleteGroup))
 	m.HandleFunc("POST /settings/queue", a.action(a.saveSettings))
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
+	m.HandleFunc("GET /settings/schedule-shortcuts", a.view(a.scheduleSettingsPage))
+	m.HandleFunc("POST /settings/schedule-shortcuts", a.action(a.saveScheduleSettings))
 	m.HandleFunc("GET /settings/schedules", a.view(a.scheduleAuditPage))
 	m.HandleFunc("GET /settings/timezone", a.view(a.timezonePage))
 	m.HandleFunc("POST /settings/timezone", a.action(a.saveTimezone))
@@ -334,6 +340,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
 	m.HandleFunc("POST /cards/{id}/reference", a.action(a.saveCardReference))
 	m.HandleFunc("POST /cards/{id}/evidence", a.actionBounded(a.uploadCardEvidence, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
+	m.HandleFunc("POST /cards/{id}/schedule/preview", a.action(a.previewSchedule))
 	m.HandleFunc("POST /cards/{id}/schedule", a.action(a.scheduleFromBrowser))
 	m.HandleFunc("POST /cards/{id}/schedule/cancel", a.action(a.cancelScheduleFromBrowser))
 	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
@@ -417,6 +424,14 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 			slog.Error("timezone preference", "error", err)
 		}
 		d.Timezone, d.TimezoneSet = loc, set
+		if d.ScheduleSettings == nil && (d.View == "card" || d.View == "queue" || d.View == "collection" || d.ReplyRetryURL != "") {
+			prefs, err := readScheduleSettings(a.store.db, owner)
+			if err == nil {
+				d.ScheduleSettings = &prefs
+			} else {
+				slog.Error("schedule preferences", "error", err)
+			}
+		}
 	}
 	if r.Header.Get("X-Wall-Fragment") == "1" && status == http.StatusOK && d.View != "login" && d.Token == "" {
 		name = "content.gohtml"
@@ -1003,6 +1018,14 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			return
 		}
 		meta.ExpectedRevision = &revision
+		if meta.ReplyDisposition == ReplySchedule {
+			c, e := verifySchedule(a.store.db, r.FormValue("reply_schedule_token"))
+			if e != nil || c.CardID != id || c.Revision != revision {
+				a.replyFail(w, r, s, after, ErrInvalid, files)
+				return
+			}
+			meta.ReplySchedule = &c
+		}
 		post, err := a.store.appendBrowserReply(id, r.FormValue("body"), r.FormValue("reply_event"), meta, files, a.cfg.Attachments)
 		if err != nil {
 			a.replyFail(w, r, s, after, err, files)
@@ -1019,6 +1042,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			w.Header().Set("X-Wall-Reply-Location", dest)
 			w.Header().Set("X-Wall-Reply-Post", strconv.FormatInt(post.ID, 10))
 			w.Header().Set("X-Wall-Reply-Status", post.CardStatus)
+			w.Header().Set("X-Wall-Reply-Timer", post.ScheduleTimerID)
 			w.Header().Set("X-Wall-Reply-Next-Actor", post.NextActor)
 			w.WriteHeader(http.StatusNoContent)
 			return

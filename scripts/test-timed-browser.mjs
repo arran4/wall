@@ -11,10 +11,11 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
     const open=async()=>{
         await waitDOM("Boolean(document.querySelector('[data-wall-frame=schedule] summary'))", "schedule control missing");
         await evaluate("document.querySelector('[data-wall-frame=schedule] summary').click()");
-        await waitDOM("document.querySelector('.wall-editor-dialog:modal form[action$=\"/schedule\"]')",'schedule not modal');
+        await waitDOM("document.querySelector('.wall-editor-dialog:modal form[action$=\"/schedule/preview\"]')",'schedule not modal');
     };
     const status=async value=>waitDOM("document.querySelector('.state-pill')?.classList.contains("+JSON.stringify(value)+")",'timed status did not become '+value);
-    const timerSubmit=fields=>submit(path+'/schedule',{return_actor:'owner',return_status:'inbox',...fields});
+    const timerPreview=fields=>submit(path+'/schedule/preview',{return_actor:'owner',return_status:'inbox',...fields});
+    const timerSubmit=async fields=>{await timerPreview(fields);await waitDOM("document.querySelector('.wall-editor-dialog [data-schedule-confirm] code')",'exact schedule preview missing');const shown=await evaluate("document.querySelector('.wall-editor-dialog [data-schedule-confirm] strong').textContent");assert.ok(await evaluate("document.querySelector('.wall-editor-dialog [data-schedule-confirm] code').textContent.endsWith('Z')"));await submit(path+'/schedule',{});return shown};
     const cancel=async value=>{
         await open();
         await evaluate("document.querySelector('.wall-editor-dialog button[value="+JSON.stringify(value)+"]').click()");
@@ -23,16 +24,28 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
     await navigate('/settings/timezone');
     await submit('/settings/timezone',{timezone:'Australia/Melbourne'});
     await waitDOM("document.querySelector('input[name=timezone]')?.value==='Australia/Melbourne'",'timezone save failed');
+    await navigate('/settings/schedule-shortcuts');
+    await waitDOM("document.querySelector('input[name=\"4-name\"]')",'optional shortcut row missing');
+    await evaluate(`(()=>{const f=document.querySelector('form[action="/settings/schedule-shortcuts"]');f.elements.namedItem('4-name').value='Native eight hours';f.elements.namedItem('4-amount').value='480';f.elements.namedItem('4-position').value='1';f.querySelector('button[value=save]').click()})()`);
+    await waitDOM("document.readyState==='complete' && Array.from(document.querySelectorAll('fieldset legend')).some(e=>e.textContent==='Native eight hours')",'saved shortcut missing');
     await navigate(path);
+    await open();
+    const elapsed=await evaluate("Array.from(document.querySelector('.wall-editor-dialog select[name=due_preset]').options).find(o=>o.textContent.startsWith('Native eight hours')).value");
+    const before=Date.now();await timerPreview({due_preset:elapsed,due_local:''});
+    await waitDOM("document.querySelector('.wall-editor-dialog [data-schedule-confirm] code')",'elapsed preview missing');
+    const absolute=await evaluate("document.querySelector('.wall-editor-dialog [data-schedule-confirm] code').textContent");
+    const due=Date.parse(absolute);assert.ok(due>=before+8*3600000&&due<=Date.now()+8*3600000,'elapsed must be eight exact hours at preview');
+    await delay(1100);assert.equal(await evaluate("document.querySelector('.wall-editor-dialog [data-schedule-confirm] code').textContent"),absolute,'preview changed while open');
+    await submit(path+'/schedule',{});await status('scheduled');await cancel('cancel');
     await open();
     await timerSubmit({due_preset:'custom',due_local:'2035-01-02T14:37'});
     await status('scheduled');
     await waitDOM("document.querySelector('[data-wall-frame=schedule] summary')?.textContent.includes('2035-01-02 14:37')",'precise local wake time missing');
     await open();
     const tomorrow=await evaluate("Array.from(document.querySelector('.wall-editor-dialog select[name=due_preset]').options).find(o=>o.textContent.startsWith('Tomorrow')).value");
-    assert.match(tomorrow,/^tomorrow\|\d{4}-\d{2}-\d{2}T09:00$/);
-    await timerSubmit({due_preset:tomorrow,due_local:''});
-    await waitDOM("document.querySelector('[data-wall-frame=schedule] summary')?.textContent.includes("+JSON.stringify(tomorrow.split('|')[1].replace('T',' '))+")",'reschedule preset failed');
+    assert.match(tomorrow,/^\d+$/);
+    const shown=await timerSubmit({due_preset:tomorrow,due_local:''});
+    await waitDOM("document.querySelector('[data-wall-frame=schedule] summary')?.textContent.includes("+JSON.stringify(shown.slice(0,16))+")",'reschedule preset failed');
     await cancel('cancel');
     await open();
     await timerSubmit({due_preset:'custom',due_local:'2035-01-03T16:42'});
@@ -41,7 +54,7 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
     // Melbourne advances clocks on the first Sunday in October; 02:30
     // does not exist on that date. Never shift it to a different time.
     await open();
-    await timerSubmit({due_preset:'custom',due_local:'2035-10-07T02:30'});
+    await timerPreview({due_preset:'custom',due_local:'2035-10-07T02:30'});
     await waitDOM("document.body.textContent.includes('ambiguous or does not exist')",'DST gap was silently accepted');
     await navigate(path);
     await status('inbox');

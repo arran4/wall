@@ -77,7 +77,13 @@ func TestCardContextualControls(t *testing.T) {
 	update(url.Values{"defer": {"2030-02-03"}}, got.Revision, 400)
 	update(url.Values{"status": {"inbox"}}, got.Revision, 303)
 	got = get()
-	w = request("POST", "/schedule", url.Values{"csrf": {sess.CSRF}, "expected_revision": {strconv.FormatInt(got.Revision, 10)}, "due_preset": {"custom"}, "due_local": {"2030-02-03T09:12"}, "return_status": {"inbox"}, "return_actor": {"owner"}}, true)
+	prefs, e := readScheduleSettings(s.db, owner)
+	if e != nil {
+		t.Fatal(e)
+	}
+	w = request("POST", "/schedule/preview", url.Values{"preference_version": {prefs.Version}, "csrf": {sess.CSRF}, "expected_revision": {strconv.FormatInt(got.Revision, 10)}, "due_preset": {"custom"}, "due_local": {"2030-02-03T09:12"}, "return_status": {"inbox"}, "return_actor": {"owner"}}, true)
+	previewToken := scheduleTokenFromResponse(t, w)
+	w = request("POST", "/schedule", url.Values{"csrf": {sess.CSRF}, "schedule_token": {previewToken}}, true)
 	if w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}
