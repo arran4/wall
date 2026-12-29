@@ -53,8 +53,8 @@ func validateReplyDisposition(q cardQueryer, p Principal, card Card, meta PostMe
 		if meta.Kind == CommentAction || open > 0 {
 			return ErrOpenActions
 		}
-		if skipped > 0 {
-			return fmt.Errorf("%w: skipped steps require explicit card completion reason via status update", ErrConflict)
+		if card.Status != "done" && skipped > 0 {
+			return fmt.Errorf("%w: confirm verified overall completion explicitly with a status reason", ErrConflict)
 		}
 		if card.Status == "hold" || ownerTerminalStatus(card.Status) {
 			return ErrConflict
