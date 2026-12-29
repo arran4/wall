@@ -2,6 +2,7 @@ package wall
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -629,24 +630,14 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		out.NextAfter = out.Posts[len(out.Posts)-1].ID
 	}
 	for i := range out.Posts {
-		rows, e = s.db.Query("SELECT id,name,mime FROM images WHERE post_id=? ORDER BY id", out.Posts[i].ID)
+		images, e := s.queries.ListPostLegacyImages(context.Background(), out.Posts[i].ID)
 		if e != nil {
 			return out, e
 		}
-		for rows.Next() {
-			var im ImageRef
-			if e = rows.Scan(&im.ID, &im.Name, &im.MIME); e != nil {
-				rows.Close()
-				return out, e
-			}
-			im.URL = "/images/" + im.ID
-			out.Posts[i].Images = append(out.Posts[i].Images, im)
+		for _, row := range images {
+			out.Posts[i].Images = append(out.Posts[i].Images, ImageRef{ID: row.ID, Name: row.Name, MIME: row.Mime, URL: "/images/" + row.ID})
 		}
-		e = rows.Err()
-		rows.Close()
-		if e != nil {
-			return out, e
-		}
+
 		out.Posts[i].Attachments, e = s.postAttachments(out.Posts[i].ID)
 		if e != nil {
 			return out, e
@@ -1125,7 +1116,11 @@ func (s *Store) appendEventFiles(p Principal, id, body string, private bool, ima
 		if e != nil {
 			return out, e
 		}
-		if _, e = tx.Exec("INSERT INTO images VALUES(?,?,?,?,?)", iid, pid, mime, name, im.Data); e != nil {
+		q := s.queries.WithTx(tx)
+		if e = q.InsertLegacyImage(context.Background(), sqlc.InsertLegacyImageParams{ID: iid, PostID: pid, Name: name, Mime: mime, Size: int64(len(im.Data))}); e != nil {
+			return out, e
+		}
+		if e = insertAttachmentChunks(q, iid, int64(len(im.Data)), bytes.NewReader(im.Data), make([]byte, min(attachmentChunkBytes, len(im.Data)))); e != nil {
 			return out, e
 		}
 		out.Images = append(out.Images, ImageRef{ID: iid, Name: name, MIME: mime, URL: "/images/" + iid})
@@ -1227,17 +1222,5 @@ func (s *Store) MarkUnread(p Principal, id string) error {
 func (s *Store) Image(p Principal, id string) (ImageRef, []byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var im ImageRef
-	var data []byte
-	q, a := scope(p)
-	a = append([]any{id, p.Owner, p.ID}, a...)
-	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.data FROM images i JOIN posts p ON p.id=i.post_id JOIN cards c ON c.id=p.card_id WHERE i.id=? AND (? OR p.private=0 OR p.actor=?) AND "+q, a...).Scan(&im.ID, &im.Name, &im.MIME, &data)
-	if errors.Is(e, sql.ErrNoRows) {
-		return s.smallAttachmentImage(p, id)
-	}
-	if e != nil {
-		return im, nil, e
-	}
-	im.URL = "/images/" + im.ID
-	return im, data, nil
+	return s.attachmentImage(p, id)
 }

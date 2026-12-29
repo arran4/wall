@@ -10,3 +10,17 @@ go test ./...
 ```
 
 The generator is pinned to sqlc v1.30.0. Commit the generated files rather than editing them by hand. CI checks for drift.
+
+## Legacy image compatibility
+
+Images from the original `images` table and newly submitted MCP `images`
+are stored as canonical attachment chunks. Their original IDs, names, MIME
+types, post ownership and `/images/{id}` URLs are retained. The compatibility
+projection remains distinct from general-file attachments in the post API;
+there is no second stored copy of the image.
+
+Migration verifies exact metadata and each chunk against the legacy bytes
+before removing the old table. An ID collision, invalid legacy storage class
+or incomplete copy aborts the migration rather than discarding data. The
+pre-upgrade backup must be retained; downgrading requires restoring it, not
+running an irreversible migration backwards.

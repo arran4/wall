@@ -1,6 +1,7 @@
 package wall
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -15,6 +16,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/arran4/wall/internal/db/sqlc"
 )
 
 const attachmentChunkBytes = 1 << 20
@@ -97,21 +100,15 @@ func attachmentMIME(r io.Reader) string {
 	return "application/octet-stream"
 }
 func (s *Store) postAttachments(postID int64) ([]AttachmentRef, error) {
-	rows, e := s.db.Query("SELECT id,name,mime,size FROM attachments WHERE post_id=? ORDER BY id", postID)
-	if e != nil {
-		return nil, e
+	rows, err := s.queries.ListPostAttachments(context.Background(), postID)
+	if err != nil {
+		return nil, err
 	}
-	defer rows.Close()
 	var out []AttachmentRef
-	for rows.Next() {
-		var a AttachmentRef
-		if e = rows.Scan(&a.ID, &a.Name, &a.MIME, &a.Size); e != nil {
-			return nil, e
-		}
-		a.URL = "/attachments/" + a.ID
-		out = append(out, a)
+	for _, row := range rows {
+		out = append(out, AttachmentRef{ID: row.ID, Name: row.Name, MIME: row.Mime, Size: row.Size, URL: "/attachments/" + row.ID})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // AppendAttachments stores large browser files in fixed-size chunks in the
@@ -225,59 +222,71 @@ func insertAttachmentReader(tx *sql.Tx, pid int64, name string, size int64, f io
 	}
 	a.Size = size
 	a.URL = "/attachments/" + a.ID
-	if _, e = tx.Exec("INSERT INTO attachments(id,post_id,name,mime,size) VALUES(?,?,?,?,?)", a.ID, pid, a.Name, a.MIME, a.Size); e != nil {
+	q := sqlc.New(tx)
+	if e = q.InsertAttachment(context.Background(), sqlc.InsertAttachmentParams{ID: a.ID, PostID: pid, Name: a.Name, Mime: a.MIME, Size: a.Size}); e != nil {
 		return a, e
 	}
+	return a, insertAttachmentChunks(q, a.ID, a.Size, f, buf)
+}
+
+func insertAttachmentChunks(q *sqlc.Queries, id string, size int64, f io.Reader, buf []byte) error {
+	if size <= 0 || len(buf) == 0 {
+		return ErrInvalid
+	}
 	var written int64
-	for n := 0; written < a.Size; n++ {
-		want := min(int64(len(buf)), a.Size-written)
+	for n := int64(0); written < size; n++ {
+		want := min(int64(len(buf)), size-written)
 		got, e := io.ReadFull(f, buf[:want])
 		if e != nil {
-			return a, e
+			return e
 		}
-		if _, e = tx.Exec("INSERT INTO attachment_chunks(attachment_id,chunk_no,data) VALUES(?,?,?)", a.ID, n, buf[:got]); e != nil {
-			return a, e
+		if e = q.InsertAttachmentChunk(context.Background(), sqlc.InsertAttachmentChunkParams{AttachmentID: id, ChunkNo: n, Data: buf[:got]}); e != nil {
+			return e
 		}
 		written += int64(got)
 	}
 	var one [1]byte
 	if n, e := f.Read(one[:]); n != 0 || e != io.EOF {
-		return a, ErrInvalid
+		return ErrInvalid
 	}
-	return a, nil
+	return nil
 }
 
-// Small verified browser images remain readable using the existing bounded
-// MCP image tool. Do not materialize arbitrarily large or non-image files.
-func (s *Store) smallAttachmentImage(p Principal, id string) (ImageRef, []byte, error) {
+// Legacy image references keep their original URL and scope. General browser
+// images are readable through the bounded MCP image tool if verified and small.
+func (s *Store) attachmentImage(p Principal, id string) (ImageRef, []byte, error) {
 	var ref AttachmentRef
+	var legacy bool
 	q, args := scope(p)
 	args = append([]any{id, p.Owner, p.ID}, args...)
-	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.size FROM attachments i JOIN posts p ON p.id=i.post_id JOIN cards c ON c.id=p.card_id WHERE i.id=? AND (? OR p.private=0 OR p.actor=?) AND "+q, args...).Scan(&ref.ID, &ref.Name, &ref.MIME, &ref.Size)
+	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.size,i.legacy_image FROM attachments i JOIN posts p ON p.id=i.post_id JOIN cards c ON c.id=p.card_id WHERE i.id=? AND (? OR p.private=0 OR p.actor=?) AND "+q, args...).Scan(&ref.ID, &ref.Name, &ref.MIME, &ref.Size, &legacy)
 	if errors.Is(e, sql.ErrNoRows) {
 		return ImageRef{}, nil, ErrNotFound
 	}
 	if e != nil {
 		return ImageRef{}, nil, e
 	}
-	if !ref.InlineImage() || ref.Size > MaxImageBytes {
+	if !legacy && (!ref.InlineImage() || ref.Size > MaxImageBytes) {
 		return ImageRef{}, nil, ErrInvalid
 	}
-	rows, e := s.db.Query("SELECT data FROM attachment_chunks WHERE attachment_id=? ORDER BY chunk_no", id)
+	rows, e := s.db.Query("SELECT chunk_no,data FROM attachment_chunks WHERE attachment_id=? ORDER BY chunk_no", id)
 	if e != nil {
 		return ImageRef{}, nil, e
 	}
 	defer rows.Close()
 	data := make([]byte, 0, ref.Size)
+	var count int
 	for rows.Next() {
+		var n int
 		var b []byte
-		if e = rows.Scan(&b); e != nil {
+		if e = rows.Scan(&n, &b); e != nil {
 			return ImageRef{}, nil, e
 		}
-		if int64(len(b)) > ref.Size-int64(len(data)) {
+		if n != count || len(b) == 0 || int64(len(b)) > ref.Size-int64(len(data)) {
 			return ImageRef{}, nil, ErrInvalid
 		}
 		data = append(data, b...)
+		count++
 	}
 	if e = rows.Err(); e != nil {
 		return ImageRef{}, nil, e
@@ -285,7 +294,11 @@ func (s *Store) smallAttachmentImage(p Principal, id string) (ImageRef, []byte, 
 	if int64(len(data)) != ref.Size {
 		return ImageRef{}, nil, ErrInvalid
 	}
-	return ImageRef{ID: ref.ID, Name: ref.Name, MIME: ref.MIME, URL: "/attachments/" + ref.ID}, data, nil
+	url := "/attachments/" + ref.ID
+	if legacy {
+		url = "/images/" + ref.ID
+	}
+	return ImageRef{ID: ref.ID, Name: ref.Name, MIME: ref.MIME, URL: url}, data, nil
 }
 
 // Download copies the authorized snapshot to a private temporary file before
@@ -296,7 +309,7 @@ func (s *Store) spoolAttachment(p Principal, id string) (AttachmentRef, *os.File
 	defer s.mu.Unlock()
 	q, args := scope(p)
 	args = append([]any{id, p.Owner, p.ID}, args...)
-	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.size FROM attachments i JOIN posts p ON p.id=i.post_id JOIN cards c ON c.id=p.card_id WHERE i.id=? AND (? OR p.private=0 OR p.actor=?) AND "+q, args...).Scan(&a.ID, &a.Name, &a.MIME, &a.Size)
+	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.size FROM attachments i JOIN posts p ON p.id=i.post_id JOIN cards c ON c.id=p.card_id WHERE i.id=? AND i.legacy_image=0 AND (? OR p.private=0 OR p.actor=?) AND "+q, args...).Scan(&a.ID, &a.Name, &a.MIME, &a.Size)
 	if errors.Is(e, sql.ErrNoRows) {
 		e = ErrNotFound
 	}
