@@ -6,6 +6,7 @@ import (
 	"strings"
 )
 
+var loginGroupPath = regexp.MustCompile(`^/groups/[a-f0-9]{32}$`)
 var loginCardPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}(/fork)?$`)
 
 // Only authenticated, read-only UI destinations can be resumed.
@@ -29,10 +30,13 @@ func loginDestination(raw string) string {
 		keys = []string{"offset", "q"}
 	case "/new":
 		keys = []string{"context"}
-	case "/account", "/agents", "/guidance", "/tags", "/settings", "/settings/queue":
+	case "/groups", "/account", "/agents", "/guidance", "/tags", "/settings", "/settings/queue":
 	default:
 		if collection {
 			keys = []string{"q", "offset", "view"}
+			break
+		}
+		if loginGroupPath.MatchString(u.Path) {
 			break
 		}
 		if !loginCardPath.MatchString(u.Path) {

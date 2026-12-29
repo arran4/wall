@@ -51,6 +51,8 @@ type pageData struct {
 	CollectionView, CollectionSearch                            string
 	Collection                                                  *LabelCollection
 	Collections                                                 []LabelCollection
+	Groups                                                      []GroupView
+	Group                                                       *GroupView
 	Title, View, CSRF, Error, Token, BaseURL, Version, Search   string
 	ProtocolPrefix                                              string
 	CanInvite                                                   bool
@@ -291,6 +293,12 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /collections/{label}/notes", a.action(a.editCollectionNote))
 	m.HandleFunc("GET /collections/{label}", a.view(a.collection))
 	m.HandleFunc("GET /projects", a.view(a.projects))
+	m.HandleFunc("GET /groups", a.view(a.groups))
+	m.HandleFunc("GET /groups/{id}", a.view(a.group))
+	m.HandleFunc("POST /groups", a.action(a.saveGroup))
+	m.HandleFunc("POST /groups/{id}", a.action(a.saveGroup))
+	m.HandleFunc("POST /groups/{id}/edges", a.action(a.saveGroupEdge))
+	m.HandleFunc("POST /groups/{id}/delete", a.action(a.deleteGroup))
 	m.HandleFunc("POST /settings/queue", a.action(a.saveSettings))
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
 	m.HandleFunc("GET /settings/schedules", a.view(a.scheduleAuditPage))

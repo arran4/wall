@@ -52,7 +52,7 @@ func TestMCPTermAndAuthorizationHints(t *testing.T) {
 	mutableStable := hints{false, true, true, true}
 	expected := map[string]hints{
 		"wall_identity": read, "wall_get_guidance": read, "wall_list_cards": read, "wall_list_changes": read,
-		"wall_list_collections": read, "wall_get_collection_note": read, "wall_update_collection_note": mutableStable,
+		"wall_list_collections": read, "wall_list_groups": read, "wall_get_group": read, "wall_get_collection_note": read, "wall_update_collection_note": mutableStable,
 		"wall_list_timed_actions": read, "wall_list_resources": read, "wall_list_due_resource_checks": read, "wall_list_relations": read,
 		"wall_validate_relation_rule": read, "wall_get_card": read, "wall_get_image": read, "wall_get_attachment": read,
 		// Reading an upload is nonmutating but remains restricted to its

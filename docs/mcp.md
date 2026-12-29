@@ -259,3 +259,40 @@ before the action is ready. External agent wake webhooks are not implemented.
 ### Label collections
 
 Use `wall_list_collections` with optional literal `prefix`, `search` (label or current authorized note text/source URL), `limit` and `offset` to discover exact workflow-label collections with counts of accessible cards. The default prefix is `project:`; `repo:` or any other label convention uses the same mechanism. The resulting label is usable directly in `=Label(project:example)` or the equivalent query. No hierarchy or new card type is created, and the label never extends an agent's access scope. The owner can keep versioned working notes per exact label. The current note can be explicitly shared by an existing access tag; agents must also see at least one card in the collection. Earlier private revisions are never exposed. Use `wall_get_collection_note` with a label, and `wall_update_collection_note` with label, body, expected_revision and stable event_id to edit a currently shared note. The owner alone changes sharing or optional source URL/revision provenance. No automatic fetching or catalogue write-back.
+
+### Groups
+
+A group is an optional saved card query with a name and optional kind.
+Groups do not replace exact workflow-label collections, card labels, or
+workflow dependencies. Cards need not belong to a group.
+
+Open Projects → Groups to create a group. Use the existing search expression
+language, for example `=Label("project:example")`. The count is the number of
+distinct matching cards. Open the filtered queue to use its existing search,
+sort, labels and actions. A group may link to an existing exact-label working
+note; that note keeps its own revision and sharing rules.
+
+You can add the same child to more than one group, with explicit edge modes.
+A parent membership is **(its own filter OR every union child) AND every
+intersection child**; the child's effective query is used recursively.
+Child sort directives are ignored; the parent's sort is retained.
+Cycles and expressions exceeding the existing query complexity limit are
+rejected without changing the graph.
+
+Groups are private by default. An owner may share a group using an existing
+access tag. Each group in a relationship must be shared independently. An
+agent evaluates only the independently accessible group graph, and every
+card still passes its normal current access-tag check. A group or its note
+never grants card access. Agents do not see private group neighbors or
+private note labels. Private union children are omitted from the agent projection. If an
+intersection condition is private or otherwise inaccessible, the affected
+parent is not exposed to that agent: silently removing the condition would
+broaden membership. Actor-specific query terms are evaluated for the caller. Separate tenant databases contain separate group records.
+
+MCP clients can use `wall_list_groups` and `wall_get_group` to locate explicitly
+shared groups and obtain their effective query. To retrieve cards use
+`wall_list_cards` with `status: "all"` and that expression in `search`.
+Group creation and relationship edits are currently owner UI operations.
+No external catalogue is fetched or written.
+
+The owner can remove a group without removing cards, labels, or working notes.

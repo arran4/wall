@@ -1,0 +1,13 @@
+<h1>Groups</h1>
+<p>Optional saved filters, not permissions or workflow dependencies. A card can appear in several groups or none.</p>
+<p><a data-nav href="/projects">Exact-label collections</a></p>
+<table><thead><tr><th>Group</th><th>Kind</th><th>Cards</th></tr></thead><tbody>
+{{range .Groups}}<tr><td><a data-nav href="{{.Link}}">{{.Name}}</a></td><td>{{.Kind}}</td><td>{{.Count}}</td></tr>{{else}}<tr><td colspan="3">No groups yet.</td></tr>{{end}}</tbody></table>
+<details><summary>New group</summary><form method="post" action="/groups">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="0">
+<label>Name<input name="name" required maxlength="120"></label>
+<label>Kind (optional)<input name="kind" maxlength="80" placeholder="Project, Workflow, Supplier campaign"></label>
+<label>Card query<input name="query" required placeholder='=Label("project:example")'></label>
+<label>Working notes label (optional)<input name="note_label" placeholder="project:example"></label>
+<label>Share group using existing access tag (optional)<input name="share_tag"></label>
+<button>Create group</button></form></details>

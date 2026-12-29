@@ -120,6 +120,22 @@ type CardFork struct {
 	RequestID string
 }
 
+type CardGroup struct {
+	ID        string
+	Name      string
+	Kind      string
+	Query     string
+	NoteLabel string
+	ShareTag  string
+	Revision  int64
+}
+
+type CardGroupEdge struct {
+	ParentID string
+	ChildID  string
+	Mode     string
+}
+
 type CardLabel struct {
 	CardID string
 	Label  string
