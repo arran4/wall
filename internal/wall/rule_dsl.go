@@ -44,6 +44,7 @@ func conditionAtom(p *queryParser[conditionPredicate], t queryToken) (conditionP
 	}
 	switch field {
 	case "status":
+		value = canonicalStatus(value)
 		if !statusValid(value) {
 			return nil, ErrInvalid
 		}
@@ -120,7 +121,7 @@ func parseRuleDSL(text string) (Condition, Condition, RelationAction, error) {
 			if action.Status != "" || !statusValid(value) {
 				return fail(i+1, "invalid or repeated status")
 			}
-			action.Status = value
+			action.Status = canonicalStatus(value)
 		case "target.statusreason":
 			if action.StatusReason != "" || !tokens[2].quoted || len(value) > 2000 || strings.TrimSpace(value) == "" {
 				return fail(i+1, "invalid or repeated status reason")
@@ -159,7 +160,7 @@ func (c Condition) expressions() []string {
 	}
 	var out []string
 	if c.Status != "" {
-		out = append(out, "Status("+strconv.Quote(c.Status)+")")
+		out = append(out, "Status("+strconv.Quote(canonicalStatus(c.Status))+")")
 	}
 	label := func(t string) string { return "Label(" + strconv.Quote(t) + ")" }
 	for _, t := range c.All {
@@ -187,7 +188,7 @@ func formatRuleDSL(source, target Condition, action RelationAction) string {
 	}
 	out = append(out, "then")
 	if action.Status != "" {
-		out = append(out, " - Target.SetStatus("+strconv.Quote(action.Status)+")")
+		out = append(out, " - Target.SetStatus("+strconv.Quote(canonicalStatus(action.Status))+")")
 	}
 	if action.StatusReason != "" {
 		out = append(out, " - Target.StatusReason("+strconv.Quote(action.StatusReason)+")")

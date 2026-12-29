@@ -24,6 +24,7 @@
 <button name="status" value="inbox" {{if eq .Card.Status "inbox"}}disabled aria-current="true"{{end}}>Inbox</button>
 <button name="status" value="blocked" {{if eq .Card.Status "blocked"}}disabled aria-current="true"{{end}}>Blocked</button>
 <button name="status" value="scheduled" {{if eq .Card.Status "scheduled"}}disabled aria-current="true"{{end}}>Scheduled</button>
+<button name="status" value="hold" {{if eq .Card.Status "hold"}}disabled aria-current="true"{{end}}>Hold</button>
 <button name="status" value="done" {{if eq .Card.Status "done"}}disabled aria-current="true"{{end}}>Done</button>
 </div><button type="reset" data-close-card-menu>Cancel</button>
 </form>

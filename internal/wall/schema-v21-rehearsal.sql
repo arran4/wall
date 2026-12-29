@@ -5,7 +5,7 @@
 CREATE TABLE cards_v21 (
  id TEXT PRIMARY KEY,
  title TEXT NOT NULL,
- status TEXT NOT NULL CHECK(status IN ('inbox','blocked','scheduled','deferred','planned','backlog','done','abandoned','failed')),
+ status TEXT NOT NULL CHECK(status IN ('inbox','blocked','scheduled','hold','planned','backlog','done','abandoned','failed')),
  namespace TEXT NOT NULL,
  external_id TEXT NOT NULL,
  created INTEGER NOT NULL,

@@ -22,7 +22,7 @@ INSERT INTO timed_actions(id,card_id,actor,due_ms,action_json,state,outcome,crea
  CASE WHEN status IN ('inbox','blocked','planned','backlog') THEN 'pending'
  WHEN status='scheduled' THEN 'needs_review' ELSE 'cancelled' END,
  CASE WHEN status='scheduled' THEN 'legacy destination unknown'
- WHEN status IN ('done','abandoned','failed','deferred') THEN 'legacy parked or terminal' ELSE 'legacy date migration' END,
+ WHEN status IN ('done','abandoned','failed','hold') THEN 'legacy parked or terminal' ELSE 'legacy date migration' END,
  updated FROM cards WHERE defer_until>0;
 UPDATE cards SET status='scheduled' WHERE defer_until>0 AND status IN ('inbox','blocked','planned','backlog');
 ALTER TABLE cards DROP COLUMN defer_until;

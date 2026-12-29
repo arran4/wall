@@ -51,7 +51,7 @@ func TestWorkflowV21MigrationRehearsal(t *testing.T) {
 	if e = s.db.QueryRow("SELECT count(*) FROM pragma_foreign_key_check").Scan(&count); e != nil || count != 0 {
 		t.Fatal(count, e)
 	}
-	if _, e = s.db.Exec("UPDATE cards SET status='deferred' WHERE id=?", before.ID); e != nil {
+	if _, e = s.db.Exec("UPDATE cards SET status='hold' WHERE id=?", before.ID); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = s.db.Exec("UPDATE cards SET status='bogus' WHERE id=?", before.ID); e == nil {

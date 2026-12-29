@@ -10,12 +10,18 @@ import (
 
 var ErrWorkflowTransition = errors.New("workflow transition denied")
 
-var workflowStatuses = []string{"inbox", "blocked", "scheduled", "deferred", "planned", "backlog", "done", "abandoned", "failed"}
+var workflowStatuses = []string{"inbox", "blocked", "scheduled", "hold", "planned", "backlog", "done", "abandoned", "failed"}
 
-func statusValid(v string) bool         { return slices.Contains(workflowStatuses, v) }
+func canonicalStatus(v string) string {
+	if v == "deferred" {
+		return "hold"
+	}
+	return v
+}
+func statusValid(v string) bool         { return slices.Contains(workflowStatuses, canonicalStatus(v)) }
 func terminalStatus(v string) bool      { return v == "done" || v == "abandoned" || v == "failed" }
 func ownerTerminalStatus(v string) bool { return v == "abandoned" || v == "failed" }
-func ownerStatus(v string) bool         { return ownerTerminalStatus(v) || v == "deferred" }
+func ownerStatus(v string) bool         { return ownerTerminalStatus(v) || canonicalStatus(v) == "hold" }
 
 type workflowStatusAuthority struct {
 	Actor           Principal
@@ -29,6 +35,7 @@ type workflowStatusAuthority struct {
 // owner authority. A rule cannot turn an agent report into an owner decision
 // unless the owner explicitly authored that rule.
 func validateWorkflowStatus(before, after, reason string, auth workflowStatusAuthority) error {
+	before, after = canonicalStatus(before), canonicalStatus(after)
 	if !statusValid(after) || len(reason) > 2000 {
 		return ErrInvalid
 	}
@@ -40,6 +47,9 @@ func validateWorkflowStatus(before, after, reason string, auth workflowStatusAut
 	}
 	if ownerTerminalStatus(after) && strings.TrimSpace(reason) == "" {
 		return fmt.Errorf("%w: %w: a reason is required to abandon or fail a card", ErrWorkflowTransition, ErrInvalid)
+	}
+	if before == "hold" && (!auth.ExplicitReopen || !auth.Actor.Owner) {
+		return fmt.Errorf("%w: %w: on-hold work requires explicit owner resumption", ErrWorkflowTransition, ErrConflict)
 	}
 	if ownerTerminalStatus(before) && (!auth.ExplicitReopen || !auth.Actor.Owner) {
 		return fmt.Errorf("%w: %w: abandoned or failed work requires explicit owner reopening", ErrWorkflowTransition, ErrConflict)

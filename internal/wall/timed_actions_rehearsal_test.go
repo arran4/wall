@@ -112,7 +112,7 @@ func TestTimedActionCancelRescheduleAndRevocation(t *testing.T) {
 		t.Fatal(ids, e)
 	}
 	parked := relationGet(t, s, c.ID)
-	if parked.Status != "deferred" || parked.DeferUntil != 0 {
+	if parked.Status != "hold" || parked.DeferUntil != 0 {
 		t.Fatal(parked)
 	}
 	inbox := "inbox"
@@ -229,5 +229,51 @@ func TestTimedActionDueUsesSharedRelationAndChangeFeed(t *testing.T) {
 	history, e := s.ListTimedActions(a, src.ID, 10)
 	if e != nil || len(history) != 1 || history[0].State != "applied" {
 		t.Fatal(history, e)
+	}
+}
+
+func TestHoldCanonicalCompatibilityAndExplicitOwnerResume(t *testing.T) {
+	s, now := v22Store(t)
+	a, _ := agent(t, s, "agent A", "access:a")
+	c, e := s.Put(owner, Put{Title: "parked", Status: "deferred", Tags: []string{"access:a"}})
+	if e != nil || c.Status != "hold" || c.DeferUntil != 0 {
+		t.Fatal(c, e)
+	}
+	if _, e = s.db.Exec("UPDATE cards SET status='deferred' WHERE id=?", c.ID); e == nil {
+		t.Fatal("duplicate stored status accepted")
+	}
+	for _, f := range []Filter{
+		{Status: "hold"}, {Status: "deferred"}, {Deferred: true}, {Status: "all", Search: "=Status(hold)"}, {Status: "all", Search: "=Status(deferred)"}, {Status: "all", Search: "=Deferred()"},
+	} {
+		result, e := s.List(a, f)
+		if e != nil || len(result.Cards) != 1 || result.Cards[0].Status != "hold" {
+			t.Fatal(f, result, e)
+		}
+	}
+	formula, _, e := canonicalCardSearch("=Deferred() OrderBy(Deferred, desc)")
+	if e != nil || formula != "status(\"hold\")" {
+		t.Fatal(formula, e)
+	}
+	inbox := "inbox"
+	if _, e = s.Update(a, Update{ID: c.ID, Status: &inbox, ExpectedRevision: &c.Revision}); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	if _, e = s.ScheduleCard(a, ScheduleInput{CardID: c.ID, ExpectedRevision: c.Revision, EventID: "agent-tries-resume", DueMS: now.Add(time.Hour).UnixMilli(), Action: RelationAction{Status: "inbox"}}); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	if _, e = s.AppendEventWithMetadata(a, c.ID, "new actionable comment", false, nil, "action", PostMetadata{Kind: CommentAction}); e != nil {
+		t.Fatal(e)
+	}
+	c = relationGet(t, s, c.ID)
+	if c.Status != "hold" {
+		t.Fatal(c)
+	}
+	audit, e := s.TimerAudit(owner, 10)
+	if e != nil || len(audit) != 0 {
+		t.Fatal(audit, e)
+	}
+	c, e = s.Update(owner, Update{ID: c.ID, Status: &inbox, ExpectedRevision: &c.Revision})
+	if e != nil || c.Status != "inbox" {
+		t.Fatal(c, e)
 	}
 }

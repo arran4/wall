@@ -32,7 +32,7 @@ type queueButton struct {
 	Current   bool
 }
 
-var queueViews = []string{"inbox", "unread", "blocked", "scheduled", "deferred", "done", "all", "triage"}
+var queueViews = []string{"inbox", "blocked", "scheduled", "hold", "planned", "backlog", "done", "abandoned", "failed", "all", "triage"}
 
 // Legacy views are translated into the same editable formula as every saved
 // button. The store receives Status=all; authorization remains independent.
@@ -41,15 +41,11 @@ func queueViewSearch(view, search string) (string, error) {
 	case "all", "queue":
 		return search, nil
 	case "inbox":
-		q, e := addCardSearchTerm(search, "status", "inbox", false)
-		if e != nil {
-			return "", e
-		}
-		return addCardSearchTerm(q, "deferred", "", true)
+		return addCardSearchTerm(search, "status", "inbox", false)
 	case "unread":
 		return addCardSearchTerm(search, "new", "", false)
-	case "deferred":
-		return addCardSearchTerm(search, "deferred", "", false)
+	case "deferred", "hold":
+		return addCardSearchTerm(search, "status", "hold", false)
 	case "triage":
 		return addCardSearchTerm(search, "triagepending", "", false)
 	default:

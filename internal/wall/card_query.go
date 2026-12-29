@@ -62,7 +62,7 @@ type cardSort struct {
 }
 
 func (s cardSort) sql() string {
-	column := map[string]string{"updated": "c.updated", "created": "c.created", "title": "c.title COLLATE NOCASE", "status": "c.status", "deferred": timedDueColumn}[s.field]
+	column := map[string]string{"updated": "c.updated", "created": "c.created", "title": "c.title COLLATE NOCASE", "status": "c.status", "scheduled": timedDueColumn}[s.field]
 	if column == "" {
 		return "c.updated DESC,c.id"
 	}
@@ -131,8 +131,11 @@ func extractCardSort(tokens []queryToken, functional bool) ([]queryToken, cardSo
 			return nil, order, ErrInvalid
 		}
 		order.field, order.direction = strings.ToLower(strings.TrimSpace(split[0])), strings.ToLower(strings.TrimSpace(split[1]))
+		if order.field == "deferred" {
+			order.field = "scheduled"
+		}
 		switch order.field {
-		case "updated", "created", "title", "status", "deferred":
+		case "updated", "created", "title", "status", "scheduled":
 		default:
 			return nil, cardSort{}, ErrInvalid
 		}
@@ -235,7 +238,7 @@ func cardAtomValue(p *tagQueryParser, token queryToken) (string, string, error) 
 			return "", "", ErrInvalid
 		}
 	case "status":
-		value = strings.ToLower(value)
+		value = canonicalStatus(strings.ToLower(value))
 		if !statusValid(value) {
 			return "", "", ErrInvalid
 		}
@@ -304,7 +307,7 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 			parser.args = append(parser.args, args...)
 			return q, nil
 		case "deferred":
-			return "c.status='deferred'", nil
+			return "c.status='hold'", nil
 		default:
 			return "", ErrInvalid
 		}
@@ -326,7 +329,10 @@ func canonicalCardSearch(input string) (string, cardSort, error) {
 		if err != nil {
 			return "", err
 		}
-		if kind == "read" || kind == "unread" || kind == "new" || kind == "deferred" || kind == "assigned" || kind == "triagepending" {
+		if kind == "deferred" {
+			return "status(\"hold\")", nil
+		}
+		if kind == "read" || kind == "unread" || kind == "new" || kind == "assigned" || kind == "triagepending" {
 			return kind + "()", nil
 		}
 		return kind + "(" + strconv.Quote(value) + ")", nil
@@ -393,6 +399,12 @@ func combineLegacySearch(search, tags, labels string) (string, error) {
 
 func addCardSearchTerm(search, field, value string, exclude bool) (string, error) {
 	field = strings.ToLower(field)
+	if field == "deferred" {
+		field, value = "status", "hold"
+	}
+	if field == "status" {
+		value = canonicalStatus(strings.ToLower(value))
+	}
 	switch field {
 	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type":
 	case "read", "unread", "new", "deferred", "assigned", "triagepending":

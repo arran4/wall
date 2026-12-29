@@ -136,7 +136,7 @@ func (s *Store) ScheduleCard(p Principal, in ScheduleInput) (ScheduleReceipt, er
 	if e != nil {
 		return out, e
 	}
-	next, changed, e := s.applyWorkflowAction(tx, before, RelationAction{Status: "scheduled"}, workflowStatusAuthority{Actor: p, Source: "schedule", OwnerAuthorized: p.Owner})
+	next, changed, e := s.applyWorkflowAction(tx, before, RelationAction{Status: "scheduled"}, workflowStatusAuthority{Actor: p, Source: "schedule", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner && before.Status == "hold"})
 	if e != nil {
 		return out, e
 	}

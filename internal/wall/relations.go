@@ -72,7 +72,7 @@ func (c Condition) matches(card Card) bool {
 		}
 		return true
 	}
-	if c.Status != "" && c.Status != card.Status {
+	if c.Status != "" && canonicalStatus(c.Status) != card.Status {
 		return false
 	}
 	for _, t := range c.All {
@@ -106,7 +106,7 @@ func (c Condition) chips(card Card) []ConditionChip {
 	}
 	out := []ConditionChip{}
 	if c.Status != "" {
-		out = append(out, ConditionChip{"Status: " + c.Status, c.Status == card.Status})
+		out = append(out, ConditionChip{"Status: " + c.Status, canonicalStatus(c.Status) == card.Status})
 	}
 	for _, t := range c.All {
 		out = append(out, ConditionChip{"Has " + t, contains(card.Labels, t)})
@@ -140,6 +140,7 @@ func (c *Condition) validate() error {
 		}
 		return nil
 	}
+	c.Status = canonicalStatus(c.Status)
 	if c.Status != "" && !statusValid(c.Status) {
 		return ErrInvalid
 	}
@@ -167,6 +168,7 @@ func (c *Condition) validate() error {
 	return nil
 }
 func (a *RelationAction) validate() error {
+	a.Status = canonicalStatus(a.Status)
 	if len(a.StatusReason) > 2000 || a.Status == "" && a.StatusReason != "" || ownerTerminalStatus(a.Status) && strings.TrimSpace(a.StatusReason) == "" {
 		return ErrInvalid
 	}
@@ -511,6 +513,7 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 		return target, false, e
 	}
 	next := target
+	action.Status = canonicalStatus(action.Status)
 	if action.Status != "" {
 		if e := validateWorkflowStatus(target.Status, action.Status, action.StatusReason, auth); e != nil {
 			return target, false, e

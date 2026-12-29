@@ -508,6 +508,15 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	if f.Status == "" {
 		f.Status = "inbox"
 	}
+	f.Status = canonicalStatus(f.Status)
+	if f.Deferred {
+		// Legacy Deferred filters represented a hidden queue. They now
+		// select indefinite Hold rather than comparing a date.
+		if f.Status != "all" && f.Status != "inbox" && f.Status != "hold" {
+			return out, ErrInvalid
+		}
+		f.Status = "hold"
+	}
 	if f.Limit <= 0 {
 		f.Limit = 50
 	}
@@ -517,11 +526,6 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	q, a := scope(p)
 	where := []string{q}
 	add := func(q string, v ...any) { where = append(where, q); a = append(a, v...) }
-	if f.Deferred {
-		add("c.status=?", "deferred")
-	} else if f.Status == "inbox" {
-		add("c.status<>?", "deferred")
-	}
 	if f.Status != "all" {
 		if !statusValid(f.Status) {
 			return out, ErrInvalid
@@ -746,9 +750,10 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	if v.Status == "" {
 		v.Status = "inbox"
 	}
+	v.Status = canonicalStatus(v.Status)
 	restoreStatus := ""
 	if v.DeferUntil > 0 {
-		if v.DeferUntil <= s.stamp() || terminalStatus(v.Status) || v.Status == "deferred" || v.Status == "scheduled" {
+		if v.DeferUntil <= s.stamp() || terminalStatus(v.Status) || v.Status == "hold" || v.Status == "scheduled" {
 			return c, ErrInvalid
 		}
 		restoreStatus = v.Status
@@ -940,6 +945,8 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update) (Card, error) {
 		}
 	}
 	if v.Status != nil {
+		status := canonicalStatus(*v.Status)
+		v.Status = &status
 		if (ownerTerminalStatus(c.Status) || ownerTerminalStatus(*v.Status)) && c.Status != *v.Status && v.ExpectedRevision == nil {
 			return c, ErrConflict
 		}
@@ -962,7 +969,7 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update) (Card, error) {
 			return c, ErrInvalid
 		}
 		if *v.DeferUntil > 0 {
-			if *v.DeferUntil <= s.stamp() || terminalStatus(c.Status) || c.Status == "deferred" {
+			if *v.DeferUntil <= s.stamp() || terminalStatus(c.Status) || c.Status == "hold" {
 				return c, ErrInvalid
 			}
 			action := RelationAction{Status: c.Status}
