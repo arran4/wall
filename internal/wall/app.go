@@ -44,6 +44,9 @@ type pageData struct {
 	NextAfter                                                 int64
 	Parent                                                    *ForkLink
 	Children                                                  []ForkLink
+	ForkPostID                                                int64
+	ForkPrivate                                               bool
+	ForkCancelURL, ForkTitle                                  string
 	Agents                                                    []Agent
 	HasOwner                                                  bool
 	NextOffset                                                *int
@@ -164,6 +167,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
+	m.HandleFunc("GET /cards/{id}/fork", a.view(a.forkPage))
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
 	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
 	m.HandleFunc("POST /cards/{id}/relations", a.action(a.createRelation))
@@ -693,7 +697,7 @@ func (a *App) fork(w http.ResponseWriter, r *http.Request, s Session) {
 	title := strings.TrimSpace(r.FormValue("title"))
 	c, e := a.store.Fork(owner, Fork{ID: id, PostID: postID, Title: title, RequestID: "web:" + hash(title)})
 	if e != nil {
-		a.browserFail(w, r, e)
+		a.drawForkForm(w, r, s, id, postID, title, e)
 		return
 	}
 	a.changed(id)
