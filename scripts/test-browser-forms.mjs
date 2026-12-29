@@ -101,6 +101,25 @@ try {
   await submit(path+'/posts',{body:'Synthetic browser reply'});
   await waitDOM("document.body.textContent.includes('Synthetic browser reply')", 'native thread reply rejected');
   console.log('Native card and thread forms passed');
+  // Paste and drop arbitrary files, then resolve the two unique references.
+  await evaluate(`(() => {
+    const textarea=document.querySelector('#reply textarea');
+    textarea.value='Synthetic staged draft';textarea.focus();textarea.setSelectionRange(textarea.value.length,textarea.value.length);
+    const transfer=new DataTransfer();transfer.items.add(new File(['first'],'report.txt',{type:'text/plain'}));
+    textarea.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
+    const second=new DataTransfer();second.items.add(new File(['second'],'report.txt',{type:'text/plain'}));
+    textarea.dispatchEvent(new DragEvent('drop',{dataTransfer:second,bubbles:true,cancelable:true}));
+    return true;
+  })()`);
+  await waitDOM("document.querySelector('#reply input[name=attachment]').files.length===2 && document.querySelector('#reply textarea').value.includes('attachment:report%20%282%29.txt')",'editor did not stage duplicate files uniquely');
+  assert.equal(await evaluate("document.querySelector('#reply input[name=attachment]').files[1].name"),'report (2).txt');
+  assert.ok(await evaluate("document.querySelector('[data-attachment-status]').textContent.includes('not uploaded')"));
+  await evaluate("document.querySelector('#reply form').requestSubmit()");
+  await waitDOM("document.querySelectorAll('.markdown-body a[href^=\"/attachments/\"]').length>=2 && document.body.textContent.includes('Synthetic staged draft')",'staged files did not become authorized attachment links');
+  const downloaded=await send('Runtime.evaluate',{expression:`Promise.all(Array.from(document.querySelectorAll('.markdown-body a[href^="/attachments/"]')).map(a=>fetch(a.href).then(r=>r.text())))`,awaitPromise:true,returnByValue:true});
+  assert.deepEqual(downloaded.result.value.sort(),['first','second']);
+  console.log('Native paste/drop, unique staged references and attachment upload passed');
+
   // An independent mutation must arrive as server HTML over WSS, not a
   // browser invalidation followed by another fragment GET.
   await evaluate(`(() => {
