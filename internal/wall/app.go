@@ -61,6 +61,9 @@ type pageData struct {
 	Group                                                             *GroupView
 	GroupOriginID                                                     string
 	GroupSettings                                                     bool
+	ShortcutContext                                                   string
+	ShortcutContextChoices                                            []shortcutContextChoice
+	ShortcutSnapshot                                                  string
 	GroupPrefix                                                       string
 	Title, View, CSRF, Error, Token, BaseURL, Version, Search         string
 	ProtocolPrefix                                                    string
@@ -153,6 +156,16 @@ func (p pageData) QueueSettingsPath() string {
 		return "/settings/groups"
 	}
 	return "/settings/queue"
+}
+func (p pageData) ShortcutSettingsURL() string {
+	path := p.QueueSettingsPath()
+	if p.Group != nil || p.Collection != nil {
+		return path + "?" + url.Values{"group": {p.QueuePath()}}.Encode()
+	}
+	if p.GroupSettings && p.ShortcutContext != "" {
+		return path + "?" + url.Values{"group": {p.ShortcutContext}}.Encode()
+	}
+	return path
 }
 func (p pageData) QueuePath() string {
 	if p.Group != nil {
@@ -281,7 +294,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "passkey.mjs"} {
+	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "passkey.mjs", "shortcut-editor.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -348,6 +361,16 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /groups/{id}/delete", a.action(a.deleteGroup))
 	m.HandleFunc("POST /settings/queue", a.action(a.saveSettings))
 	m.HandleFunc("POST /settings/groups", a.action(a.saveSettings))
+	for _, path := range []string{"/settings/queue", "/settings/groups"} {
+		group := path == "/settings/groups"
+		m.HandleFunc("POST "+path+"/preview", a.action(func(w http.ResponseWriter, r *http.Request, s Session) { a.previewShortcut(w, r, s, group) }))
+		m.HandleFunc("POST "+path+"/compose", a.action(a.composeShortcut))
+		m.HandleFunc("GET "+path+"/export", a.view(func(w http.ResponseWriter, r *http.Request, s Session) { a.exportShortcuts(w, r, s, group) }))
+		m.HandleFunc("POST "+path+"/load/preview", a.actionBounded(func(w http.ResponseWriter, r *http.Request, s Session) { a.previewShortcutLoad(w, r, s, group) }, maxShortcutCSV+65536, 65536, false))
+		m.HandleFunc("POST "+path+"/load/apply", a.action(func(w http.ResponseWriter, r *http.Request, s Session) { a.applyShortcutLoad(w, r, s, group) }))
+
+	}
+
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
 	m.HandleFunc("GET /settings/schedules", a.view(a.scheduleAuditPage))
 	m.HandleFunc("GET /settings/timezone", a.view(a.timezonePage))

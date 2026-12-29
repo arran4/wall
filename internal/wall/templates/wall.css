@@ -49,3 +49,7 @@ input[type=checkbox][name=post_done]{width:auto}
 .card-copy-control{white-space:nowrap}.card-copy-button{display:none;inline-size:6rem;text-align:center;font-size:12px;padding:3px 5px;vertical-align:middle}.has-card-copy .card-copy-button{display:inline-block}
 
 .access-group{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;padding:2px 4px;border:1px solid #b6a1cf;border-radius:12px;background:#f6f1fa;max-width:100%;box-sizing:border-box}.access-group .access-pill{background:#fff}.access-group [data-wall-frame=access-editor]>summary{border-style:solid;font-weight:600;background:transparent}
+
+#shortcut-editor form[data-shortcut-row]{margin-block:1rem}
+.shortcut-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-block:.5rem}
+.formula-picker{margin-block:.5rem}

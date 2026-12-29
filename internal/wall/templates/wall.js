@@ -1,5 +1,6 @@
 // Install post controls before SPA navigation or live discussion fragments.
 import "./post-blocks.mjs";
+import {installShortcutEditor} from "./shortcut-editor.mjs";
 import {installCardCopy} from "./card-copy.mjs";
 import { installImageViewer } from "./image-viewer.mjs";
 import { installChipEditor } from "./chip-editor.mjs";
@@ -23,6 +24,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  installChipEditor(document);
  let dirty=false,generation=1,pending=null,socket=null,subscribed=null;
  const dirtyForms=new Set();
+ installShortcutEditor(document,form=>{dirtyForms.delete(form);dirty=dirtyForms.size>0});
  let opening=false,readOpening=Promise.resolve();
  function maybeReadOpenedCard(){
   if(!opening||document.visibilityState!=="visible")return;

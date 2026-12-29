@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 import {testGroupBrowser} from './test-group-browser.mjs';
+import {testShortcutEditorBrowser} from './test-shortcut-editor-browser.mjs';
 
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
 import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
@@ -834,10 +835,10 @@ try {
   await evaluate("document.querySelector('a[href=\"/settings/queue\"]').click()");
   await waitDOM("location.pathname==='/settings/queue' && document.querySelector('form.queue-shortcuts')",'dedicated queue settings missing');
   await evaluate(`(() => {
-    const form=document.querySelector('form.queue-shortcuts');
-    form.elements.namedItem('8-name').value='Browser pilot filter';
-    form.elements.namedItem('8-search').value='=Tag(pilot:browser)';
-    form.querySelector('button[value=save]').click();
+    const form=document.querySelectorAll('form.queue-shortcuts')[8];
+    form.elements.name.value='Browser pilot filter';
+    form.elements.query.value='=Tag(pilot:browser)';
+    form.querySelector('button[value=save-one]').click();
   })()`).catch(error => { if (!String(error).includes('context') && !String(error).includes('target')) throw error; });
   await waitDOM("document.querySelector('legend') && document.body.textContent.includes('Browser pilot filter')",'settings save failed');
   await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[data-queue-return-link]').click()");
@@ -847,6 +848,7 @@ try {
   await evaluate("document.querySelector('.queue-nav a[href=\"/tags\"]').click()");
   await waitDOM("location.pathname==='/tags' && document.body.textContent.includes('pilot:browser') && document.body.textContent.includes('Workflow labels')",'tag catalog missing');
   console.log('Native configurable formula quick-fills, tag catalog, and Queue navigation passed');
+  await testShortcutEditorBrowser({base,send,evaluate,waitDOM});
 
   await send('Page.navigate',{url:base+'/?view=all&labels='+encodeURIComponent('pilot:browser')});
   await waitDOM("document.querySelector('input[name=q]').value.includes('Label(\"pilot:browser\")') && document.body.textContent.includes('No cards in this view.')",'label incorrectly matched access tag');

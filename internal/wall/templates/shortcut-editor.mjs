@@ -1,0 +1,102 @@
+// A saved row is refreshed in place. Unrelated forms keep their live nodes,
+// unsaved formulas, focus and original optimistic revision.
+function changed(form) {
+ return [...form.querySelectorAll('input:not([type=hidden]),textarea')].some(el=>el.value!==el.defaultValue);
+}
+function status(form,message) {const node=form.querySelector('[data-shortcut-status]');if(node)node.textContent=message}
+function context(doc){return doc.querySelector('#shortcut-group-context')?.value||''}
+async function payload(response){
+ if(!response.ok){let message='The filter could not be saved or previewed.';try{const json=await response.clone().json();message=json.error||message}catch{if(response.status===409)message='This filter changed. Your draft is retained; reload and review.';else if(response.status===400)message='Invalid formula or shortcut. Check its name, position and expression.'}throw Error(message)}
+ return response.json()
+}
+function refreshRows(doc,html,acted,saved,replaceAll=false){
+ const parsed=new DOMParser().parseFromString(html,'text/html'),incoming=parsed.querySelector('#shortcut-editor'),editor=doc.querySelector('#shortcut-editor');
+ if(!incoming||!editor)throw Error('Could not refresh filters. Reload before editing again.');
+ const current=editor.querySelector('#shortcut-rows'),fresh=incoming.querySelector('#shortcut-rows');
+ const old=new Map([...current.children].map(form=>[form.dataset.shortcutRow,form])),desired=[],consumed=new Set();
+ const oldNew=[...old.values()].find(f=>f.dataset.shortcutNew);
+ for(const next of fresh.children){
+  const id=next.dataset.shortcutRow;
+  let prior=replaceAll?null:old.get(id);
+  if(!replaceAll&&next.dataset.shortcutNew&&oldNew&&oldNew!==acted)prior=oldNew;
+  if(prior&&prior!==acted&&(prior.dataset.shortcutNew||changed(prior)||prior.elements.revision.value===next.elements.revision.value)){
+   const p=prior.elements.position;
+   // Only update positions not independently edited. A stale edited
+   // position must keep its original guard and conflict rather than move.
+   if(p.value===p.defaultValue){
+    p.value=p.defaultValue=next.elements.position.value;
+    prior.elements.original_position.value=next.elements.original_position.value;
+   }
+   desired.push(prior);consumed.add(prior);
+  }else{
+   desired.push(next);
+   if(prior){consumed.add(prior);saved(prior)}
+   if(acted?.dataset.shortcutRow===id){status(next,'Saved.');next.querySelector('button[name=operation]')?.focus()}
+  }
+ }
+ // Retain remotely removed dirty rows as explicit conflicting drafts.
+ for(const prior of old.values())if(!replaceAll&&!consumed.has(prior)&&prior!==acted&&changed(prior)){
+  status(prior,'This shortcut was removed elsewhere. Your draft is retained; copy it before reloading.');desired.push(prior);
+ }
+ if(acted)saved(acted);
+ const keep=new Set(desired);for(const form of [...current.children])if(!keep.has(form)){saved(form);form.remove()}
+ desired.forEach((form,i)=>{if(current.children[i]!==form)current.insertBefore(form,current.children[i]||null)});
+ editor.dataset.snapshot=incoming.dataset.snapshot;
+ if(acted){const currentSaved=[...current.children].find(f=>f.dataset.shortcutRow===acted.dataset.shortcutRow);currentSaved?.querySelector("button[name=operation]")?.focus()}
+}
+export function installShortcutEditor(doc,saved=()=>{}){
+ let busy=false,trigger=null,previewGeneration=0,loadPlan=null,loadForm=null;
+ const endpoint=(editor,op)=>editor.dataset.settingsPath+'/'+op;
+ doc.addEventListener('submit',async event=>{
+  const form=event.target;if(!form.matches('form[data-shortcut-row]'))return;
+  event.preventDefault();event.stopImmediatePropagation();
+  if(busy){status(form,"Another filter update is being saved. Try again shortly.");return}
+  const op=event.submitter?.value||'save-one';
+  if(op==='remove-one'&&!confirm('Remove this filter button?'))return;
+  const editor=doc.querySelector('#shortcut-editor');busy=true;status(form,'Saving…');
+  const body=new FormData(form,event.submitter);body.set("operation",op);body.set("group",context(doc));
+  try{const response=await fetch(form.action,{method:'POST',body,credentials:'same-origin'});if(!response.ok)await payload(response);refreshRows(doc,await response.text(),form,saved);if(op==='remove-one'){editor.querySelector('[data-shortcut-page-status]').textContent='Removed filter.';editor.querySelector('input[name=name]')?.focus()}}
+  catch(error){status(form,error.message)}
+  finally{busy=false}
+ },true);
+ doc.addEventListener('submit',async event=>{
+  const form=event.target;if(!form.matches('form[data-shortcut-load]'))return;
+  event.preventDefault();event.stopImmediatePropagation();if(busy)return;
+  const editor=doc.querySelector('#shortcut-editor'),dialog=doc.querySelector('#shortcut-load-dialog'),message=dialog.querySelector('[data-load-message]'),list=dialog.querySelector('[data-load-rows]'),confirmButton=dialog.querySelector('[data-load-confirm]');
+  const body=new FormData(form,event.submitter);if(body.get('source')==='pack'){body.delete('file');body.delete('csv')}else if(!body.get('file')?.size){body.delete('file')}
+  body.set('group',context(doc));loadForm=form;loadPlan=null;confirmButton.disabled=true;message.textContent='Preparing the preview…';list.replaceChildren();dialog.showModal();dialog.querySelector('[data-load-close]').focus();busy=true;
+  try{const response=await fetch(endpoint(editor,'load/preview'),{method:'POST',body,credentials:'same-origin'});const result=await payload(response);if(!dialog.open)return;
+   loadPlan=result;message.textContent=(result.Mode==='replace'?'Replace all filters in this scope and discard any unsaved shortcut drafts.':'Append to the existing filters in this scope; existing drafts are retained.')+' '+result.Rows.length+' filters after applying.';
+   for(const row of result.Rows){const li=doc.createElement('li'),name=doc.createElement('strong'),query=doc.createElement('code');name.textContent=row.Position+'. '+row.Name;query.textContent=row.Query||'(all)';li.append(name,doc.createElement('br'),query);list.append(li)}
+   confirmButton.textContent=result.Mode==='replace'?'Confirm replace':'Confirm append';confirmButton.disabled=false;
+  }catch(error){message.textContent=error.message}finally{busy=false}
+ },true);
+ doc.addEventListener('click',async event=>{
+  const button=event.target.closest?.('[data-load-confirm],[data-load-close]');if(!button)return;
+  const dialog=doc.querySelector('#shortcut-load-dialog');
+  if(button.hasAttribute('data-load-close')){if(!busy)dialog.close();return}
+  if(!loadPlan||busy)return;const editor=doc.querySelector('#shortcut-editor'),message=dialog.querySelector('[data-load-message]');
+  busy=true;button.disabled=true;message.textContent='Applying the confirmed preview…';
+  try{const body=new URLSearchParams({csrf:editor.dataset.csrf,plan:loadPlan.Token,confirm:'1',group:context(doc)});const response=await fetch(endpoint(editor,'load/apply'),{method:'POST',body,credentials:'same-origin'});if(!response.ok)await payload(response);refreshRows(doc,await response.text(),null,saved,loadPlan.Mode==='replace');saved(loadForm);loadForm.reset();editor.querySelector('[data-shortcut-page-status]').textContent='Filter pack applied.';dialog.close();editor.querySelector('input[name=name]')?.focus()}
+  catch(error){message.textContent=error.message;button.disabled=false}
+  finally{busy=false}
+ });
+ doc.addEventListener('click',async event=>{
+  const button=event.target.closest?.('[data-formula-op],[data-shortcut-preview],[data-preview-close]');if(!button)return;
+  const editor=doc.querySelector('#shortcut-editor');if(!editor)return;
+  if(button.hasAttribute('data-preview-close')){doc.querySelector('#shortcut-preview-dialog').close();return}
+  const form=button.closest('form[data-shortcut-row]');if(!form)return;
+  const body=new URLSearchParams({csrf:form.elements.csrf.value,query:form.elements.query.value,group:context(doc)});
+  if(button.hasAttribute('data-formula-op')){
+   const op=button.dataset.formulaOp;body.set('op',op);
+   body.set('field',form.querySelector(op==='order'?'[data-formula-sort]':'[data-formula-field]').value);
+   body.set('value',form.querySelector(op==='order'?'[data-formula-direction]':'[data-formula-value]').value);
+   try{const response=await fetch(endpoint(editor,'compose'),{method:'POST',body,credentials:'same-origin'});const result=await payload(response);form.elements.query.value=result.query;form.elements.query.dispatchEvent(new Event('input',{bubbles:true}));form.elements.query.focus();status(form,'Formula updated; Save to keep it.')}catch(error){status(form,error.message)}
+   return;
+  }
+  const dialog=doc.querySelector('#shortcut-preview-dialog'),message=dialog.querySelector('[data-preview-message]'),list=dialog.querySelector('[data-preview-cards]');
+  const generation=++previewGeneration;trigger=button;message.textContent='Checking formula…';list.replaceChildren();dialog.showModal();dialog.querySelector('[data-preview-close]').focus();
+  try{const response=await fetch(endpoint(editor,'preview'),{method:'POST',body,credentials:'same-origin'});const result=await payload(response);if(generation!==previewGeneration||!dialog.open)return;message.textContent=result.Count+' matching cards'+(result.Count>result.Cards.length?' (showing first '+result.Cards.length+')':'')+'. No read state or cards changed.';for(const card of result.Cards){const row=doc.createElement('li');row.textContent=card.Title+' · '+card.Status;list.append(row)}}catch(error){if(generation===previewGeneration&&dialog.open)message.textContent=error.message}
+ });
+ doc.addEventListener('close',event=>{if(event.target.id==='shortcut-preview-dialog'){++previewGeneration;trigger?.focus();trigger=null}if(event.target.id==='shortcut-load-dialog'){loadPlan=null;loadForm?.querySelector('button[type=submit]')?.focus()}},true);
+}

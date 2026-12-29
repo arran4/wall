@@ -1,10 +1,41 @@
 <p><a data-nav href="/settings">Settings</a> › {{.Title}}</p>
-<h1>{{.Title}}</h1><p>{{if .GroupSettings}}These filters apply within a group, independently of the global Queue. A blank query shows all members of the current group.{{else}}Each button fills the global Queue search with its saved text or expression. Group views have separate filters. Leave the query empty to see all cards.{{end}} No shortcut changes access permissions.</p>
-<section class="panel"><form method="post" action="{{.QueueSettingsPath}}" class="queue-shortcuts">
-<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="count" value="{{len .QueueShortcuts}}">
-{{range $i,$row:=.QueueShortcuts}}<fieldset><legend>{{if $row.New}}Add a filter button (optional){{else}}{{$row.Name}}{{end}}</legend>
-<div class="shortcut-fields"><label>Button name<input name="{{$i}}-name" maxlength="60" value="{{$row.Name}}"></label><label>Position<input type="number" name="{{$i}}-position" min="1" max="25" value="{{$row.Position}}"></label></div>
-<label>Search query<textarea name="{{$i}}-search" rows="3" maxlength="8192" placeholder="Text, URL or =AND(Status(inbox),NOT(Deferred()))">{{$row.Search}}</textarea></label>
-{{if not $row.New}}<label class="checkbox"><input type="checkbox" name="{{$i}}-remove" value="1">Remove this button</label>{{end}}</fieldset>{{end}}
-<button name="operation" value="save">Save {{if .GroupSettings}}group{{else}}queue{{end}} buttons</button><button name="operation" value="reset">Restore default buttons</button>
+<h1>{{.Title}}</h1>
+<p>{{if .GroupSettings}}These filters apply within a group, independently of the global Queue. A blank query shows all current group members.{{else}}Each button fills the global Queue search with its saved text or expression. Group views have separate filters. A blank query shows all cards.{{end}} No filter changes access permissions.</p>
+{{if .GroupSettings}}<label>Group for search previews<select id="shortcut-group-context"><option value="">Choose a group</option>{{range .ShortcutContextChoices}}<option value="{{.Path}}" {{if eq .Path $.ShortcutContext}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
+<section class="panel" id="shortcut-editor" data-settings-path="{{.QueueSettingsPath}}" data-snapshot="{{.ShortcutSnapshot}}" data-csrf="{{.CSRF}}">
+<div role="status" data-shortcut-page-status aria-live="polite"></div>
+<div id="shortcut-rows">
+{{range .QueueShortcuts}}
+<form method="post" action="{{$.QueueSettingsPath}}" class="queue-shortcuts" data-shortcut-row="{{.ID}}" {{if .New}}data-shortcut-new="true"{{end}}>
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="original_position" value="{{.Position}}"><input type="hidden" name="group" value="{{$.ShortcutContext}}">
+<fieldset><legend>{{if .New}}Add a filter button{{else}}{{.Name}}{{end}}</legend>
+<div class="shortcut-fields"><label>Button name<input name="name" maxlength="60" required value="{{.Name}}"></label><label>Position<input type="number" name="position" min="1" max="25" value="{{.Position}}" required></label></div>
+<label>Search formula<textarea name="query" rows="3" maxlength="8192" placeholder="Text, URL or =AND(Status(inbox) NOT(Label(archive)))">{{.Search}}</textarea></label>
+<details class="formula-picker"><summary>Formula builder &amp; syntax</summary>
+<p class="meta">Use a plain text search or an expression beginning with =. Compose AND, OR and NOT, group terms with parentheses, and add OrderBy(title,asc). Quoted values can contain spaces. This edits the formula, not card permissions.</p>
+<div class="shortcut-fields"><label>Predicate<select data-formula-field>
+<option value="tag">Tag — exact access tag</option><option value="label">Label — exact workflow label</option><option value="status">Status — workflow state</option><option value="text">Text — contains</option><option value="new">New() — new activity</option><option value="read">Read()</option><option value="unread">Unread()</option><option value="assigned">Assigned()</option><option value="actionfor">ActionFor — owner / assigned_agent</option><option value="assignedto">AssignedTo — agent ID</option><option value="attentionfor">AttentionFor — owner</option><option value="triagepending">TriagePending()</option><option value="deferred">Deferred()</option><option value="link.host">Link.Host</option><option value="link.path">Link.Path</option><option value="link.scheme">Link.Scheme</option><option value="link.type">Link.Type</option><option value="post.label">Post.Label</option><option value="post.labels">Post.Labels</option><option value="postoutcome">PostOutcome</option>
+</select></label><label>Operand <input data-formula-value maxlength="512" placeholder="Exact value; leave blank for ()"></label></div>
+<button type="button" data-formula-op="and">AND</button><button type="button" data-formula-op="or">OR</button><button type="button" data-formula-op="not">AND NOT</button>
+<div class="shortcut-fields"><label>Sort by<select data-formula-sort><option value="updated">Updated</option><option value="created">Created</option><option value="title">Title</option><option value="status">Status</option><option value="deferred">Scheduled time</option></select></label><label>Direction<select data-formula-direction><option value="desc">Descending</option><option value="asc">Ascending</option></select></label></div>
+<button type="button" data-formula-op="order">Apply order</button>
+</details>
+<div class="shortcut-actions"><button name="operation" value="{{if .New}}add-one{{else}}save-one{{end}}">{{if .New}}Add button{{else}}Save{{end}}</button>{{if not .New}}<button name="operation" value="remove-one" formnovalidate>Remove</button>{{end}}<button type="button" data-shortcut-preview>Preview search</button></div>
+<p role="status" aria-live="polite" data-shortcut-status></p>
+</fieldset></form>
+{{end}}
+</div></section>
+<dialog id="shortcut-preview-dialog" aria-labelledby="shortcut-preview-heading"><h2 id="shortcut-preview-heading">Search preview</h2><p role="status" data-preview-message></p><ul data-preview-cards></ul><button type="button" data-preview-close>Close preview</button></dialog>
+<section class="panel" id="shortcut-packs">
+<h2>Load or export filter buttons</h2>
+<p>Load a built-in pack or import CSV into this {{if .GroupSettings}}group{{else}}queue{{end}} preference only. Preview the complete result before confirming. Exported name and query cells use a leading apostrophe to keep spreadsheet expressions inert; import removes one leading apostrophe, and reverses escaped backslashes and carriage returns. Double an intended literal leading apostrophe.</p>
+<p><a href="{{.QueueSettingsPath}}/export" download>Export CSV</a></p>
+<form method="post" action="{{.QueueSettingsPath}}/load/preview" enctype="multipart/form-data" data-shortcut-load>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="shortcut-fields"><label>Source<select name="source"><option value="pack">Built-in preset pack</option><option value="csv">CSV import</option></select></label>
+<label>Preset pack<select name="pack"><option value="default">Default</option><option value="minimal">Minimal</option></select></label></div>
+<label>CSV file (.csv, up to 256 KiB)<input type="file" name="file" accept=".csv,text/csv"></label><label>Or paste CSV<textarea name="csv" rows="4" maxlength="262144" placeholder="name,position,query"></textarea></label>
+<label>Apply mode<select name="mode" required><option value="">Choose mode</option><option value="replace">Replace this scope's filters</option><option value="append">Append to this scope's filters</option></select></label>
+<button type="submit">Preview load</button><p role="status" data-load-status></p>
 </form></section>
+<dialog id="shortcut-load-dialog" aria-labelledby="shortcut-load-heading"><h2 id="shortcut-load-heading">Filter load preview</h2><p role="status" data-load-message></p><ol data-load-rows></ol><button type="button" data-load-confirm disabled>Confirm apply</button> <button type="button" data-load-close>Cancel</button></dialog>

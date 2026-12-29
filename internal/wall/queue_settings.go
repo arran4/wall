@@ -19,6 +19,8 @@ import (
 var schemaQueueSettings string
 
 type QueueShortcut struct {
+	ID                               string `json:"ID,omitempty"`
+	Revision                         int64  `json:"Revision,omitempty"`
 	Name, View, Search, Tags, Labels string
 	// CarrySearch preserves the current search and filters when changing views.
 	CarrySearch bool
@@ -173,11 +175,14 @@ func (s *Store) saveShortcuts(p Principal, shortcuts []QueueShortcut, group bool
 	if !p.Owner {
 		return ErrScope
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveShortcutsLocked(p, shortcuts, group)
+}
+func (s *Store) saveShortcutsLocked(p Principal, shortcuts []QueueShortcut, group bool) error {
 	if err := validateQueueShortcuts(shortcuts); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := validateShortcutAliases(s.db, shortcuts); err != nil {
 		return err
 	}
@@ -220,32 +225,20 @@ func (a *App) settings(w http.ResponseWriter, r *http.Request, s Session) {
 
 func (a *App) queueSettings(w http.ResponseWriter, r *http.Request, s Session) {
 	group := r.URL.Path == "/settings/groups"
-	shortcuts, err := a.store.shortcuts(owner, group)
-	if err != nil {
-		a.browserFail(w, r, err)
+	data, e := a.shortcutEditorPage(group, r.URL.Query().Get("group"), s)
+	if e != nil {
+		a.browserFail(w, r, e)
 		return
 	}
-	rows := make([]queueShortcutRow, 0, len(shortcuts)+1)
-	for i, shortcut := range shortcuts {
-		q, e := effectiveShortcut(shortcut)
-		if e != nil {
-			a.browserFail(w, r, e)
-			return
-		}
-		rows = append(rows, queueShortcutRow{QueueShortcut: QueueShortcut{Name: shortcut.Name, View: "all", Search: q}, Position: i + 1})
-	}
-	rows = append(rows, queueShortcutRow{QueueShortcut: QueueShortcut{View: "all"}, Position: len(shortcuts) + 1, New: true})
-	title := "Queue filter buttons"
-	if group {
-		title = "Group filter buttons"
-	}
-	a.draw(w, r, pageData{Title: title, View: "queue-settings", CSRF: s.CSRF, QueueShortcuts: rows, GroupSettings: group})
+	a.draw(w, r, data)
 }
-
 func (a *App) saveSettings(w http.ResponseWriter, r *http.Request, s Session) {
 	group := r.URL.Path == "/settings/groups"
 	shortcuts := []QueueShortcut{}
 	switch r.FormValue("operation") {
+	case "save-one", "add-one", "remove-one":
+		a.editShortcutHandler(w, r, s, group)
+		return
 	case "reset":
 		shortcuts = shortcutDefaults(group)
 	case "save":
