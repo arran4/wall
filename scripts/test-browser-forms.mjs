@@ -955,7 +955,7 @@ try {
   await waitDOM(`${pilotLink}?.querySelector('[data-filter-count]') && window.wallFragments?.some(f=>f.path===location.pathname+location.search)`,'named filter count/live subscription missing');
   const baseline=await pilotCounts();
   await evaluate(`window.countFilterLink=${pilotLink};window.countFilterLink.focus();document.querySelector('.queue-nav details.queue-label').open=true`);
-  const counted=await mcpCall('wall_upsert_card',{title:'Queue count new fixture',namespace:'pilot:browser',external_id:'queue-count-116',tags:['pilot:browser'],labels:['project:long-alpha-label','project:long-beta-label','project:long-gamma-label','project:long-delta-label','project:long-epsilon-label','project:long-zeta-label'],initial_post:'New work from agent',initial_kind:'information',next_actor:'owner',event_id:'queue-count-116'});
+  const counted=await mcpCall('wall_upsert_card',{title:'Queue count new fixture',namespace:'pilot:browser',external_id:'queue-count-116',tags:['pilot:browser'],labels:['project:long-alpha-label','project:long-beta-label','project:long-gamma-label','project:long-delta-label','project:long-epsilon-label','project:long-zeta-label'],initial_post:'New work from agent',initial_kind:'information',next_actor:'owner'});
   assert.ok(counted.id);
   await mcpCall('wall_update_card_reference',{id:counted.id,expected_revision:0,event_id:'queue-count-reference-116',description:'Actual card description for queue row'});
   const row=`document.querySelector('[data-wall-frame=row-${counted.id}]')`;
@@ -968,6 +968,7 @@ try {
   await send('Emulation.clearDeviceMetricsOverride');
   await evaluate(`${row}.querySelector('.queue-card-title a[data-nav]').click()`);
   await waitDOM("document.querySelector('h1')?.textContent==='Queue count new fixture' && !document.querySelector('.card-pills .unread-pill')",'opening counted card did not acknowledge its unread state');
+  assert.ok(await evaluate("(()=>{const g=document.querySelector('.card-pills [data-wall-frame=access-group]');return g?.getAttribute('role')==='group' && g.querySelector(':scope > [data-wall-frame=access-editor] > summary')?.textContent==='Access +' && Array.from(g.querySelectorAll(':scope > details > summary')).some(s=>s.textContent==='pilot:browser') && !g.querySelector('.workflow-pill')})()"),'access grant pills not grouped independently of workflow labels');
   const copyProof=await evaluate(`(()=>{window.copiedCardURL='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.copiedCardURL=value}});const button=document.querySelector('.card-heading [data-copy-card-link]');window.cardCopyWidth=button.getBoundingClientRect().width;window.copyAddress=location.href;button.click();return new URL(location.href).searchParams.has('origin')})()`);
   assert.equal(copyProof,true,'copy fixture lacks explicit origin');
   await waitDOM("document.querySelector('.card-heading [data-copy-card-link]')?.textContent==='Copied'",'card copy feedback missing');

@@ -44,6 +44,7 @@
 {{template "assignment.gohtml" .}}
 {{range .Card.Labels}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . false)}}{{end}}
 
+<div class="access-group" role="group" aria-label="Access grants" data-wall-frame="access-group">
 <details class="card-menu" data-dialog-editor data-wall-frame="access-editor">
 <summary class="pill access-pill">Access +</summary>
 <div class="card-popover">
@@ -55,7 +56,7 @@
 </form>
 </div></details>
 {{range .Card.Tags}}{{if not (isDeferTag .)}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . true)}}{{end}}{{end}}
-</div>
+</div></div>
 {{template "blocker-summary.gohtml" .}}
 <p class="meta card-updated" data-wall-frame="card-updated">{{if .Card.Link}}<a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">Primary record ↗</a> · {{end}}{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated $.Timezone}}</p>
 <datalist id="card-label-options">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>

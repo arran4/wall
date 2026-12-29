@@ -27,7 +27,7 @@ function queueNavSkeleton(node){
 function rememberFrame(node){
  snapshots.set(node,signatureOf(node));
  if(node.dataset.wallFrame==="queue-nav")queueNavSkeletons.set(node,queueNavSkeleton(node));
- if(["header","heading","pills"].includes(node.dataset.wallFrame))
+ if(["header","heading","pills","access-group"].includes(node.dataset.wallFrame))
   for(const child of node.children)rememberFrame(child);
 }
 
@@ -36,8 +36,8 @@ function nestedFrame(id,current,next){
  const old=keyedChildren(current),fresh=keyedChildren(next);
  if(!old||!fresh||!old.size||!fresh.size||[...old.values()].some(node=>!snapshots.has(node)))return null;
  const children=new Map();
- if(id==="header"){
-  for(const childID of ["heading","pills"]){
+ if(id==="header"||id==="pills"){
+  for(const childID of id==="header"?["heading","pills"]:["access-group"]){
    const nested=nestedFrame(childID,old.get(childID),fresh.get(childID));
    if(nested)children.set(childID,nested);
   }
@@ -97,7 +97,7 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
   if(chosen===node && prior?.tagName==="ARTICLE" && prior.hasAttribute?.("data-owner-attention") && node.tagName==="DETAILS")node.open=true;
   snapshots.set(chosen, signature);
   if(chosen===node&&id==="queue-nav")queueNavSkeletons.set(node,queueNavSkeleton(node));
-  if(chosen===node&&["header","heading","pills"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
+  if(chosen===node&&["header","heading","pills","access-group"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
   desired.push(chosen);keep.add(chosen);
  }
  // Remove obsolete nodes first: existing keyed nodes never need to detach
