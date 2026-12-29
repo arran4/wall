@@ -1,5 +1,6 @@
 <nav class="card-tabs" aria-label="Discussion sections" data-wall-frame="tabs">
 <a data-nav href="{{.OriginURL (printf "/cards/%s" .Card.ID)}}" {{if eq .CardTab "discussion"}}aria-current="page"{{end}}>Discussion</a>
+<a data-nav href="{{.OriginURL (printf "/cards/%s?tab=reference" .Card.ID)}}" {{if eq .CardTab "reference"}}aria-current="page"{{end}}>Reference</a>
 <a data-nav href="{{.OriginURL (printf "/cards/%s?tab=links" .Card.ID)}}" {{if eq .CardTab "links"}}aria-current="page"{{end}}>Links ({{.LinksCount}})</a>
 <a data-nav href="{{.OriginURL (printf "/cards/%s?tab=relationships" .Card.ID)}}" {{if eq .CardTab "relationships"}}aria-current="page"{{end}}>Relationships</a>
 <a data-nav href="{{.OriginURL (printf "/cards/%s?tab=rules" .Card.ID)}}" {{if eq .CardTab "rules"}}aria-current="page"{{end}}>Rules ({{len .Relations}})</a>

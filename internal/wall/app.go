@@ -42,6 +42,8 @@ type App struct {
 	nextLogin    time.Time
 }
 type pageData struct {
+	CardReference                                               CardReference
+	CardReferenceHistory                                        CardReferenceHistory
 	Timezone                                                    *time.Location
 	TimezoneSet                                                 bool
 	TimezoneNames                                               []string
@@ -301,6 +303,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
+	m.HandleFunc("POST /cards/{id}/reference", a.action(a.saveCardReference))
 	m.HandleFunc("POST /cards/{id}/schedule", a.action(a.scheduleFromBrowser))
 	m.HandleFunc("POST /cards/{id}/schedule/cancel", a.action(a.cancelScheduleFromBrowser))
 	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
@@ -650,7 +653,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	if tab == "" {
 		tab = "discussion"
 	}
-	if tab != "discussion" && tab != "links" && tab != "rules" && tab != "external" && tab != "relationships" {
+	if tab != "discussion" && tab != "links" && tab != "rules" && tab != "external" && tab != "relationships" && tab != "reference" {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
@@ -659,6 +662,22 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
+	}
+	var history CardReferenceHistory
+	if tab == "reference" {
+		before := int64(0)
+		if raw := r.URL.Query().Get("reference_before"); raw != "" {
+			before, e = strconv.ParseInt(raw, 10, 64)
+			if e != nil || before < 1 {
+				a.browserFail(w, r, ErrInvalid)
+				return
+			}
+		}
+		history, e = a.store.ReferenceHistory(owner, CardReferenceHistoryFilter{ID: x.Card.ID, BeforeRevision: before})
+		if e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
 	}
 	rules, e := a.store.ListRelations(owner, x.Card.ID)
 	if e != nil {
@@ -704,7 +723,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 	if next.ID != "" {
 		nextURL = originCardURL(next, o)
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
