@@ -178,7 +178,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
 		if t == 0 {
 			return ""
 		}
@@ -263,6 +263,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
+	m.HandleFunc("POST /cards/{id}/posts/{post}/kind", a.action(a.postKind))
 	m.HandleFunc("GET /cards/{id}/fork", a.view(a.forkPage))
 	m.HandleFunc("POST /cards/{id}/fork", a.action(a.fork))
 	m.HandleFunc("POST /cards/{id}/read", a.action(a.read))
@@ -673,7 +674,7 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	if r.MultipartForm != nil {
 		files = r.MultipartForm.File["attachment"]
 	}
-	c, e := a.store.CaptureAttachments(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment, r.FormValue("post_done") == "1", files, a.cfg.Attachments)
+	c, e := a.store.CaptureAttachmentsWithMetadata(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment, formPostMetadata(r), files, a.cfg.Attachments)
 	if e != nil {
 		if errors.Is(e, errAttachmentLimit) {
 			a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
@@ -744,7 +745,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
 	if r.MultipartForm != nil {
 		files := append(r.MultipartForm.File["attachment"], r.MultipartForm.File["image"]...)
-		if _, e := a.store.AppendAttachmentsWithDone(owner, id, r.FormValue("body"), files, a.cfg.Attachments, r.FormValue("post_done") == "1"); e != nil {
+		if _, e := a.store.AppendAttachmentsWithMetadata(owner, id, r.FormValue("body"), files, a.cfg.Attachments, formPostMetadata(r)); e != nil {
 			if errors.Is(e, errAttachmentLimit) {
 				a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
 				return
@@ -752,7 +753,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			a.browserFail(w, r, e)
 			return
 		}
-	} else if _, e := a.store.AppendEventWithDone(owner, id, r.FormValue("body"), false, nil, "", r.FormValue("post_done") == "1"); e != nil {
+	} else if _, e := a.store.AppendEventWithMetadata(owner, id, r.FormValue("body"), false, nil, "", formPostMetadata(r)); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
@@ -927,7 +928,15 @@ func (a *App) postDone(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	if e = a.store.SetPostDone(owner, id, postID, v == "1"); e != nil {
+	followUp := int64(0)
+	if raw := r.FormValue("follow_up_post_id"); raw != "" {
+		followUp, e = strconv.ParseInt(raw, 10, 64)
+		if e != nil {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+	}
+	if _, e = a.store.SetPostResolution(owner, id, postID, ResolutionInput{Done: v == "1", Evidence: r.FormValue("resolution_evidence"), Outcome: r.FormValue("resolution_outcome"), FollowUpPostID: followUp}); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}

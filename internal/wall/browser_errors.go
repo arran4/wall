@@ -49,6 +49,10 @@ func (a *App) browserError(w http.ResponseWriter, r *http.Request, status int, m
 }
 
 func (a *App) browserFail(w http.ResponseWriter, r *http.Request, e error) {
+	if errors.Is(e, ErrOpenActions) {
+		a.browserError(w, r, http.StatusConflict, "Resolve the remaining actionable comments before marking the discussion done.")
+		return
+	}
 	status := errorStatus(e)
 	if status == 500 {
 		slog.Error("request failed", "error", e)

@@ -482,6 +482,10 @@ func (s *Store) ConfirmResource(p Principal, resourceID, observationID string, e
 				break
 			}
 			next, changed, e := s.applyWorkflowAction(tx, card, m.Action)
+			if errors.Is(e, ErrOpenActions) {
+				outcome = "open_actions"
+				break
+			}
 			if errors.Is(e, ErrInvalid) {
 				outcome = "invalid_target_labels"
 				break

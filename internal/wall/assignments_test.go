@@ -193,3 +193,39 @@ func TestAssignmentTableAdditiveCompatibility(t *testing.T) {
 		t.Fatal(v, e)
 	}
 }
+
+func TestCaptureActionMetadataAndAssignmentAtomic(t *testing.T) {
+	s, _ := newStore(t)
+	a, _, e := s.AddAgent("Review", []string{"agent:review"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	assignment := &CardAssignment{AgentID: a.ID, Tag: "agent:review"}
+	done := true
+	if _, e = s.CaptureWithMetadata(Put{Title: "Invalid completed info"}, "Progress only", assignment, PostMetadata{Kind: CommentInformation, Done: &done}); !errors.Is(e, ErrInvalid) {
+		t.Fatal(e)
+	}
+	if _, e = s.CaptureWithMetadata(Put{Title: "Invalid finished action", Status: "done"}, "Still open", assignment, PostMetadata{Kind: CommentAction}); !errors.Is(e, ErrOpenActions) {
+		t.Fatal(e)
+	}
+	page, e := s.List(owner, Filter{Status: "all"})
+	if e != nil || len(page.Cards) != 0 {
+		t.Fatal(page, e)
+	}
+	c, e := s.CaptureWithMetadata(Put{}, "Review package", assignment, PostMetadata{Kind: CommentAction})
+	if e != nil || c.Status != "inbox" || c.OpenActions != 1 || c.Assignment == nil || !c.Assignment.Pending {
+		t.Fatal(c, e)
+	}
+	x, e := s.Get(owner, c.ID, 0, 10)
+	if e != nil || len(x.Posts) != 1 || x.Posts[0].Kind != CommentAction || x.Posts[0].Done {
+		t.Fatal(x, e)
+	}
+	c, e = s.CaptureWithMetadata(Put{}, "Already verified", nil, PostMetadata{Kind: CommentAction, Done: &done, ResolutionEvidence: "Verified exact result"})
+	if e != nil || c.Status != "done" || c.OpenActions != 0 {
+		t.Fatal(c, e)
+	}
+	x, e = s.Get(owner, c.ID, 0, 10)
+	if e != nil || !x.Posts[0].Done || x.Posts[0].ResolvedEvidence != "Verified exact result" || x.Posts[0].ResolutionOutcome != "completed" {
+		t.Fatal(x, e)
+	}
+}
