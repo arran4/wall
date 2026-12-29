@@ -147,7 +147,7 @@ func checkCollectionNoteScope(q cardQueryer, p Principal, label string, n Collec
 	}
 	var allowed bool
 	e := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM agent_tags t JOIN agents a ON a.id=t.agent_id LEFT JOIN oauth_grants g ON g.id=a.id
-        WHERE a.id=? AND a.revoked=0 AND t.tag=? AND (?=0 OR g.id IS NULL OR instr(' '||g.scope||' ',' wall:write ')>0))`, p.ID, n.ShareTag, write).Scan(&allowed)
+        WHERE a.id=? AND a.revoked=0 AND t.tag=? AND (?=0 OR COALESCE(g.scope=?,a.can_write)))`, p.ID, n.ShareTag, write, oauthScope).Scan(&allowed)
 	if e != nil {
 		return e
 	}
@@ -173,6 +173,9 @@ func (s *Store) collectionNotes(p Principal, label string) ([]CollectionNote, er
 		}
 		// Sharing a current revision does not disclose an earlier private draft.
 		latest.ShareTag = ""
+		if latest.Author != owner.ID && latest.Author != p.ID {
+			latest.Author = "agent"
+		}
 		return []CollectionNote{latest}, nil
 	}
 	rows, e := s.db.Query("SELECT "+collectionNoteCols+" FROM collection_note_revisions WHERE principal=? AND label=? ORDER BY revision DESC LIMIT 20", owner.ID, label)

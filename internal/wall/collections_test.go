@@ -167,6 +167,19 @@ func TestCollectionSharedNotesExplicitScopeAndRetry(t *testing.T) {
 		}
 	}
 	in := CollectionNoteInput{Label: label, Body: "agent revision", ExpectedRevision: 2, EventID: "note-rev-1"}
+	if _, e = s.db.Exec("UPDATE agents SET can_write=0 WHERE id=?", a.ID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.updateCollectionNote(a, in, "", "", ""); !errors.Is(e, ErrScope) {
+		t.Fatal("readonly agent mutated note", e)
+	}
+	if _, e = s.collectionNotes(a, label); e != nil {
+		t.Fatal("readonly agent cannot read note", e)
+	}
+	if _, e = s.db.Exec("UPDATE agents SET can_write=1 WHERE id=?", a.ID); e != nil {
+		t.Fatal(e)
+	}
+
 	receipt, e := s.updateCollectionNote(a, in, "", "", "")
 	if e != nil {
 		t.Fatal(e)
