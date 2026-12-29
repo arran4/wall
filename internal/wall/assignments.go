@@ -137,7 +137,7 @@ func (s *Store) CaptureAttachments(v Put, body string, assignment *CardAssignmen
 	if assignment != nil && !contains(v.Tags, assignment.Tag) {
 		v.Tags = append(v.Tags, assignment.Tag)
 	}
-	return s.put(owner, v, body, assignment, done, files)
+	return s.put(owner, v, body, assignment, done, files, false)
 }
 
 func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment *CardAssignment, complete bool) (Card, error) {
