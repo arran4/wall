@@ -147,6 +147,7 @@ type Post struct {
 	AcknowledgedThroughPost *int64 `json:"acknowledged_through_post,omitempty"`
 	IntendedActor           string `json:"intended_actor,omitempty"`
 	CardRevision            int64  `json:"card_revision,omitempty"`
+	CardStatus              string `json:"card_status,omitempty"`
 	NextActor               string `json:"next_actor,omitempty"`
 	CardURL                 string `json:"card_url,omitempty"`
 	PostURL                 string `json:"post_url,omitempty"`
@@ -170,6 +171,7 @@ type Post struct {
 	DisplayAuthor         string          `json:"display_author,omitempty"`
 	ResolvedDisplayAuthor string          `json:"resolved_display_author,omitempty"`
 	Folded                bool            `json:"-"`
+	HistoryFold           bool            `json:"-"`
 	Images                []ImageRef      `json:"images"`
 	Attachments           []AttachmentRef `json:"attachments,omitempty"`
 }
@@ -544,27 +546,11 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	if limit > 200 || after < 0 {
 		return out, ErrInvalid
 	}
-	rows, e := s.db.Query("SELECT id,actor,author,body,private,created,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),kind,summary_refs,COALESCE(intended_actor,''),COALESCE((SELECT resolved_ms FROM post_done WHERE post_id=posts.id),0),COALESCE((SELECT resolved_by FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT resolved_author FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT evidence FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT outcome FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT follow_up_post_id FROM post_done WHERE post_id=posts.id),0) FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
+	rows, e := s.db.Query("SELECT "+visiblePostColumns+" FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
 	if e != nil {
 		return out, e
 	}
-	for rows.Next() {
-		var v Post
-		var refs string
-		if e = rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created, &v.Done, &v.Kind, &refs, &v.IntendedActor, &v.ResolvedAt, &v.ResolvedBy, &v.ResolvedAuthor, &v.ResolvedEvidence, &v.ResolutionOutcome, &v.FollowUpPostID); e != nil {
-			rows.Close()
-			return out, e
-		}
-		v.SourceRefs, e = parseSummaryRefs(refs)
-		if e != nil {
-			rows.Close()
-			return out, e
-		}
-		v.Images = []ImageRef{}
-		out.Posts = append(out.Posts, v)
-	}
-	e = rows.Err()
-	rows.Close()
+	out.Posts, e = scanVisiblePosts(rows)
 	if e != nil {
 		return out, e
 	}
@@ -572,40 +558,67 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		out.Posts = out.Posts[:limit]
 		out.NextAfter = out.Posts[len(out.Posts)-1].ID
 	}
-	for i := range out.Posts {
-		post := &out.Posts[i]
-		if post.FollowUpPostID != 0 {
-			post.FollowUpPostURL = postURL(id, post.FollowUpPostID)
-		}
-		if post.DisplayAuthor, e = canonicalAgentLabel(s.db, post.Actor, post.Author); e != nil {
-			return out, e
-		}
-		if post.ResolvedBy != "" {
-			if post.ResolvedDisplayAuthor, e = canonicalAgentLabel(s.db, post.ResolvedBy, post.ResolvedAuthor); e != nil {
-				return out, e
-			}
-		}
-		post.Folded = post.Kind == CommentInformation || post.Kind == CommentSummary
-		if post.Folded {
-			post.Folded = i < len(out.Posts)-1 || out.NextAfter != 0
-		} else {
-			post.Folded = post.Done
-		}
-		images, e := s.queries.ListPostLegacyImages(context.Background(), out.Posts[i].ID)
-		if e != nil {
-			return out, e
-		}
-		for _, row := range images {
-			out.Posts[i].Images = append(out.Posts[i].Images, ImageRef{ID: row.ID, Name: row.Name, MIME: row.Mime, URL: "/images/" + row.ID})
-		}
-
-		out.Posts[i].Attachments, e = s.postAttachments(out.Posts[i].ID)
-		if e != nil {
-			return out, e
-		}
+	if e = s.decorateVisiblePosts(foldScope{principal: p, cardID: id}, out.Posts); e != nil {
+		return out, e
 	}
 	return out, nil
 }
+
+const visiblePostColumns = "id,actor,author,body,private,created,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),kind,summary_refs,COALESCE(intended_actor,''),COALESCE((SELECT resolved_ms FROM post_done WHERE post_id=posts.id),0),COALESCE((SELECT resolved_by FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT resolved_author FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT evidence FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT outcome FROM post_done WHERE post_id=posts.id),''),COALESCE((SELECT follow_up_post_id FROM post_done WHERE post_id=posts.id),0)"
+
+func scanVisiblePosts(rows *sql.Rows) ([]Post, error) {
+	defer rows.Close()
+	posts := []Post{}
+	for rows.Next() {
+		var v Post
+		var refs string
+		if e := rows.Scan(&v.ID, &v.Actor, &v.Author, &v.Body, &v.Private, &v.Created, &v.Done, &v.Kind, &refs, &v.IntendedActor, &v.ResolvedAt, &v.ResolvedBy, &v.ResolvedAuthor, &v.ResolvedEvidence, &v.ResolutionOutcome, &v.FollowUpPostID); e != nil {
+			return nil, e
+		}
+		var e error
+		v.SourceRefs, e = parseSummaryRefs(refs)
+		if e != nil {
+			return nil, e
+		}
+		v.Images = []ImageRef{}
+		posts = append(posts, v)
+	}
+	return posts, rows.Err()
+}
+
+func (s *Store) decorateVisiblePosts(scope foldScope, posts []Post) error {
+	if e := s.projectPostFolds(scope, posts); e != nil {
+		return e
+	}
+	var e error
+	for i := range posts {
+		post := &posts[i]
+		if post.FollowUpPostID != 0 {
+			post.FollowUpPostURL = postURL(scope.cardID, post.FollowUpPostID)
+		}
+		if post.DisplayAuthor, e = canonicalAgentLabel(s.db, post.Actor, post.Author); e != nil {
+			return e
+		}
+		if post.ResolvedBy != "" {
+			if post.ResolvedDisplayAuthor, e = canonicalAgentLabel(s.db, post.ResolvedBy, post.ResolvedAuthor); e != nil {
+				return e
+			}
+		}
+		images, e := s.queries.ListPostLegacyImages(context.Background(), post.ID)
+		if e != nil {
+			return e
+		}
+		for _, row := range images {
+			post.Images = append(post.Images, ImageRef{ID: row.ID, Name: row.Name, MIME: row.Mime, URL: "/images/" + row.ID})
+		}
+		post.Attachments, e = s.postAttachments(post.ID)
+		if e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
 func (s *Store) Put(p Principal, v Put) (Card, error) {
 	return s.put(p, v, "", nil, PostMetadata{}, nil, false)
 }
@@ -1256,6 +1269,9 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		}
 	}
 	directLimits := mcpDirectLimits(limits)
+	if meta.ReplyDisposition != "" && p.Owner {
+		directLimits = limits // Browser uploads already have their configured multipart bound.
+	}
 	if len(files)+len(uploadIDs) > limits.MaxFiles || len(uploadIDs) > 0 && len(files) > 0 || (len(files) > 0 || len(uploadIDs) > 0) && eventID == "" {
 		return out, ErrInvalid
 	}
@@ -1292,7 +1308,8 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		ResolutionEvidence  string      `json:",omitempty"`
 		NextActor           string      `json:",omitempty"`
 		ExpectedRevision    *int64      `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision})
+		ReplyDisposition    string      `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition})
 	if e != nil {
 		return out, e
 	}
@@ -1307,7 +1324,17 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 			return out, err
 		}
 	}
-	if meta.NextActor != "" {
+	if meta.ReplyDisposition != "" {
+		if private || !p.Owner || eventID == "" || meta.ExpectedRevision == nil || *meta.ExpectedRevision < 1 || meta.NextActor != "" || done {
+			return out, ErrInvalid
+		}
+		if *meta.ExpectedRevision != card.Revision {
+			return out, ErrConflict
+		}
+		if e = validateReplyDisposition(tx, p, card, meta); e != nil {
+			return out, e
+		}
+	} else if meta.NextActor != "" {
 		if private || eventID == "" || meta.ExpectedRevision == nil || *meta.ExpectedRevision < 1 {
 			return out, ErrInvalid
 		}
@@ -1321,7 +1348,9 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		return out, ErrInvalid
 	}
 	route := meta.NextActor
-	if route == "" && !private {
+	if meta.ReplyDisposition == ReplyQueueAgent {
+		route = NextAssignedAgent
+	} else if route == "" && !private && meta.ReplyDisposition == "" {
 		route, e = defaultOwnerReplyDestination(tx, p, card, meta)
 		if e != nil {
 			return out, e
@@ -1352,6 +1381,12 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 	intent := ""
 	if meta.Kind == CommentAction && route != NextNone {
 		intent = route
+		if meta.ReplyDisposition == ReplyUnchanged {
+			intent = card.NextActor
+			if intent == NextNone {
+				intent = ""
+			}
+		}
 	}
 	res, e := tx.Exec("INSERT INTO posts(card_id,actor,author,body,private,created,kind,summary_refs,intended_actor) VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''))", id, p.ID, p.Name, body, private, now, meta.Kind, refs, intent)
 	if e != nil {
@@ -1425,17 +1460,22 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 			return out, e
 		}
 	}
-	if !private && (meta.Kind == CommentAction || route != "") {
+	if meta.ReplyDisposition != "" {
+		if e = s.applyReplyDisposition(tx, p, id, meta.ReplyDisposition); e != nil {
+			return out, e
+		}
+	} else if !private && (meta.Kind == CommentAction || route != "") {
 		if e = s.applyCommentAggregateWithNextActor(tx, p, id, route); e != nil {
 			return out, e
 		}
 	}
-	if !private && (meta.Kind != CommentLegacy || route != "") {
+	if !private && (meta.Kind != CommentLegacy || route != "" || meta.ReplyDisposition != "") {
 		current, err := getCard(tx, p, id)
 		if err != nil {
 			return out, err
 		}
 		out.CardRevision = current.Revision
+		out.CardStatus = current.Status
 		out.NextActor = current.NextActor
 	}
 	if out.AcknowledgedThroughPost, e = acknowledgePriorPosts(tx, p, id, pid, ack); e != nil {
