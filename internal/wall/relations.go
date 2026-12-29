@@ -20,9 +20,10 @@ type Condition struct {
 }
 
 type RelationAction struct {
-	Status string   `json:"status,omitempty"`
-	Add    []string `json:"add,omitempty"`
-	Remove []string `json:"remove,omitempty"`
+	StatusReason string   `json:"status_reason,omitempty"`
+	Status       string   `json:"status,omitempty"`
+	Add          []string `json:"add,omitempty"`
+	Remove       []string `json:"remove,omitempty"`
 }
 
 type Relation struct {
@@ -166,6 +167,9 @@ func (c *Condition) validate() error {
 	return nil
 }
 func (a *RelationAction) validate() error {
+	if len(a.StatusReason) > 2000 || a.Status == "" && a.StatusReason != "" || ownerTerminalStatus(a.Status) && strings.TrimSpace(a.StatusReason) == "" {
+		return ErrInvalid
+	}
 	if a.Status != "" && !statusValid(a.Status) {
 		return ErrInvalid
 	}
@@ -301,6 +305,9 @@ func insertRelation(tx *sql.Tx, p Principal, v Relation) (Relation, error) {
 	}
 	if e := v.Action.validate(); e != nil {
 		return Relation{}, e
+	}
+	if !p.Owner && ownerStatus(v.Action.Status) {
+		return Relation{}, ErrScope
 	}
 	var e error
 	if e = checkRelationGrant(tx, p, v.SourceID, v.TargetID); e != nil {
@@ -467,8 +474,10 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 				}
 			}
 			if outcome != "scope_denied" && r.TargetCondition.matches(target) {
-				next, changed, e := s.applyWorkflowAction(tx, target, r.Action)
-				if errors.Is(e, ErrOpenActions) {
+				next, changed, e := s.applyWorkflowAction(tx, target, r.Action, workflowStatusAuthority{Actor: p, Source: "rule", OwnerAuthorized: r.CreatorID == "", TimerEditorID: r.CreatorID})
+				if errors.Is(e, ErrWorkflowTransition) {
+					outcome = "status_transition_denied"
+				} else if errors.Is(e, ErrOpenActions) {
 					outcome = "open_actions"
 				} else if errors.Is(e, ErrInvalid) {
 					outcome = "invalid_target_labels"
@@ -496,13 +505,31 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 // applyWorkflowAction is the common transactional status/label mutation for
 // linked-card and explicitly verified external-resource rules. Access tags,
 // deferral and unrelated metadata are never written by this action.
-func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationAction) (Card, bool, error) {
+func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationAction, auth workflowStatusAuthority) (Card, bool, error) {
 	labels, e := actionLabels(target, action)
 	if e != nil {
 		return target, false, e
 	}
 	next := target
 	if action.Status != "" {
+		if e := validateWorkflowStatus(target.Status, action.Status, action.StatusReason, auth); e != nil {
+			return target, false, e
+		}
+		if action.Status == "scheduled" && target.Status != "scheduled" {
+			if e := requirePendingTimer(tx, target.ID); e != nil {
+				return target, false, fmt.Errorf("%w: %w", ErrWorkflowTransition, e)
+			}
+		}
+		if target.Status == "scheduled" && action.Status != "scheduled" && !auth.OwnerAuthorized && auth.Source != "schedule" {
+			editor := auth.Actor
+			if auth.TimerEditorID != "" {
+				editor = Principal{ID: auth.TimerEditorID}
+			}
+			if e := checkTimerEditor(tx, editor, target.ID); e != nil {
+				return target, false, fmt.Errorf("%w: %w", ErrWorkflowTransition, e)
+			}
+		}
+
 		if action.Status == "done" {
 			_, n, _, e := countComments(tx, target.ID)
 			if e != nil {
@@ -513,6 +540,11 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 			}
 		}
 		next.Status = action.Status
+		if next.Status != "scheduled" {
+			next.DeferUntil = 0
+		} else if t, e := pendingTimer(tx, target.ID); e == nil {
+			next.DeferUntil = t.DueMS
+		}
 	}
 	labelsChanged := !slices.Equal(labels, target.Labels)
 	if next.Status == target.Status && !labelsChanged {
@@ -540,6 +572,9 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 				return target, false, e
 			}
 		}
+	}
+	if e = recordStatusTransition(tx, target, next, action.StatusReason, auth, s.stamp()); e != nil {
+		return target, false, e
 	}
 	if e = recordChange(tx, next.ID, "card_updated", 0, "", ""); e != nil {
 		return target, false, e

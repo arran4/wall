@@ -113,7 +113,7 @@ func (s *Store) applyCommentAggregate(tx *sql.Tx, p Principal, cardID string) er
 	if status == "" {
 		return nil
 	}
-	after, changed, e := s.applyWorkflowAction(tx, before, RelationAction{Status: status})
+	after, changed, e := s.applyWorkflowAction(tx, before, RelationAction{Status: status}, workflowStatusAuthority{Actor: p, Source: "comment"})
 	if e != nil {
 		return e
 	}

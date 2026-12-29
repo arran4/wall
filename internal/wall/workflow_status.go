@@ -1,0 +1,105 @@
+package wall
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+var ErrWorkflowTransition = errors.New("workflow transition denied")
+
+var workflowStatuses = []string{"inbox", "blocked", "scheduled", "deferred", "planned", "backlog", "done", "abandoned", "failed"}
+
+func statusValid(v string) bool         { return slices.Contains(workflowStatuses, v) }
+func terminalStatus(v string) bool      { return v == "done" || v == "abandoned" || v == "failed" }
+func ownerTerminalStatus(v string) bool { return v == "abandoned" || v == "failed" }
+func ownerStatus(v string) bool         { return ownerTerminalStatus(v) || v == "deferred" }
+
+type workflowStatusAuthority struct {
+	Actor           Principal
+	Source          string
+	OwnerAuthorized bool
+	ExplicitReopen  bool
+	TimerEditorID   string
+}
+
+// State transitions are checked with the initiating actor and the configured
+// owner authority. A rule cannot turn an agent report into an owner decision
+// unless the owner explicitly authored that rule.
+func validateWorkflowStatus(before, after, reason string, auth workflowStatusAuthority) error {
+	if !statusValid(after) || len(reason) > 2000 {
+		return ErrInvalid
+	}
+	if before == after {
+		return nil
+	}
+	if ownerStatus(after) && !auth.OwnerAuthorized {
+		return fmt.Errorf("%w: %w", ErrWorkflowTransition, ErrScope)
+	}
+	if ownerTerminalStatus(after) && strings.TrimSpace(reason) == "" {
+		return fmt.Errorf("%w: %w: a reason is required to abandon or fail a card", ErrWorkflowTransition, ErrInvalid)
+	}
+	if ownerTerminalStatus(before) && (!auth.ExplicitReopen || !auth.Actor.Owner) {
+		return fmt.Errorf("%w: %w: abandoned or failed work requires explicit owner reopening", ErrWorkflowTransition, ErrConflict)
+	}
+	if before == "done" && !auth.ExplicitReopen && !(auth.Source == "comment" && after == "inbox") {
+		return fmt.Errorf("%w: %w: a completed card requires explicit reopening or a new actionable comment", ErrWorkflowTransition, ErrConflict)
+	}
+	return nil
+}
+
+func recordStatusTransition(tx *sql.Tx, before, after Card, reason string, auth workflowStatusAuthority, stamp int64) error {
+	if before.Status == after.Status {
+		return nil
+	}
+	if before.Status == "scheduled" && after.Status != "scheduled" {
+		if e := cancelPendingTimer(tx, after.ID, "status transitioned", stamp); e != nil {
+			return e
+		}
+	}
+	_, e := tx.Exec("INSERT INTO card_status_history(card_id,from_status,to_status,revision,actor,source,reason,created) VALUES(?,?,?,?,?,?,?,?)", after.ID, before.Status, after.Status, after.Revision, auth.Actor.ID, auth.Source, strings.TrimSpace(reason), stamp)
+	return e
+}
+
+type StatusTransition struct {
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Revision int64  `json:"revision"`
+	Actor    string `json:"actor"`
+	Source   string `json:"source"`
+	Reason   string `json:"reason,omitempty"`
+	Created  int64  `json:"created_ms"`
+}
+
+func (s *Store) StatusHistory(p Principal, id string, limit int) ([]StatusTransition, error) {
+	if limit == 0 {
+		limit = 50
+	}
+	if limit < 1 || limit > 100 {
+		return nil, ErrInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, e := relationCard(s.db, p, id); e != nil {
+		return nil, e
+	}
+	rows, e := s.db.Query("SELECT from_status,to_status,revision,actor,source,reason,created FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT ?", id, limit)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := []StatusTransition{}
+	for rows.Next() {
+		var v StatusTransition
+		if e = rows.Scan(&v.From, &v.To, &v.Revision, &v.Actor, &v.Source, &v.Reason, &v.Created); e != nil {
+			return nil, e
+		}
+		if !p.Owner && v.Actor != p.ID && v.Actor != owner.ID {
+			v.Actor = "agent"
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}

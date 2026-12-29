@@ -105,6 +105,30 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_timed_actions", Annotations: readToolHints(), Description: "List recent scheduled actions and outcomes on a scoped card. Pending, applied, cancelled and needs_review are distinct. No external wake callbacks."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, []TimedAction, error) {
+		n := v.Limit
+		if n == 0 {
+			n = 20
+		}
+		x, e := a.store.ListTimedActions(p, v.ID, n)
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_schedule_card", Annotations: mutableToolHints(true), Description: "Schedule one fixed UTC due time and explicit typed status/label action. Requires card_id, current expected_revision, stable event_id, due_ms and explicit target action; optionally guard on target conditions. Rescheduling replaces the prior pending timer. Current write scope must cover the card at execution."}, func(_ context.Context, _ *mcp.CallToolRequest, v ScheduleInput) (*mcp.CallToolResult, ScheduleReceipt, error) {
+		x, e := a.store.ScheduleCard(p, v)
+		if e == nil {
+			x.Card.URL = a.cardCanonicalURL(x.Card.ID)
+			a.changed(x.Card.ID)
+		}
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_cancel_schedule", Annotations: mutableToolHints(true), Description: "Cancel a currently scheduled action and explicitly choose its next workflow status/action. Requires current revision and stable event_id; no assumed destination or fabricated completion."}, func(_ context.Context, _ *mcp.CallToolRequest, v CancelScheduleInput) (*mcp.CallToolResult, Card, error) {
+		x, e := a.store.CancelSchedule(p, v)
+		if e == nil {
+			x.URL = a.cardCanonicalURL(x.ID)
+			a.changed(x.ID)
+		}
+		return nil, x, safeError(e)
+	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Annotations: readToolHints(), Description: "List scoped cards; filter by status, unified search (including New() and a final OrderBy(field, asc|desc) in =formulas), link_query (Link.Host, Link.Scheme, Link.Path, Link.Type with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
 		x, e := a.store.List(p, v)
 		for i := range x.Cards {
@@ -414,7 +438,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
+		srv.RemoveTools("wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
 	}
 	return srv
 }

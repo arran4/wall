@@ -236,7 +236,7 @@ func (s *Store) fork(p Principal, v Fork, body string, meta PostMetadata) (Card,
 		return out, e
 	}
 	defer tx.Rollback()
-	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,defer_until) VALUES(?,?,?,?,?,?,?,?)", id, v.Title, "inbox", "", "", now, now, 0); e != nil {
+	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated) VALUES(?,?,?,?,?,?,?)", id, v.Title, "inbox", "", "", now, now); e != nil {
 		return out, e
 	}
 	if !private {

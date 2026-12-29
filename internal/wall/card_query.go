@@ -62,7 +62,7 @@ type cardSort struct {
 }
 
 func (s cardSort) sql() string {
-	column := map[string]string{"updated": "c.updated", "created": "c.created", "title": "c.title COLLATE NOCASE", "status": "c.status", "deferred": "c.defer_until"}[s.field]
+	column := map[string]string{"updated": "c.updated", "created": "c.created", "title": "c.title COLLATE NOCASE", "status": "c.status", "deferred": timedDueColumn}[s.field]
 	if column == "" {
 		return "c.updated DESC,c.id"
 	}
@@ -304,8 +304,7 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 			parser.args = append(parser.args, args...)
 			return q, nil
 		case "deferred":
-			parser.args = append(parser.args, now)
-			return "c.defer_until>?", nil
+			return "c.status='deferred'", nil
 		default:
 			return "", ErrInvalid
 		}

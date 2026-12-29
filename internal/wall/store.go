@@ -334,16 +334,18 @@ type Page struct {
 	NextOffset  *int             `json:"next_offset,omitempty"`
 }
 type Put struct {
-	Title      string   `json:"title"`
-	Status     string   `json:"status,omitempty"`
-	Link       string   `json:"link,omitempty"`
-	Namespace  string   `json:"namespace,omitempty"`
-	ExternalID string   `json:"external_id,omitempty"`
-	Tags       []string `json:"tags,omitempty"`
-	Labels     []string `json:"labels,omitempty"`
-	DeferUntil int64    `json:"defer_until_ms,omitempty"`
+	StatusReason string   `json:"status_reason,omitempty"`
+	Title        string   `json:"title"`
+	Status       string   `json:"status,omitempty"`
+	Link         string   `json:"link,omitempty"`
+	Namespace    string   `json:"namespace,omitempty"`
+	ExternalID   string   `json:"external_id,omitempty"`
+	Tags         []string `json:"tags,omitempty"`
+	Labels       []string `json:"labels,omitempty"`
+	DeferUntil   int64    `json:"defer_until_ms,omitempty"`
 }
 type Update struct {
+	StatusReason     string    `json:"status_reason,omitempty"`
 	ExpectedRevision *int64    `json:"expected_revision,omitempty"`
 	EventID          string    `json:"event_id,omitempty"`
 	ID               string    `json:"id"`
@@ -388,9 +390,6 @@ func contains(ts []string, t string) bool {
 	}
 	return false
 }
-func statusValid(v string) bool {
-	return v == "inbox" || v == "done" || v == "blocked" || v == "scheduled"
-}
 func linkValid(v string) bool {
 	if v == "" {
 		return true
@@ -424,7 +423,7 @@ func grants(q cardQueryer, p Principal) ([]string, error) {
 	return out, rows.Err()
 }
 
-const cols = "c.id,c.title,c.status,COALESCE((SELECT l.url FROM card_links l WHERE l.card_id=c.id AND l.relationship='primary'),''),c.namespace,c.external_id,c.created,c.updated,c.defer_until,c.revision"
+const cols = "c.id,c.title,c.status,COALESCE((SELECT l.url FROM card_links l WHERE l.card_id=c.id AND l.relationship='primary'),''),c.namespace,c.external_id,c.created,c.updated," + timedDueColumn + ",c.revision"
 
 type scanner interface{ Scan(...any) error }
 
@@ -493,9 +492,7 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 		return e
 	}
 	c.URL = "/cards/" + c.ID
-	if c.DeferUntil > 0 {
-		c.Tags = append(c.Tags, "defer:"+time.UnixMilli(c.DeferUntil).UTC().Format("2006-01-02"))
-	}
+
 	if c.ActionCount, c.OpenActions, c.OpenLegacyComments, e = countComments(q, c.ID); e != nil {
 		return e
 	}
@@ -521,9 +518,9 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	where := []string{q}
 	add := func(q string, v ...any) { where = append(where, q); a = append(a, v...) }
 	if f.Deferred {
-		add("c.defer_until>?", s.stamp())
+		add("c.status=?", "deferred")
 	} else if f.Status == "inbox" {
-		add("c.defer_until<=?", s.stamp())
+		add("c.status<>?", "deferred")
 	}
 	if f.Status != "all" {
 		if !statusValid(f.Status) {
@@ -749,8 +746,18 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	if v.Status == "" {
 		v.Status = "inbox"
 	}
-	if !statusValid(v.Status) {
+	restoreStatus := ""
+	if v.DeferUntil > 0 {
+		if v.DeferUntil <= s.stamp() || terminalStatus(v.Status) || v.Status == "deferred" || v.Status == "scheduled" {
+			return c, ErrInvalid
+		}
+		restoreStatus = v.Status
+		v.Status = "scheduled"
+	} else if v.Status == "scheduled" {
 		return c, ErrInvalid
+	}
+	if e := validateWorkflowStatus("", v.Status, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner}); e != nil {
+		return c, e
 	}
 	ts, e := tagsValid(v.Tags)
 	if e != nil {
@@ -806,8 +813,13 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	if e = validateAssignment(tx, assignment); e != nil {
 		return c, e
 	}
-	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,defer_until) VALUES(?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Namespace, v.ExternalID, now, now, v.DeferUntil); e != nil {
+	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated) VALUES(?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Namespace, v.ExternalID, now, now); e != nil {
 		return c, e
+	}
+	if restoreStatus != "" {
+		if _, e = appendTimer(tx, p, id, v.DeferUntil, now, Condition{}, RelationAction{Status: restoreStatus}); e != nil {
+			return c, e
+		}
 	}
 	if e = setPrimaryLink(tx, id, v.Link); e != nil {
 		return c, e
@@ -821,6 +833,9 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 		if _, e = tx.Exec("INSERT INTO card_labels VALUES(?,?)", id, l); e != nil {
 			return c, e
 		}
+	}
+	if e = recordStatusTransition(tx, Card{}, Card{ID: id, Status: v.Status, Revision: 1}, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner}, now); e != nil {
+		return c, e
 	}
 	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
 		return c, e
@@ -925,8 +940,11 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update) (Card, error) {
 		}
 	}
 	if v.Status != nil {
-		if !statusValid(*v.Status) {
-			return c, ErrInvalid
+		if (ownerTerminalStatus(c.Status) || ownerTerminalStatus(*v.Status)) && c.Status != *v.Status && v.ExpectedRevision == nil {
+			return c, ErrConflict
+		}
+		if e = validateWorkflowStatus(c.Status, *v.Status, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: true}); e != nil {
+			return c, e
 		}
 		if *v.Status == "done" && c.OpenActions > 0 {
 			return c, ErrOpenActions
@@ -943,8 +961,52 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update) (Card, error) {
 		if *v.DeferUntil < 0 {
 			return c, ErrInvalid
 		}
-		c.DeferUntil = *v.DeferUntil
+		if *v.DeferUntil > 0 {
+			if *v.DeferUntil <= s.stamp() || terminalStatus(c.Status) || c.Status == "deferred" {
+				return c, ErrInvalid
+			}
+			action := RelationAction{Status: c.Status}
+			var cond Condition
+			if c.Status == "scheduled" {
+				timer, e := pendingTimer(tx, c.ID)
+				if e != nil {
+					return c, ErrInvalid
+				}
+				action, cond = timer.Action, timer.Condition
+			}
+			if e = checkScheduleAuthority(p, action); e != nil {
+				return c, e
+			}
+			if e = checkTimerEditor(tx, p, c.ID); e != nil {
+				return c, e
+			}
+			if e = cancelPendingTimer(tx, c.ID, "rescheduled by legacy API", s.stamp()); e != nil {
+				return c, e
+			}
+			if _, e = appendTimer(tx, p, c.ID, *v.DeferUntil, s.stamp(), cond, action); e != nil {
+				return c, e
+			}
+			c.Status = "scheduled"
+			c.DeferUntil = *v.DeferUntil
+		} else {
+			if before.Status == "scheduled" && c.Status == "scheduled" {
+				return c, fmt.Errorf("%w: clearing a schedule requires an explicit target status", ErrInvalid)
+			}
+			c.DeferUntil = 0
+		}
 	}
+	if c.Status == "scheduled" && before.Status != "scheduled" {
+		if e = requirePendingTimer(tx, c.ID); e != nil {
+			return c, e
+		}
+	}
+	if before.Status == "scheduled" && c.Status != "scheduled" {
+		if e = checkTimerEditor(tx, p, c.ID); e != nil {
+			return c, e
+		}
+		c.DeferUntil = 0
+	}
+
 	var ts []string
 	if v.Tags != nil {
 		ts, e = tagsValid(*v.Tags)
@@ -999,14 +1061,14 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update) (Card, error) {
 	labelsChanged := !slices.Equal(labels, before.Labels)
 	tagsChanged := v.Tags != nil && !slices.Equal(ts, previousTags)
 	changed := c.Title != before.Title || c.Status != before.Status || c.Link != before.Link ||
-		c.DeferUntil != before.DeferUntil || tagsChanged || labelsChanged
+		c.DeferUntil != before.DeferUntil || v.DeferUntil != nil && *v.DeferUntil > 0 || tagsChanged || labelsChanged
 
 	if !changed && v.EventID == "" {
 		return before, nil
 	}
 	if changed {
 		c.Updated = s.stamp()
-		res, err := tx.Exec("UPDATE cards SET title=?,status=?,defer_until=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.DeferUntil, c.Updated, c.ID, before.Revision)
+		res, err := tx.Exec("UPDATE cards SET title=?,status=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.Updated, c.ID, before.Revision)
 		if err != nil {
 			return c, err
 		}
@@ -1064,6 +1126,9 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update) (Card, error) {
 		}
 	}
 	if changed {
+		if e = recordStatusTransition(tx, before, c, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: true}, s.stamp()); e != nil {
+			return c, e
+		}
 		if e = recordChange(tx, c.ID, "card_updated", 0, "", ""); e != nil {
 			return c, e
 		}

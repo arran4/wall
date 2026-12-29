@@ -121,6 +121,11 @@ func parseRuleDSL(text string) (Condition, Condition, RelationAction, error) {
 				return fail(i+1, "invalid or repeated status")
 			}
 			action.Status = value
+		case "target.statusreason":
+			if action.StatusReason != "" || !tokens[2].quoted || len(value) > 2000 || strings.TrimSpace(value) == "" {
+				return fail(i+1, "invalid or repeated status reason")
+			}
+			action.StatusReason = value
 		case "target.addlabel", "target.removelabel":
 			if !tagRE.MatchString(value) || strings.HasPrefix(value, "defer:") {
 				return fail(i+1, "invalid workflow label")
@@ -183,6 +188,9 @@ func formatRuleDSL(source, target Condition, action RelationAction) string {
 	out = append(out, "then")
 	if action.Status != "" {
 		out = append(out, " - Target.SetStatus("+strconv.Quote(action.Status)+")")
+	}
+	if action.StatusReason != "" {
+		out = append(out, " - Target.StatusReason("+strconv.Quote(action.StatusReason)+")")
 	}
 	for _, t := range action.Add {
 		out = append(out, " - Target.AddLabel("+strconv.Quote(t)+")")

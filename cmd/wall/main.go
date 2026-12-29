@@ -102,6 +102,9 @@ func run(args []string) error {
 	}
 	srv := &http.Server{Addr: *listen, Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	timedDone := make(chan struct{})
+	go func() { defer close(timedDone); app.RunTimedActions(ctx) }()
+	defer func() { stop(); <-timedDone }()
 	pruneDone := make(chan struct{})
 	go func() {
 		defer close(pruneDone)
