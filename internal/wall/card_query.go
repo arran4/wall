@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|deferred|assigned|triagepending|actionfor|assignedto|link\\.[a-z]+)\\s*\\(")
+var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|deferred|assigned|triagepending|postoutcome|actionfor|assignedto|link\\.[a-z]+)\\s*\\(")
 
 func isCardQuery(input string) bool {
 	return strings.HasPrefix(strings.TrimSpace(input), "=") || cardQueryPrefix.MatchString(input) || isLinkQuery(input)
@@ -248,6 +248,11 @@ func cardAtomValue(p *tagQueryParser, token queryToken) (string, string, error) 
 		if !tagRE.MatchString(value) || strings.HasPrefix(value, "defer:") {
 			return "", "", ErrInvalid
 		}
+	case "postoutcome":
+		value = strings.ToLower(value)
+		if value != "completed" && value != "superseded" && value != "skipped" {
+			return "", "", ErrInvalid
+		}
 	case "status":
 		value = canonicalStatus(strings.ToLower(value))
 		if !statusValid(value) {
@@ -302,6 +307,9 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 			return "", err
 		}
 		switch kind {
+		case "postoutcome":
+			parser.args = append(parser.args, p.Owner, p.ID, value)
+			return "EXISTS(SELECT 1 FROM posts x JOIN post_done d ON d.post_id=x.id WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND d.outcome=?)", nil
 		case "status":
 			parser.args = append(parser.args, value)
 			return "c.status=?", nil
@@ -439,7 +447,7 @@ func combineLegacySearch(search, tags, labels string) (string, error) {
 func addCardSearchTerm(search, field, value string, exclude bool) (string, error) {
 	field = strings.ToLower(field)
 	switch field {
-	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "actionfor", "assignedto":
+	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "actionfor", "assignedto", "postoutcome":
 	case "read", "unread", "new", "deferred", "assigned", "triagepending":
 		value = ""
 	default:

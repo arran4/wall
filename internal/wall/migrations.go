@@ -267,7 +267,7 @@ func migrateStoreWith(db *sql.DB, files fs.FS) error {
 		if source.Version <= current {
 			continue
 		}
-		if err := applyGooseVersion(ctx, db, provider, source.Version, source.Version == 21); err != nil {
+		if err := applyGooseVersion(ctx, db, provider, source.Version, source.Version == 21 || source.Version == 25); err != nil {
 			return err
 		}
 	}

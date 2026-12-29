@@ -1,10 +1,13 @@
 package wall
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/arran4/wall/internal/db/sqlc"
 )
 
 const (
@@ -84,14 +87,9 @@ func normalizePostMetadata(p Principal, private bool, eventID string, meta PostM
 // Public legacy comments remain unresolved until explicitly completed or
 // classified. They do not block manual done for existing discussions, but
 // prevent automatic completion from treating the old conversation as resolved.
-func countComments(q cardQueryer, cardID string) (total, open, legacy int, e error) {
-	e = q.QueryRow(`SELECT
-	  COUNT(CASE WHEN p.kind='action' THEN 1 END),
-	  COUNT(CASE WHEN p.kind='action' AND d.post_id IS NULL THEN 1 END),
-	  COUNT(CASE WHEN p.kind='legacy' AND d.post_id IS NULL THEN 1 END)
-	  FROM posts p LEFT JOIN post_done d ON d.post_id=p.id
-	  WHERE p.card_id=? AND p.private=0`, cardID).Scan(&total, &open, &legacy)
-	return
+func countComments(q cardQueryer, cardID string) (total, open, legacy, skipped int, e error) {
+	r, e := sqlc.New(q).CountCardComments(context.Background(), cardID)
+	return int(r.ActionCount), int(r.OpenActions), int(r.OpenLegacy), int(r.SkippedActions), e
 }
 
 // Aggregate card status uses the existing transactional workflow mutation and
@@ -112,7 +110,7 @@ func (s *Store) applyCommentAggregateWithNextActor(tx *sql.Tx, p Principal, card
 	status := ""
 	if before.Status == "done" && before.OpenActions > 0 {
 		status = "inbox"
-	} else if before.Status == "inbox" && before.ActionCount > 0 && before.OpenActions == 0 && before.OpenLegacyComments == 0 && before.DeferUntil <= s.stamp() {
+	} else if before.Status == "inbox" && before.ActionCount > 0 && before.OpenActions == 0 && before.OpenLegacyComments == 0 && before.SkippedActions == 0 && before.DeferUntil <= s.stamp() {
 		status = "done"
 	}
 	if status == "done" {

@@ -1,4 +1,4 @@
-{{if and (ne .Card.Status "done") (ne .Card.Status "abandoned") (ne .Card.Status "failed") (ne .Card.Status "hold")}}
+{{if and (not (terminalStatus .Card.Status)) (ne .Card.Status "hold")}}
 <details class="card-menu" data-dialog-editor data-wall-frame="schedule">
 <summary class="pill {{if .Card.Schedule}}deferred-pill{{end}}">{{if .Card.Schedule}}Wake {{time .Card.Schedule.DueMS .Timezone}}{{else}}Snooze / Schedule{{end}}</summary>
 <div class="card-popover">

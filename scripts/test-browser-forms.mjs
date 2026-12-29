@@ -1,6 +1,7 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
 import {testTimedBrowser} from './test-timed-browser.mjs';
+import {testSkippedBrowser} from './test-skipped-browser.mjs';
 import {createHash,createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
@@ -798,6 +799,7 @@ try {
   await waitDOM("Boolean(document.querySelector('[data-wall-error]')) && document.body.textContent.includes('404')", 'native error page missing');
   assert.equal(await evaluate("document.querySelector('footer').textContent"),footer);
   console.log('Native error page and runtime footer passed');
+  await testSkippedBrowser({base,send,evaluate,waitDOM,submit});
   await send('Page.navigate',{url:base+'/account'});
   await waitDOM("Boolean(document.querySelector('form[action=\"/account\"]'))",'Account form missing');
   const newPassword='synthetic-browser-replacement-password';

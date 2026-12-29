@@ -138,6 +138,7 @@ type Card struct {
 	Unread             bool            `json:"unread"`
 	URL                string          `json:"url"`
 	ActionCount        int             `json:"action_count,omitempty"`
+	SkippedActions     int             `json:"skipped_actions,omitempty"`
 	OpenActions        int             `json:"open_actions,omitempty"`
 	OpenLegacyComments int             `json:"open_legacy_comments,omitempty"`
 	Assignment         *CardAssignment `json:"assignment,omitempty"`
@@ -325,6 +326,7 @@ func getCard(db cardQueryer, p Principal, id string) (Card, error) {
 }
 
 type cardQueryer interface {
+	sqlc.DBTX
 	Query(string, ...any) (*sql.Rows, error)
 	QueryRow(string, ...any) *sql.Row
 }
@@ -381,7 +383,7 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if e = q.QueryRow("SELECT COALESCE((SELECT reason FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT 1),'')", c.ID).Scan(&c.StatusReason); e != nil {
 		return e
 	}
-	if c.ActionCount, c.OpenActions, c.OpenLegacyComments, e = countComments(q, c.ID); e != nil {
+	if c.ActionCount, c.OpenActions, c.OpenLegacyComments, c.SkippedActions, e = countComments(q, c.ID); e != nil {
 		return e
 	}
 	if e = enrichAssignment(q, p, c); e != nil {
@@ -859,6 +861,17 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		}
 		if status == "done" && c.OpenActions > 0 {
 			return c, ErrOpenActions
+		}
+		if status == "done" && c.Status != "done" && c.SkippedActions > 0 {
+			// A waiver closes an action without proving the discussion's
+			// objective. Only an explicit owner decision can confirm that the
+			// distinct overall objective was independently completed.
+			if !p.Owner {
+				return c, ErrScope
+			}
+			if v.ExpectedRevision == nil || strings.TrimSpace(v.StatusReason) == "" {
+				return c, fmt.Errorf("%w: record verified overall completion with a reason and current revision", ErrInvalid)
+			}
 		}
 		c.Status = status
 	} else if v.StatusReason != "" {
