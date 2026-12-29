@@ -59,6 +59,9 @@ type pageData struct {
 	Collections                                                       []LabelCollection
 	Groups                                                            []GroupView
 	Group                                                             *GroupView
+	GroupOriginID                                                     string
+	GroupSettings                                                     bool
+	GroupPrefix                                                       string
 	Title, View, CSRF, Error, Token, BaseURL, Version, Search         string
 	ProtocolPrefix                                                    string
 	CanInvite                                                         bool
@@ -139,7 +142,25 @@ func (d pageData) ReleaseURL() string {
 
 // Queue presets are complete quick-fill expressions; current search is
 // preserved only by contextual add/exclude actions.
+func (p pageData) QueueView() bool {
+	return p.View == "queue" || p.View == "collection" || p.View == "group"
+}
+func (p pageData) GroupQueue() bool {
+	return p.Group != nil || p.Collection != nil || p.GroupOriginID != ""
+}
+func (p pageData) QueueSettingsPath() string {
+	if p.GroupSettings || p.GroupQueue() {
+		return "/settings/groups"
+	}
+	return "/settings/queue"
+}
 func (p pageData) QueuePath() string {
+	if p.Group != nil {
+		return p.Group.Link
+	}
+	if p.GroupOriginID != "" {
+		return "/groups/" + p.GroupOriginID
+	}
 	if p.Collection != nil {
 		return p.Collection.URL
 	}
@@ -315,6 +336,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /tags/rename/confirm", a.action(a.confirmTagRename))
 	m.HandleFunc("GET /settings", a.view(a.settings))
 	m.HandleFunc("GET /settings/queue", a.view(a.queueSettings))
+	m.HandleFunc("GET /settings/groups", a.view(a.queueSettings))
 	m.HandleFunc("POST /collections/{label}/notes", a.action(a.editCollectionNote))
 	m.HandleFunc("GET /collections/{label}", a.view(a.collection))
 	m.HandleFunc("GET /projects", a.view(a.projects))
@@ -325,6 +347,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /groups/{id}/edges", a.action(a.saveGroupEdge))
 	m.HandleFunc("POST /groups/{id}/delete", a.action(a.deleteGroup))
 	m.HandleFunc("POST /settings/queue", a.action(a.saveSettings))
+	m.HandleFunc("POST /settings/groups", a.action(a.saveSettings))
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
 	m.HandleFunc("GET /settings/schedules", a.view(a.scheduleAuditPage))
 	m.HandleFunc("GET /settings/timezone", a.view(a.timezonePage))
@@ -816,7 +839,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{PostLabelCatalog: postLabels, AttentionPostIDs: strings.Join(attentionIDs, ","), ReplyEventID: replyEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, QueueBlockers: map[string][]queueBlocker{x.Card.ID: queueBlockersFrom(x.Card, x.Prerequisites, rules.Relations)}, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	a.draw(w, r, pageData{PostLabelCatalog: postLabels, AttentionPostIDs: strings.Join(attentionIDs, ","), ReplyEventID: replyEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), GroupOriginID: o.groupID(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, QueueBlockers: map[string][]queueBlocker{x.Card.ID: queueBlockersFrom(x.Card, x.Prerequisites, rules.Relations)}, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -870,7 +893,7 @@ func (a *App) composePage(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "New card", View: "compose", CSRF: s.CSRF, Collection: o.collection(), ComposeContext: o.token(), OriginBack: o.BackURL(), OriginName: o.Name, AssignmentChoices: choices, AccessTagCatalog: access, LabelCatalog: labels})
+	a.draw(w, r, pageData{Title: "New card", View: "compose", CSRF: s.CSRF, Collection: o.collection(), GroupOriginID: o.groupID(), ComposeContext: o.token(), OriginBack: o.BackURL(), OriginName: o.Name, AssignmentChoices: choices, AccessTagCatalog: access, LabelCatalog: labels})
 }
 func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	zone, _, e := a.store.userTimezone(owner)

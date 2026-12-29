@@ -425,6 +425,9 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 func (s *Store) List(p Principal, f Filter) (Page, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.listLocked(p, f)
+}
+func (s *Store) listLocked(p Principal, f Filter) (Page, error) {
 	out := Page{Cards: []Card{}}
 	if f.Status == "" {
 		f.Status = "inbox"

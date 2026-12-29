@@ -76,6 +76,14 @@ func (o queueOrigin) effectiveSearch() (string, error) {
 	}
 	return o.Search, nil
 }
+func (o queueOrigin) groupID() string {
+	u, e := url.ParseRequestURI(o.Path)
+	if e != nil {
+		return ""
+	}
+	id, _ := groupPathID(u)
+	return id
+}
 func (o queueOrigin) collection() *LabelCollection {
 	u, e := url.ParseRequestURI(o.Path)
 	if e != nil {
@@ -130,6 +138,20 @@ func (s *Store) adjacentQueueCard(p Principal, o queueOrigin, previous bool) (Ca
 	effective, e := o.effectiveSearch()
 	if e != nil {
 		return zero, e
+	}
+	if id := o.groupID(); id != "" {
+		graph, e := loadGroupGraph(s.db, p)
+		if e != nil {
+			return zero, e
+		}
+		membership, e := graph.effective(id)
+		if e != nil {
+			return zero, e
+		}
+		effective, e = groupMembershipSearch(membership, o.Search)
+		if e != nil {
+			return zero, e
+		}
 	}
 	predicate, args, sort, e := compileCardSearchOrder(p, effective, s.stamp())
 	if e != nil {
@@ -204,7 +226,7 @@ func (p pageData) ComposeToken() string {
 	if o, e := parseQueueOrigin(p.OriginToken); e == nil {
 		return o.token()
 	}
-	if p.View == "queue" || p.View == "collection" {
+	if p.QueueView() {
 		return p.queueContext().token()
 	}
 	return defaultOrigin().token()
@@ -216,6 +238,8 @@ func (p pageData) queueContext() queueOrigin {
 	name := queueTitle(append(append([]queueButton{}, p.QueueButtons...), p.AgentQueues...), p.Search)
 	if p.Collection != nil {
 		name = p.Collection.Label + " · " + name
+	} else if p.Group != nil {
+		name = p.Group.Name + " · " + name
 	}
 	return queueOrigin{Search: p.Search, Name: name, Path: p.QueuePath()}
 }
@@ -236,6 +260,11 @@ func (a *App) cardOrigin(r *http.Request, c Card) (queueOrigin, Card, Card, erro
 		o = o.forCard(c)
 	}
 	prev, e := a.store.adjacentQueueCard(owner, o, true)
+	if errors.Is(e, ErrNotFound) && o.groupID() != "" {
+		o = defaultOrigin().forCard(c)
+		o.Opened = a.store.stamp()
+		prev, e = a.store.adjacentQueueCard(owner, o, true)
+	}
 	if e != nil {
 		return o, Card{}, Card{}, e
 	}

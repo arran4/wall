@@ -106,7 +106,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
 
  function refreshQueueReturn(){
   if(!main()?.dataset.composeUrl)return;
-  const valid=value=>{try{const u=new URL(value,location.origin);return u.origin===location.origin&&!u.hash&&!u.username&&!u.password&&(u.pathname==="/"||/^\/collections\/[^/]+$/.test(u.pathname))&&u.searchParams.has("q")&&[...u.searchParams.keys()].every(k=>k==="q")?u.pathname+u.search:""}catch{return ""}};
+  const valid=value=>{try{const u=new URL(value,location.origin);return u.origin===location.origin&&!u.hash&&!u.username&&!u.password&&(u.pathname==="/"||/^\/collections\/[^/]+$/.test(u.pathname)||/^\/groups\/[a-f0-9]{32}$/.test(u.pathname))&&u.searchParams.has("q")&&[...u.searchParams.keys()].every(k=>k==="q")?u.pathname+u.search:""}catch{return ""}};
   let url=valid(main()?.dataset.queueReturn);
   const key="wall.queueReturn:"+main().dataset.queueScope;
   try{if(url)sessionStorage.setItem(key,url);else url=valid(sessionStorage.getItem(key))}catch{}
@@ -186,7 +186,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
 
  const uploading=()=>Boolean(document.querySelector("main [data-uploading=true],#global-capture-dialog [data-uploading=true]"));
  function subscription(){
-  const path=location.pathname==="/"||location.pathname==="/guidance"||location.pathname==="/projects"||location.pathname.startsWith("/collections/")||/^\/cards\/[a-f0-9]{32}$/.test(location.pathname)?route():"";
+  const path=location.pathname==="/"||location.pathname==="/guidance"||location.pathname==="/projects"||location.pathname==="/groups"||/^\/groups\/[a-f0-9]{32}$/.test(location.pathname)||location.pathname.startsWith("/collections/")||/^\/cards\/[a-f0-9]{32}$/.test(location.pathname)?route():"";
   subscribed={path,generation};
   if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"subscribe",...subscribed}));
  }

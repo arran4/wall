@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
+import {testGroupBrowser} from './test-group-browser.mjs';
 
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
 import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
@@ -803,6 +804,7 @@ try {
   await send('Page.navigate',{url:base+'/'});
   await waitDOM("location.pathname==='/' && document.querySelector('.queue-nav [aria-current=page]')?.dataset.filterName==='Inbox'",'explicit root did not retain default Inbox');
   console.log('Native exact label collection, origin Next/Back and global composer passed');
+  await testGroupBrowser({base,send,evaluate,waitDOM});
 
 
   await evaluate("document.querySelector('.account-menu').open=true");

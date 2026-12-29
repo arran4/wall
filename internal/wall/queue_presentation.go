@@ -42,13 +42,31 @@ func (s *Store) queueCountLocked(p Principal, search string) (queueCount, error)
 func (s *Store) countQueueButtons(p Principal, buttons []queueButton, collection string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	memberships := map[string]string{}
 	for i := range buttons {
 		u, e := url.ParseRequestURI(buttons[i].URL)
 		if e != nil || !queueReturnPath(u) {
 			return ErrInvalid
 		}
 		q := u.Query().Get("q")
-		if collection != "" {
+		if id, ok := groupPathID(u); ok {
+			membership, ok := memberships[id]
+			if !ok {
+				graph, err := loadGroupGraph(s.db, p)
+				if err != nil {
+					return err
+				}
+				membership, err = graph.effective(id)
+				if err != nil {
+					return err
+				}
+				memberships[id] = membership
+			}
+			q, e = groupMembershipSearch(membership, q)
+			if e != nil {
+				return e
+			}
+		} else if collection != "" {
 			q, e = addCardSearchTerm(q, "label", collection, false)
 			if e != nil {
 				return e
@@ -119,7 +137,7 @@ func (s *Store) queueBlockers(p Principal, cards []Card) (map[string][]queueBloc
 }
 func (p pageData) BlockerURL(id string) string {
 	raw := "/cards/" + id
-	if p.View == "queue" || p.View == "collection" {
+	if p.QueueView() {
 		return originURL(raw, p.queueContext().forCard(p.Card).token())
 	}
 	return p.OriginURL(raw)
@@ -128,7 +146,7 @@ func (p pageData) BlockerURL(id string) string {
 // Return links represent the current tab's validated explicit queue context.
 // A direct queue URL is still evaluated normally; only these links remember.
 func (p pageData) QueueReturnURL() string {
-	if p.View == "queue" || p.View == "collection" {
+	if p.QueueView() {
 		if p.FilterError != "" {
 			return ""
 		}

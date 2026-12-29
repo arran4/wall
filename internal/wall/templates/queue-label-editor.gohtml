@@ -4,7 +4,7 @@
 <form method="post" action="/cards/{{.Card.ID}}/queue-labels" data-async>
 <input type="hidden" name="csrf" value="{{.Page.CSRF}}">
 <input type="hidden" name="expected_revision" value="{{.Card.Revision}}">
-{{if .Page.Collection}}<input type="hidden" name="return_collection" value="{{.Page.Collection.Label}}">{{end}}
+{{if .Page.Collection}}<input type="hidden" name="return_collection" value="{{.Page.Collection.Label}}">{{else if .Page.Group}}<input type="hidden" name="return_group" value="{{.Page.Group.ID}}">{{end}}
 <input type="hidden" name="return_q" value="{{.Page.Search}}">
 <input type="hidden" name="return_offset" value="{{.Page.QueueOffset}}">
 <label>Workflow labels<input name="labels" data-chip-editor="workflow" list="queue-label-catalog" value="{{tags .Card.Labels}}" placeholder="review, ready"></label>
