@@ -26,7 +26,7 @@ func loginDestination(raw string) string {
 		if !loginCardPath.MatchString(u.Path) {
 			return "/"
 		}
-		keys = []string{"after", "post_id", "focus"}
+		keys = []string{"after", "post_id", "focus", "tab"}
 	}
 	params, e := url.ParseQuery(u.RawQuery)
 	if e != nil {

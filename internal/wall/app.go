@@ -9,8 +9,10 @@ import (
 	"html/template"
 	"io/fs"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -73,6 +75,22 @@ type pageData struct {
 	ReturnTo                                                  string
 	Remember                                                  bool
 	AttachmentLimits                                          AttachmentLimits
+	CardTab                                                   string
+	LinksCount                                                int
+	AssignmentChoices                                         []assignmentChoice
+}
+
+const wallRepositoryURL = "https://github.com/arran4/wall"
+
+var releaseVersion = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+// ReleaseURL only links release builds. Development and snapshot builds
+// may have arbitrary version values and must not create a misleading link.
+func (d pageData) ReleaseURL() string {
+	if !releaseVersion.MatchString(d.Version) {
+		return ""
+	}
+	return wallRepositoryURL + "/releases/tag/" + d.Version
 }
 
 // Queue state links retain existing text and tag/label expressions.
@@ -133,7 +151,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
 		if t == 0 {
 			return ""
 		}
@@ -167,7 +185,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"wall.css", "wall.js", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs"} {
+	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "chip-editor.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -202,8 +220,9 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /settings", a.view(a.settings))
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
-	m.HandleFunc("POST /cards", a.action(a.newCard))
+	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
+	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
 	m.HandleFunc("GET /cards/{id}/fork", a.view(a.forkPage))
@@ -272,7 +291,13 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 		slog.Error("render failed", "error", e)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><title>Wall error</title><h1>500 · Internal Server Error</h1><p>Wall could not display this page.</p><p><a href=\"/\">Return to Wall</a></p><footer>Wall %s</footer></html>", template.HTMLEscapeString(a.cfg.Version))
+		fmt.Fprint(w, "<!doctype html><html lang=\"en\"><title>Wall error</title><h1>500 · Internal Server Error</h1><p>Wall could not display this page.</p><p><a href=\"/\">Return to Wall</a></p><footer><a href=\"https://github.com/arran4/wall\">Wall</a> ")
+		if releaseURL := d.ReleaseURL(); releaseURL != "" {
+			fmt.Fprintf(w, "<a href=\"%s\">%s</a>", template.HTMLEscapeString(releaseURL), template.HTMLEscapeString(d.Version))
+		} else {
+			fmt.Fprint(w, template.HTMLEscapeString(d.Version))
+		}
+		fmt.Fprint(w, "</footer></html>")
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -486,6 +511,10 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		f.Status = "all"
 		f.Unread = true
 	}
+	if v == "triage" {
+		f.Status = "all"
+		f.TriagePending = true
+	}
 	buttons := queueButtons(shortcuts, v, search, "", "")
 	x, e := a.store.List(owner, f)
 	if e != nil {
@@ -496,9 +525,32 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: search})
+	choices, e := a.store.assignmentChoices()
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	accessCatalog, e := a.store.tagCatalog(owner, false)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	labelCatalog, e := a.store.tagCatalog(owner, true)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: "Wall", View: v, CSRF: s.CSRF, Cards: x.Cards, QueueButtons: buttons, NextOffset: x.NextOffset, Search: search, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
+	tab := r.URL.Query().Get("tab")
+	if tab == "" {
+		tab = "discussion"
+	}
+	if tab != "discussion" && tab != "links" && tab != "rules" && tab != "external" {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	x, e := a.store.Get(owner, r.PathValue("id"), after, 100)
 	if e != nil {
@@ -515,7 +567,29 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links})
+	linksCount := len(x.Children) + len(x.Links)
+	if x.Parent != nil {
+		linksCount++
+	}
+	if x.Card.Link != "" {
+		linksCount++
+	}
+	choices, e := a.store.assignmentChoices()
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	accessCatalog, e := a.store.tagCatalog(owner, false)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	labelCatalog, e := a.store.tagCatalog(owner, true)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CardTab: tab, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -551,20 +625,27 @@ func parseDefer(s string) (int64, error) {
 }
 func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	d, e := parseDefer(r.FormValue("defer"))
-	if e != nil || len(r.FormValue("body")) > 24000 {
+	if e != nil {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	c, e := a.store.Put(owner, Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d})
+	assignment, e := parseAssignment(r.FormValue("assignment"))
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
-	if body := strings.TrimSpace(r.FormValue("body")); body != "" {
-		if _, e = a.store.AppendEventWithDone(owner, c.ID, body, false, nil, "", r.FormValue("post_done") == "1"); e != nil {
-			a.browserFail(w, r, e)
+	var files []*multipart.FileHeader
+	if r.MultipartForm != nil {
+		files = r.MultipartForm.File["attachment"]
+	}
+	c, e := a.store.CaptureAttachments(Put{Title: r.FormValue("title"), Status: r.FormValue("status"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}, r.FormValue("body"), assignment, r.FormValue("post_done") == "1", files, a.cfg.Attachments)
+	if e != nil {
+		if errors.Is(e, errAttachmentLimit) {
+			a.browserError(w, r, http.StatusRequestEntityTooLarge, a.cfg.Attachments.Description())
 			return
 		}
+		a.browserFail(w, r, e)
+		return
 	}
 	a.changed(c.ID)
 	http.Redirect(w, r, c.URL, 303)

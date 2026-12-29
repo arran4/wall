@@ -278,7 +278,7 @@ func TestCardReferenceBrowserForms(t *testing.T) {
 	if w := req("POST", base+"/links", form); w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if w := req("GET", base, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "External references") || !strings.Contains(w.Body.String(), "Library") || !strings.Contains(w.Body.String(), "https://example.org/dependency") {
+	if w := req("GET", base+"?tab=links", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "External references") || !strings.Contains(w.Body.String(), "Library") || !strings.Contains(w.Body.String(), "https://example.org/dependency") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	thread, e := s.Get(owner, c.ID, 0, 100)
@@ -364,9 +364,9 @@ func TestCardReferenceMCP(t *testing.T) {
 	if e == nil && !result.IsError {
 		t.Fatal("MCP accepted an out-of-scope reference")
 	}
-	var removed map[string]bool
+	var removed removeLinkReceipt
 	call("wall_remove_card_link", RemoveCardLink{CardID: card.ID, ID: link.ID, ExpectedRevision: link.Revision}, &removed)
-	if !removed["removed"] || requests.Load() != 0 {
+	if !removed.Removed || removed.CardURL != "http://example.test/cards/"+card.ID || requests.Load() != 0 {
 		t.Fatal(removed, requests.Load())
 	}
 }

@@ -57,7 +57,7 @@ func TestBrowserErrorResponsesPreserveStatusPolicyAndVersion(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := request(c.method, c.path, c.body, c.origin, c.logged)
-			if w.Code != c.status || !strings.Contains(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), "data-wall-error") || !strings.Contains(w.Body.String(), "Wall v9.8.7-test") {
+			if w.Code != c.status || !strings.Contains(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), "data-wall-error") || !strings.Contains(w.Body.String(), ">Wall</a> v9.8.7-test") {
 				t.Fatalf("status=%d headers=%v body=%s", w.Code, w.Header(), w.Body)
 			}
 			if w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") || w.Header().Get("Referrer-Policy") != "same-origin" {
@@ -73,12 +73,12 @@ func TestBrowserErrorResponsesPreserveStatusPolicyAndVersion(t *testing.T) {
 	}
 	app.nextLogin = time.Now().Add(time.Minute)
 	w := request("POST", "/login", "password=wrong", "http://example.test", false)
-	if w.Code != 429 || w.Header().Get("Retry-After") != "1" || !strings.Contains(w.Body.String(), "Wall v9.8.7-test") {
+	if w.Code != 429 || w.Header().Get("Retry-After") != "1" || !strings.Contains(w.Body.String(), ">Wall</a> v9.8.7-test") {
 		t.Fatal(w.Code, w.Header())
 	}
 	app.nextLogin = time.Time{}
 	w = request("POST", "/login", "password=wrong", "http://example.test", false)
-	if w.Code != 401 || !strings.Contains(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), "Incorrect sign-in credentials") || !strings.Contains(w.Body.String(), "Wall v9.8.7-test") {
+	if w.Code != 401 || !strings.Contains(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), "Incorrect sign-in credentials") || !strings.Contains(w.Body.String(), ">Wall</a> v9.8.7-test") {
 		t.Fatal(w.Code, w.Header())
 	}
 	// Binary endpoints and MCP authentication/health keep protocol responses.
@@ -89,7 +89,7 @@ func TestBrowserErrorResponsesPreserveStatusPolicyAndVersion(t *testing.T) {
 		{"GET", "/mcp", 401}, {"GET", "/images/missing", 404}, {"GET", "/assets/missing.js", 404}, {"GET", "/healthz", 200}, {"POST", "/healthz", 405}, {"GET", "/ws", 403},
 	} {
 		w := request(c.method, c.path, "", "", false)
-		if w.Code != c.status || strings.Contains(w.Header().Get("Content-Type"), "text/html") || strings.Contains(w.Body.String(), "Wall v9.8.7-test") {
+		if w.Code != c.status || strings.Contains(w.Header().Get("Content-Type"), "text/html") || strings.Contains(w.Body.String(), ">Wall</a> v9.8.7-test") {
 			t.Fatal(c, w.Code, w.Header(), w.Body.String())
 		}
 	}
@@ -101,7 +101,7 @@ func TestBrowserErrorResponsesPreserveStatusPolicyAndVersion(t *testing.T) {
 		} else {
 			app.browserError(w, req, status, "")
 		}
-		if w.Code != status || strings.Contains(w.Body.String(), "private storage exception token") || !strings.Contains(w.Body.String(), "Wall v9.8.7-test") {
+		if w.Code != status || strings.Contains(w.Body.String(), "private storage exception token") || !strings.Contains(w.Body.String(), ">Wall</a> v9.8.7-test") {
 			t.Fatal(status, w.Code, w.Body.String())
 		}
 	}
@@ -115,7 +115,44 @@ func TestBrowserRenderFailureUsesSafeFallbackFooter(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/login", nil))
-	if w.Code != 500 || !strings.Contains(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), "Wall v9.8.7-test") || strings.Contains(w.Body.String(), "Nonexistent") {
+	if w.Code != 500 || !strings.Contains(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), ">Wall</a> v9.8.7-test") || strings.Contains(w.Body.String(), "Nonexistent") {
 		t.Fatal(w.Code, w.Header(), w.Body.String())
+	}
+}
+
+func TestFooterReleaseLinks(t *testing.T) {
+	for _, tc := range []struct {
+		version, releaseURL string
+	}{
+		{"v0.0.6", "https://github.com/arran4/wall/releases/tag/v0.0.6"},
+		{"dev", ""},
+		{"v0.0.6-next", ""},
+		{"v01.0.6", ""},
+		{"v0.0.6/other", ""},
+		{"<unsafe>", ""},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			s, _ := newStore(t)
+			app, e := NewApp(s, Config{BaseURL: "http://example.test", BootstrapToken: "synthetic-test-bootstrap-token", Version: tc.version})
+			if e != nil {
+				t.Fatal(e)
+			}
+			w := httptest.NewRecorder()
+			app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/login", nil))
+			body := w.Body.String()
+			if w.Code != 200 || !strings.Contains(body, `<footer><a href="https://github.com/arran4/wall">Wall</a> `) || strings.Contains(body, "Self-hosted work queue") {
+				t.Fatal(w.Code, body)
+			}
+			if got := (pageData{Version: tc.version}).ReleaseURL(); got != tc.releaseURL {
+				t.Fatal(got)
+			}
+			if tc.releaseURL != "" {
+				if !strings.Contains(body, `href="`+tc.releaseURL+`">`+tc.version+`</a>`) {
+					t.Fatal(body)
+				}
+			} else if strings.Contains(body, "/releases/tag/") {
+				t.Fatal(body)
+			}
+		})
 	}
 }

@@ -255,7 +255,7 @@ func TestRelationOwnerFormAndMCPVisibility(t *testing.T) {
 	if w.Code != 303 {
 		t.Fatalf("create relation HTTP %d %s", w.Code, w.Body.String())
 	}
-	req = httptest.NewRequest(http.MethodGet, "/cards/"+source.ID, nil)
+	req = httptest.NewRequest(http.MethodGet, "/cards/"+source.ID+"?tab=rules", nil)
 	req.AddCookie(&http.Cookie{Name: "wall_session", Value: cookie})
 	w = httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, req)
