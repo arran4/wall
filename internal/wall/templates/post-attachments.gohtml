@@ -1,0 +1,2 @@
+{{range .Images}}<a href="{{.URL}}" target="_blank" rel="noreferrer"><img src="{{.URL}}" alt="{{.Name}}" loading="lazy"></a>{{end}}
+{{range .Attachments}}{{if .InlineImage}}<a href="{{.URL}}" target="_blank" rel="noreferrer"><img src="{{.URL}}" alt="{{.Name}}" loading="lazy"></a> {{end}}<p><a href="{{.URL}}?download=1">{{.Name}}</a> <small>{{.Size}} bytes</small></p>{{end}}

@@ -363,8 +363,8 @@ try {
   console.log('Native image viewer, zoom, original/download and focus passed');
 
   // The comment fork uses a single dialog, including after live fragments.
-  const commentFork = 'a[data-fork-trigger][data-post-id]';
-  const commentID = await evaluate('document.querySelector('+JSON.stringify(commentFork)+').dataset.postId');
+  const commentID = await evaluate("Array.from(document.querySelectorAll('.thread .post')).find(p=>p.textContent.includes('Synthetic browser reply')).querySelector('a[data-fork-trigger][data-post-id]').dataset.postId");
+  const commentFork = 'a[data-fork-trigger][data-post-id="'+commentID+'"]';
   await evaluate("document.querySelector('"+commentFork+"').click()");
   await waitDOM("document.querySelector('#fork-dialog').matches(':modal') && document.activeElement.name==='title'", 'fork dialog not modal or focused');
   assert.equal(await evaluate("document.querySelector('#fork-dialog form').elements.post_id.value"), commentID);
@@ -392,6 +392,32 @@ try {
   await evaluate("document.querySelector('#fork-dialog form').requestSubmit()");
   await waitDOM("location.pathname!=="+JSON.stringify(path)+" && document.querySelector('h1').textContent==='Synthetic fork title' && document.body.textContent.includes('Forked from')",'fork submission did not create child');
   assert.ok((await evaluate("document.querySelector('.fork-links a').href")).endsWith('#post-'+commentID),'fork backlink missing source comment');
+  const childPath=await evaluate('location.pathname');
+  await waitDOM("document.querySelector('#reply textarea') && document.querySelector('a[data-parent-context]') && window.historyProofSockets?.some(s=>s.readyState===1)",'child context trigger/live socket not ready');
+  await evaluate(`(() => {
+    const input=document.querySelector('#reply textarea');input.value='Child draft during parent preview';input.dispatchEvent(new Event('input',{bubbles:true}));
+    window.parentContextTrigger=document.querySelector('a[data-parent-context]');window.parentContextTrigger.click();
+  })()`);
+  await waitDOM("document.querySelector('#parent-context-dialog')?.matches(':modal') && document.querySelector('[data-context-post=\""+commentID+"\"]')",'read-only parent modal not rendered');
+  assert.ok(await evaluate("document.querySelectorAll('#parent-context-dialog [data-context-post]').length>=2"),'earlier parent context missing');
+  assert.ok(await evaluate("!document.querySelector('#parent-context-dialog form') && document.querySelector('#parent-context-dialog').textContent.includes('Source comment') && !document.querySelector('#parent-context-dialog').textContent.includes('Synthetic post while fork open')"),'parent actions or later history leaked');
+  await evaluate(`(() => {
+    window.parentContextNode=document.querySelector('#parent-context-dialog');
+    const reply=document.querySelector('#reply form');
+    void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Child live activity during parent preview'})});
+  })()`);
+  await waitDOM("document.getElementById('updates').textContent.includes('Apply update') && document.querySelector('#parent-context-dialog')===window.parentContextNode",'live child update replaced parent context dialog');
+  assert.equal(await evaluate("document.querySelector('#reply textarea').value"),'Child draft during parent preview');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('#parent-context-dialog') && document.activeElement===window.parentContextTrigger",'parent context close did not restore focus');
+  assert.equal(await evaluate("document.querySelector('#reply textarea').value"),'Child draft during parent preview');
+  await evaluate("document.querySelector('#reply form').requestSubmit()");
+  await waitDOM("document.querySelector('.thread').textContent.includes('Child draft during parent preview') && document.querySelector('#reply textarea').value===''",'child reply after preview was lost');
+  await send('Page.navigate',{url:base+childPath+'/parent-context'});
+  await waitDOM("document.querySelector('main[data-wall]')?.id==='wall-parent-context' && document.querySelector('[data-context-post=\""+commentID+"\"]')",'standalone parent context fallback missing');
+  assert.ok(await evaluate("document.querySelector('main[data-wall]').dataset.card==='' && !document.querySelector('#reply') && !document.querySelector('main[data-wall] form')"),'standalone context triggered card behavior');
+  console.log('Native parent context, bounded source history, modal focus, live child draft and fallback passed');
   await send('Page.navigate',{url:base+path+'/fork?post_id='+commentID});
   await waitDOM("document.querySelector('form[data-fork-form]') && !document.querySelector('#fork-dialog')",'native fallback fork form missing');
   await submit(path+'/fork',{title:'Synthetic fallback fork'});
