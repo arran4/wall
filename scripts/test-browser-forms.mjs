@@ -92,6 +92,7 @@ try {
   });
   await send('Page.enable');
   await send('Network.enable');
+  await send('Page.addScriptToEvaluateOnNewDocument',{source:`{ const NativeSocket=window.WebSocket; window.historyProofSockets=[]; window.WebSocket=class extends NativeSocket { constructor(...args){super(...args);window.historyProofSockets.push(this)} }; }`});
   await send('Page.navigate',{url:base+'/login'});
   const password='synthetic-browser-password-123';
   await submit('/bootstrap',{token:'synthetic-ci-only-bootstrap-token',username:'initial-fixture',password,confirm:password});
@@ -215,6 +216,51 @@ try {
   await submit(path+'/posts',{body:'Synthetic browser reply'});
   await waitDOM("document.body.textContent.includes('Synthetic browser reply')", 'native thread reply rejected');
   console.log('Native card and thread forms passed');
+
+  // Resolving a comment returns to the actual displayed page, not the
+  // comment's deliberately forward-paginated permalink. A reply on an
+  // explicitly paginated page also retains that page's cursor.
+  for (const body of ['History proof third','History proof new reply']) {
+    await submit(path+'/posts',{body});
+    await waitDOM('document.body.textContent.includes('+JSON.stringify(body)+')','history fixture reply missing');
+  }
+  const visiblePosts=()=>evaluate("[...document.querySelectorAll('.thread > [id^=\\\"post-\\\"]')].map(x=>Number(x.id.slice(5)))");
+  const priorPosts=await visiblePosts();
+  assert.ok(priorPosts.length>=4,'history fixture needs at least three prior posts');
+  const lastHistoryPost=priorPosts.at(-1), firstHistoryPost=priorPosts[0];
+  const originBeforeHistory=await evaluate("new URL(location.href).searchParams.get('origin')");
+  await submit(path+'/posts/'+lastHistoryPost+'/done',{});
+  await waitDOM('document.querySelector("details#post-'+lastHistoryPost+'") && document.readyState==="complete"','history resolution did not apply');
+  assert.deepEqual(await visiblePosts(),priorPosts,'resolving a comment truncated earlier history');
+  assert.equal(await evaluate("new URL(location.href).searchParams.get('after')"),null);
+  assert.equal(await evaluate("new URL(location.href).searchParams.get('origin')"),originBeforeHistory,'resolution lost origin');
+  await evaluate('document.querySelector("details#post-'+lastHistoryPost+'").open=true');
+  await submit(path+'/posts/'+lastHistoryPost+'/done',{});
+  await waitDOM('document.querySelector("article#post-'+lastHistoryPost+'") && document.readyState==="complete"','history reopen did not apply');
+  assert.deepEqual(await visiblePosts(),priorPosts,'reopening a comment truncated earlier history');
+  await waitDOM('window.historyProofSockets?.some(s=>s.readyState===1)','history live subscription not ready');
+  await evaluate('window.historyProofSocketCount=window.historyProofSockets.length;window.historyProofSockets.find(s=>s.readyState===1).close()');
+  await waitDOM('window.historyProofSockets.length>window.historyProofSocketCount && window.historyProofSockets.at(-1).readyState===1','history live reconnect did not occur');
+  assert.deepEqual(await visiblePosts(),priorPosts,'reconnect truncated history');
+  await send('Page.navigate',{url:base+path+'?after='+firstHistoryPost});
+  await waitDOM('document.querySelector("#post-'+lastHistoryPost+'") && !document.querySelector("#post-'+firstHistoryPost+'")','explicit discussion pagination lost its cursor');
+  assert.deepEqual(await visiblePosts(),priorPosts.slice(1));
+  await submit(path+'/posts',{body:'History proof paged reply'});
+  await waitDOM("document.body.textContent.includes('History proof paged reply')",'paged history reply missing');
+  const pagedPosts=await visiblePosts();
+  assert.deepEqual(pagedPosts.slice(0,-1),priorPosts.slice(1),'paged reply reset the current cursor');
+  assert.equal(await evaluate("new URL(location.href).searchParams.get('after')"),String(firstHistoryPost));
+  await submit(path+'/posts/'+lastHistoryPost+'/kind',{kind:'information'});
+  await waitDOM('document.querySelector("#post-'+lastHistoryPost+' select[name=kind]")?.value==="information"','classification did not apply');
+  assert.deepEqual(await visiblePosts(),pagedPosts,'classifying a comment truncated earlier history');
+  // Keep deliberate per-post links working, then reload the full discussion.
+  await send('Page.navigate',{url:base+path+'?after='+(lastHistoryPost-1)+'#post-'+lastHistoryPost});
+  await waitDOM('document.querySelector("#post-'+lastHistoryPost+'") && !document.querySelector("#post-'+firstHistoryPost+'")','canonical post permalink lost forward cursor');
+  await send('Page.navigate',{url:base+path});
+  await waitDOM('document.querySelector("#post-'+firstHistoryPost+'") && document.body.textContent.includes("History proof paged reply")','full reload lost durable posts');
+  assert.deepEqual(await visiblePosts(),[...priorPosts,pagedPosts.at(-1)],'full reload changed durable post IDs');
+  console.log('Native resolution, reopen, reconnect, paged reply and permalink retain discussion history');
+
   const longCommand=Array.from({length:100},(_,i)=>'echo synthetic line '+i).join('\n')+'\n';
   await submit(path+'/posts',{body:'```copy\n'+longCommand+'```'});
   await waitDOM("Array.from(document.querySelectorAll('[data-post-block]')).some(b=>b.querySelector('[data-post-text]')?.textContent.includes('echo synthetic line 99'))",'long code block missing');
