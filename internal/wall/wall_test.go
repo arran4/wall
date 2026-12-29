@@ -408,6 +408,19 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 		}
 	}
 	walk(doc)
+	if backlink {
+		t.Fatal("discussion renders link panel unexpectedly")
+	}
+	linkResp, e := client.Get(base + "/cards/" + thread.Card.ID + "?tab=links")
+	if e != nil {
+		t.Fatal(e)
+	}
+	linkDoc, e := html.Parse(linkResp.Body)
+	linkResp.Body.Close()
+	if e != nil {
+		t.Fatal(e)
+	}
+	walk(linkDoc)
 	if !folded || !backlink {
 		t.Fatal("card HTML lacks collapsed post or child backlink", folded, backlink)
 	}

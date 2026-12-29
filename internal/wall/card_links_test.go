@@ -278,7 +278,7 @@ func TestCardReferenceBrowserForms(t *testing.T) {
 	if w := req("POST", base+"/links", form); w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if w := req("GET", base, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "External references") || !strings.Contains(w.Body.String(), "Library") || !strings.Contains(w.Body.String(), "https://example.org/dependency") {
+	if w := req("GET", base+"?tab=links", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "External references") || !strings.Contains(w.Body.String(), "Library") || !strings.Contains(w.Body.String(), "https://example.org/dependency") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	thread, e := s.Get(owner, c.ID, 0, 100)
