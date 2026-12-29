@@ -1,0 +1,97 @@
+package wall
+
+import (
+	"errors"
+	"mime/multipart"
+	"net/http"
+	"strconv"
+)
+
+func (d pageData) ReplyQueueReason() string {
+	if d.Card.Status != "inbox" {
+		return "Return the card to Inbox explicitly first."
+	}
+	if d.Card.Assignment == nil || !d.Card.Assignment.Reachable {
+		return "No active assigned agent."
+	}
+	for _, c := range d.AssignmentChoices {
+		if c.Matches(d.Card.Assignment) && c.Write {
+			return ""
+		}
+	}
+	return "The assigned agent cannot write to this card."
+}
+
+func (d pageData) ReplyCompleteReason() string {
+	if d.Card.OpenActions > 0 {
+		return "Resolve the remaining actionable comments first."
+	}
+	if d.Card.Status != "done" && d.Card.SkippedActions > 0 {
+		return "Confirm verified overall completion explicitly with a status reason."
+	}
+	if d.Card.Status == "hold" || ownerTerminalStatus(d.Card.Status) {
+		return "Resume or reopen this card explicitly first."
+	}
+	return ""
+}
+
+func (d pageData) SelectedReplyDisposition() string {
+	if d.ReplyDisposition != "" {
+		return d.ReplyDisposition
+	}
+	return ReplyUnchanged
+}
+
+// Return a native retry form for validation/conflict failures. Browser file
+// inputs cannot be repopulated by a server, so require explicit reselection.
+// Enhanced requests keep the actual form and File objects in the live DOM.
+func (a *App) replyFail(w http.ResponseWriter, r *http.Request, s Session, after int64, err error, files []*multipart.FileHeader) {
+	status := errorStatus(err)
+	message := browserErrorMessage(status)
+	if errors.Is(err, ErrOpenActions) {
+		status = http.StatusConflict
+		message = "Resolve the remaining actionable comments before completing this card."
+	}
+	if errors.Is(err, errAttachmentLimit) {
+		status = http.StatusRequestEntityTooLarge
+		message = a.cfg.Attachments.Description()
+	}
+	if r.Header.Get("X-Wall-Reply") == "1" {
+		a.browserError(w, r, status, message)
+		return
+	}
+	id := r.PathValue("id")
+	thread, e := a.store.Get(owner, id, after, 100)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	choices, e := a.store.assignmentChoices()
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	event := r.FormValue("reply_event")
+	if len(event) > 160 || event == "" {
+		event, e = randomID(16)
+		if e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+	}
+	revision, _ := strconv.ParseInt(r.FormValue("reply_revision"), 10, 64)
+	// Never silently rebase the attempted disposition. A different revision
+	// must be chosen deliberately after reviewing the current card.
+	notice := ""
+	if len(files) > 0 {
+		notice = "For privacy, browsers cannot restore selected files after a full page navigation. Select the same files again before retrying."
+	}
+	data := pageData{View: "error", Title: http.StatusText(status), Error: message, ErrorStatus: status, CSRF: s.CSRF, Card: thread.Card, AssignmentChoices: choices, DiscussionAfter: after, ReplyEventID: event, ReplyExpectedRevision: revision, ReplyBody: r.FormValue("body"), ReplyKind: r.FormValue("post_kind"), ReplyDisposition: r.FormValue("reply_disposition"), ReplyFileNotice: notice, ReplyRetryURL: discussionPageURL(id, after, "reply")}
+	if token := r.PostForm.Get("origin"); token != "" {
+		if _, e := parseQueueOrigin(token); e == nil {
+			data.OriginToken = token
+			data.ReplyRetryURL = originURL(data.ReplyRetryURL, token)
+		}
+	}
+	a.drawStatus(w, r, data, status)
+}
