@@ -98,7 +98,11 @@ try {
   await submit('/cards',{title:'Synthetic browser discussion',tags:'pilot:browser',body:'```copy\necho synthetic\n```'});
   await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
   const path=await evaluate('location.pathname');
-  await evaluate("document.querySelector('.card-pills .state-pill').parentElement.open=true;document.querySelector('.status-options button[value=blocked]').click()");
+  await evaluate("document.querySelector('.card-pills .state-pill').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal')", 'status editor not modal');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('.wall-editor-dialog') && document.activeElement.matches('.state-pill')", 'Escape did not restore status pill focus');
+  await evaluate("document.querySelector('.card-pills .state-pill').click();document.querySelector('.status-options button[value=blocked]').click()");
   await waitDOM("document.querySelector('.state-pill').classList.contains('blocked') && document.querySelector('h1').textContent==='Synthetic browser discussion'",'contextual status change failed');
   await evaluate("document.querySelector('.card-pills .state-pill').parentElement.open=true;document.querySelector('.status-options button[value=inbox]').click()");
   await waitDOM("document.querySelector('.state-pill').classList.contains('inbox')",'contextual status restore failed');
@@ -122,6 +126,27 @@ try {
   await submit(path+'/posts',{body:'Synthetic browser reply'});
   await waitDOM("document.body.textContent.includes('Synthetic browser reply')", 'native thread reply rejected');
   console.log('Native card and thread forms passed');
+  const longCommand=Array.from({length:100},(_,i)=>'echo synthetic line '+i).join('\n')+'\n';
+  await submit(path+'/posts',{body:'```copy\n'+longCommand+'```'});
+  await waitDOM("Array.from(document.querySelectorAll('[data-post-block]')).some(b=>b.querySelector('[data-post-text]')?.textContent.includes('echo synthetic line 99'))",'long code block missing');
+  await evaluate(`(() => {
+    const block=Array.from(document.querySelectorAll('[data-post-block]')).find(b=>b.querySelector('[data-post-text]')?.textContent.includes('echo synthetic line 99'));
+    const source=block.querySelector('[data-post-text]');
+    const scroll=source.closest('.post-block-scroll');
+    if(!scroll||scroll.scrollHeight<=scroll.clientHeight)throw Error('long code block is not height bounded');
+    window.fullTextTrigger=block.querySelector('[data-post-expand]');
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.expandedCopied=text}}});
+    window.fullTextTrigger.click();
+  })()`);
+  await waitDOM("document.querySelector('.post-block-dialog').open && document.activeElement.hasAttribute('data-post-dialog-close')",'full code dialog or initial focus missing');
+  await evaluate("document.querySelector('.post-block-dialog [data-post-copy]').click()");
+  await waitDOM("window.expandedCopied?.includes('echo synthetic line 99')",'dialog copy omitted full text');
+  assert.equal(await evaluate('window.expandedCopied'),longCommand);
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('.post-block-dialog') && document.activeElement===window.fullTextTrigger",'Escape did not close dialog and restore focus');
+  console.log('Native long code pop-out, full copy and keyboard focus passed');
+
   // Paste and drop arbitrary files, then resolve the two unique references.
   await evaluate(`(() => {
     const textarea=document.querySelector('#reply textarea');
@@ -174,10 +199,20 @@ try {
   await waitDOM("document.querySelector('form[data-fork-form]') && !document.querySelector('#fork-dialog')",'native fallback fork form missing');
   await submit(path+'/fork',{title:'Synthetic fallback fork'});
   await waitDOM("document.querySelector('h1').textContent==='Synthetic fallback fork' && document.body.textContent.includes('Forked from')",'native fallback fork failed');
-  await send('Page.navigate',{url:base+path});
-  await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.body.textContent.includes('Synthetic fallback fork')",'parent fork links missing');
+  await send('Page.navigate',{url:base+path+'?tab=links'});
+  await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.body.textContent.includes('Synthetic fallback fork')",'parent fork links missing from Links tab');
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
+  await waitDOM("document.querySelector('#reply')",'return to parent discussion failed');
   console.log('Native fork dialog, focus, error, live update, backlink and fallback passed');
 
+  await waitDOM("document.querySelector('.card-tabs [aria-current=page]').textContent==='Discussion' && !document.querySelector('[data-wall-frame=rules]') && !document.querySelector('[data-wall-frame=external]')",'secondary panels crowd discussion');
+  await evaluate("document.querySelector('.card-tabs a[href$=\"?tab=rules\"]').click()");
+  await waitDOM("new URL(location.href).searchParams.get('tab')==='rules' && document.querySelector('[data-wall-frame=rules]') && !document.querySelector('#reply')",'rules tab did not replace discussion view');
+  await evaluate("document.querySelector('.card-tabs a[href$=\"?tab=external\"]').click()");
+  await waitDOM("new URL(location.href).searchParams.get('tab')==='external' && document.querySelector('[data-wall-frame=external]')",'external tab did not render');
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Discussion').click()");
+  await waitDOM("document.querySelector('#reply') && document.querySelector('[data-post-wrap]')",'return to discussion failed');
+  await evaluate("window.keptPost=document.querySelector('.thread>article,.thread>details');window.keptWrap=document.querySelector('[data-post-wrap]');window.keptWrap.click();window.keptWrap.focus();window.keptCopy=document.querySelector('[data-post-copy]');window.keptCopy.textContent='Copied'");
   // An independent mutation must arrive as server HTML over WSS, not a
   // browser invalidation followed by another fragment GET.
   await evaluate(`(() => {
@@ -189,6 +224,8 @@ try {
   })()`);
   await waitDOM("document.body.textContent.includes('Synthetic pushed post')", 'direct HTML push did not arrive');
   assert.equal(await evaluate('window.fragmentGets'),0,'live update performed a fragment GET');
+  assert.ok(await evaluate("window.keptPost===document.querySelector('.thread>article,.thread>details') && window.keptWrap.getAttribute('aria-pressed')==='true' && document.activeElement===window.keptWrap && window.keptCopy.textContent==='Copied'"),'live append replaced an unchanged post or lost local interaction state');
+
   await evaluate(`(() => {
     const form=document.querySelector('form[action="'+location.pathname+'/posts"]');
     form.elements.body.value='Unsaved synthetic reply';
@@ -201,10 +238,10 @@ try {
   assert.equal(await evaluate('window.fragmentGets'),0);
   console.log('Native WSS HTML push without GET and dirty draft preservation passed');
   await send('Page.navigate',{url:base+'/?view=all&tags='+encodeURIComponent('pilot:browser AND NOT archived')});
-  await waitDOM("document.querySelector('input[name=\\\"tags\\\"]').value==='pilot:browser AND NOT archived' && document.body.textContent.includes('Synthetic browser discussion')",'exact access-tag query missing');
+  await waitDOM("document.querySelector('input[name=q]').value.includes('Tag(\"pilot:browser\")') && document.body.textContent.includes('Synthetic browser discussion')",'exact access-tag query missing');
   await waitDOM("document.querySelector('.queue-nav [aria-current=page]').textContent==='All'",'active queue filter missing');
   await evaluate("document.querySelector('.queue-nav a[href*=\\\"view=blocked\\\"]').click()");
-  await waitDOM("new URL(location.href).searchParams.get('view')==='blocked' && new URL(location.href).searchParams.get('tags')==='pilot:browser AND NOT archived' && document.querySelector('.queue-nav [aria-current=page]').textContent==='Blocked'",'status filter lost context or selection');
+  await waitDOM("new URL(location.href).searchParams.get('view')==='blocked' && new URL(location.href).searchParams.get('q').includes('Tag(\"pilot:browser\")') && document.querySelector('.queue-nav [aria-current=page]').textContent==='Blocked'",'status filter lost context or selection');
   await evaluate("document.querySelector('.account-menu').open=true");
   await waitDOM("document.querySelector('.account-menu').open && document.querySelector('.account-options a[href=\\\"/agents\\\"]') && document.querySelector('.account-options form[action=\\\"/logout\\\"]')",'account menu missing controls');
   await evaluate("document.querySelector('.account-options a[href=\\\"/agents\\\"]').click()");
@@ -217,23 +254,28 @@ try {
   await evaluate(`(() => {
     const form=document.querySelector('form.queue-shortcuts');
     form.elements.namedItem('7-name').value='Browser pilot filter';
-    form.elements.namedItem('7-tags').value='pilot:browser';
+    form.elements.namedItem('7-search').value='=Tag(pilot:browser)';
     form.querySelector('button[value=save]').click();
   })()`).catch(error => { if (!String(error).includes('context') && !String(error).includes('target')) throw error; });
   await waitDOM("document.querySelector('legend') && document.body.textContent.includes('Browser pilot filter')",'settings save failed');
   await evaluate("document.querySelector('.header-inbox').click()");
   await waitDOM("Array.from(document.querySelectorAll('.queue-nav a')).some(a=>a.textContent==='Browser pilot filter')",'saved queue button missing');
   await evaluate("Array.from(document.querySelectorAll('.queue-nav a')).find(a=>a.textContent==='Browser pilot filter').click()");
-  await waitDOM("new URL(location.href).searchParams.get('tags')==='pilot:browser' && document.body.textContent.includes('Synthetic browser discussion')",'saved queue filter failed');
+  await waitDOM("new URL(location.href).searchParams.get('q')==='=Tag(pilot:browser)' && document.body.textContent.includes('Synthetic browser discussion')",'saved queue filter failed');
   await evaluate("document.querySelector('.queue-nav a[href=\"/tags\"]').click()");
   await waitDOM("location.pathname==='/tags' && document.body.textContent.includes('pilot:browser') && document.body.textContent.includes('Workflow labels')",'tag catalog missing');
   console.log('Native configurable queue buttons, tag catalog, and explicit Inbox passed');
 
   await send('Page.navigate',{url:base+'/?view=all&labels='+encodeURIComponent('pilot:browser')});
-  await waitDOM("document.querySelector('input[name=\\\"labels\\\"]').value==='pilot:browser' && document.body.textContent.includes('No cards in this view.')",'label incorrectly matched access tag');
+  await waitDOM("document.querySelector('input[name=q]').value.includes('Label(\"pilot:browser\")') && document.body.textContent.includes('No cards in this view.')",'label incorrectly matched access tag');
   await send('Page.navigate',{url:base+'/?view=all&tags='+encodeURIComponent('pilot:browser AND')});
   await waitDOM("document.body.textContent.includes('Access tag expression is invalid')",'malformed query feedback missing');
   console.log('Native exact tag/label filter and malformed query feedback passed');
+  await send('Page.navigate',{url:base+'/?view=all'});
+  await waitDOM("document.querySelector('.queue-query-picker')",'unified picker missing');
+  await evaluate("document.querySelector('.queue-query-picker').open=true;document.querySelector('.queue-query-picker input[name=value]').value='pilot:browser';document.querySelector('.queue-query-picker button[value=include]').click()");
+  await waitDOM("new URL(location.href).searchParams.get('q')?.includes('tag(\"pilot:browser\")') && document.body.textContent.includes('Synthetic browser discussion')",'unified picker did not apply exact tag filter');
+  console.log('Native unified query picker passed');
   // Start authorization from a different loopback origin; verify the browser
   // navigates the real consent form to the registered callback.
   let callbackURL;

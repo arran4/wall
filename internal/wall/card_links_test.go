@@ -120,62 +120,128 @@ func TestCardReferences(t *testing.T) {
 	}
 }
 
-func TestCardReferencesReopenAndLegacyUpdates(t *testing.T) {
-	filename := filepath.Join(t.TempDir(), "wall.sqlite")
-	open := func() *Store {
-		t.Helper()
-		db, e := sql.Open("sqlite", filename)
-		if e != nil {
+// Construct the exact v14 schema, optionally including the additive
+// pre-normalization references table. No v15 implementation is exercised here.
+func legacyV14(t *testing.T, withReferences bool) *sql.DB {
+	t.Helper()
+	db, e := sql.Open("sqlite", filepath.Join(t.TempDir(), "wall.sqlite"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, stm := range []string{schema, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaQueueSettings, schemaV11, schemaV12, schemaV13, schemaV14} {
+		if _, e = db.Exec(stm); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if _, e = db.Exec("INSERT INTO change_cursor_key(id,secret) VALUES(1,randomblob(32)); INSERT INTO cards(id,title,status,link,namespace,external_id,created,updated) VALUES('old','Legacy title','inbox','https://Example.com/original?x=1#fragment','','',1,1),('empty','No primary','inbox','','','',1,1)"); e != nil {
+		t.Fatal(e)
+	}
+	if withReferences {
+		if _, e = db.Exec(schemaCardLinks); e != nil {
+			t.Fatal(e)
+		}
+		if _, e = db.Exec("INSERT INTO card_links(id,card_id,relationship,url,label) VALUES('ref','old','dependency','https://example.org/reference','Library')"); e != nil {
+			t.Fatal(e)
+		}
+	}
+	return db
+}
+
+func TestPrimaryLinkMigrationAndProtection(t *testing.T) {
+	for _, withReferences := range []bool{false, true} {
+		db := legacyV14(t, withReferences)
+		if _, e := db.Exec("UPDATE cards SET title='Old build title edit',revision=revision+1 WHERE id='old'"); e != nil {
 			t.Fatal(e)
 		}
 		s, e := OpenStore(db)
 		if e != nil {
 			t.Fatal(e)
 		}
-		return s
+		thread, e := s.Get(owner, "old", 0, 100)
+		if e != nil || thread.Card.Title != "Old build title edit" || thread.Card.Link != "https://Example.com/original?x=1#fragment" ||
+			(len(thread.Links) == 1) != withReferences {
+			t.Fatal(thread, e)
+		}
+		var version int
+		if e = s.db.QueryRow("PRAGMA user_version").Scan(&version); e != nil || version != 15 {
+			t.Fatal(version, e)
+		}
+		// Older OpenStore versions reject v15; even unversioned legacy link
+		// writes cannot create divergent duplicate state after normalization.
+		if _, e = s.db.Exec("UPDATE cards SET link='https://example.com/bad' WHERE id='old'"); e == nil {
+			t.Fatal("legacy link writer accepted")
+		}
+		var id, raw string
+		if e = s.db.QueryRow("SELECT id,url FROM card_links WHERE card_id='old' AND relationship='primary'").Scan(&id, &raw); e != nil || raw != thread.Card.Link {
+			t.Fatal(id, raw, e)
+		}
+		if _, e = s.db.Exec("INSERT INTO card_links(id,card_id,relationship,url,label) VALUES('duplicate','old','primary','https://example.com/bad','')"); e == nil {
+			t.Fatal("second primary link accepted")
+		}
+		if _, e = s.PutLink(owner, SetCardLink{CardID: "old", ID: id, ExpectedRevision: 1, Relationship: "source", URL: "https://example.com"}); !errors.Is(e, ErrNotFound) {
+			t.Fatal("reference endpoint can reclassify primary", e)
+		}
+		if e = s.DeleteLink(owner, RemoveCardLink{CardID: "old", ID: id, ExpectedRevision: 1}); !errors.Is(e, ErrNotFound) {
+			t.Fatal("reference endpoint can delete primary", e)
+		}
+		replacement := "https://example.com/replaced"
+		card, e := s.Update(owner, Update{ID: "old", Link: &replacement, ExpectedRevision: &thread.Card.Revision})
+		if e != nil || card.Link != replacement {
+			t.Fatal(card, e)
+		}
+		if e = s.db.QueryRow("SELECT url FROM card_links WHERE id=?", id).Scan(&raw); e != nil || raw != replacement {
+			t.Fatal(raw, e)
+		}
+		page, e := s.List(owner, Filter{Status: "all", Search: "Link.Type(primary) AND Link.Host(example.com)"})
+		if e != nil || len(page.Cards) != 1 || page.Cards[0].ID != "old" {
+			t.Fatal(page, e)
+		}
+		empty := ""
+		card, e = s.Update(owner, Update{ID: "old", Link: &empty, ExpectedRevision: &card.Revision})
+		if e != nil || card.Link != "" {
+			t.Fatal(card, e)
+		}
+		thread, e = s.Get(owner, "old", 0, 100)
+		if e != nil || (len(thread.Links) == 1) != withReferences {
+			t.Fatal(thread, e)
+		}
+		if _, e = s.db.Exec("INSERT INTO card_links(id,card_id,relationship,url,label) VALUES('bad','missing','reference','https://example.com','')"); e == nil {
+			t.Fatal("orphan reference accepted")
+		}
+		// Reopen against the already normalized database: nothing is copied again.
+		reopened, e := OpenStore(s.db)
+		if e != nil {
+			t.Fatal(e)
+		}
+		thread, e = reopened.Get(owner, "old", 0, 100)
+		if e != nil || thread.Card.Link != "" || (len(thread.Links) == 1) != withReferences {
+			t.Fatal(thread, e)
+		}
+		s.Close()
 	}
-	s := open()
-	card, e := s.Put(owner, Put{Title: "Original", Link: "https://example.com/legacy"})
-	if e != nil {
+}
+
+func TestPrimaryLinkMigrationRollback(t *testing.T) {
+	db := legacyV14(t, true)
+	defer db.Close()
+	// Force a collision during migration; the entire upgrade must roll back.
+	if _, e := db.Exec("INSERT INTO card_links(id,card_id,relationship,url,label) VALUES('primary:old','old','source','https://example.org/collision','')"); e != nil {
 		t.Fatal(e)
 	}
-	var version int
-	if e = s.db.QueryRow("PRAGMA user_version").Scan(&version); e != nil {
-		t.Fatal(e)
+	if s, e := OpenStore(db); e == nil {
+		s.Close()
+		t.Fatal("migration failed to detect collision")
 	}
-	// Model an old database with the new independent table absent.
-	if _, e = s.db.Exec("DROP TABLE card_links"); e != nil {
-		t.Fatal(e)
+	var version, count int
+	var raw string
+	if e := db.QueryRow("PRAGMA user_version").Scan(&version); e != nil || version != 14 {
+		t.Fatal(version, e)
 	}
-	s.Close()
-	s = open()
-	link, e := s.PutLink(owner, SetCardLink{CardID: card.ID, Relationship: "reference", URL: "https://example.org/reference"})
-	if e != nil {
-		t.Fatal(e)
+	if e := db.QueryRow("SELECT link FROM cards WHERE id='old'").Scan(&raw); e != nil || raw != "https://Example.com/original?x=1#fragment" {
+		t.Fatal(raw, e)
 	}
-	s.Close()
-	// An older executable updates existing card columns, never touching the
-	// independent table. Reopening must preserve both old and new links.
-	db, e := sql.Open("sqlite", filename)
-	if e != nil {
-		t.Fatal(e)
-	}
-	if _, e = db.Exec("UPDATE cards SET title=?,revision=revision+1 WHERE id=?", "Old build title edit", card.ID); e != nil {
-		t.Fatal(e)
-	}
-	db.Close()
-	s = open()
-	defer s.Close()
-	var after int
-	if e = s.db.QueryRow("PRAGMA user_version").Scan(&after); e != nil || after != version {
-		t.Fatal(after, version, e)
-	}
-	thread, e := s.Get(owner, card.ID, 0, 100)
-	if e != nil || thread.Card.Title != "Old build title edit" || thread.Card.Link != card.Link || len(thread.Links) != 1 || thread.Links[0] != link {
-		t.Fatal(thread, e)
-	}
-	if _, e = s.db.Exec("INSERT INTO card_links(id,card_id,relationship,url,label) VALUES('bad','missing','reference','https://example.com','')"); e == nil {
-		t.Fatal("orphan reference accepted")
+	if e := db.QueryRow("SELECT count(*) FROM card_links").Scan(&count); e != nil || count != 2 {
+		t.Fatal(count, e)
 	}
 }
 
@@ -212,7 +278,7 @@ func TestCardReferenceBrowserForms(t *testing.T) {
 	if w := req("POST", base+"/links", form); w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if w := req("GET", base, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "External references") || !strings.Contains(w.Body.String(), "Library") || !strings.Contains(w.Body.String(), "https://example.org/dependency") {
+	if w := req("GET", base+"?tab=links", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "External references") || !strings.Contains(w.Body.String(), "Library") || !strings.Contains(w.Body.String(), "https://example.org/dependency") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	thread, e := s.Get(owner, c.ID, 0, 100)
@@ -298,9 +364,9 @@ func TestCardReferenceMCP(t *testing.T) {
 	if e == nil && !result.IsError {
 		t.Fatal("MCP accepted an out-of-scope reference")
 	}
-	var removed map[string]bool
+	var removed removeLinkReceipt
 	call("wall_remove_card_link", RemoveCardLink{CardID: card.ID, ID: link.ID, ExpectedRevision: link.Revision}, &removed)
-	if !removed["removed"] || requests.Load() != 0 {
+	if !removed.Removed || removed.CardURL != "http://example.test/cards/"+card.ID || requests.Load() != 0 {
 		t.Fatal(removed, requests.Load())
 	}
 }

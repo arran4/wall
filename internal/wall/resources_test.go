@@ -328,7 +328,7 @@ func TestResourceHTTPAndMCP(t *testing.T) {
 	if e != nil || result.IsError {
 		t.Fatal(result, e)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/cards/"+card.ID, nil)
+	req := httptest.NewRequest(http.MethodGet, "/cards/"+card.ID+"?tab=external", nil)
 	req.AddCookie(&http.Cookie{Name: "wall_session", Value: cookie})
 	w := httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, req)

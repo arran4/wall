@@ -40,6 +40,8 @@ type ConditionChip struct {
 	Matched bool   `json:"matched"`
 }
 type RelationView struct {
+	SourceCardURL string `json:"source_card_url,omitempty"`
+	TargetCardURL string `json:"target_card_url,omitempty"`
 	Relation
 	SourceTitle   string          `json:"source_title"`
 	TargetTitle   string          `json:"target_title"`
