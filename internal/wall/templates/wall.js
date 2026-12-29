@@ -1,7 +1,7 @@
 // Install post controls before SPA navigation or live discussion fragments.
 import "./post-blocks.mjs";
 import {createSessionDrafts} from "./session-drafts.mjs";
-import {splitCardOrigin,originHistory,historyOrigin,fragmentHeaders} from "./queue-origin.mjs";
+import {splitCardOrigin,originHistory,historyOrigin,fragmentHeaders,queueReturnDestination} from "./queue-origin.mjs";
 import {installCardCopy} from "./card-copy.mjs";
 import { installImageViewer } from "./image-viewer.mjs";
 import { installChipEditor } from "./chip-editor.mjs";
@@ -128,12 +128,14 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   finally{parentLoading=false}
  });
 
+ function queueReturnKey(){const scope=main()?.dataset.draftScope;return scope?"wall.queueReturn:"+tab+":"+scope:""}
  function refreshQueueReturn(){
   if(!main()?.dataset.composeUrl)return;
-  const valid=value=>{try{const u=new URL(value,location.origin);return u.origin===location.origin&&!u.hash&&!u.username&&!u.password&&(u.pathname==="/"||/^\/collections\/[^/]+$/.test(u.pathname))&&u.searchParams.has("q")&&[...u.searchParams.keys()].every(k=>k==="q")?u.pathname+u.search:""}catch{return ""}};
+  const valid=value=>queueReturnDestination(value,location.href);
   let url=valid(main()?.dataset.queueReturn);
-  const key="wall.queueReturn:"+main().dataset.queueScope;
-  try{if(url)sessionStorage.setItem(key,url);else url=valid(sessionStorage.getItem(key))}catch{}
+  const key=queueReturnKey();
+  try{if(key){if(url)sessionStorage.setItem(key,url);else url=valid(sessionStorage.getItem(key))}}catch{}
+
   if(url)for(const link of document.querySelectorAll("[data-queue-return-link]")){if(link.getAttribute("href")!==url)link.setAttribute("href",url)}
  }
  function refreshComposeLink(){
@@ -290,7 +292,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav],a[data-wall-origin]");if(e.defaultPrevented||!a||(a.target&&a.target!=="_self")||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(!canLeave())return;const menu=a.closest("details.account-menu");if(menu)menu.open=false;if(editor)closeEditor();navigate(a.href,true,true,true,[],a.dataset.wallOrigin)});
  document.addEventListener("submit",async e=>{
   const f=e.target;
-  if(f.matches('form[action="/logout"]')){drafts.clearAll();dirtyForms.clear();dirty=false;return}
+  if(f.matches('form[action="/logout"]')){try{sessionStorage.removeItem(queueReturnKey())}catch{};drafts.clearAll();dirtyForms.clear();dirty=false;return}
   if(globalCapture?.form===f&&(!preserveReply()||(otherDirty(f)&&!confirm("Discard other unsaved edits and open the new card?")))){e.preventDefault();return}
   if(f.matches("#fork-dialog form[data-fork-form]")){
    e.preventDefault();if(forkSubmitting)return;

@@ -21,3 +21,13 @@ export function historyOrigin(state,scope,raw,base){
 export function fragmentHeaders(token){
  return {"X-Wall-Fragment":"1",...(validToken(token)?{"X-Wall-Origin":token}:{})};
 }
+
+export function queueReturnDestination(raw,base){
+ try{
+  const u=new URL(raw,base);
+  if(u.origin!==new URL(base).origin||u.hash||u.username||u.password||
+     !(u.pathname==="/"||/^\/collections\/[^/]+$/.test(u.pathname)||/^\/groups\/[a-f0-9]{32}$/.test(u.pathname))||
+     !u.searchParams.has("q")||[...u.searchParams.keys()].some(k=>k!=="q"))return "";
+  return u.pathname+u.search;
+ }catch{return ""}
+}
