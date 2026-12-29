@@ -13,3 +13,6 @@
 .post-quote{border-left:4px solid #769bc2;background:#f2f5f9}
 .post-quote-text{margin:0;padding:.7rem .9rem;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
 .post-block noscript{display:block;padding:.25rem .8rem}
+
+/* Markdown lives within the discussion column, including narrow layouts. */
+.markdown-body{overflow-wrap:anywhere;line-height:1.55}.markdown-body p:first-child{margin-top:0}.markdown-body ul,.markdown-body ol{padding-left:1.6rem}.markdown-body code:not([data-post-text]){background:#e6edf6;border-radius:3px;padding:1px 3px}.markdown-body table{display:block;overflow-x:auto;width:max-content;max-width:100%;margin:.75rem 0}.markdown-body img{vertical-align:middle}.markdown-body .post-block-scroll{overflow-wrap:normal}.markdown-body .post-block.wrap-lines .post-block-scroll{overflow-wrap:anywhere}.markdown-body blockquote.post-quote-text{white-space:normal}

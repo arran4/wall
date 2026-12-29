@@ -253,7 +253,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	for _, v := range list.Tools {
 		names = append(names, v.Name)
 	}
-	want := []string{"wall_append_post", "wall_fork_card", "wall_get_card", "wall_get_guidance", "wall_get_image", "wall_identity", "wall_list_cards", "wall_list_changes", "wall_list_due_resource_checks", "wall_list_relations", "wall_list_resources", "wall_mark_read", "wall_observe_resource", "wall_propose_guidance", "wall_set_post_done", "wall_update_card", "wall_upsert_card", "wall_validate_relation_rule"}
+	want := []string{"wall_append_post", "wall_fork_card", "wall_get_card", "wall_get_guidance", "wall_get_image", "wall_identity", "wall_list_cards", "wall_list_changes", "wall_list_due_resource_checks", "wall_list_relations", "wall_list_resources", "wall_mark_read", "wall_observe_resource", "wall_propose_guidance", "wall_remove_card_link", "wall_set_card_link", "wall_set_post_done", "wall_update_card", "wall_upsert_card", "wall_validate_relation_rule"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("tool list %v", names)
 	}
@@ -282,7 +282,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 		t.Fatal("MCP accepted event collision")
 	}
 	for range 2 {
-		result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_append_post", Arguments: map[string]any{"id": page.Cards[0].ID, "body": "Agent reply", "event_id": "sync:post:1"}})
+		result, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "wall_append_post", Arguments: map[string]any{"id": page.Cards[0].ID, "body": "Agent reply", "event_id": "sync:post:1", "done": true}})
 		if e != nil || result.IsError {
 			t.Fatalf("MCP post: %+v %v", result, e)
 		}
@@ -293,7 +293,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 		t.Fatal("stale browser form accepted", r.StatusCode)
 	}
 	thread, e := s.Get(owner, page.Cards[0].ID, 0, 20)
-	if e != nil || thread.Card.Revision != 2 || thread.Card.Title != "Updated by agent" || len(thread.Posts) != 2 || thread.Posts[1].Body != "Agent reply" {
+	if e != nil || thread.Card.Revision != 2 || thread.Card.Title != "Updated by agent" || len(thread.Posts) != 2 || thread.Posts[1].Body != "Agent reply" || !thread.Posts[1].Done {
 		t.Fatal("MCP append verification", e)
 	}
 
@@ -373,7 +373,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 		ids[v.ID] = true
 		kinds = append(kinds, v.Kind)
 	}
-	wantKinds := []string{"card_created", "post_appended", "card_updated", "post_appended", "card_updated", "post_resolved", "card_created", "fork_linked"}
+	wantKinds := []string{"card_created", "post_appended", "card_updated", "post_appended", "post_resolved", "card_updated", "post_resolved", "card_created", "fork_linked"}
 	if feed.HasMore || !reflect.DeepEqual(kinds, wantKinds) {
 		t.Fatal("MCP change ordering", kinds)
 	}

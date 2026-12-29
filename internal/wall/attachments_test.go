@@ -50,6 +50,9 @@ func TestBrowserAttachments(t *testing.T) {
 		if e := m.WriteField("csrf", csrf); e != nil {
 			t.Fatal(e)
 		}
+		if e := m.WriteField("post_done", "1"); e != nil {
+			t.Fatal(e)
+		}
 		if e := m.WriteField("body", "Browser post"); e != nil {
 			t.Fatal(e)
 		}
@@ -97,7 +100,7 @@ func TestBrowserAttachments(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	thread, e := s.Get(owner, card.ID, 0, 10)
-	if e != nil || len(thread.Posts) != 1 || len(thread.Posts[0].Attachments) != 2 {
+	if e != nil || len(thread.Posts) != 1 || len(thread.Posts[0].Attachments) != 2 || !thread.Posts[0].Done || thread.Card.Status == "done" {
 		t.Fatal(thread, e)
 	}
 	lookup := map[string]AttachmentRef{}
