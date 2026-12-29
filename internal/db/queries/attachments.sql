@@ -12,3 +12,6 @@ INSERT INTO attachments(id,post_id,name,mime,size) VALUES(?,?,?,?,?);
 
 -- name: InsertAttachmentChunk :exec
 INSERT INTO attachment_chunks(attachment_id,chunk_no,data) VALUES(?,?,?);
+
+-- name: InsertCardAttachment :exec
+INSERT INTO attachments(id,card_id,name,mime,size,actor,author,created) VALUES(?,?,?,?,?,?,?,?);

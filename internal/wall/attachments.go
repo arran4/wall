@@ -100,7 +100,7 @@ func attachmentMIME(r io.Reader) string {
 	return "application/octet-stream"
 }
 func (s *Store) postAttachments(postID int64) ([]AttachmentRef, error) {
-	rows, err := s.queries.ListPostAttachments(context.Background(), postID)
+	rows, err := s.queries.ListPostAttachments(context.Background(), sql.NullInt64{Int64: postID, Valid: true})
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +237,24 @@ func insertAttachment(tx *sql.Tx, pid int64, fh *multipart.FileHeader, buf []byt
 	return insertAttachmentReader(tx, pid, fh.Filename, fh.Size, f, buf)
 }
 
+type attachmentTarget struct {
+	postID                int64
+	cardID, actor, author string
+	created               int64
+}
+
+func insertAttachmentMetadata(tx *sql.Tx, target attachmentTarget, a AttachmentRef) error {
+	q := sqlc.New(tx)
+	if target.cardID != "" {
+		return q.InsertCardAttachment(context.Background(), sqlc.InsertCardAttachmentParams{ID: a.ID, CardID: sql.NullString{String: target.cardID, Valid: true}, Name: a.Name, Mime: a.MIME, Size: a.Size, Actor: target.actor, Author: target.author, Created: target.created})
+	}
+	return q.InsertAttachment(context.Background(), sqlc.InsertAttachmentParams{ID: a.ID, PostID: sql.NullInt64{Int64: target.postID, Valid: true}, Name: a.Name, Mime: a.MIME, Size: a.Size})
+}
+
 func insertAttachmentReader(tx *sql.Tx, pid int64, name string, size int64, f io.ReadSeeker, buf []byte) (AttachmentRef, error) {
+	return insertTargetAttachmentReader(tx, attachmentTarget{postID: pid}, name, size, f, buf)
+}
+func insertTargetAttachmentReader(tx *sql.Tx, target attachmentTarget, name string, size int64, f io.ReadSeeker, buf []byte) (AttachmentRef, error) {
 	var a AttachmentRef
 	var e error
 	a.Name, e = attachmentName(name)
@@ -255,7 +272,7 @@ func insertAttachmentReader(tx *sql.Tx, pid int64, name string, size int64, f io
 	a.Size = size
 	a.URL = "/attachments/" + a.ID
 	q := sqlc.New(tx)
-	if e = q.InsertAttachment(context.Background(), sqlc.InsertAttachmentParams{ID: a.ID, PostID: pid, Name: a.Name, Mime: a.MIME, Size: a.Size}); e != nil {
+	if e = insertAttachmentMetadata(tx, target, a); e != nil {
 		return a, e
 	}
 	return a, insertAttachmentChunks(q, a.ID, a.Size, f, buf)
@@ -291,7 +308,7 @@ func (s *Store) attachmentImage(p Principal, id string) (ImageRef, []byte, error
 	var legacy bool
 	q, args := scope(p)
 	args = append([]any{id, p.Owner, p.ID}, args...)
-	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.size,i.legacy_image FROM attachments i JOIN posts p ON p.id=i.post_id JOIN cards c ON c.id=p.card_id WHERE i.id=? AND (? OR p.private=0 OR p.actor=?) AND "+q, args...).Scan(&ref.ID, &ref.Name, &ref.MIME, &ref.Size, &legacy)
+	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.size,i.legacy_image"+evidenceJoins+" WHERE i.id=? AND "+evidenceVisibility+" AND "+q, args...).Scan(&ref.ID, &ref.Name, &ref.MIME, &ref.Size, &legacy)
 	if errors.Is(e, sql.ErrNoRows) {
 		return ImageRef{}, nil, ErrNotFound
 	}
@@ -341,7 +358,7 @@ func (s *Store) spoolAttachment(p Principal, id string) (AttachmentRef, *os.File
 	defer s.mu.Unlock()
 	q, args := scope(p)
 	args = append([]any{id, p.Owner, p.ID}, args...)
-	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.size FROM attachments i JOIN posts p ON p.id=i.post_id JOIN cards c ON c.id=p.card_id WHERE i.id=? AND i.legacy_image=0 AND (? OR p.private=0 OR p.actor=?) AND "+q, args...).Scan(&a.ID, &a.Name, &a.MIME, &a.Size)
+	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.size"+evidenceJoins+" WHERE i.id=? AND i.legacy_image=0 AND "+evidenceVisibility+" AND "+q, args...).Scan(&a.ID, &a.Name, &a.MIME, &a.Size)
 	if errors.Is(e, sql.ErrNoRows) {
 		e = ErrNotFound
 	}

@@ -4,6 +4,7 @@ import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
+import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
 import {createHash,createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
@@ -200,6 +201,7 @@ try {
   const path=await evaluate('location.pathname');
   await testTimedBrowser({base,path,send,evaluate,waitDOM,submit});
   await testCardReferenceBrowser({path,evaluate,waitDOM,submit});
+  await testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit});
   await evaluate("document.querySelector('.card-pills .state-pill').click()");
   await waitDOM("document.querySelector('.wall-editor-dialog:modal')", 'status editor not modal');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});

@@ -17,7 +17,14 @@ func (a *App) saveCardLink(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	a.changed(in.CardID)
-	http.Redirect(w, r, "/cards/"+in.CardID+"?tab=links", http.StatusSeeOther)
+	destination := "/cards/" + in.CardID + "?tab=links"
+	if r.PostForm.Get("return_tab") == "evidence" {
+		destination = cardEvidenceURL(in.CardID)
+		if o, e := parseQueueOrigin(r.PostForm.Get("origin")); e == nil && o.ID == in.CardID {
+			destination = originURL(destination, o.token())
+		}
+	}
+	http.Redirect(w, r, destination, http.StatusSeeOther)
 }
 
 func (a *App) removeCardLink(w http.ResponseWriter, r *http.Request, s Session) {

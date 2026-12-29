@@ -267,7 +267,7 @@ func migrateStoreWith(db *sql.DB, files fs.FS) error {
 		if source.Version <= current {
 			continue
 		}
-		if err := applyGooseVersion(ctx, db, provider, source.Version, source.Version == 21 || source.Version == 25); err != nil {
+		if err := applyGooseVersion(ctx, db, provider, source.Version, source.Version == 21 || source.Version == 25 || source.Version == 28); err != nil {
 			return err
 		}
 	}
@@ -275,7 +275,7 @@ func migrateStoreWith(db *sql.DB, files fs.FS) error {
 }
 
 // A referenced-table rebuild needs foreign_keys disabled before the Goose
-// transaction. Only the designated migration uses this path; it must check
+// transaction. Only designated migrations use this path; it must check
 // pragma_foreign_key_check inside its transaction before history is recorded.
 func applyGooseVersion(ctx context.Context, db *sql.DB, provider *goose.Provider, version int64, rebuild bool) (err error) {
 	if !rebuild {

@@ -220,7 +220,7 @@ func TestCardReferenceMigrationPreservesReceipts(t *testing.T) {
 	}
 	older := fstest.MapFS{}
 	for _, entry := range entries {
-		if entry.IsDir() || entry.Name() == "00027_card_reference.sql" {
+		if entry.IsDir() || entry.Name() >= "00027_" {
 			continue
 		}
 		data, e := fs.ReadFile(files, entry.Name())

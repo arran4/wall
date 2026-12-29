@@ -63,11 +63,15 @@ type AgentTag struct {
 
 type Attachment struct {
 	ID          string
-	PostID      int64
+	PostID      sql.NullInt64
+	CardID      sql.NullString
 	Name        string
 	Mime        string
 	Size        int64
 	LegacyImage int64
+	Actor       string
+	Author      string
+	Created     int64
 }
 
 type AttachmentChunk struct {

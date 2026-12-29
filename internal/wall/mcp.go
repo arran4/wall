@@ -252,6 +252,22 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_card_evidence", Annotations: readToolHints(), Description: "List visible direct card attachments and attachments of accessible source posts, including legacy images. Search name or stored MIME, paginate by limit/offset. Source post URLs retain provenance; private comments visible only to owner/author."}, func(_ context.Context, _ *mcp.CallToolRequest, v CardEvidenceFilter) (*mcp.CallToolResult, CardEvidencePage, error) {
+		x, e := a.store.ListCardEvidence(p, v)
+		if e == nil {
+			for i := range x.Evidence {
+				x.Evidence[i].URL = a.cfg.BaseURL + x.Evidence[i].URL
+				if x.Evidence[i].PostURL != "" {
+					x.Evidence[i].PostURL = a.cfg.BaseURL + x.Evidence[i].PostURL
+				}
+			}
+		}
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_add_card_evidence", Annotations: additiveToolHints(true), Description: "Upload general evidence directly to an accessible card without adding a post. Use stable event_id and either files(name,base64) or completed upload_ids from the existing staged upload protocol, not both. Same limits, scope and inert downloads as comments. No change to current note, discussion, read/done or workflow."}, func(ctx context.Context, _ *mcp.CallToolRequest, v cardEvidenceArgs) (*mcp.CallToolResult, CardEvidenceReceipt, error) {
+		x, e := a.addCardEvidenceMCP(ctx, p, v)
+		return nil, x, safeError(e)
+	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Annotations: readToolHints(), Description: "Get scoped card description, current shared reference and reference revision, discussion, canonical prerequisite groups and member rule IDs/current outcomes/URLs (do not count these separately from granular rules), typed references, visible posts and attachment metadata (browser attachments are authenticated HTTP downloads, not MCP bytes); paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
 		x, e := a.store.Get(p, v.ID, v.After, v.Limit)
 		if e != nil {
@@ -497,7 +513,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
+		srv.RemoveTools("wall_add_card_evidence", "wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_fork_card")
 	}
 	return srv
 }

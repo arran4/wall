@@ -40,3 +40,6 @@ input[type=checkbox][name=post_done]{width:auto}
 
 .card-description:empty { display: none; }
 .card-description { overflow-wrap: anywhere; }
+.evidence-list { list-style: none; padding-left: 0; }
+.evidence-list li { display: flex; gap: .8rem; align-items: flex-start; margin-block: .6rem; overflow-wrap: anywhere; }
+.evidence-list img { max-width: 7rem; max-height: 5rem; object-fit: contain; }
