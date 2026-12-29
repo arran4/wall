@@ -61,7 +61,7 @@ func TestCardContextualControls(t *testing.T) {
 		}
 	}
 	w := request("GET", "", nil, true)
-	for _, want := range []string{"Status: ", "Labels +", "Access +", ">Edit</summary>", "data-dialog-editor", "Back to Queue", "Schedule", "Mark unread"} {
+	for _, want := range []string{"Status: ", "Labels +", "Access +", ">Edit</summary>", "data-dialog-editor", "Back to Inbox", "Schedule", "Mark unread"} {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("missing %q: %d %s", want, w.Code, w.Body.String())
 		}

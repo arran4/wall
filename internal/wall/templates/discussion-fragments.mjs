@@ -65,6 +65,10 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map()) {
   } else if (prior && !force.has(id) && snapshots.get(prior) === signature) {
    chosen = prior;
   }
+  // A changed folded comment has fresh server content but keeps the reader's
+  // explicit disclosure state. Article ↔ details transitions still take the
+  // server default when the comment becomes resolved or reopened.
+  if(chosen===node && prior?.tagName==="DETAILS" && node.tagName==="DETAILS" && /^post-[0-9]+$/.test(id))node.open=prior.open;
   snapshots.set(chosen, signature);
   if(chosen===node&&["header","heading","pills"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
   desired.push(chosen);keep.add(chosen);

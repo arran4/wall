@@ -6,13 +6,15 @@ import (
 )
 
 type discussionPostView struct {
-	Post         Post
-	CardID, CSRF string
+	Post                      Post
+	CardID, CSRF, OriginToken string
 }
 
-func newDiscussionPostView(post Post, cardID, csrf string) discussionPostView {
-	return discussionPostView{post, cardID, csrf}
+func newDiscussionPostView(post Post, cardID, csrf, origin string) discussionPostView {
+	return discussionPostView{post, cardID, csrf, origin}
 }
+func (v discussionPostView) OriginURL(raw string) string { return originURL(raw, v.OriginToken) }
+
 func formPostMetadata(r *http.Request) PostMetadata {
 	done := r.FormValue("post_done") == "1"
 	return PostMetadata{Kind: r.FormValue("post_kind"), Done: &done, ResolutionEvidence: r.FormValue("post_evidence")}

@@ -61,13 +61,27 @@ type cardSort struct {
 	field, direction string
 }
 
-func (s cardSort) sql() string {
-	column := map[string]string{"updated": "c.updated", "created": "c.created", "title": "c.title COLLATE NOCASE", "status": "c.status", "deferred": timedDueColumn}[s.field]
-	if column == "" {
-		return "c.updated DESC,c.id"
+func (s cardSort) columnDirection() (string, string) {
+	switch s.field {
+	case "created":
+		return "c.created", s.direction
+	case "title":
+		return "c.title COLLATE NOCASE", s.direction
+	case "status":
+		return "c.status", s.direction
+	case "deferred":
+		return timedDueColumn, s.direction
+	case "updated":
+		return "c.updated", s.direction
+	default:
+		return "c.updated", "desc"
 	}
-	return column + " " + strings.ToUpper(s.direction) + ",c.id"
 }
+func (s cardSort) sql() string {
+	column, direction := s.columnDirection()
+	return column + " " + strings.ToUpper(direction) + ",c.id"
+}
+
 func (s cardSort) formula() string {
 	if s.field == "" {
 		return ""
@@ -240,7 +254,8 @@ func cardAtomValue(p *tagQueryParser, token queryToken) (string, string, error) 
 			return "", "", ErrInvalid
 		}
 	case "actionfor":
-		if !nextActorValid(value) {
+		value = strings.ToLower(value)
+		if value != "me" && !nextActorValid(value) {
 			return "", "", ErrInvalid
 		}
 	case "assignedto":

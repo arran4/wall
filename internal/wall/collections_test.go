@@ -237,3 +237,38 @@ func TestEmptyCollectionNoteRemainsOwnerOnly(t *testing.T) {
 		t.Fatal(page, e)
 	}
 }
+func TestCollectionOriginKeepsExactScopeAndSort(t *testing.T) {
+	s, _ := newStore(t)
+	label := "repo:example/project"
+	var cards []Card
+	for _, f := range []struct {
+		title  string
+		labels []string
+	}{{"A", []string{label}}, {"B", []string{label}}, {"C", nil}, {"D", []string{label}}} {
+		c, e := s.Put(owner, Put{Title: f.title, Labels: f.labels})
+		if e != nil {
+			t.Fatal(e)
+		}
+		cards = append(cards, c)
+	}
+	o := queueOrigin{Search: "=Status(inbox) OrderBy(Title,asc)", Name: label + " · Search", Path: collectionURL(label)}.forCard(cards[1])
+	got, e := parseQueueOrigin(o.token())
+	if e != nil || got != o {
+		t.Fatal(got, e)
+	}
+	prev, e := s.adjacentQueueCard(owner, o, true)
+	if e != nil || prev.ID != cards[0].ID {
+		t.Fatal(prev, e)
+	}
+	next, e := s.adjacentQueueCard(owner, o, false)
+	if e != nil || next.ID != cards[3].ID {
+		t.Fatal(next, e)
+	}
+	if !strings.HasPrefix(o.BackURL(), collectionURL(label)+"?") {
+		t.Fatal(o.BackURL())
+	}
+	o.Path = "//outside.test"
+	if _, e = parseQueueOrigin(o.token()); e == nil {
+		t.Fatal("external path accepted")
+	}
+}

@@ -11,7 +11,7 @@
 {{if .CollectionNote.Body}}<div class="markdown-body">{{collectionMarkdown .CollectionNote.Body}}</div>{{end}}
 <details><summary>Edit working notes</summary>
 <form method="post" action="{{.Collection.URL}}/notes">
-<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">
 <input type="hidden" name="expected_revision" value="{{.CollectionNote.Revision}}">
 <label>Notes (Markdown)<textarea name="body" rows="10" maxlength="24000">{{.CollectionNote.Body}}</textarea></label>
 <label>Share using existing access tag (blank: owner only)<input name="share_tag" value="{{.CollectionNote.ShareTag}}"></label>
