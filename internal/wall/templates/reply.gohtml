@@ -1,6 +1,6 @@
 <section class="panel" id="reply"><h2>Reply</h2>
 {{if .ReplyRetryURL}}
-<p>Review the current <a href="{{.ReplyRetryURL}}" target="_blank" rel="noopener">card in a separate tab</a> before retrying. Your draft is below.{{if ne .ReplyExpectedRevision .Card.Revision}} The card changed. Copy your draft into the current card after confirming that the previous reply was not already saved.{{end}}</p>
+<p>Review the current <a href="{{cardOriginLink (.ReplyRetryURL)}}" data-wall-origin="{{cardOriginLinkToken (.ReplyRetryURL)}}" target="_blank" rel="noopener">card in a separate tab</a> before retrying. Your draft is below.{{if ne .ReplyExpectedRevision .Card.Revision}} The card changed. Copy your draft into the current card after confirming that the previous reply was not already saved.{{end}}</p>
 {{if .ReplyFileNotice}}<p role="status">{{.ReplyFileNotice}}</p>{{end}}{{end}}
 <form id="reply-form" method="post" enctype="multipart/form-data" action="/cards/{{.Card.ID}}/posts" data-async data-reply data-attachment-editor data-max-files="{{.AttachmentLimits.MaxFiles}}" data-max-file-bytes="{{.AttachmentLimits.MaxFileBytes}}" data-max-total-bytes="{{.AttachmentLimits.MaxTotalBytes}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
@@ -17,5 +17,5 @@
 <option value="complete" {{if eq .SelectedReplyDisposition "complete"}}selected{{end}} {{if .ReplyCompleteReason}}disabled{{end}}>Reply and complete card{{if .ReplyCompleteReason}} ({{.ReplyCompleteReason}}){{end}}</option>
 <option value="unchanged" {{if eq .SelectedReplyDisposition "unchanged"}}selected{{end}}>Reply without changing queue</option>
 </select></label>
-<p role="alert" data-reply-error hidden></p>
-<div data-reply-recovery hidden><a href="{{.OriginURL (printf "/cards/%s" .Card.ID)}}" target="_blank" rel="noopener">Review current card or sign in separately</a> <button type="button" data-reply-refresh>Refresh security token (keep draft)</button></div><div class="reply-actions"><button>Post reply</button></div></form></section>
+<p role="alert" data-reply-error hidden></p><p role="status" data-reply-draft-status hidden></p><button type="button" data-discard-reply-draft hidden>Discard saved draft</button>
+<div data-reply-recovery hidden><a href="{{cardOriginLink (.OriginURL (printf "/cards/%s" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s" .Card.ID))}}" target="_blank" rel="noopener">Review current card or sign in separately</a> <button type="button" data-reply-refresh>Refresh security token (keep draft)</button></div><div class="reply-actions"><button>Post reply</button></div></form></section>

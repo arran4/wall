@@ -61,6 +61,7 @@ type pageData struct {
 	Group                                                             *GroupView
 	Title, View, CSRF, Error, Token, BaseURL, Version, Search         string
 	ProtocolPrefix                                                    string
+	DraftScope                                                        string
 	CanInvite                                                         bool
 	Invites                                                           []tenantInvite
 	InviteLink, InviteCSRF                                            string
@@ -236,7 +237,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postURL": postURL, "collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postURL": postURL, "cardOriginLink": cardOriginLink, "cardOriginLinkToken": cardOriginLinkToken, "collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
 		var out []string
 		for _, t := range ts {
 			if !strings.HasPrefix(t, "defer:") {
@@ -260,7 +261,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "passkey.mjs"} {
+	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "queue-origin.mjs", "session-drafts.mjs", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "passkey.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -398,6 +399,9 @@ func (a *App) draw(w http.ResponseWriter, r *http.Request, d pageData) {
 func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, status int) {
 	d.BaseURL = a.cfg.BaseURL
 	d.ProtocolPrefix = a.protocolPrefix()
+	if d.CSRF != "" {
+		d.DraftScope = hash("wall-draft:" + d.ProtocolPrefix + ":" + d.CSRF)
+	}
 	d.CanInvite = a.installation != nil && a.store.AccountName() != ""
 	d.TOTPEnabled = d.CSRF != "" && a.store.hasTOTP()
 	_, rpErr := passkeyRP(a.cfg.BaseURL)
@@ -909,7 +913,7 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 			dest = originCardURL(c, o)
 		}
 	}
-	http.Redirect(w, r, dest, 303)
+	http.Redirect(w, r, cardOriginLink(dest), 303)
 }
 func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	revision, e := strconv.ParseInt(r.PostForm.Get("expected_revision"), 10, 64)

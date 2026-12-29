@@ -84,6 +84,7 @@ try {
   await new Promise((resolve,reject) => { socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true}); });
   socket.addEventListener('message', event => {
     const msg=JSON.parse(event.data);
+    if(msg.method==="Page.javascriptDialogOpening")console.error("Unexpected native dialog:",msg.params.type,msg.params.message);
     if(msg.method==="Network.webSocketFrameReceived"){try{const f=JSON.parse(msg.params.response.payloadData);if(f.type==="fragment")observedFrames.push(f)}catch{}}
     if(msg.method==="Fetch.requestPaused"){
       if(msg.params.request.url.endsWith("/settings/timezone/auto")){timezoneResponse=msg.params;return;}
@@ -271,7 +272,11 @@ try {
   })()`);
   await waitDOM("document.querySelector('[data-reply-error]')?.textContent.includes('Synthetic lost receipt after commit')",'committed lost-receipt failure not visible');
   assert.ok(await evaluate("window.replyProofForm===document.querySelector('#reply form')&&window.replyProofForm.elements.body.value==='Reply receipt recovery proof'&&window.replyProofForm.elements.reply_event.value===window.replyProofEvent"));
-  await evaluate("window.replyProofForm.requestSubmit();true");
+  await evaluate("document.querySelector('.card-tabs a[href*=reference]').click()");
+  await waitDOM("location.search.includes('tab=reference') && !document.querySelector('#reply form')",'saved attempted reply did not navigate without discard prompt');
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
+  await waitDOM("document.querySelector('#reply form')?.elements.body.value==='Reply receipt recovery proof' && document.querySelector('#reply form').elements.reply_event.value===window.replyProofEvent",'attempted receipt draft not restored on return');
+  await evaluate("window.replyProofForm=document.querySelector('#reply form');window.replyProofForm.requestSubmit();true");
   await waitDOM("document.querySelector('#reply form')!==window.replyProofForm&&[...document.querySelectorAll('.thread > [id^=post-]')].filter(p=>p.textContent.includes('Reply receipt recovery proof')).length===1",'exact retry duplicated reply or failed to replace saved editor');
   console.log('Native reply draft survives rejection/ambiguous response/lost receipt; exact retry saves once');
   const completionFixture=await send('Runtime.evaluate',{expression:`(async()=>{
@@ -316,12 +321,12 @@ try {
   const priorPosts=await visiblePosts();
   assert.ok(priorPosts.length>=4,'history fixture needs at least three prior posts');
   const lastHistoryPost=priorPosts.at(-1), firstHistoryPost=priorPosts[0];
-  const originBeforeHistory=await evaluate("new URL(location.href).searchParams.get('origin')");
+  const originBeforeHistory=await evaluate("history.state.wallOrigin");
   await submit(path+'/posts/'+lastHistoryPost+'/done',{});
   await waitDOM('document.querySelector("details#post-'+lastHistoryPost+'") && document.readyState==="complete"','history resolution did not apply');
   assert.deepEqual(await visiblePosts(),priorPosts,'resolving a comment truncated earlier history');
   assert.equal(await evaluate("new URL(location.href).searchParams.get('after')"),null);
-  assert.equal(await evaluate("new URL(location.href).searchParams.get('origin')"),originBeforeHistory,'resolution lost origin');
+  assert.equal(await evaluate("history.state.wallOrigin"),originBeforeHistory,'resolution lost origin');
   await evaluate('document.querySelector("details#post-'+lastHistoryPost+'").open=true');
   await submit(path+'/posts/'+lastHistoryPost+'/done',{});
   await waitDOM('document.querySelector("article#post-'+lastHistoryPost+'") && document.readyState==="complete"','history reopen did not apply');
@@ -715,14 +720,34 @@ try {
   await waitDOM("Array.from(document.querySelectorAll('.queue td:first-child a')).some(a=>a.textContent==='Origin fixture B')",'origin fixture queue missing');
   await evaluate("Array.from(document.querySelectorAll('.queue td:first-child a')).find(a=>a.textContent==='Origin fixture B').click()");
   await waitDOM("document.querySelector('h1').textContent==='Origin fixture B' && document.querySelector('[aria-label=\"Originating queue\"]')",'origin card navigation failed');
-  await waitDOM("new URL(location.href).searchParams.get('origin')===document.querySelector('main[data-wall]').dataset.origin",'origin opening timestamp was not captured');
-  const captured=await evaluate("new URL(location.href).searchParams.get('origin')");
-  assert.ok(captured,'explicit origin not in URL');
+  await waitDOM("!new URL(location.href).searchParams.has('origin') && history.state?.wallOrigin===document.querySelector('main[data-wall]').dataset.origin",'origin opening timestamp was not captured');
+  let captured=await evaluate("history.state.wallOrigin");
+  assert.ok(captured,'explicit origin not in per-tab history');
+  const draftEvent=await evaluate(`(()=>{const f=document.querySelector('#reply form'),t=f.elements.body;t.value='Unsent card B draft';t.dispatchEvent(new Event('input',{bubbles:true}));f.elements.post_labels.value='review, proof';f.elements.post_labels.dispatchEvent(new Event('input',{bubbles:true}));t.setSelectionRange(t.value.length,t.value.length);const d=new DataTransfer();d.items.add(new File(['draft bytes'],'saved-draft.txt',{type:'text/plain'}));t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));return f.elements.reply_event.value})()`);
+  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Next in')).click()");
+  await waitDOM("document.querySelector('h1').textContent==='Origin fixture C' && document.querySelector('#reply form').elements.body.value==='' && !new URL(location.href).searchParams.has('origin')",'per-card draft crossed into another card');
+  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Previous in')).click()");
+  await waitDOM("document.querySelector('h1').textContent==='Origin fixture B' && document.querySelector('#reply form').elements.body.value.includes('Unsent card B draft') && document.querySelector('#reply form').elements.attachment.files[0]?.name==='saved-draft.txt' && document.querySelector('#reply form').elements.post_labels.value==='review, proof'",'SPA reply draft/labels/files were lost');
+  assert.notEqual(await evaluate("document.querySelector('#reply form').elements.reply_event.value"),draftEvent,'unsent draft reused stale event');
+  await evaluate("document.querySelector('#reply [data-remove-staged]').click()");
+  await waitDOM("document.querySelector('#reply form').elements.attachment.files.length===0",'could not remove staged draft file');
+  // A reload cannot retain File objects, but text/labels and this history
+  // entry's queue origin survive. Legacy URLs normalize without losing context.
+  const oldOrigin=await evaluate("history.state.wallOrigin");
+  await send('Page.reload');
+  await waitDOM("document.querySelector('#reply form')?.elements.body.value.includes('Unsent card B draft') && document.querySelector('#reply form').elements.post_labels.value==='review, proof' && !new URL(location.href).searchParams.has('origin') && history.state?.wallOrigin==="+JSON.stringify(oldOrigin),'reload lost text draft or per-entry origin');
+  await evaluate("document.querySelector('#reply form').elements.body.value='Unsent card B draft';document.querySelector('#reply form').elements.body.dispatchEvent(new Event('input',{bubbles:true}))");
+  // Explicit discard only; no automatic submit.
+  await evaluate("(()=>{const confirm=window.confirm;window.confirm=()=>true;try{document.querySelector('[data-discard-reply-draft]').click()}finally{window.confirm=confirm}})()");
+  await waitDOM("document.querySelector('#reply form').elements.body.value==='' && !document.querySelector('[data-reply-draft-status]').textContent",'explicit discard did not clear saved draft');
+  assert.equal(await evaluate("document.querySelector('.thread').textContent.includes('Unsent card B draft')"),false,'draft auto-submitted');
+
+  captured=await evaluate("history.state.wallOrigin");
   await evaluate("document.querySelector('.card-pills .state-pill').click();document.querySelector('.status-options button[value=inbox]').click()");
   await waitDOM("document.querySelector('.state-pill').classList.contains('inbox')",'origin fixture movement failed');
-  assert.equal(await evaluate("new URL(location.href).searchParams.get('origin')"),captured,'status mutation lost stable origin');
+  assert.equal(await evaluate("history.state.wallOrigin"),captured,'status mutation lost stable origin');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
-  await waitDOM("document.querySelector('[aria-label=\"Originating queue\"]') && new URL(location.href).searchParams.get('origin')==="+JSON.stringify(captured),'tab lost originating context');
+  await waitDOM("document.querySelector('[aria-label=\"Originating queue\"]') && history.state.wallOrigin==="+JSON.stringify(captured),'tab lost originating context');
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Next in')).click()");
   await waitDOM("document.querySelector('h1').textContent==='Origin fixture C'",'next did not follow original sorted query after state move');
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Previous in')).click()");
@@ -881,7 +906,7 @@ try {
   await delay(1100);
   await evaluate("document.querySelector('input[name=remember]').checked=true");
   await submit('/login',{username:'initial-fixture',password});
-  await waitDOM("location.pathname==="+JSON.stringify(path)+" && new URL(location.href).searchParams.get('after')==='0' && new URL(location.href).searchParams.has('origin') && Boolean(document.querySelector('form[action=\"/logout\"]'))",'remembered sign-in lost the card destination');
+  await waitDOM("location.pathname==="+JSON.stringify(path)+" && new URL(location.href).searchParams.get('after')==='0' && !new URL(location.href).searchParams.has('origin') && Boolean(history.state?.wallOrigin) && Boolean(document.querySelector('form[action=\"/logout\"]'))",'remembered sign-in lost the card destination');
   console.log('Native cross-site card navigation and remembered deep-link sign-in passed');
   const redirect='http://127.0.0.1:'+callback.address().port+'/callback';
   const registration=await fetch(base+'/oauth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:'Synthetic browser OAuth',redirect_uris:[redirect],token_endpoint_auth_method:'none'})});
@@ -969,8 +994,8 @@ try {
   await evaluate(`${row}.querySelector('.queue-card-title a[data-nav]').click()`);
   await waitDOM("document.querySelector('h1')?.textContent==='Queue count new fixture' && !document.querySelector('.card-pills .unread-pill')",'opening counted card did not acknowledge its unread state');
   assert.ok(await evaluate("(()=>{const g=document.querySelector('.card-pills [data-wall-frame=access-group]');return g?.getAttribute('role')==='group' && g.querySelector(':scope > [data-wall-frame=access-editor] > summary')?.textContent==='Access +' && Array.from(g.querySelectorAll(':scope > details > summary')).some(s=>s.textContent==='pilot:browser') && !g.querySelector('.workflow-pill')})()"),'access grant pills not grouped independently of workflow labels');
-  const copyProof=await evaluate(`(()=>{window.copiedCardURL='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.copiedCardURL=value}});const button=document.querySelector('.card-heading [data-copy-card-link]');window.cardCopyWidth=button.getBoundingClientRect().width;window.copyAddress=location.href;button.click();return new URL(location.href).searchParams.has('origin')})()`);
-  assert.equal(copyProof,true,'copy fixture lacks explicit origin');
+  const copyProof=await evaluate(`(()=>{window.copiedCardURL='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.copiedCardURL=value}});const button=document.querySelector('.card-heading [data-copy-card-link]');window.cardCopyWidth=button.getBoundingClientRect().width;window.copyAddress=location.href;button.click();return !new URL(location.href).searchParams.has('origin') && Boolean(history.state?.wallOrigin)})()`);
+  assert.equal(copyProof,true,'copy fixture lacks private origin history');
   await waitDOM("document.querySelector('.card-heading [data-copy-card-link]')?.textContent==='Copied'",'card copy feedback missing');
   assert.equal(await evaluate('window.copiedCardURL'),base+'/cards/'+counted.id);
   assert.ok(await evaluate("location.href===window.copyAddress && document.querySelector('.card-heading [data-copy-card-link]').getBoundingClientRect().width===window.cardCopyWidth"),'copy changed address or button size');

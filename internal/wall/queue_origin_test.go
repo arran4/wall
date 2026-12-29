@@ -101,14 +101,29 @@ func TestQueueOriginHTTPAndNativeRedirect(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Back to Blocked oldest") {
 		t.Fatal(w.Code, w.Body.String())
 	}
+	r := httptest.NewRequest("GET", "https://example.test"+c.URL, nil)
+	r.Header.Set("X-Wall-Fragment", "1")
+	r.Header.Set("X-Wall-Origin", o.token())
+	r.AddCookie(&http.Cookie{Name: "wall_session", Value: tok})
+	w = httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Back to Blocked oldest") || strings.Contains(w.Body.String(), "href=\""+c.URL+"?origin=") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	r.Header.Set("X-Wall-Origin", "invalid")
+	w = httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Back to Inbox") {
+		t.Fatal("invalid header fallback", w.Code)
+	}
 	if w = req("GET", c.URL, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Back to Inbox") {
 		t.Fatal("deep link fallback", w.Code)
 	}
-	// POST native action keeps origin on card redirect.
+	// Native actions redirect to a clean card URL. Enhanced requests carry the context separately.
 	form := url.Values{"csrf": {sess.CSRF}, "origin": {o.token()}, "read_state": {"unread"}}
 	w = req("POST", c.URL+"/read", form)
 	loc, _ := url.Parse(w.Header().Get("Location"))
-	if w.Code != 303 || loc.Query().Get("origin") != o.token() {
+	if w.Code != 303 || loc.Query().Has("origin") {
 		t.Fatal(w.Code, w.Header())
 	}
 }

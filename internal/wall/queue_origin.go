@@ -121,6 +121,42 @@ func originURL(raw, token string) string {
 	u.RawQuery = q.Encode()
 	return u.String()
 }
+
+// Legacy URLs are accepted only as validated read-only navigation hints.
+// Templates expose the context in a data attribute and the anchor itself is clean.
+func cardOriginLink(raw string) string {
+	u, e := url.Parse(raw)
+	if e != nil || u.IsAbs() || u.Host != "" || u.User != nil || !loginCardPath.MatchString(u.Path) {
+		return raw
+	}
+	q := u.Query()
+	q.Del("origin")
+	u.RawQuery = q.Encode()
+	u.ForceQuery = false
+	return u.String()
+}
+func cardOriginLinkToken(raw string) string {
+	u, e := url.Parse(raw)
+	if e != nil || u.IsAbs() || u.Host != "" || u.User != nil || !loginCardPath.MatchString(u.Path) {
+		return ""
+	}
+	token := u.Query().Get("origin")
+	if _, e = parseQueueOrigin(token); e != nil {
+		return ""
+	}
+	return token
+}
+func cardOriginRequestToken(r *http.Request) string {
+	if r.Header.Get("X-Wall-Fragment") == "1" {
+		if token := r.Header.Get("X-Wall-Origin"); token != "" {
+			if _, e := parseQueueContext(token, true); e == nil {
+				return token
+			}
+			return ""
+		}
+	}
+	return r.URL.Query().Get("origin")
+}
 func originCardURL(c Card, o queueOrigin) string { return originURL(c.URL, o.forCard(c).token()) }
 
 func (s *Store) adjacentQueueCard(p Principal, o queueOrigin, previous bool) (Card, error) {
@@ -225,7 +261,7 @@ func (p pageData) QueueNoticeURL(c Card) string {
 }
 func (p pageData) OriginURL(raw string) string { return originURL(raw, p.OriginToken) }
 func (a *App) cardOrigin(r *http.Request, c Card) (queueOrigin, Card, Card, error) {
-	o, e := parseQueueOrigin(r.URL.Query().Get("origin"))
+	o, e := parseQueueContext(cardOriginRequestToken(r), true)
 	if e != nil {
 		o = defaultOrigin()
 	}
@@ -253,7 +289,7 @@ type originRedirectWriter struct {
 func (w originRedirectWriter) WriteHeader(status int) {
 	if status == http.StatusSeeOther || status == http.StatusFound || status == http.StatusTemporaryRedirect || status == http.StatusPermanentRedirect {
 		if target := w.Header().Get("Location"); target != "" {
-			w.Header().Set("Location", originURL(target, w.token))
+			w.Header().Set("Location", cardOriginLink(target))
 		}
 	}
 	w.ResponseWriter.WriteHeader(status)

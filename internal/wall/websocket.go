@@ -20,6 +20,7 @@ type fragmentSubscription struct {
 	Type       string `json:"type"`
 	Path       string `json:"path"`
 	Generation uint64 `json:"generation"`
+	Origin     string `json:"origin,omitempty"`
 }
 
 type fragmentEvent struct {
@@ -88,6 +89,10 @@ func (a *App) renderWallFragment(r *http.Request, s Session, sub fragmentSubscri
 	request.Method = http.MethodGet
 	request.URL = u
 	request.Header.Set("X-Wall-Fragment", "1")
+	request.Header.Del("X-Wall-Origin")
+	if id != "" && sub.Origin != "" {
+		request.Header.Set("X-Wall-Origin", sub.Origin)
+	}
 	w := &fragmentResponse{header: make(http.Header)}
 	switch u.Path {
 	case "/":
@@ -142,7 +147,7 @@ func (a *App) ws(w http.ResponseWriter, r *http.Request) {
 				if json.Unmarshal([]byte(message), &next) != nil || next.Type != "subscribe" {
 					return
 				}
-				if _, _, e := validFragmentPath(next.Path); e != nil {
+				if _, _, e := validFragmentPath(next.Path); e != nil || len(next.Origin) > 24000 {
 					return
 				}
 				select {

@@ -82,11 +82,11 @@ is unread but not new. Choose agent offers that agent's actionable Inbox,
 pending triage, all assigned work, or an assignment filter added to the current
 query. These use the stable assignee identity, not an access tag. The Wall and
 Queue links return to the originating filter in this tab; an explicit direct
-queue URL still opens the requested view. A scheduled card shows the stored
+queue URL still opens the requested view. Card URLs contain only the stable card path and explicit view or paging parameters. Queue origin is a validated read-only hint in this tab’s browser history and same-origin request metadata, not part of a copied link or an access grant. A direct link in another tab opens the normal queue context; reload recovery is best-effort. A scheduled card shows the stored
 wake time in your timezone and return destination; blocked cards show recorded
 reasons and visible unresolved prerequisites, where available.
 
-When the owner is signed in, Wall subscribes to the current queue, discussion or guidance view over WebSocket. The server sends rendered HTML directly for live updates. Within an open discussion, new posts are inserted into the existing thread and only changed frames are refreshed, so existing fold, wrap, focus and copy feedback survive. Unsaved form edits remain untouched until the owner chooses Apply update. Normal navigation remains HTTP. Account and OAuth consent pages do not subscribe.
+When the owner is signed in, Wall subscribes to the current queue, discussion or guidance view over WebSocket. The server sends rendered HTML directly for live updates. Within an open discussion, new posts are inserted into the existing thread and only changed frames are refreshed, so existing fold, wrap, focus and copy feedback survive. Unsent reply text, labels and choices are kept for this card in this authenticated tab’s session storage; navigating to another card or applying an update retains the draft. An unconfirmed submission retains its original receipt event and revision for a deliberate exact retry, not an automatic replay. Local files are retained in the tab’s memory, not session storage, and must be reselected after a full reload. Explicit discard, successful verified send and sign-out clear the saved draft; other unsaved form edits still require review before discard. Search text can be retained separately from the committed queue filter, but is never executed automatically. Normal navigation remains HTTP. Account and OAuth consent pages do not subscribe.
 
 ### Sign-in duration
 

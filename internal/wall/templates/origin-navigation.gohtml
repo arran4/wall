@@ -1,5 +1,5 @@
 <nav class="reply-actions" data-wall-frame="origin-navigation" aria-label="Originating queue">
 <a data-nav href="{{.OriginBack}}">Back to {{.OriginName}}</a>
-{{if .OriginPrev}}<a data-nav href="{{.OriginPrev}}">Previous in {{.OriginName}}</a>{{else}}<span class="meta">No previous eligible card</span>{{end}}
-{{if .OriginNext}}<a data-nav href="{{.OriginNext}}">Next in {{.OriginName}}</a>{{else}}<span class="meta">No next eligible card</span>{{end}}
+{{if .OriginPrev}}<a data-nav href="{{cardOriginLink (.OriginPrev)}}" data-wall-origin="{{cardOriginLinkToken (.OriginPrev)}}">Previous in {{.OriginName}}</a>{{else}}<span class="meta">No previous eligible card</span>{{end}}
+{{if .OriginNext}}<a data-nav href="{{cardOriginLink (.OriginNext)}}" data-wall-origin="{{cardOriginLinkToken (.OriginNext)}}">Next in {{.OriginName}}</a>{{else}}<span class="meta">No next eligible card</span>{{end}}
 </nav>

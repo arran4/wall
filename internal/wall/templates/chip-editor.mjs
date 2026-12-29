@@ -61,6 +61,7 @@ function enhance(source){
  });
  input.addEventListener("change",()=>{if(input.value.includes(","))commit()});
  add.addEventListener("click",()=>{commit();input.focus()});
+ source.addEventListener("wall:restore-chip",()=>{chips=parseChips(source.value);input.value="";render()});
  source.form?.addEventListener("reset",()=>queueMicrotask(()=>{
   chips=parseChips(source.value);input.value="";render();
  }));

@@ -44,6 +44,12 @@ function assignFiles(form,staged){
  filesOf(form).files=transfer.files;
  state.set(form,staged);show(form);
 }
+export function stagedReplyFiles(form){
+ return state.get(form)||Array.from(filesOf(form)?.files||[],file=>({file,reference:attachmentMarkdown(file.name,file.type)}));
+}
+export function restoreReplyFiles(form,staged){
+ try{assignFiles(form,staged);return true}catch{return false}
+}
 function tell(form,message){statusOf(form).textContent=message}
 function addFiles(form,files){
  if(form.dataset.uploading==="true")return;
@@ -60,7 +66,7 @@ function addFiles(form,files){
   const reference=textarea?attachmentMarkdown(name,file.type):"",at=textarea?(textarea.selectionEnd??textarea.value.length):0;
   const inserted=[...references,reference].join("\n"),separator=textarea&&at>0&&textarea.value[at-1]!=="\n"?1:0;
   if(textarea&&textarea.value.length+inserted.length+separator+1>textarea.maxLength){failures.push(name);continue}
-  used.add(name);next.push({file,reference});references.push(reference);total+=file.size;
+  used.add(name);next.push({file,reference});if(!(form.dataset.replyDraftMissing==="true"&&textarea?.value.includes(reference)))references.push(reference);total+=file.size;
  }
  assignFiles(form,next);
  if(textarea&&references.length){

@@ -17,7 +17,7 @@
 <p class="card-description" data-wall-frame="description">{{if .Card.Description}}{{.Card.Description}}{{end}}</p>
 <div class="card-pills" aria-label="Card state" data-wall-frame="pills">
 {{template "status-pill.gohtml" .}}
-{{if .Card.OwnerAttention}}<a data-wall-frame="owner-notice" class="pill" data-nav href="{{.OriginURL .Card.OwnerAttentionPostURL}}">Unread notice</a>{{end}}
+{{if .Card.OwnerAttention}}<a data-wall-frame="owner-notice" class="pill" data-nav href="{{cardOriginLink (.OriginURL .Card.OwnerAttentionPostURL)}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL .Card.OwnerAttentionPostURL)}}">Unread notice</a>{{end}}
 <span data-wall-frame="skipped-actions" {{if not .Card.SkippedActions}}hidden{{end}}>{{if .Card.SkippedActions}}<a data-nav class="pill" href="{{.QueuePredicateURL "postoutcome" "skipped" false}}">Skipped actions: {{.Card.SkippedActions}}</a>{{end}}</span>
 {{if not (terminalStatus .Card.Status)}}<details class="card-menu" data-dialog-editor data-wall-frame="next-actor"><summary class="pill">Next: {{.Card.NextActor}}</summary><div class="card-popover"><form method="post" action="/cards/{{.Card.ID}}/update" data-async>{{template "card-revision.gohtml" .}}<label>Next action<select name="next_actor"><option value="owner" {{if eq .Card.NextActor "owner"}}selected{{end}}>Owner</option>{{if .Card.Assignment}}<option value="assigned_agent" {{if eq .Card.NextActor "assigned_agent"}}selected{{end}}>Assigned agent</option>{{end}}<option value="none" {{if eq .Card.NextActor "none"}}selected{{end}}>None</option></select></label><button>Set next action</button></form></div></details>{{end}}
 {{template "read-state.gohtml" .}}

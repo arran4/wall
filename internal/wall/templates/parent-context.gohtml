@@ -2,11 +2,11 @@
 <h1>Parent context</h1>
 {{with .ParentContext}}
 <p><strong>{{.Parent.Title}}</strong> · Read-only parent history for {{.ChildTitle}}. {{if .Parent.PostID}}Forked from post #{{.Parent.PostID}}.{{else}}History at the time of the fork.{{end}} Opening this preview does not mark the parent read or change its state.</p>
-<p><a href="{{$.OriginURL .Parent.URL}}">Open parent{{if .Parent.PostID}} at source comment{{end}}</a> · <a href="{{$.OriginURL (printf "/cards/%s" .ChildID)}}" data-parent-context-back>Back to child</a></p>
-{{if .Before}}<p><a href="{{$.OriginURL (printf "/cards/%s/parent-context?before=%d" .ChildID .Before)}}" data-parent-context-page>Earlier parent posts</a></p>{{end}}
+<p><a href="{{cardOriginLink ($.OriginURL .Parent.URL)}}" data-wall-origin="{{cardOriginLinkToken ($.OriginURL .Parent.URL)}}">Open parent{{if .Parent.PostID}} at source comment{{end}}</a> · <a href="{{cardOriginLink ($.OriginURL (printf "/cards/%s" .ChildID))}}" data-wall-origin="{{cardOriginLinkToken ($.OriginURL (printf "/cards/%s" .ChildID))}}" data-parent-context-back>Back to child</a></p>
+{{if .Before}}<p><a href="{{cardOriginLink ($.OriginURL (printf "/cards/%s/parent-context?before=%d" .ChildID .Before))}}" data-wall-origin="{{cardOriginLinkToken ($.OriginURL (printf "/cards/%s/parent-context?before=%d" .ChildID .Before))}}" data-parent-context-page>Earlier parent posts</a></p>{{end}}
 {{range .Posts}}{{if and .Folded (ne .ID $.ParentContext.Parent.PostID)}}<details class="resolved-post{{if .HistoryFold}} history-post{{end}}"><summary>{{if .Done}}{{if eq .ResolutionOutcome "superseded"}}Superseded{{else}}Done{{end}}{{else if .HistoryFold}}History · {{if eq .Kind "summary"}}User summary{{else}}User comment{{end}}{{else}}Information{{end}} · {{.DisplayAuthor}} · #{{.ID}}</summary>{{end}}<article class="post parent-context-post{{if .Private}} private{{end}}" data-context-post="{{.ID}}">
 <aside><strong>{{.DisplayAuthor}}</strong>{{if .Private}} <span class="tag">Agent note</span>{{end}} <small>{{time .Created $.Timezone}}</small>
-<a href="{{$.OriginURL (postURL $.ParentContext.Parent.ID .ID)}}">#{{.ID}}</a>
+<a href="{{cardOriginLink ($.OriginURL (postURL $.ParentContext.Parent.ID .ID))}}" data-wall-origin="{{cardOriginLinkToken ($.OriginURL (postURL $.ParentContext.Parent.ID .ID))}}">#{{.ID}}</a>
 {{if eq .ID $.ParentContext.Parent.PostID}} <strong>Source comment</strong>{{end}}{{if .Done}} <small>Resolved in parent</small>{{end}}
 </aside>
 <div>{{$rendered := postMarkdown .}}<div class="post-body markdown-body">{{$rendered.HTML}}</div>

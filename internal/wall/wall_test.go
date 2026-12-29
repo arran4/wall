@@ -406,7 +406,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 				_, open := attrs["open"]
 				folded = !open
 			}
-			if n.Data == "a" && strings.HasPrefix(attrs["href"], "/cards/"+child.ID+"?origin=") {
+			if n.Data == "a" && attrs["href"] == "/cards/"+child.ID && attrs["data-wall-origin"] != "" {
 				for ancestor := n.Parent; ancestor != nil; ancestor = ancestor.Parent {
 					for _, attr := range ancestor.Attr {
 						if attr.Key == "data-wall-frame" && attr.Val == "links" {

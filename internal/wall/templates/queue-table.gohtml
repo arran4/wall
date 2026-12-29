@@ -1,10 +1,10 @@
 <section class="panel queue" data-wall-frame="queue"><table><thead><tr><th>Card</th><th class="queue-updated">Updated</th></tr></thead><tbody>
-{{range .Cards}}{{$card := .}}<tr data-wall-frame="row-{{.ID}}"><td><div class="queue-card-title"><a data-nav href="{{$.QueueCardURL .}}">{{.Title}}</a>{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener noreferrer">↗</a>{{end}} {{template "copy-card-link.gohtml" ($.WithCard .)}}</div>{{if .Description}}<p class="queue-card-description">{{.Description}}</p>{{end}}
+{{range .Cards}}{{$card := .}}<tr data-wall-frame="row-{{.ID}}"><td><div class="queue-card-title"><a data-nav href="{{cardOriginLink ($.QueueCardURL .)}}" data-wall-origin="{{cardOriginLinkToken ($.QueueCardURL .)}}">{{.Title}}</a>{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener noreferrer">↗</a>{{end}} {{template "copy-card-link.gohtml" ($.WithCard .)}}</div>{{if .Description}}<p class="queue-card-description">{{.Description}}</p>{{end}}
 <div class="queue-pills" aria-label="State and workflow labels">
 {{template "status-pill.gohtml" ($.WithCard .)}}
 {{if .SkippedActions}}<a data-nav class="pill" href="{{$.QueuePredicateURL "postoutcome" "skipped" false}}">Skipped actions: {{.SkippedActions}}</a>{{end}}
 {{if .Assignment}}{{template "assignment.gohtml" ($.WithCard .)}}{{end}}
-{{if .OwnerAttention}}<a class="pill" data-nav href="{{$.QueueNoticeURL .}}" title="Directed unread owner notice">Notice</a>{{end}}{{template "read-state.gohtml" ($.WithCard .)}}
+{{if .OwnerAttention}}<a class="pill" data-nav href="{{cardOriginLink ($.QueueNoticeURL .)}}" data-wall-origin="{{cardOriginLinkToken ($.QueueNoticeURL .)}}" title="Directed unread owner notice">Notice</a>{{end}}{{template "read-state.gohtml" ($.WithCard .)}}
 {{template "schedule.gohtml" ($.WithCard .)}}
 {{template "queue-label-editor.gohtml" (queueLabelEditor $ .)}}
 {{range .Labels}}{{template "individual-pill.gohtml" (pillEditor $ $card . false)}}{{end}}
