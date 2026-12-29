@@ -65,7 +65,38 @@ type pageData struct {
 	AccessTagCatalog, LabelCatalog                            []tagCatalogEntry
 	AccountName                                               string
 	NamedAccount                                              bool
+	Deferred                                                  bool
+	Now                                                       int64
+	ReadThrough                                               int64
 	AttachmentLimits                                          AttachmentLimits
+}
+
+// Queue state links retain existing text and tag/label expressions.
+func (p pageData) QueueViewURL(view string) string {
+	values := url.Values{"view": {view}, "q": {p.Search}, "tags": {p.TagQuery}, "labels": {p.LabelQuery}}
+	return "/?" + values.Encode()
+}
+
+// QueueTagURL adds an exact tag or label predicate to the current filter.
+func (p pageData) QueueTagURL(tag string, labels, exclude bool) string {
+	view := p.View
+	if view == "card" {
+		view = "all"
+	}
+	values := url.Values{"view": {view}, "q": {p.Search}, "tags": {p.TagQuery}, "labels": {p.LabelQuery}}
+	field := "tags"
+	if labels {
+		field = "labels"
+	}
+	atom := strconv.Quote(tag)
+	if exclude {
+		atom = "NOT " + atom
+	}
+	if previous := strings.TrimSpace(values.Get(field)); previous != "" {
+		atom = "(" + previous + ") AND " + atom
+	}
+	values.Set(field, atom)
+	return "/?" + values.Encode()
 }
 
 func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
@@ -94,7 +125,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "time": func(t int64) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
 		if t == 0 {
 			return ""
 		}
@@ -215,6 +246,7 @@ func (a *App) draw(w http.ResponseWriter, r *http.Request, d pageData) {
 func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, status int) {
 	d.BaseURL = a.cfg.BaseURL
 	d.Version = a.cfg.Version
+	d.Now = a.store.stamp()
 	d.AttachmentLimits = a.cfg.Attachments
 	name := "page.gohtml"
 	if d.CSRF != "" {
@@ -440,7 +472,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources})
+	a.draw(w, r, pageData{Title: x.Card.Title, View: "card", CSRF: s.CSRF, Card: x.Card, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Resources: resources.Resources})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -495,23 +527,53 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 	http.Redirect(w, r, c.URL, 303)
 }
 func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
-	t, status, link, tags := r.FormValue("title"), r.FormValue("status"), r.FormValue("link"), splitTags(r.FormValue("tags"))
-	var labels *[]string
-	if r.Form.Has("labels") {
-		x := splitTags(r.FormValue("labels"))
-		labels = &x
-	}
-	d, e := parseDefer(r.FormValue("defer"))
-	if e != nil {
-		a.browserFail(w, r, e)
-		return
-	}
-	revision, e := strconv.ParseInt(r.FormValue("expected_revision"), 10, 64)
+	revision, e := strconv.ParseInt(r.PostForm.Get("expected_revision"), 10, 64)
 	if e != nil || revision < 1 {
 		a.browserFail(w, r, fmt.Errorf("%w: missing revision; reload the card", ErrConflict))
 		return
 	}
-	c, e := a.store.Update(owner, Update{ID: r.PathValue("id"), Title: &t, Status: &status, Link: &link, Tags: &tags, Labels: labels, DeferUntil: &d, ExpectedRevision: &revision})
+	v := Update{ID: r.PathValue("id"), ExpectedRevision: &revision}
+	// Each contextual form changes only its own fields. An explicit empty
+	// value clears that field; an omitted field leaves it untouched.
+	for _, key := range []string{"title", "status", "link", "tags", "labels", "defer", "expected_revision"} {
+		if len(r.PostForm[key]) > 1 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+	}
+	if r.PostForm.Has("title") {
+		value := r.PostForm.Get("title")
+		v.Title = &value
+	}
+	if r.PostForm.Has("status") {
+		value := r.PostForm.Get("status")
+		v.Status = &value
+	}
+	if r.PostForm.Has("link") {
+		value := r.PostForm.Get("link")
+		v.Link = &value
+	}
+	if r.PostForm.Has("tags") {
+		value := splitTags(r.PostForm.Get("tags"))
+		v.Tags = &value
+	}
+	if r.PostForm.Has("labels") {
+		value := splitTags(r.PostForm.Get("labels"))
+		v.Labels = &value
+	}
+	if r.PostForm.Has("defer") {
+		value, err := parseDefer(r.PostForm.Get("defer"))
+		if err != nil {
+			a.browserFail(w, r, err)
+			return
+		}
+		v.DeferUntil = &value
+	}
+	if v.Title == nil && v.Status == nil && v.Link == nil && v.Tags == nil && v.Labels == nil && v.DeferUntil == nil {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	c, e := a.store.Update(owner, v)
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
@@ -540,7 +602,29 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 }
 func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
-	if e := a.store.MarkRead(owner, id, 0); e != nil {
+	var e error
+	switch r.PostForm.Get("read_state") {
+	case "", "read":
+		e = a.store.MarkRead(owner, id, 0)
+	case "unread":
+		e = a.store.MarkUnread(owner, id)
+	case "opened":
+		through, err := strconv.ParseInt(r.PostForm.Get("through"), 10, 64)
+		if err != nil || through < 0 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		if e = a.store.MarkReadThrough(owner, id, through); e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+		a.changed(id)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	default:
+		e = ErrInvalid
+	}
+	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
