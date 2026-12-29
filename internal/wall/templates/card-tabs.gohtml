@@ -1,11 +1,11 @@
 <nav class="card-tabs" aria-label="Discussion sections" data-wall-frame="tabs">
-<a data-nav href="/cards/{{.Card.ID}}" {{if eq .CardTab "discussion"}}aria-current="page"{{end}}>Discussion</a>
-<a data-nav href="/cards/{{.Card.ID}}?tab=links" {{if eq .CardTab "links"}}aria-current="page"{{end}}>Links ({{.LinksCount}})</a>
-<a data-nav href="/cards/{{.Card.ID}}?tab=relationships" {{if eq .CardTab "relationships"}}aria-current="page"{{end}}>Relationships</a>
-<a data-nav href="/cards/{{.Card.ID}}?tab=rules" {{if eq .CardTab "rules"}}aria-current="page"{{end}}>Rules ({{len .Relations}})</a>
-<a data-nav href="/cards/{{.Card.ID}}?tab=external" {{if eq .CardTab "external"}}aria-current="page"{{end}}>External ({{len .Resources}})</a>
+<a data-nav href="{{.OriginURL (printf "/cards/%s" .Card.ID)}}" {{if eq .CardTab "discussion"}}aria-current="page"{{end}}>Discussion</a>
+<a data-nav href="{{.OriginURL (printf "/cards/%s?tab=links" .Card.ID)}}" {{if eq .CardTab "links"}}aria-current="page"{{end}}>Links ({{.LinksCount}})</a>
+<a data-nav href="{{.OriginURL (printf "/cards/%s?tab=relationships" .Card.ID)}}" {{if eq .CardTab "relationships"}}aria-current="page"{{end}}>Relationships</a>
+<a data-nav href="{{.OriginURL (printf "/cards/%s?tab=rules" .Card.ID)}}" {{if eq .CardTab "rules"}}aria-current="page"{{end}}>Rules ({{len .Relations}})</a>
+<a data-nav href="{{.OriginURL (printf "/cards/%s?tab=external" .Card.ID)}}" {{if eq .CardTab "external"}}aria-current="page"{{end}}>External ({{len .Resources}})</a>
 <details class="card-actions-menu">
 <summary>Actions</summary>
-<div><a href="/cards/{{.Card.ID}}/fork" data-fork-trigger>Fork discussion</a></div>
+<div><a href="{{.OriginURL (printf "/cards/%s/fork" .Card.ID)}}" data-fork-trigger>Fork card</a></div>
 </details>
 </nav>

@@ -1,6 +1,6 @@
-<section class="panel" data-wall-frame="capture"><details><summary>New discussion</summary>
+<section class="panel" data-wall-frame="capture"><details {{if eq .View "compose"}}open{{end}}><summary>New card</summary>
 <form method="post" enctype="multipart/form-data" action="/cards" data-async data-attachment-editor data-max-files="{{.AttachmentLimits.MaxFiles}}" data-max-file-bytes="{{.AttachmentLimits.MaxFileBytes}}" data-max-total-bytes="{{.AttachmentLimits.MaxTotalBytes}}">
-<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">{{if eq .View "compose"}}<input type="hidden" name="compose_context" value="{{.ComposeContext}}">{{end}}
 <label>Initial post<textarea rows="6" name="body" maxlength="24000" placeholder="Capture the thought, task or issue here."></textarea></label>
 {{template "attachment-fields.gohtml" .}}
 <label>Comment type<select name="post_kind"><option value="legacy">Unclassified (manual)</option><option value="action">Actionable step</option><option value="information">Information / progress</option></select></label><label>Disposition reason (required for abandoned or failed)<input name="status_reason" maxlength="2000"></label><label><input type="checkbox" name="post_done" value="1"> Initial actionable or unclassified comment is done</label>
@@ -10,13 +10,13 @@
 {{range .AssignmentChoices}}<option value="{{.Value}}">{{.Name}} — {{.Tag}}{{if .OtherAgents}} ({{.OtherAgents}} other agents can see this tag){{end}}{{if not .Write}} (read-only){{end}}</option>{{end}}
 </select></label>
 <p class="meta">Assigning adds the selected exact access tag to this card. Any agent granted that tag can read it; only the named assignee receives the triage assignment.</p>
-<label>Workflow labels (optional)<input name="labels" data-chip-editor="workflow" placeholder="review, outcome:passed" list="capture-label-options"></label>
-<datalist id="capture-label-options">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
+<label>Workflow labels (optional)<input name="labels" {{if .Collection}}value="{{.Collection.Label}}"{{end}} data-chip-editor="workflow" placeholder="review, outcome:passed" list="{{if eq .View "compose"}}compose{{else}}capture{{end}}-label-options"></label>
+<datalist id="{{if eq .View "compose"}}compose{{else}}capture{{end}}-label-options">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 <details><summary>Advanced fields</summary>
 <label>Status<select name="status"><option value="inbox">Inbox</option><option value="blocked">Blocked</option><option value="planned">Planned</option><option value="backlog">Backlog</option><option value="hold">Hold</option><option value="done">Done</option><option value="abandoned">Abandoned</option><option value="failed">Failed</option></select></label>
 <label>External link<input type="url" name="link" placeholder="https://example.com/issues/1"></label>
-<label>Additional access tags<input name="tags" data-chip-editor="access" placeholder="project:example" list="capture-tag-options"></label>
-<datalist id="capture-tag-options">{{range .AccessTagCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
+<label>Additional access tags<input name="tags" data-chip-editor="access" placeholder="project:example" list="{{if eq .View "compose"}}compose{{else}}capture{{end}}-tag-options"></label>
+<datalist id="{{if eq .View "compose"}}compose{{else}}capture{{end}}-tag-options">{{range .AccessTagCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 <p class="meta">Access tags grant visibility; workflow labels do not. Separate exact names with commas.</p>
 <label>Optional namespace (matching tag)<input name="namespace"></label>
 <label>Optional external ID<input name="external"></label>

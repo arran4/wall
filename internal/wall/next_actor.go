@@ -82,6 +82,12 @@ func pendingOwnerActions(q cardQueryer, id string) (int, error) {
 }
 
 func actionForPredicate(p Principal, value string, now int64) (string, []any, error) {
+	if value == "me" {
+		value = NextAssignedAgent
+		if p.Owner {
+			value = NextOwner
+		}
+	}
 	if !nextActorValid(value) {
 		return "", nil, ErrInvalid
 	}

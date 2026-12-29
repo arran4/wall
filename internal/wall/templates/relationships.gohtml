@@ -4,18 +4,18 @@
 {{if or .Parent .Children}}
 <h3>Discussion forks</h3>
 <ul>
-{{if .Parent}}<li>Parent: <a data-nav href="{{.Parent.URL}}">{{.Parent.Title}}</a> <span class="pill state-pill {{.Parent.Status}}">{{.Parent.Status}}</span>{{if .Parent.PostID}} <small>from post #{{.Parent.PostID}}</small>{{end}}</li>{{end}}
-{{range .Children}}<li>Forked discussion: <a data-nav href="{{.URL}}">{{.Title}}</a> <span class="pill state-pill {{.Status}}">{{.Status}}</span>{{if .PostID}} <small>from post #{{.PostID}}</small>{{end}}</li>{{end}}
+{{if .Parent}}<li>Parent: <a data-nav href="{{.OriginURL .Parent.URL}}">{{.Parent.Title}}</a> <span class="pill state-pill {{.Parent.Status}}">{{.Parent.Status}}</span>{{if .Parent.PostID}} <small>from post #{{.Parent.PostID}}</small>{{end}}</li>{{end}}
+{{range .Children}}<li>Forked discussion: <a data-nav href="{{$.OriginURL .URL}}">{{.Title}}</a> <span class="pill state-pill {{.Status}}">{{.Status}}</span>{{if .PostID}} <small>from post #{{.PostID}}</small>{{end}}</li>{{end}}
 </ul>{{end}}
 {{$id:=.Card.ID}}
 <h3>Upstream rules (this card depends on)</h3>
-<ul>{{range .Relations}}{{if eq .TargetID $id}}<li><a data-nav href="/cards/{{.SourceID}}">{{.SourceTitle}}</a> <span class="pill state-pill {{.SourceStatus}}">{{.SourceStatus}}</span> · {{if not .Enabled}}Disabled{{else if .SourceMatches}}Source conditions met{{else}}Waiting for source conditions{{end}}{{if .Enabled}} · {{if .TargetMatches}}Target condition met{{else}}Target condition not met{{end}}{{end}}{{if .LastOutcome}} · Last action: {{.LastOutcome}}{{end}}</li>{{end}}{{end}}</ul>
+<ul>{{range .Relations}}{{if eq .TargetID $id}}<li><a data-nav href="{{$.OriginURL (printf "/cards/%s" .SourceID)}}">{{.SourceTitle}}</a> <span class="pill state-pill {{.SourceStatus}}">{{.SourceStatus}}</span> · {{if not .Enabled}}Disabled{{else if .SourceMatches}}Source conditions met{{else}}Waiting for source conditions{{end}}{{if .Enabled}} · {{if .TargetMatches}}Target condition met{{else}}Target condition not met{{end}}{{end}}{{if .LastOutcome}} · Last action: {{.LastOutcome}}{{end}}</li>{{end}}{{end}}</ul>
 <h3>Downstream rules (this card may unblock)</h3>
-<ul>{{range .Relations}}{{if eq .SourceID $id}}<li><a data-nav href="/cards/{{.TargetID}}">{{.TargetTitle}}</a> <span class="pill state-pill {{.TargetStatus}}">{{.TargetStatus}}</span> · {{if not .Enabled}}Disabled{{else if .SourceMatches}}Source conditions met{{else}}Waiting for this card's source conditions{{end}}{{if .Enabled}} · {{if .TargetMatches}}Target condition met{{else}}Target condition not met{{end}}{{end}}{{if .LastOutcome}} · Last action: {{.LastOutcome}}{{end}}</li>{{end}}{{end}}</ul>
-{{if not .Relations}}<p>No linked card rules.</p>{{else}}<p><a data-nav href="/cards/{{.Card.ID}}?tab=rules">View rule conditions and actions</a></p>{{end}}
+<ul>{{range .Relations}}{{if eq .SourceID $id}}<li><a data-nav href="{{$.OriginURL (printf "/cards/%s" .TargetID)}}">{{.TargetTitle}}</a> <span class="pill state-pill {{.TargetStatus}}">{{.TargetStatus}}</span> · {{if not .Enabled}}Disabled{{else if .SourceMatches}}Source conditions met{{else}}Waiting for this card's source conditions{{end}}{{if .Enabled}} · {{if .TargetMatches}}Target condition met{{else}}Target condition not met{{end}}{{end}}{{if .LastOutcome}} · Last action: {{.LastOutcome}}{{end}}</li>{{end}}{{end}}</ul>
+{{if not .Relations}}<p>No linked card rules.</p>{{else}}<p><a data-nav href="{{.OriginURL (printf "/cards/%s?tab=rules" .Card.ID)}}">View rule conditions and actions</a></p>{{end}}
 {{if .Resources}}<h3>Structured external resources</h3>
 <p class="meta">Provider references and confirmed observations are distinct from card dependencies.</p>
 <ul>{{range .Resources}}<li><a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Provider}} {{.Kind}} · {{.Repository}} / {{.Identifier}} ↗</a> · {{if .Verified}}Verified {{.Verified.State}}{{else}}No verified state{{end}}{{if .Pending}} · Pending owner verification{{end}}{{if .Paused}} · Checks paused{{end}}</li>{{end}}</ul>
-<p><a data-nav href="/cards/{{.Card.ID}}?tab=external">View external resource actions</a></p>{{end}}
+<p><a data-nav href="{{.OriginURL (printf "/cards/%s?tab=external" .Card.ID)}}">View external resource actions</a></p>{{end}}
 
 </section>

@@ -79,9 +79,7 @@ func defaultQueueShortcuts() []QueueShortcut {
 	shortcuts := make([]QueueShortcut, 0, len(queueViews))
 	for _, view := range queueViews {
 		name := strings.ToUpper(view[:1]) + view[1:]
-		if view == "unread" {
-			name = "New"
-		} else if view == "agent-queues" {
+		if view == "agent-queues" {
 			name = "Agent queues"
 		} else if view == "completed-unread" {
 			name = "Completed unread"
