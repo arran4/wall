@@ -1,5 +1,6 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
+import {testTimedBrowser} from './test-timed-browser.mjs';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
@@ -22,6 +23,7 @@ let socket;
 let callback;
 const pending = new Map();
 let seq = 0, delayedPostBlockRequests = 0;
+let timezoneResponse;
 const observedFrames=[];
 async function waitFor(read, message) {
   const deadline = Date.now() + 20000;
@@ -47,7 +49,7 @@ function send(method, params = {}) {
 }
 async function evaluate(expression) {
   const answer = await send('Runtime.evaluate', {expression, returnByValue: true});
-  if (answer.exceptionDetails) throw Error(answer.exceptionDetails.text);
+  if (answer.exceptionDetails) throw Error(answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text);
   return answer.result?.value;
 }
 async function waitDOM(expression, description) {
@@ -80,6 +82,7 @@ try {
     const msg=JSON.parse(event.data);
     if(msg.method==="Network.webSocketFrameReceived"){try{const f=JSON.parse(msg.params.response.payloadData);if(f.type==="fragment")observedFrames.push(f)}catch{}}
     if(msg.method==="Fetch.requestPaused"){
+      if(msg.params.request.url.endsWith("/settings/timezone/auto")){timezoneResponse=msg.params;return;}
       delayedPostBlockRequests++;
       setTimeout(()=>send("Fetch.continueRequest",{requestId:msg.params.requestId}).catch(()=>{}),750);
       return;
@@ -91,11 +94,25 @@ try {
   });
   await send('Page.enable');
   await send('Network.enable');
+  await send('Emulation.setTimezoneOverride',{timezoneId:'Asia/Tokyo'});
+  await send('Fetch.enable',{patterns:[{urlPattern:'*/settings/timezone/auto',requestStage:'Response'}]});
   await send('Page.navigate',{url:base+'/login'});
   const password='synthetic-browser-password-123';
   await submit('/bootstrap',{token:'synthetic-ci-only-bootstrap-token',username:'initial-fixture',password,confirm:password});
   await waitDOM("Boolean(document.querySelector('form[action=\"/logout\"]'))", 'native bootstrap rejected');
   console.log('Native bootstrap passed');
+  // A late preference response must not reload the authenticated document.
+  // Let the normal scoped WSS snapshot render the saved zone while the HTTP
+  // response is paused, then open capture and release the response.
+  await waitFor(()=>timezoneResponse,'automatic time zone request missing');
+  assert.equal(timezoneResponse.responseStatusCode,204);
+  await waitDOM("Boolean(document.querySelector('form[action=\"/cards\"] .chip-editor')) && document.querySelector('form[action=\"/cards\"]').textContent.includes('Asia/Tokyo')",'saved time zone not rendered through WSS');
+  await evaluate("window.__wallTimezoneDocumentProbe=true;document.querySelector('form[action=\"/cards\"]').closest('details').open=true;true");
+  await send('Fetch.continueResponse',{requestId:timezoneResponse.requestId});
+  await send('Fetch.disable');
+  await delay(1000);
+  assert.equal(await evaluate("window.__wallTimezoneDocumentProbe===true && document.querySelector('form[action=\"/cards\"]')?.closest('details')?.open"),true,'late timezone detection replaced the document or capture');
+  console.log('Native timezone detection preserved the authenticated capture');
   await submit('/logout',{});
   await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))", 'native logout rejected');
   await delay(1100); // existing auth attempt rate limit
@@ -177,6 +194,7 @@ try {
   await submit('/cards',{title:'Synthetic browser discussion',tags:'pilot:browser',body:'```copy\necho synthetic\n```'});
   await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
   const path=await evaluate('location.pathname');
+  await testTimedBrowser({base,path,send,evaluate,waitDOM,submit});
   await evaluate("document.querySelector('.card-pills .state-pill').click()");
   await waitDOM("document.querySelector('.wall-editor-dialog:modal')", 'status editor not modal');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
@@ -208,10 +226,6 @@ try {
   await evaluate("Array.from(document.querySelectorAll('.queue td:first-child a[data-nav]')).find(a=>a.textContent==='Synthetic browser discussion').click()");
   await waitDOM("location.pathname==="+JSON.stringify(path)+" && document.querySelector('#reply')",'discussion return from queue New test failed');
 
-  await evaluate("document.querySelector('.card-header input[name=defer]').closest('details').open=true;document.querySelector('.card-header input[name=defer]').value='2099-01-01';document.querySelector('.card-header input[name=defer]').form.requestSubmit()");
-  await waitDOM("document.querySelector('.deferred-pill')?.textContent.includes('2099-01-01')",'contextual deferral failed');
-  await evaluate("document.querySelector('.card-header input[name=defer]').closest('details').open=true;document.querySelector('.card-header input[name=defer]').value='';document.querySelector('.card-header input[name=defer]').form.requestSubmit()");
-  await waitDOM("!document.querySelector('.deferred-pill')",'contextual deferral clear failed');
   console.log('Native card state pills and partial mutations passed');
 
   await submit(path+'/posts',{body:'Synthetic browser reply'});

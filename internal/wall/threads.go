@@ -268,7 +268,7 @@ func (s *Store) fork(p Principal, v Fork, body string, meta PostMetadata) (Card,
 	if p.Owner && next == NextAssignedAgent {
 		return out, ErrConflict
 	}
-	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,defer_until,next_actor) VALUES(?,?,?,?,?,?,?,?,?)", id, v.Title, "inbox", "", "", now, now, 0, next); e != nil {
+	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,next_actor) VALUES(?,?,?,?,?,?,?,?)", id, v.Title, "inbox", "", "", now, now, next); e != nil {
 		return out, e
 	}
 	if !private {

@@ -119,7 +119,12 @@ func run(args []string) error {
 			}
 		}
 	}()
-	defer func() { stop(); <-pruneDone }()
+	timerDone := make(chan struct{})
+	go func() {
+		defer close(timerDone)
+		app.RunTimedActions(ctx)
+	}()
+	defer func() { stop(); <-pruneDone; <-timerDone }()
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)

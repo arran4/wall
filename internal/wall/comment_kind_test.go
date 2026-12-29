@@ -96,9 +96,13 @@ func boolComment(v bool) *bool    { return &v }
 func TestCommentKindsKeepExplicitRoutingAndValidateSummary(t *testing.T) {
 	s, now := newStore(t)
 	p, _ := agent(t, s, "Agent", "project:test")
-	for _, status := range []string{"blocked", "scheduled", "inbox"} {
-		c := relationPut(t, s, status, status, "project:test")
-		if status == "inbox" {
+	for _, status := range []string{"blocked", "scheduled"} {
+		initial := status
+		if status == "scheduled" {
+			initial = "inbox"
+		}
+		c := relationPut(t, s, status, initial, "project:test")
+		if status == "scheduled" {
 			deferUntil := now.Add(time.Hour).UnixMilli()
 			c = relationUpdate(t, s, owner, Update{ID: c.ID, DeferUntil: &deferUntil})
 		}

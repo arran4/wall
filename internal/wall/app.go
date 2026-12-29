@@ -42,6 +42,10 @@ type App struct {
 	nextLogin    time.Time
 }
 type pageData struct {
+	Timezone                                                  *time.Location
+	TimezoneSet                                               bool
+	TimezoneNames                                             []string
+	TimerIssues                                               []TimerAudit
 	Title, View, CSRF, Error, Token, BaseURL, Version, Search string
 	ProtocolPrefix                                            string
 	CanInvite                                                 bool
@@ -178,17 +182,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": func(t int64) string {
-		if t == 0 {
-			return ""
-		}
-		return time.UnixMilli(t).UTC().Format("2006-01-02 15:04 UTC")
-	}, "date": func(t int64) string {
-		if t == 0 {
-			return ""
-		}
-		return time.UnixMilli(t).UTC().Format("2006-01-02")
-	}, "tags": func(ts []string) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
 		var out []string
 		for _, t := range ts {
 			if !strings.HasPrefix(t, "defer:") {
@@ -212,7 +206,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "invite.js", "chip-editor.mjs"} {
+	for _, name := range []string{"wall.css", "wall.js", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -255,9 +249,15 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /settings/queue", a.view(a.queueSettings))
 	m.HandleFunc("POST /settings/queue", a.action(a.saveSettings))
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
+	m.HandleFunc("GET /settings/schedules", a.view(a.scheduleAuditPage))
+	m.HandleFunc("GET /settings/timezone", a.view(a.timezonePage))
+	m.HandleFunc("POST /settings/timezone", a.action(a.saveTimezone))
+	m.HandleFunc("POST /settings/timezone/auto", a.action(a.detectTimezone))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
 	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.MaxTotalBytes+(1<<20), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
+	m.HandleFunc("POST /cards/{id}/schedule", a.action(a.scheduleFromBrowser))
+	m.HandleFunc("POST /cards/{id}/schedule/cancel", a.action(a.cancelScheduleFromBrowser))
 	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
 	m.HandleFunc("POST /cards/{id}/pill", a.action(a.editPill))
 	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
@@ -320,9 +320,15 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 	d.Version = a.cfg.Version
 	d.Now = a.store.stamp()
 	d.AttachmentLimits = a.cfg.Attachments
+	d.Timezone = time.UTC
 	name := "page.gohtml"
 	if d.CSRF != "" {
 		d.AccountName = a.store.AccountName()
+		loc, set, err := a.store.userTimezone(owner)
+		if err != nil {
+			slog.Error("timezone preference", "error", err)
+		}
+		d.Timezone, d.TimezoneSet = loc, set
 	}
 	if r.Header.Get("X-Wall-Fragment") == "1" && status == http.StatusOK && d.View != "login" && d.Token == "" {
 		name = "content.gohtml"
@@ -660,7 +666,12 @@ func parseDefer(s string) (int64, error) {
 	return v.UnixMilli(), nil
 }
 func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
-	d, e := parseDefer(r.FormValue("defer"))
+	zone, _, e := a.store.userTimezone(owner)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	d, e := parseDeferIn(r.FormValue("defer"), zone.String())
 	if e != nil {
 		a.browserFail(w, r, ErrInvalid)
 		return

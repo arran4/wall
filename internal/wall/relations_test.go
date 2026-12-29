@@ -328,7 +328,7 @@ func TestRelationPrerequisitesAcrossCardsAndDeferral(t *testing.T) {
 	first := relationPut(t, s, "First prerequisite", "inbox")
 	second := relationPut(t, s, "Second prerequisite", "inbox")
 	checklist := relationPut(t, s, "Checklist", "inbox", "hold")
-	dependent, e := s.Put(owner, Put{Title: "Dependent", Status: "blocked", DeferUntil: 123456789})
+	dependent, e := s.Put(owner, Put{Title: "Dependent", Status: "blocked"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -432,8 +432,8 @@ func TestRelationshipFragmentTracksCurrentVisibleEndpointStatus(t *testing.T) {
 	if before.Type != "fragment" || !strings.Contains(before.HTML, `state-pill blocked">blocked`) {
 		t.Fatal(before.Type, before.HTML)
 	}
-	status := "scheduled"
-	if _, e = s.Update(owner, Update{ID: target.ID, Status: &status}); e != nil {
+	due := s.stamp() + 60000
+	if _, e = s.Update(owner, Update{ID: target.ID, DeferUntil: &due}); e != nil {
 		t.Fatal(e)
 	}
 	after := app.renderWallFragment(r, session, sub)

@@ -131,6 +131,7 @@ type Card struct {
 	Created            int64           `json:"created_ms"`
 	Updated            int64           `json:"updated_ms"`
 	Revision           int64           `json:"revision"`
+	Schedule           *ScheduledCard  `json:"schedule,omitempty"`
 	DeferUntil         int64           `json:"defer_until_ms"`
 	Tags               []string        `json:"tags"`
 	Labels             []string        `json:"labels"`
@@ -301,7 +302,7 @@ func grants(q cardQueryer, p Principal) ([]string, error) {
 	return out, rows.Err()
 }
 
-const cols = "c.id,c.title,c.status,COALESCE((SELECT l.url FROM card_links l WHERE l.card_id=c.id AND l.relationship='primary'),''),c.namespace,c.external_id,c.created,c.updated,c.defer_until,c.revision,c.next_actor"
+const cols = "c.id,c.title,c.status,COALESCE((SELECT l.url FROM card_links l WHERE l.card_id=c.id AND l.relationship='primary'),''),c.namespace,c.external_id,c.created,c.updated," + timedDueColumn + ",c.revision,c.next_actor"
 
 type scanner interface{ Scan(...any) error }
 
@@ -370,8 +371,12 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 		return e
 	}
 	c.URL = "/cards/" + c.ID
-	if c.DeferUntil > 0 {
-		c.Tags = append(c.Tags, "defer:"+time.UnixMilli(c.DeferUntil).UTC().Format("2006-01-02"))
+	if c.Schedule, e = currentSchedule(q, c.ID); e != nil {
+		return e
+	}
+	c.DeferUntil = 0
+	if c.Schedule != nil {
+		c.DeferUntil = c.Schedule.DueMS
 	}
 	if e = q.QueryRow("SELECT COALESCE((SELECT reason FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT 1),'')", c.ID).Scan(&c.StatusReason); e != nil {
 		return e
@@ -401,9 +406,10 @@ func (s *Store) List(p Principal, f Filter) (Page, error) {
 	where := []string{q}
 	add := func(q string, v ...any) { where = append(where, q); a = append(a, v...) }
 	if f.Deferred {
-		add("c.defer_until>?", s.stamp())
-	} else if f.Status == "inbox" {
-		add("c.defer_until<=?", s.stamp())
+		if f.Status != "inbox" && f.Status != "all" && f.Status != "hold" {
+			return out, ErrInvalid
+		}
+		f.Status = "hold"
 	}
 	f.Status = canonicalStatus(f.Status)
 	if f.Status != "all" {
@@ -621,6 +627,16 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 		v.Status = "inbox"
 	}
 	v.Status = canonicalStatus(v.Status)
+	restoreStatus := ""
+	if v.DeferUntil > 0 {
+		if v.DeferUntil <= s.stamp() || terminalStatus(v.Status) || v.Status == "hold" || v.Status == "scheduled" {
+			return c, ErrInvalid
+		}
+		restoreStatus = v.Status
+		v.Status = "scheduled"
+	} else if v.Status == "scheduled" {
+		return c, ErrInvalid
+	}
 	if e := validateWorkflowStatus("", v.Status, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner}); e != nil {
 		return c, e
 	}
@@ -702,8 +718,13 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	if e = validateAssignment(tx, assignment); e != nil {
 		return c, e
 	}
-	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,defer_until,next_actor) VALUES(?,?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Namespace, v.ExternalID, now, now, v.DeferUntil, next); e != nil {
+	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,next_actor) VALUES(?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Namespace, v.ExternalID, now, now, next); e != nil {
 		return c, e
+	}
+	if restoreStatus != "" {
+		if _, e = appendTimer(tx, p, id, v.DeferUntil, now, Condition{}, RelationAction{Status: restoreStatus, NextActor: next}); e != nil {
+			return c, e
+		}
 	}
 	if e = setPrimaryLink(tx, id, v.Link); e != nil {
 		return c, e
@@ -871,7 +892,60 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		if *v.DeferUntil < 0 {
 			return c, ErrInvalid
 		}
-		c.DeferUntil = *v.DeferUntil
+		if *v.DeferUntil > 0 {
+			if *v.DeferUntil <= s.stamp() || terminalStatus(c.Status) || c.Status == "hold" {
+				return c, ErrInvalid
+			}
+			action := RelationAction{Status: c.Status, NextActor: c.NextActor}
+			if action.Status == "scheduled" && before.Status != "scheduled" {
+				action.Status = before.Status
+			}
+			if before.Status == "blocked" && action.Status != "blocked" {
+				return c, ErrConflict
+			}
+			var cond Condition
+			if before.Status == "scheduled" {
+				timer, err := pendingTimer(tx, c.ID)
+				if err != nil {
+					return c, ErrConflict
+				}
+				action, cond = timer.Action, timer.Condition
+			}
+			if e = checkScheduleAuthority(p, action); e != nil {
+				return c, e
+			}
+			if e = checkTimerEditor(tx, p, c.ID); e != nil {
+				return c, e
+			}
+			if e = cancelPendingTimer(tx, c.ID, "rescheduled by legacy API", s.stamp()); e != nil {
+				return c, e
+			}
+			if _, e = appendTimer(tx, p, c.ID, *v.DeferUntil, s.stamp(), cond, action); e != nil {
+				return c, e
+			}
+			c.Status = "scheduled"
+			c.DeferUntil = *v.DeferUntil
+		} else {
+			if before.Status == "scheduled" && c.Status == "scheduled" {
+				return c, fmt.Errorf("%w: clearing a schedule requires an explicit target status", ErrInvalid)
+			}
+			c.DeferUntil = 0
+		}
+	}
+	if c.Status == "scheduled" && before.Status != "scheduled" {
+		if e = requirePendingTimer(tx, c.ID); e != nil {
+			return c, e
+		}
+	}
+	if before.Status == "scheduled" && c.Status != "scheduled" {
+		if e = checkTimerEditor(tx, p, c.ID); e != nil {
+			return c, e
+		}
+		if e = cancelPendingTimer(tx, c.ID, "status changed", s.stamp()); e != nil {
+			return c, e
+		}
+		c.DeferUntil = 0
+		c.Schedule = nil
 	}
 	var ts []string
 	if v.Tags != nil {
@@ -927,14 +1001,14 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 	labelsChanged := !slices.Equal(labels, before.Labels)
 	tagsChanged := v.Tags != nil && !slices.Equal(ts, previousTags)
 	changed := c.Title != before.Title || c.Status != before.Status || c.Link != before.Link ||
-		c.DeferUntil != before.DeferUntil || c.NextActor != before.NextActor || tagsChanged || labelsChanged
+		c.DeferUntil != before.DeferUntil || v.DeferUntil != nil && *v.DeferUntil > 0 || c.NextActor != before.NextActor || tagsChanged || labelsChanged
 
 	if !changed && v.EventID == "" {
 		return before, nil
 	}
 	if changed {
 		c.Updated = s.stamp()
-		res, err := tx.Exec("UPDATE cards SET title=?,status=?,defer_until=?,next_actor=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.DeferUntil, c.NextActor, c.Updated, c.ID, before.Revision)
+		res, err := tx.Exec("UPDATE cards SET title=?,status=?,next_actor=?,updated=?,revision=revision+1 WHERE id=? AND revision=?", c.Title, c.Status, c.NextActor, c.Updated, c.ID, before.Revision)
 		if err != nil {
 			return c, err
 		}

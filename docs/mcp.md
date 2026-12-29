@@ -22,6 +22,9 @@ Agents should poll `wall_list_cards` with `{"status":"all","triage_pending":true
 | wall_get_card | Read one card, chronological posts and image references; after_post/limit pagination |
 | wall_apply_card_batch | Atomically apply each of up to 20 typed scoped card mutations; ordered partial outcomes and stable receipts |
 | wall_upsert_card | Atomically create with a nonblank initial_post by (namespace, external ID), or return unchanged existing match |
+| wall_list_timed_actions | List current and historical timer outcomes |
+| wall_schedule_card | Schedule a fixed UTC instant and typed return action |
+| wall_cancel_schedule | Cancel or return now using the persisted typed action |
 | wall_update_card | Update title/link/status/access tags/workflow labels/deferral; omitted values remain unchanged |
 | wall_list_resources | List external resource references and evidence for scoped cards |
 | wall_list_due_resource_checks | List scoped references due for independent provider checks |
@@ -41,7 +44,7 @@ Agents should poll `wall_list_cards` with `{"status":"all","triage_pending":true
 | wall_abort_attachment | Discard your scoped unfinished upload |
 | wall_get_attachment | Return a visible general attachment in bounded base64 byte ranges |
 
-Use `wall_identity` and then `wall_list_cards` to see assigned work. Use `status:"all"` when reconciling existing external IDs (the default list is the active inbox). Future-deferred inbox cards are hidden until due; list them explicitly using `deferred:true, status:"all"`. Timestamps are UTC Unix milliseconds. For example:
+Use `wall_identity` and then `wall_list_cards` to see assigned work. Use `status:"all"` when reconciling existing external IDs (the default list is the active inbox). Indefinite Hold (legacy alias Deferred) is separate from Scheduled. Scheduled cards are excluded from actionable inbox views. Timestamps are UTC Unix milliseconds. For example:
 
 ```json
 {
@@ -234,3 +237,21 @@ Omitting kind preserves legacy manual comment behavior. The owner can explicitly
 ### Workflow outcomes
 
 `hold` is indefinite owner parking, distinct from `blocked` (dependency) and scheduled date/time actions. `abandoned` and `failed` require an explicit owner-authorized disposition with a reason; `done` is successful completion only. The canonical card status and current reason are returned after an accepted transition. Rejected/unsupported status writes do not change the status. Ordinary labels never substitute for statuses. A new unresolved public action may reopen Done but not Hold, Abandoned or Failed. Reopen those only by explicit owner update with current revision. Status audit retains reasons and actor provenance without completing unresolved posts.
+
+### Fixed-time scheduling
+
+Use `wall_schedule_card` when a real future instant is known, with the current
+card revision, a stable event ID, an absolute `due_ms` and a typed `action`.
+The persisted action specifies the return status and, when appropriate, the
+next actor. Rescheduling replaces the prior pending timer atomically; an
+identical request is safe to retry. A blocked card cannot be woken into the
+inbox by a timer alone. The card remains scheduled and in need of owner review
+if a condition, assignment or permission changes before execution.
+
+Use `wall_cancel_schedule` to remove a pending timer and restore its guarded workflow destination without executing scheduled label changes, or set
+`return_now:true` to execute the complete stored action immediately. If the
+stored action cannot safely run, the owner must explicitly select the recovery
+destination. Inspect `wall_list_timed_actions` for history and error outcomes.
+Use indefinite Hold for work the owner will manually awaken. Do not invent a
+date, repeatedly poll cards waiting for a timer, or route them to a user
+before the action is ready. External agent wake webhooks are not implemented.
