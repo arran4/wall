@@ -160,7 +160,12 @@ export function patchDiscussion(current,next,forceFrames = [],anchor = "",preser
  if(header)nested.set("header",header);
  if(preserveFrames.some(id=>!old.has(id)||!fresh.has(id)))return false;
  applyKeyed(current,next,old,fresh,new Set(forceFrames),nested,anchor,new Set(preserveFrames));
- current.dataset.title=next.dataset.title;
+ // Origin hydration is a same-card refresh, not a new view. Copy its
+ // authoritative routing metadata while retaining keyed reader interaction.
+ for(const field of ["title","origin","composeUrl","queueReturn","queueScope","draftScope","timezoneAuto"]){
+  if(field in next.dataset)current.dataset[field]=next.dataset[field];
+  else delete current.dataset[field];
+ }
  snapshots.set(current,signature);
  return true;
 }

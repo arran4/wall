@@ -338,15 +338,16 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   const value=focused&&active.matches('button[name=footer_action]')?active.value:null,wasSummary=focused&&active.matches('.footer-menu>summary'),wasPrimary=focused&&active.matches('.footer-primary');
   return ()=>{const nav=main()?.querySelector('.footer-actions');if(!nav)return;const menu=nav.querySelector('.footer-menu');if(wasOpen&&menu)menu.open=true;if(!focused||active.isConnected)return;const target=wasSummary?menu?.querySelector('summary'):wasPrimary?nav.querySelector('.footer-primary'):value?[...nav.querySelectorAll('button[name=footer_action]')].find(b=>b.value===value&&!b.disabled):null;(target?.matches('button,a,summary')?target:menu?.querySelector('summary'))?.focus({preventScroll:true})}
  }
- function replace(html,live=false,forceFrames=[],preserveFrames=[]){
+ function replace(html,live=false,forceFrames=[],preserveFrames=[],hydrateOrigin=false){
   const doc=new DOMParser().parseFromString(html,"text/html"),next=doc.querySelector("main[data-wall]");
   if(!next)return false;
+  const incremental=live||hydrateOrigin;
   const restoreFooter=live?prepareLiveFooter(main(),next):null;
-  if(live&&!forceFrames.length&&sameServerFragment(main(),next))return true;
+  if(incremental&&!forceFrames.length&&sameServerFragment(main(),next))return true;
   const oldReply=replyForm(),oldSearch=searchForm(),wasDirty=dirtyForms.has(oldReply);
   if(preserveFrames.length){
     if(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor,preserveFrames)){note("Comment saved. Your reply draft is retained; finish or discard it before refreshing.");return false}
-  }else if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}
+  }else if(!incremental||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}
   document.title=next.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());restoreFooter?.();if(preserveFrames.length){for(const f of dirtyForms)if(!f.isConnected)dirtyForms.delete(f);dirty=dirtyForms.size>0;}else{dirtyForms.clear();restoreDrafts(oldReply,wasDirty);}
   if(live&&searchForm()&&searchForm()!==oldSearch)drafts.restoreSearch(searchForm(),route());
   pending=null;note("");observePresentedPosts();return true;
@@ -358,7 +359,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   status().append(button);
  }
  async function responseError(r){const doc=new DOMParser().parseFromString(await r.text(),"text/html");return doc.querySelector("[data-wall-error]")?.textContent.trim()||"Request failed ("+r.status+")"}
- async function navigate(url,push=true,force=false,opened=true,forceFrames=[],tokenHint=undefined,preserveFrames=[]){
+ async function navigate(url,push=true,force=false,opened=true,forceFrames=[],tokenHint=undefined,preserveFrames=[],hydrateOrigin=false){
   if(uploading()){note("Wait for the attachment upload to finish.");return}
   if(!force&&dirty){note("Finish your edit before navigating.");return}
   let dest=splitCardOrigin(url,location.href,tokenHint||"");
@@ -369,7 +370,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(new URL(r.url).pathname==="/login"){if(preserveFrames.length){note("Session expired. Your reply draft is retained.");return}location.assign(new URL(r.url).pathname+new URL(r.url).search);return}
    if(!r.ok){if(force&&!preserveFrames.length){location.assign(dest.url);return}throw Error(await responseError(r))}
    const html=await r.text();if(n!==generation||(!force&&dirty))return;
-   if(!replace(html,forceFrames.length>0,forceFrames,preserveFrames))return;
+   if(!replace(html,forceFrames.length>0,forceFrames,preserveFrames,hydrateOrigin))return;
    if(push)history.pushState({wallTab:tab},"",splitCardOrigin(r.redirected?r.url:dest.url,location.href).url);
    syncOrigin();if(searchForm())drafts.restoreSearch(searchForm(),route());if(opened)openPostAnchor();else explicitPostAnchor="";subscription();if(opened)openedCard();
   }catch(e){note(e.message);subscription()}
@@ -705,9 +706,11 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   ws.onclose=()=>{clearInterval(beat);clearTimeout(reconnect);reconnect=setTimeout(connect,5000)};
  }
  restoreDrafts();if(searchForm())drafts.restoreSearch(searchForm(),route());
- connect();
  if(initialHistoryOrigin&&initialHistoryOrigin!==main()?.dataset.origin){
-  navigate(location.href,false,true,true,[],initialHistoryOrigin);
- }else{syncOrigin();openPostAnchor();openedCard()}
+  // Restore cached origin on the same DOM as the initial server view. Do
+  // not subscribe before restoring: an old-origin fragment can otherwise
+  // race the hydration request and a full replacement discards early clicks.
+  navigate(location.href,false,true,true,[],initialHistoryOrigin,[],true).finally(connect);
+ }else{connect();syncOrigin();openPostAnchor();openedCard()}
 
 })();

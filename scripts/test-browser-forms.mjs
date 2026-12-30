@@ -658,7 +658,7 @@ try {
   // Hold that exact module request, and observe readiness at WSS construction.
   await send('Page.addScriptToEvaluateOnNewDocument',{source:`{
     const NativeSocket=window.WebSocket;
-    window.wallFragments=[];
+    window.wallFragments=[];window.wallSubscriptions=[];
     window.WebSocket=class extends NativeSocket {
       constructor(...args){
         super(...args);
@@ -670,6 +670,7 @@ try {
           });
         }
       }
+      send(data){try{const v=JSON.parse(data);if(v.type==='subscribe')window.wallSubscriptions.push(v)}catch{}return super.send(data)}
     };
   }`});
   await send('Fetch.enable',{patterns:[{urlPattern:'*/assets/post-blocks.mjs',requestStage:'Request'}]});
@@ -786,8 +787,30 @@ try {
   await presentProofPosts(proofNames);
   // A fresh view may fold them; the first presentation must never hide itself.
   assert.ok(await evaluate(`${proofPosts(proofNames)}.every(p=>p.tagName==='ARTICLE'||p.open)`),'first presentation hid its own comment');
-  await send('Page.navigate',{url:base+path});
-  await waitDOM(`${proofPosts(proofNames)}.length===2 && ${proofPosts(proofNames)}.every(p=>p.matches('details.resolved-post:not([open])'))`,'seen resolved comments did not fold on reopening');
+  await send('Page.navigate',{url:base+'/?q='+encodeURIComponent('=Tag(pilot:browser)')});
+  const foldOriginLink="Array.from(document.querySelectorAll('.queue td:first-child a[data-nav]')).find(a=>a.textContent==='Synthetic browser discussion')";
+  await waitDOM(`document.readyState==='complete'&&window.wallSubscriptions?.some(s=>s.path===location.pathname+location.search)&&Boolean(${foldOriginLink})`,'fold proof origin queue not initialized');
+  await evaluate(foldOriginLink+".click()");
+  await waitDOM(`${proofPosts(proofNames)}.length===2 && ${proofPosts(proofNames)}.every(p=>p.matches('details.resolved-post:not([open])')) && history.state?.wallOrigin===document.querySelector('main[data-wall]').dataset.origin && !!history.state?.wallOrigin`,'seen resolved comments did not fold on reopening from a queue');
+  // Reload a clean card URL with a real remembered queue origin. Open one
+  // disclosure as soon as the server DOM is parsed, before Wall's origin
+  // hydration/module initialization, and verify that hydration preserves it.
+  const foldOrigin=await evaluate('history.state.wallOrigin');
+  const earlyFoldID=await evaluate(`${proofPosts(['Folded open proof'])}[0].id`);
+  const probe=await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.pathname===${JSON.stringify(path)}){
+    const early=new MutationObserver(()=>{const p=document.getElementById(${JSON.stringify(earlyFoldID)});if(!p?.matches('details.resolved-post'))return;window.earlyFoldWasClosed=!p.open;p.open=true;early.disconnect()});early.observe(document,{childList:true,subtree:true})
+  }`});
+  await send('Page.reload');
+  await waitDOM("document.readyState==='complete'&&window.earlyFoldWasClosed===true",'native early disclosure was not initially closed before hydration');
+  await send('Page.removeScriptToEvaluateOnNewDocument',{identifier:probe.identifier});
+  // A parsed initial page is not yet a live view. Wait for origin hydration,
+  // initialized controls and an actual frame for this exact subscription.
+  await waitDOM(`(()=>{const sub=window.wallSubscriptions?.at(-1);if(!sub||sub.path!==location.pathname+location.search||sub.origin!==(document.querySelector('main[data-wall]').dataset.origin||'')||document.readyState!=='complete'||!document.documentElement.classList.contains('has-post-block-controls'))return false;
+    const frame=window.wallFragments?.findLast(f=>f.generation===sub.generation&&f.path===sub.path);if(!frame)return false;
+    const parsed=new DOMParser().parseFromString(frame.html,'text/html');return ${proofPosts(proofNames)}.every(p=>parsed.getElementById(p.id)?.matches('details.resolved-post:not([open])'))
+  })()`,'folded view live subscription/origin not initialized');
+  assert.equal(await evaluate("history.state.wallOrigin"),foldOrigin,'hydration lost the remembered queue origin');
+  assert.ok(await evaluate(`document.getElementById(${JSON.stringify(earlyFoldID)})?.open`),'origin hydration discarded an early manual disclosure');
   await evaluate(`(()=>{
     const find=body=>[...document.querySelectorAll('details.resolved-post')].find(d=>d.textContent.includes(body));
     window.foldClosed=find('Folded closed proof');window.foldOpen=find('Folded open proof');
@@ -797,8 +820,9 @@ try {
   })()`);
   const foldState=()=>evaluate(`window.foldIDs.map(id=>document.getElementById(id)?.open)`);
   assert.deepEqual(await foldState(),[false,true]);
-  await evaluate(`(()=>{const frame=window.wallFragments.at(-1);for(let i=0;i<3;i++)window.wallSocket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(frame)}));return true})()`);
+  await evaluate(`(()=>{const sub=window.wallSubscriptions.at(-1);const frame=window.wallFragments.findLast(f=>f.path===sub.path&&f.generation===sub.generation);if(!frame)throw Error('current live frame missing');for(let i=0;i<3;i++)window.wallSocket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(frame)}));return true})()`);
   assert.deepEqual(await foldState(),[false,true],'identical live frame changed disclosure state');
+  assert.ok(await evaluate("window.foldClosed===document.getElementById(window.foldIDs[0])&&window.foldOpen===document.getElementById(window.foldIDs[1])"),'identical live frame replaced a reader disclosure node');
   // Real mutation outside this discussion produces an independent server
   // frame; then alter each folded post while preserving its resolution.
   const foldMutation = await send('Runtime.evaluate',{expression:`(async()=>{
@@ -956,7 +980,7 @@ try {
   const oldOrigin=await evaluate("history.state.wallOrigin");
   await evaluate("window.__wallReloadDocumentProbe=true");
   await send('Page.reload');
-  await waitDOM("document.readyState==='complete' && window.__wallReloadDocumentProbe!==true && document.querySelector('#reply form')?.elements.body.value.includes('Unsent card B draft') && document.querySelector('#reply form').elements.post_labels.value==='review, proof' && !new URL(location.href).searchParams.has('origin') && history.state?.wallOrigin==="+JSON.stringify(oldOrigin),'reload lost text draft or per-entry origin');
+  await waitDOM("document.readyState==='complete' && window.__wallReloadDocumentProbe!==true && document.querySelector('#reply form')?.elements.body.value.includes('Unsent card B draft') && document.querySelector('#reply form').elements.post_labels.value==='review, proof' && !new URL(location.href).searchParams.has('origin') && history.state?.wallOrigin==="+JSON.stringify(oldOrigin)+" && document.querySelector('main[data-wall]').dataset.origin==="+JSON.stringify(oldOrigin),'reload lost text draft or per-entry origin');
   await evaluate("document.querySelector('#reply form').elements.body.value='Unsent card B draft';document.querySelector('#reply form').elements.body.dispatchEvent(new Event('input',{bubbles:true}))");
   // Explicit discard only; no automatic submit.
   await evaluate("(()=>{const confirm=window.confirm;window.confirm=()=>true;try{document.querySelector('[data-discard-reply-draft]').click()}finally{window.confirm=confirm}})()");

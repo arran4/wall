@@ -146,3 +146,21 @@ test("first visible presentation stays open across receipts and resolution",()=>
  assert.ok(patchDiscussion(old,card([changed])));
  assert.equal(changed.open,false);
 });
+
+test("same-card origin hydration preserves manual and first-presentation disclosures",()=>{
+ const a=Object.assign(new Node("post-1","folded"),{tagName:"DETAILS",open:false});
+ const b=Object.assign(new Node("post-2","first seen"),{tagName:"ARTICLE",hasAttribute:name=>name==="data-unseen-post"});
+ const old=card([a,b]);old.dataset.origin="default";old.dataset.queueReturn="/old";
+ rememberDiscussion(old);a.open=true;
+ const sameA=Object.assign(new Node("post-1","folded"),{tagName:"DETAILS",open:false});
+ const firstB=Object.assign(new Node("post-2","now presented"),{tagName:"DETAILS",open:false});
+ const incoming=card([sameA,firstB],"restored origin");
+ incoming.dataset.origin="restored";incoming.dataset.queueReturn="/saved";
+ assert.ok(patchDiscussion(old,incoming));
+ assert.equal(old.dataset.origin,"restored");
+ assert.equal(old.dataset.queueReturn,"/saved");
+ assert.equal(old.children[1].children[0],a);
+ assert.equal(old.children[1].children[0].open,true);
+ assert.equal(old.children[1].children[1].open,true);
+ assert.ok(sameServerFragment(old,card([Object.assign(new Node("post-1","folded"),{tagName:"DETAILS"}),Object.assign(new Node("post-2","now presented"),{tagName:"DETAILS"})],"restored origin")));
+});
