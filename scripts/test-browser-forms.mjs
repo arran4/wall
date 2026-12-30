@@ -433,13 +433,24 @@ try {
   const lastHistoryPost=priorPosts.at(-1), firstHistoryPost=priorPosts[0];
   const originBeforeHistory=await evaluate("history.state.wallOrigin");
   await submit(path+'/posts/'+lastHistoryPost+'/done',{});
-  await waitDOM('document.querySelector("details#post-'+lastHistoryPost+'") && document.readyState==="complete"','history resolution did not apply');
+  const historyPost=`document.getElementById('post-${lastHistoryPost}')`;
+  // Resolution is a durable state, not an instruction to hide the comment.
+  // This new reply must remain visible during its first view even if resolved.
+  await waitDOM(`${historyPost}?.querySelector('form[action$="/done"] input[name=done][value="0"]') && document.readyState==="complete"`,'history resolution did not apply');
+  assert.ok(await evaluate(`${historyPost}.matches('article, details[open]')`),'resolving a comment hid its first presentation');
   assert.deepEqual(await visiblePosts(),priorPosts,'resolving a comment truncated earlier history');
   assert.equal(await evaluate("new URL(location.href).searchParams.get('after')"),null);
   assert.equal(await evaluate("history.state.wallOrigin"),originBeforeHistory,'resolution lost origin');
-  await evaluate('document.querySelector("details#post-'+lastHistoryPost+'").open=true');
+  // Scroll the actual body into view and wait for the independently persisted
+  // presentation receipt, not an artificial read API call or arbitrary sleep.
+  await evaluate(`${historyPost}.querySelector('.post-body').scrollIntoView({block:'center'});true`);
+  await waitFor(async()=>{
+    const r=await send('Runtime.evaluate',{expression:`(async()=>{const res=await fetch(location.pathname+location.search);if(!res.ok)return false;const d=new DOMParser().parseFromString(await res.text(),'text/html');return !!d.querySelector('details#post-${lastHistoryPost}.resolved-post:not([open])')})()`,awaitPromise:true,returnByValue:true});
+    return r.result.value===true;
+  },'seen resolved history comment did not become eligible to fold in a fresh render');
+  assert.ok(await evaluate(`${historyPost}.matches('article, details[open]')`),'presentation receipt hid the current view');
   await submit(path+'/posts/'+lastHistoryPost+'/done',{});
-  await waitDOM('document.querySelector("article#post-'+lastHistoryPost+'") && document.readyState==="complete"','history reopen did not apply');
+  await waitDOM(`${historyPost}?.matches('article') && ${historyPost}.querySelector('form[action$="/done"] input[name=done][value="1"]') && document.readyState==="complete"`,'history reopen did not apply');
   assert.deepEqual(await visiblePosts(),priorPosts,'reopening a comment truncated earlier history');
   await waitDOM('window.historyProofSockets?.some(s=>s.readyState===1)','history live subscription not ready');
   await evaluate('window.historyProofSocketCount=window.historyProofSockets.length;window.historyProofSockets.find(s=>s.readyState===1).close()');
@@ -897,16 +908,32 @@ try {
   })()`,awaitPromise:true,returnByValue:true});
   assert.equal(fixture.result.value,true,'origin fixtures failed');
   const originQuery='=AND(Status(blocked) Text("Origin fixture")) OrderBy(title,asc)';
-  await send('Page.navigate',{url:base+'/?q='+encodeURIComponent(originQuery)});
-  await waitDOM("Array.from(document.querySelectorAll('.queue td:first-child a')).some(a=>a.textContent==='Origin fixture B')",'origin fixture queue missing');
-  await evaluate("Array.from(document.querySelectorAll('.queue td:first-child a')).find(a=>a.textContent==='Origin fixture B').click()");
+  // The clean link's contextual data is consumed by Wall's navigation module.
+  // Prove this draft test actually opens the selected sorted query, not the
+  // intentional default-Inbox fallback of an early native anchor click.
+  const originLink="Array.from(document.querySelectorAll('.queue td:first-child a[data-nav]')).find(a=>a.textContent==='Origin fixture B')";
+  await withDelayedNavigationModule(async()=>{
+    await send('Page.navigate',{url:base+'/?q='+encodeURIComponent(originQuery)});
+    await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&Boolean("+originLink+")",'enhanced origin fixture queue missing');
+  });
+  const expectedOrigin=JSON.parse(Buffer.from(await evaluate(originLink+".dataset.wallOrigin"),'base64url').toString('utf8'));
+  assert.equal(expectedOrigin.q,originQuery,'fixture did not render the selected query');
+  await evaluate(originLink+".click()");
   await waitDOM("document.querySelector('h1').textContent==='Origin fixture B' && document.querySelector('[aria-label=\"Originating queue\"]')",'origin card navigation failed');
   await waitDOM("!new URL(location.href).searchParams.has('origin') && history.state?.wallOrigin===document.querySelector('main[data-wall]').dataset.origin",'origin opening timestamp was not captured');
   let captured=await evaluate("history.state.wallOrigin");
   assert.ok(captured,'explicit origin not in per-tab history');
+  const actualOrigin=JSON.parse(Buffer.from(captured,'base64url').toString('utf8'));
+  for(const field of ['q','p','i','k'])assert.equal(actualOrigin[field],expectedOrigin[field],`draft fixture lost captured origin (${field})`);
+  assert.ok(actualOrigin.t>0,'origin opening timestamp not recorded');
   const draftEvent=await evaluate(`(()=>{const f=document.querySelector('#reply form'),t=f.elements.body;t.value='Unsent card B draft';t.dispatchEvent(new Event('input',{bubbles:true}));f.elements.post_labels.value='review, proof';f.elements.post_labels.dispatchEvent(new Event('input',{bubbles:true}));t.setSelectionRange(t.value.length,t.value.length);const d=new DataTransfer();d.items.add(new File(['draft bytes'],'saved-draft.txt',{type:'text/plain'}));t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));return f.elements.reply_event.value})()`);
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Next in')).click()");
-  await waitDOM("document.querySelector('h1').textContent==='Origin fixture C' && document.querySelector('#reply form').elements.body.value==='' && !new URL(location.href).searchParams.has('origin')",'per-card draft crossed into another card');
+  try{
+    await waitDOM("document.querySelector('h1').textContent==='Origin fixture C' && document.querySelector('#reply form').elements.body.value==='' && !new URL(location.href).searchParams.has('origin')",'per-card draft crossed into another card');
+  }catch(error){
+    console.error('Synthetic draft navigation state',await evaluate(`JSON.stringify({title:document.querySelector('h1')?.textContent,origin:document.querySelector('main[data-wall]')?.dataset.origin,hasDraft:Boolean(document.querySelector('#reply form')?.elements.body.value),queryOriginInURL:new URL(location.href).searchParams.has('origin'),updates:document.querySelector('#updates')?.textContent})`));
+    throw error;
+  }
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Previous in')).click()");
   await waitDOM("document.querySelector('h1').textContent==='Origin fixture B' && document.querySelector('#reply form').elements.body.value.includes('Unsent card B draft') && document.querySelector('#reply form').elements.attachment.files[0]?.name==='saved-draft.txt' && document.querySelector('#reply form').elements.post_labels.value==='review, proof'",'SPA reply draft/labels/files were lost');
   assert.notEqual(await evaluate("document.querySelector('#reply form').elements.reply_event.value"),draftEvent,'unsent draft reused stale event');
