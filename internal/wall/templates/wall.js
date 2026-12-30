@@ -1,6 +1,6 @@
 // Install post controls before SPA navigation or live discussion fragments.
 import "./post-blocks.mjs";
-import {isCurrentSearch,isSearchFragment} from "./live-search.mjs";
+import {isCurrentSearch,isSearchFragment,searchFields,searchQuery} from "./live-search.mjs";
 import {installShortcutEditor} from "./shortcut-editor.mjs";
 import {installBulkRead} from "./bulk-read.mjs";
 import {createSessionDrafts} from "./session-drafts.mjs";
@@ -9,7 +9,7 @@ import {installCardCopy} from "./card-copy.mjs";
 import { installImageViewer } from "./image-viewer.mjs";
 import { openRuleEditor, markRuleError } from "./rule-editor.mjs";
 import { installChipEditor } from "./chip-editor.mjs";
-import { patchDiscussion, patchQueue, sameServerFragment, rememberDiscussion } from "./discussion-fragments.mjs";
+import { patchDiscussion, patchQueue, patchCatalogue, sameServerFragment, rememberDiscussion } from "./discussion-fragments.mjs";
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
@@ -290,7 +290,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  // Live card-list search shares the existing scoped fragment subscription.
  // Changing the input invalidates the generation immediately (not after the
  // debounce), so neither a slow old result nor an old error can touch the DOM.
- const liveQueueForm=form=>form?.matches("form[data-query-compose]");
+ const liveQueueForm=form=>form?.matches("form[data-live-search-fields]");
  function searchNote(form,message){const status=form?.querySelector("[data-live-search-status]");if(status)status.textContent=message;}
  function cancelSearch(){
   clearTimeout(searchTimer);clearTimeout(searchTimeout);
@@ -309,23 +309,24 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    failSearch(request,"Close the edit or dialog, then retry Find.");return;
   }
   const fresh=new DOMParser().parseFromString(html,"text/html").querySelector("main[data-wall]");
-  if(!fresh||!patchQueue(main(),fresh,[],true)){failSearch(request,"Could not update these results. Try Find again.");return}
+  const restoreFooter=fresh?prepareLiveFooter(main(),fresh):null;
+  if(!fresh||!(patchQueue(main(),fresh,[],true)||patchCatalogue(main(),fresh,[],true)||patchDiscussion(main(),fresh,[],"",[],true))){failSearch(request,"Could not update these results. Try Find again.");return}
   const from=request.from,path=request.path;
   if(path!==from){
-   const state={wallTab:tab,wallLiveSearch:true};
+   const state={...originHistory(main()?.dataset.draftScope,path,location.href,request.origin),wallTab:tab,wallLiveSearch:true};
    if(history.state?.wallLiveSearch)history.replaceState(state,"",path);else history.pushState(state,"",path);
   }
   // The origin links and cards are server-generated for the query actually
   // applied. Drop only the old search draft after a successful read-only result.
   drafts.clearSearch(from);searchNote(request.form,"");cancelSearch();++generation;pending=null;
-  document.title=fresh.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());
+  document.title=fresh.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());restoreFooter?.();
   subscription();note("");
  }
  async function fallbackSearch(request){
   if(!currentSearch(request)||request.fallback)return;
   request.fallback=true;
   try{
-   const response=await fetch(request.path,{headers:fragmentHeaders(""),credentials:"same-origin",signal:request.controller.signal});
+   const response=await fetch(request.path,{headers:fragmentHeaders(request.origin),credentials:"same-origin",signal:request.controller.signal});
    if(!currentSearch(request))return;
    if(!response.ok||response.redirected){failSearch(request,"Search expression or session is invalid. Previous results retained.");return}
    const html=await response.text();applySearch(request,html);
@@ -335,15 +336,15 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(!currentSearch(request))return;
   clearTimeout(searchTimer);clearTimeout(searchTimeout);
   if(socket?.readyState===WebSocket.OPEN){
-   subscribed={path:request.path,generation:request.generation,origin:""};
+   subscribed={path:request.path,generation:request.generation,origin:request.origin};
    socket.send(JSON.stringify({type:"subscribe",...subscribed}));
    searchTimeout=setTimeout(()=>fallbackSearch(request),4000);
   }else fallbackSearch(request);
  }
  function queueSearch(form,immediate=false){
   cancelSearch();const generationAtInput=++generation;pending=null;
-  const url=new URL(form.action,location.href);url.search=new URLSearchParams({q:form.elements.q.value});
-  const request={form,generation:generationAtInput,from:route(),path:url.pathname+url.search,query:form.elements.q.value,controller:new AbortController()};
+  const url=new URL(form.action,location.href);url.search=searchQuery(form);
+  const request={form,generation:generationAtInput,from:route(),path:url.pathname+url.search,query:searchQuery(form),origin:main()?.dataset.origin||"",controller:new AbortController()};
   liveSearch=request;searchNote(form,"Searching…");
   if(immediate)dispatchSearch(request);else searchTimer=setTimeout(()=>dispatchSearch(request),250);
  }
@@ -381,7 +382,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   const oldReply=replyForm(),oldSearch=searchForm(),wasDirty=dirtyForms.has(oldReply);
   if(preserveFrames.length){
     if(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor,preserveFrames)){note("Comment saved. Your reply draft is retained; finish or discard it before refreshing.");return false}
-  }else if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}
+  }else if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames)&&!patchCatalogue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}
   document.title=next.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());restoreFooter?.();if(preserveFrames.length){for(const f of dirtyForms)if(!f.isConnected)dirtyForms.delete(f);dirty=dirtyForms.size>0;}else{dirtyForms.clear();restoreDrafts(oldReply,wasDirty);}
   if(live&&searchForm()&&searchForm()!==oldSearch)drafts.restoreSearch(searchForm(),route());
   pending=null;note("");return true;
@@ -413,7 +414,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  function edited(e){
   const f=e.target.closest("main form,#global-capture-dialog form");
   if(!f||e.target.closest("#fork-dialog"))return;
-  if(f.matches("form[data-search]")){drafts.saveSearch(f,route());if(liveQueueForm(f)&&e.target===f.elements.q){if(e.isComposing){cancelSearch();++generation}else queueSearch(f)}return}
+  if(f.matches("form[data-search]")){drafts.saveSearch(f,route());if(liveQueueForm(f)&&searchFields(f).includes(e.target.name)){if(e.isComposing){cancelSearch();++generation}else queueSearch(f)}return}
   dirty=true;dirtyForms.add(f);
   if(f.matches("form[data-reply]"))drafts.saveReply(f);
  }
