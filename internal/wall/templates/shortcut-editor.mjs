@@ -145,7 +145,7 @@ export function installShortcutEditor(doc,saved=()=>{}){
   try{const result=await payload(await fetch(form.dataset.queryCompose,{method:"POST",body,credentials:"same-origin"}));
    if(!form.isConnected)return;
    if(query.value!==initial){status.textContent="Search changed while composing; try again.";return}
-   query.value=result.query;query.dispatchEvent(new Event("input",{bubbles:true}));status.textContent="Expression updated. Find to search.";
+   query.value=result.query;query.dispatchEvent(new Event("input",{bubbles:true}));status.textContent="Expression updated.";
    // Keep the tray open and focus the canonical field after changing a node.
    query.focus();
   }catch(error){status.textContent=error.message}finally{delete form.dataset.composing}
