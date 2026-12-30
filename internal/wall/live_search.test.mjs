@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {isCurrentSearch,isSearchFragment} from './templates/live-search.mjs';
+import {isCurrentSearch,isSearchFragment,searchQuery} from './templates/live-search.mjs';
 
 function request(form,query,generation,from='/') {
- return {form,query,generation,from,path:'/?'+new URLSearchParams({q:query}),controller:new AbortController()};
+ return {form,query:searchQuery(form),generation,from,path:'/?'+searchQuery(form),controller:new AbortController()};
 }
 test('old success/error, even ABA identical query, cannot qualify as latest search',()=>{
  const form={isConnected:true,elements:{q:{value:'alpha'}}};
@@ -27,4 +27,19 @@ test('generation changes immediately, routes, detached forms and cancelled reque
  assert.equal(isCurrentSearch(a,a,1,'/'),false);
  form.isConnected=true;a.controller.abort();
  assert.equal(isCurrentSearch(a,a,1,'/'),false);
+});
+
+test("all whitelisted fields participate in the same latest identity, not just q",()=>{
+ const form={isConnected:true,dataset:{liveSearchFields:"q prefix"},elements:{q:{value:"alpha"},prefix:{value:"project:"},offset:{value:"9"}}};
+ const a=request(form,"alpha",1,"/groups");
+ assert.equal(searchQuery(form),"q=alpha&prefix=project%3A");
+ form.elements.prefix.value="workflow:";
+ assert.equal(isCurrentSearch(a,a,1,"/groups"),false);
+ const b=request(form,"alpha",2,"/groups");
+ assert.equal(isCurrentSearch(b,b,2,"/groups"),true);
+ const evidence={isConnected:true,dataset:{liveSearchFields:"tab evidence_q"},elements:{tab:{value:"evidence"},evidence_q:{value:"receipt.pdf"}}};
+ assert.equal(searchQuery(evidence),"tab=evidence&evidence_q=receipt.pdf");
+ const settings={isConnected:true,dataset:{liveSearchFields:"query"},elements:{query:{value:"=Tag(project:a)"}}};
+ const c=request(settings,"",3,"group-one");
+ assert.equal(isCurrentSearch(c,c,3,"group-two"),false);
 });
