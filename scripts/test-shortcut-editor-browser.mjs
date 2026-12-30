@@ -11,6 +11,12 @@ export async function testShortcutEditorBrowser({base,send,evaluate,waitDOM}){
  })()`);
  await waitDOM("document.querySelectorAll('form[data-shortcut-row]')[1].querySelector('legend').textContent==='Agent queues test' && document.querySelectorAll('form[data-shortcut-row]')[1].querySelector('[data-shortcut-status]').textContent==='Saved.'",'individual save failed');
  assert.equal(await evaluate("filterDraft===document.querySelector('form[data-shortcut-row]') && filterDraft.elements.query.value==='=Tag(pilot:browser)'"),true);
+ await waitDOM("filterDraft.querySelector('[data-inline-preview-cards]').textContent.includes('Synthetic browser discussion')",'typed draft did not update inline preview');
+ await evaluate("filterDraft.elements.query.value='=Unknown(';filterDraft.elements.query.dispatchEvent(new Event('input',{bubbles:true}))");
+ await waitDOM("filterDraft.querySelector('[data-inline-preview-message]').textContent.includes('Previous valid preview retained')",'invalid draft did not preserve inline preview');
+ assert.ok(await evaluate("filterDraft.querySelector('[data-inline-preview-cards]').textContent.includes('Synthetic browser discussion')"),'invalid formula lost previous valid result');
+ await evaluate("filterDraft.elements.query.value='=Tag(pilot:browser)';filterDraft.elements.query.dispatchEvent(new Event('input',{bubbles:true}))");
+ await waitDOM("filterDraft.querySelector('[data-inline-preview-message]').textContent.includes('matching cards')",'inline preview did not recover');
  await evaluate("filterDraft.querySelector('[data-shortcut-preview]').click()");
  await waitDOM("document.querySelector('#shortcut-preview-dialog').open && document.querySelector('[data-preview-cards]').textContent.includes('Synthetic browser discussion')",'unsaved formula preview missing');
  await evaluate("document.querySelector('[data-preview-close]').click()");
