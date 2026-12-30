@@ -5,16 +5,18 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type discussionPostView struct {
 	Post                      Post
 	CardID, CSRF, OriginToken string
 	DiscussionAfter           int64
+	Timezone                  *time.Location
 }
 
-func newDiscussionPostView(post Post, cardID, csrf, origin string, after int64) discussionPostView {
-	return discussionPostView{post, cardID, csrf, origin, after}
+func newDiscussionPostView(post Post, cardID, csrf, origin string, after int64, zone *time.Location) discussionPostView {
+	return discussionPostView{post, cardID, csrf, origin, after, zone}
 }
 func (v discussionPostView) OriginURL(raw string) string { return originURL(raw, v.OriginToken) }
 

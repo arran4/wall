@@ -9,7 +9,30 @@ import (
 
 var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|readstate|deferred|assigned|triagepending|postoutcome|(?:updated|created)\\.(?:before|after)|actionfor|attentionfor|assignedto|post\\.(?:label|labels)|link\\.[a-z]+)\\s*\\(")
 
+// A leading equals with one bare word is a text-search shorthand, not an
+// invalid formula. Reserved predicate/operator names still describe an
+// incomplete formula; explicit calls (including unknown ones) never fall back
+// to text. Apply this above the shared compiler and canonical projection.
+var bareCardSearchWord = regexp.MustCompile("^[\\pL\\pN][\\pL\\pN_.:-]*$")
+
+func normalizeCardSearch(input string) string {
+	trimmed := strings.TrimSpace(input)
+	if !strings.HasPrefix(trimmed, "=") {
+		return input
+	}
+	word := strings.TrimSpace(trimmed[1:])
+	if !bareCardSearchWord.MatchString(word) || cardQueryPrefix.MatchString(word+"(") {
+		return input
+	}
+	switch strings.ToLower(word) {
+	case "and", "or", "not", "orderby":
+		return input
+	}
+	return word
+}
+
 func isCardQuery(input string) bool {
+	input = normalizeCardSearch(input)
 	return strings.HasPrefix(strings.TrimSpace(input), "=") || cardQueryPrefix.MatchString(input) || isLinkQuery(input)
 }
 
@@ -326,6 +349,7 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 	if len(input) > maxCardSearch {
 		return "", nil, cardSort{}, ErrInvalid
 	}
+	input = normalizeCardSearch(input)
 	if !isCardQuery(input) {
 		if len(input) > 2048 {
 			return "", nil, cardSort{}, ErrInvalid
@@ -420,6 +444,7 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 }
 
 func canonicalCardSearch(input string) (string, cardSort, error) {
+	input = normalizeCardSearch(input)
 	if input == "" {
 		return "", cardSort{}, nil
 	}
