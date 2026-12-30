@@ -811,6 +811,12 @@ try {
   })()`,'folded view live subscription/origin not initialized');
   assert.equal(await evaluate("history.state.wallOrigin"),foldOrigin,'hydration lost the remembered queue origin');
   assert.ok(await evaluate(`document.getElementById(${JSON.stringify(earlyFoldID)})?.open`),'origin hydration discarded an early manual disclosure');
+  // This clean reload created a new document. Install the actual network
+  // monitor again after hydration, before replay and independent mutations.
+  await evaluate(`(() => {
+    const original=window.fetch;window.fragmentGets=0;
+    window.fetch=(url,options)=>{if(new Headers(options?.headers).has('X-Wall-Fragment'))window.fragmentGets++;return original(url,options)};
+  })()`);
   await evaluate(`(()=>{
     const find=body=>[...document.querySelectorAll('details.resolved-post')].find(d=>d.textContent.includes(body));
     window.foldClosed=find('Folded closed proof');window.foldOpen=find('Folded open proof');
@@ -839,6 +845,7 @@ try {
   assert.equal(foldMutation.result.value,true);
   await waitDOM(`window.foldIDs.every(id=>document.getElementById(id)?.querySelector('input[name=expected_kind]')?.value==='action')`,'folded post content did not update');
   assert.deepEqual(await foldState(),[false,true],'changed folded posts lost reader disclosure state');
+  assert.equal(await evaluate('window.fragmentGets'),0,'folded comment WSS update performed a fragment GET');
   console.log('Native resolved comment open/closed state survives live refresh and changed content');
 
   await evaluate(`(() => {
