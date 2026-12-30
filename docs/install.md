@@ -129,3 +129,7 @@ On Queue and Group pages, Add + builds conditions in the editable search without
 Use Select in a queue of cards (including Completed unread) to reveal checkboxes. Shift-click spans a range; Select current page selects only the cards actually displayed (up to 50). Mark read acknowledges the visible comment boundary captured at selection, even if activity arrives or live updates change the row afterwards. Newer posts remain unread, and directed notices remain until separately opened or acknowledged. Mark unread explicitly changes only your own read state. Escape or Cancel selection hides the checks; selection never changes card lifecycle, comments or access.
 
 For small comment metadata changes, use the anchored role or label pills beside the author. Local menus keep the surrounding card visible; larger editors use dialogs. Comment roles, descriptive labels, access grants, and action completion remain separate. A metadata edit does not discard or silently rebase an unsent reply.
+
+### Web sessions when upgrading
+
+A published runtime version change signs out all existing browser sessions, including remembered devices. Same-version restarts preserve sessions. Sign in again using your password or passkey and, if enabled, your authenticator or recovery code. Existing MCP agent grants and refresh tokens are unaffected. Browser login never offers an authenticator field until the first factor is verified; passkey login still requires an enrolled authenticator when enabled.

@@ -74,6 +74,8 @@ type pageData struct {
 	Invites                                                           []tenantInvite
 	InviteLink, InviteCSRF                                            string
 	TOTPEnabled                                                       bool
+	LoginFactorRequired                                               bool
+	LoginUsername                                                     string
 	PasskeyAvailable                                                  bool
 	Passkeys                                                          []passkeyInfo
 	TOTPSecret                                                        string
@@ -686,7 +688,15 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 			a.browserFail(w, r, e)
 			return
 		}
-		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect sign-in credentials or second factor", HasOwner: true, NamedAccount: a.store.AccountName() != "", OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth")), ReturnTo: loginDestination(r.FormValue("next")), Remember: remember}, http.StatusUnauthorized)
+		factorRequired := errors.Is(e, errLoginFactor)
+		message := "Incorrect sign-in credentials"
+		if factorRequired {
+			message = "Enter your password again and an authenticator or unused recovery code to finish signing in."
+			if r.FormValue("factor") != "" {
+				message = "Code was not accepted. Re-enter your password and try a new code."
+			}
+		}
+		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: message, HasOwner: true, NamedAccount: a.store.AccountName() != "", LoginUsername: r.FormValue("username"), LoginFactorRequired: factorRequired, OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth")), ReturnTo: loginDestination(r.FormValue("next")), Remember: remember}, http.StatusUnauthorized)
 		return
 	}
 	a.cookieFor(w, tok, lifetime)

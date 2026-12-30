@@ -96,6 +96,13 @@ func NewInstallation(firstStore *Store, cfg Config, dir string) (*Installation, 
 	if e != nil {
 		return fail(e)
 	}
+	// A real runtime version is supplied by the installed binary. Apply each
+	// tenant-local invalidation before exposing any web or protocol route.
+	for a := range i.boundary.handlers {
+		if e = a.store.prepareBrowserSessions(cfg.Version); e != nil {
+			return fail(e)
+		}
+	}
 	return i, nil
 }
 func (i *Installation) Close() error {

@@ -1352,9 +1352,14 @@ try {
   const recovery=await evaluate("document.querySelector('main li code').textContent");
   await submit('/logout',{});
   await waitDOM("document.querySelector('[data-passkey-login]') && !document.querySelector('[data-passkey-login]').hidden",'MFA passkey login UI missing');
+  assert.equal(await evaluate("Boolean(document.querySelector('input[name=factor]'))"),false,'login disclosed TOTP enrollment without first-factor proof');
   await delay(1100);
   await evaluate("document.querySelector('[data-passkey-login]').form.elements.username.value='fixture';document.querySelector('[data-passkey-login]').click()");
-  await waitDOM("location.pathname==='/login' && document.querySelector('[data-passkey-status]').textContent.includes('could not be verified')",'passkey bypassed TOTP');
+  await waitDOM("location.pathname==='/login' && document.querySelector('[data-passkey-status]').textContent.includes('Your passkey was verified') && document.querySelector('input[name=factor]')?.required",'passkey did not prompt for required TOTP');
+  assert.equal(await evaluate("document.querySelector('[data-passkey-login]').textContent"),'Verify code');
+  await delay(1100);
+  await evaluate("document.querySelector('input[name=factor]').value='invalid';document.querySelector('[data-passkey-login]').click()");
+  await waitDOM("location.pathname==='/login' && document.querySelector('[data-passkey-status]').textContent.includes('Code was not accepted')",'invalid factor did not preserve verified challenge');
   await delay(1100);
   await evaluate(`(() => {const b=document.querySelector('[data-passkey-login]');b.form.elements.factor.value=${JSON.stringify(recovery)};b.click();return true})()`);
   await waitDOM("location.pathname==='/' && document.body.textContent.includes('fixture') && document.querySelector('form[action=\"/logout\"]')",'TOTP recovery with passkey failed');
