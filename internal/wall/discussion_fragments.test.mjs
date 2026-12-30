@@ -7,10 +7,15 @@ import {rememberDiscussion, patchDiscussion, sameServerFragment, patchQueue, pat
 class Node {
  constructor(id,html,children=[],frame="") {
   this.id=id;this.html=html;this.children=[];this.dataset={wallFrame:frame};
-  this.localState={};
+  this.localState={};this.attrs=new Map();
   for (const c of children)this.insertBefore(c,null);
  }
  get outerHTML(){return this.html+this.children.map(c=>c.outerHTML).join("")}
+ get attributes(){return [...this.attrs].map(([name,value])=>({name,value}))}
+ getAttribute(name){return this.attrs.get(name)??null}
+ hasAttribute(name){return this.attrs.has(name)}
+ setAttribute(name,value){this.attrs.set(name,value)}
+ removeAttribute(name){this.attrs.delete(name)}
  insertBefore(node,before){
   if(node.parent)node.remove();
   const at=before?this.children.indexOf(before):this.children.length;
@@ -134,17 +139,40 @@ test("local comment metadata refresh keeps the exact unsent reply and replaces o
 });
 
 function searchControl(value,defaultValue=value){
- return {value,defaultValue,type:"search",selectionStart:1,selectionEnd:2,setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end}};
+ return {value,defaultValue,type:"search",selectionStart:1,selectionEnd:2,selectionDirection:"backward",setSelectionRange(start,end,direction){this.selectionStart=start;this.selectionEnd=end;this.selectionDirection=direction}};
 }
 function searchFrame(id,query,fields="q"){
- const f=new Node("",query,[],id);f.dataset.liveSearchFields=fields;f.action="/groups";f.elements={q:searchControl(query)};return f;
+ const f=new Node("",query,[],id);f.dataset.liveSearchFields=fields;f.action="/groups";f.setAttribute("action","/groups");f.elements={q:searchControl(query)};return f;
 }
 test("live catalogue query keeps the exact input and group creation draft while replacing only results",()=>{
  const input=searchFrame("catalog-search","before"),create=new Node("","create",[],"catalog-create"),oldResult=new Node("","old result",[],"saved-group-results");
  const old=new Node("wall-groups","main",[input,create,oldResult]);rememberDiscussion(old);
  input.elements.q.value="new";create.localState.unsent="keep";
+ input.action="https://wall.example.test/groups";
  const next=new Node("wall-groups","main",[searchFrame("catalog-search","new"),new Node("","create",[],"catalog-create"),new Node("","new result",[],"saved-group-results")]);
  assert.ok(patchCatalogue(old,next,[],true));
- assert.equal(old.children[0],input);assert.equal(input.elements.q.value,"new");assert.equal(input.elements.q.selectionStart,1);assert.equal(input.elements.q.defaultValue,"new");
+ assert.equal(old.children[0],input);assert.equal(input.elements.q.value,"new");assert.equal(input.elements.q.selectionStart,1);assert.equal(input.elements.q.selectionDirection,"backward");assert.equal(input.elements.q.defaultValue,"new");
  assert.equal(old.children[1],create);assert.equal(create.localState.unsent,"keep");assert.equal(old.children[2].html,"new result");
+});
+
+test("nested evidence search retains exact form across inert document URL bases and changed results",()=>{
+ const evidenceForm=(value,resolved)=>{
+  const form=new Node("",value,[],"evidence-search");
+  form.dataset.liveSearchFields="tab evidence_q";form.setAttribute("action","/cards/a");
+  form.action=resolved;form.elements={tab:{type:"hidden",value:"evidence",defaultValue:"evidence"},evidence_q:searchControl(value)};
+  return form;
+ };
+ const make=(form,result)=>{
+  const main=new Node("wall-card:a","main",[new Node("","header",[],"header"),new Node("","evidence",[new Node("","heading",[],"evidence-heading"),form,new Node("",result,[],"evidence-results"),new Node("","refs",[],"evidence-references")],"card-evidence")]);
+  main.dataset.card="a";main.dataset.title="Example";return main;
+ };
+ const form=evidenceForm("old","https://wall.example.test/cards/a"),current=make(form,"old results");
+ rememberDiscussion(current);form.elements.evidence_q.value="new";
+ const incoming=make(evidenceForm("new","/cards/a"),"new results");
+ assert.ok(patchDiscussion(current,incoming,[],"",[],true));
+ assert.equal(current.children[1].children[1],form);
+ assert.equal(form.elements.evidence_q.value,"new");assert.equal(form.elements.evidence_q.defaultValue,"new");
+ assert.equal(form.elements.evidence_q.selectionStart,1);assert.equal(form.elements.evidence_q.selectionEnd,2);
+ assert.equal(form.elements.evidence_q.selectionDirection,"backward");
+ assert.equal(current.children[1].children[2].html,"new results");
 });
