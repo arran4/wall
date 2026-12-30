@@ -1,3 +1,4 @@
+import {searchFields} from "./live-search.mjs";
 import {stagedReplyFiles,restoreReplyFiles} from "./attachment-editor.mjs";
 
 // Only editable reply values. Never persist auth/CSRF, a form action, or a
@@ -103,8 +104,8 @@ export function createSessionDrafts(getMain,tab,notify){
  }
  function reloadSafe(form){const k=replyKey(form),v=read(k);return Boolean(k&&persisted.has(k)&&!v?.files?.length)}
  function searchKey(route){updateScope();return key("search",route)}
- function saveSearch(form,route){if(form.elements.q)write(searchKey(route),{value:form.elements.q.value});}
- function restoreSearch(form,route){const v=read(searchKey(route));if(v&&typeof v.value==="string"&&form.elements.q)form.elements.q.value=v.value}
+ function saveSearch(form,route){const values={};for(const name of searchFields(form)){const field=form.elements[name];if(field&&field.type!=="hidden")values[name]=field.value;}if(Object.keys(values).length)write(searchKey(route),{values});}
+ function restoreSearch(form,route){const v=read(searchKey(route));if(!v)return;const values=v.values||{q:v.value};for(const name of searchFields(form)){const field=form.elements[name],value=values[name];if(field&&field.type!=="hidden"&&typeof value==="string")field.value=value;}}
  function clearSearch(route){remove(searchKey(route))}
  function clearAll(){clearScope(scope);memory.clear();persisted.clear();try{storage()?.removeItem(scopeKey())}catch{};scope=""}
  updateScope();
