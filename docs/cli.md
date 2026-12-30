@@ -47,7 +47,10 @@ comment. No reply can automatically close or reroute the card.
 
 ## Commands
 
-Use the same installed `wall` binary that can run the Wall server. Sign in
+The downloaded archive executable is `wall`. The Gentoo package installs the
+same binary as `wall-cli`, avoiding the unrelated util-linux `wall` broadcast
+command. The examples below use the installed package name; substitute
+`./wall` if running the extracted archive directly. Sign in
 once per origin/account; each file is stored atomically in a mode-0700
 `$XDG_CONFIG_HOME/wall` directory (default `~/.config/wall`) with mode 0600.
 No token belongs in command arguments. An explicit `--with-token` accepts
@@ -55,11 +58,11 @@ protected stdin for scripted login. If multiple accounts are signed in at
 one origin, use `--account`.
 
 ```sh
-wall auth login --hostname https://wall.example.com
-wall auth status --hostname https://wall.example.com
-wall post add --body-file summary.md --attach result.log --event-id check-example-001 \
+wall-cli auth login --hostname https://wall.example.com
+wall-cli auth status --hostname https://wall.example.com
+wall-cli post add --body-file summary.md --attach result.log --event-id check-example-001 \
   https://wall.example.com/cards/0123456789abcdef0123456789abcdef
-wall auth logout --hostname https://wall.example.com
+wall-cli auth logout --hostname https://wall.example.com
 ```
 
 `post add` accepts `--body-file -` to read Markdown from stdin and multiple

@@ -30,6 +30,7 @@ For Docker, storage, HTTPS and backups, see [Installation](docs/install.md).
 - [Linked card rules](docs/relations.md)
 - [Message formatting](docs/message-formatting.md)
 - [MCP integration](docs/mcp.md)
+- [Authenticated owner CLI](docs/cli.md)
 - [Release workflow](docs/releases.md)
 
 ## Development

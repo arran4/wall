@@ -23,6 +23,7 @@ archives:
       - tar.gz
     files:
       - README.md
+      - LICENSE
       - docs/install.md
       - docs/cli.md
       - docs/message-formatting.md
