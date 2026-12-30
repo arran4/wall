@@ -29,7 +29,7 @@ export async function testGroupBrowser({base,send,evaluate,waitDOM,withHeldNavig
   // the form and current scope while narrowing their respective results.
   await withHeldNavigationModule(async release=>{
     await send('Page.navigate',{url:base+'/groups'});
-    await waitDOM("location.pathname==='/groups' && document.querySelector('[data-wall-frame=catalog-search]') && document.querySelector('[data-wall-frame=saved-group-results]').textContent.includes('Native supplier')",'group catalogue initial results missing');
+    await waitDOM("location.pathname==='/groups' && document.querySelector('[data-wall-frame=catalog-search]') && document.querySelector('[data-wall-frame=saved-group-results]').textContent.includes('Native supplier')",'group catalogue initial results missing',{beforeReady:true});
     assert.equal(await evaluate("document.readyState!=='complete' && !window.wallSocket"),true,'cold catalogue test did not precede module startup');
     await evaluate("window.catalogInput=document.querySelector('input[name=q]');catalogInput.focus();catalogInput.value='Native supplier';catalogInput.setSelectionRange(1,5);catalogInput.dispatchEvent(new Event('input',{bubbles:true}))");
     await release();

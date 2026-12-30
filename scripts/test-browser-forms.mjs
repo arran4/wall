@@ -1,5 +1,6 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
+import {nativeDOMCondition} from './native-browser-readiness.mjs';
 import {testCardLayout} from './test-card-layout-browser.mjs';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
 import {testRelationshipCount} from './test-relationship-count-browser.mjs';
@@ -70,8 +71,22 @@ async function evaluate(expression) {
   if (answer.exceptionDetails) throw Error(answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text);
   return answer.result?.value;
 }
-async function waitDOM(expression, description) {
-  return waitFor(() => evaluate(expression), description);
+async function waitDOM(expression, description, options) {
+  try {
+    return await waitFor(() => evaluate(nativeDOMCondition(expression, options)), description);
+  } catch (error) {
+    // Capture synthetic fixture state on timeout instead of guessing whether
+    // the next failure was an absent selector, deferred script, dialog or focus.
+    const diagnostic = await evaluate(`JSON.stringify({
+      pathname:location.pathname,ready:document.readyState,
+      controls:document.documentElement.classList.contains("has-post-block-controls"),
+      sockets:window.historyProofSockets?.map(s=>s.readyState),
+      update:document.getElementById("updates")?.textContent,
+      dialogs:[...document.querySelectorAll("dialog")].map(d=>({class:d.className,open:d.open})),
+      active:document.activeElement?.outerHTML.slice(0,200)
+    })`).catch(()=>"(document unavailable)");
+    throw Error(error.message+": "+diagnostic,{cause:error});
+  }
 }
 async function submit(path, fields) {
   const selector = 'form[action="'+path+'"]';
@@ -492,7 +507,7 @@ try {
 
   const longCommand=Array.from({length:100},(_,i)=>'echo synthetic line '+i).join('\n')+'\n';
   await submit(path+'/posts',{body:'```copy\n'+longCommand+'```'});
-  await waitDOM("Array.from(document.querySelectorAll('[data-post-block]')).some(b=>b.querySelector('[data-post-text]')?.textContent.includes('echo synthetic line 99'))",'long code block missing');
+  await waitDOM("Array.from(document.querySelectorAll('[data-post-block]')).some(b=>b.querySelector('[data-post-text]')?.textContent.includes('echo synthetic line 99') && b.querySelector('[data-post-expand]')?.getClientRects().length)",'long code block or visible expand control missing');
   await evaluate(`(() => {
     const block=Array.from(document.querySelectorAll('[data-post-block]')).find(b=>b.querySelector('[data-post-text]')?.textContent.includes('echo synthetic line 99'));
     const source=block.querySelector('[data-post-text]');
