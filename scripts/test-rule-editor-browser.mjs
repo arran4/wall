@@ -53,8 +53,28 @@ export async function testRuleEditorBrowser({base,send,evaluate,waitDOM,submit})
  assert.equal(await evaluate(modal+'.elements.rule_text.value'),invalid);
  assert.equal(await evaluate(modal+'.elements.other.value'),target.slice(7));
  assert.equal(await evaluate("window.ruleDocumentProbe && document.querySelector('.wall-editor-dialog:modal')!==null"),true);
- await preset('Unblock on closure → owner inbox');await save();
+ await preset('Unblock on closure → owner inbox');
+ const submittedRule=await evaluate(modal+'.elements.rule_text.value'),submissionEvent=await evaluate(modal+'.elements.rule_event.value');
+ assert.match(submissionEvent,/^[a-f0-9]{32}$/);
+ // Let the real authenticated POST commit, then drop only its receipt.
+ // No synthetic success is returned. Preview requests remain unaffected.
+ await evaluate(`(()=>{const actual=window.fetch;window.fetch=async function(url,opts){const r=await actual.call(this,url,opts);if(opts?.method==='POST'&&new URL(String(url),location.href).pathname===location.pathname+'/relations'){window.fetch=actual;if(r.status!==204)throw Error('synthetic receipt fixture expected real 204');window.ruleLostID=r.headers.get('X-Wall-Rule-ID');window.ruleLostEvent=r.headers.get('X-Wall-Rule-Event');throw new TypeError('connection lost after commit')}return r};return true})()`);
+ await save();
+ await waitDOM("window.ruleLostID && document.querySelector('.wall-editor-dialog [data-rule-error]')?.textContent.includes('Retry the unchanged submission')",'ambiguous create did not retain its editor');
+ assert.equal(await evaluate('window.ruleLostEvent'),submissionEvent);
+ assert.equal(await evaluate(modal+'.elements.rule_event.value'),submissionEvent);
+ assert.equal(await evaluate(modal+'.elements.rule_text.value'),submittedRule);
+ const changedRule=submittedRule.replace(/Status\((?:"done"|done)\)/,'Status("failed")');
+ assert.notEqual(changedRule,submittedRule,'changed-replay fixture must actually change the rule');
+ await raw(changedRule);await save();
+ await waitDOM("document.querySelector('.wall-editor-dialog [data-rule-error]')?.textContent.includes('action conflicts')",'changed replay did not fail closed');
+ assert.equal(await evaluate(modal+'.elements.rule_event.value'),submissionEvent);
+ assert.equal(await evaluate(modal+'.elements.rule_text.value'),changedRule);
+ await raw(submittedRule);await save();
  await waitDOM("!document.querySelector('.wall-editor-dialog') && document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-] strong')?.textContent==='Unblock on closure → owner inbox'",'rule save receipt not rendered');
+ assert.equal(await evaluate("document.querySelectorAll('[data-wall-frame=rules] tbody tr[id^=rule-]').length"),1,'retry created duplicate rule');
+ assert.equal(await evaluate("document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-]').id"),'rule-'+await evaluate('window.ruleLostID'));
+ assert.notEqual(await evaluate("document.querySelector('[data-wall-frame=rules] form input[name=rule_event]').value"),submissionEvent,'confirmed commit did not rotate its submission token');
  assert.equal(await evaluate('window.ruleDocumentProbe'),true,'rule save navigated full document');
  await evaluate("[...document.querySelectorAll('[data-wall-frame=rules] summary')].find(s=>s.textContent==='Edit rule').click()");
  await waitDOM("document.querySelector('.wall-editor-dialog form[data-rule-editor]')",'rule edit dialog missing');

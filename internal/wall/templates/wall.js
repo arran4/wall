@@ -672,13 +672,21 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    e.preventDefault();const active=editor?.content.contains(f)?editor:null;if(active?.submitting||f.dataset.ruleSubmitting)return;
    const alert=f.querySelector("[data-rule-error]");alert.hidden=true;alert.textContent="";
    const body=new FormData(f,e.submitter),buttons=[...f.querySelectorAll("button")];
+   const event=body.get("rule_event");let committed=false;
    dirty=true;dirtyForms.add(f);f.dataset.ruleSubmitting="true";if(active)active.submitting=true;buttons.forEach(b=>b.disabled=true);
    try{
     const r=await fetch(f.action,{method:"POST",body,credentials:"same-origin",headers:{"X-Wall-Rule":"1"}});
     if(new URL(r.url,location.href).pathname==="/login")throw Error("Session expired. Sign in separately before retrying.");
     if(!r.ok)throw Error(await responseError(r));
     const id=r.headers.get("X-Wall-Rule-ID"),dest=new URL(r.headers.get("X-Wall-Rule-Location")||"",location.href);
-    if(r.status!==204||!/^\d+$/.test(id||"")||dest.origin!==location.origin||dest.pathname!==location.pathname||dest.searchParams.get("tab")!=="rules")throw Error("No rule save receipt received. Check the card before retrying.");
+    if(r.status!==204||!/^\d+$/.test(id||"")||dest.origin!==location.origin||dest.pathname!==location.pathname||dest.searchParams.get("tab")!=="rules"||(event!==null&&r.headers.get("X-Wall-Rule-Event")!==event))throw Error(event!==null?"No rule save receipt received. Retry the unchanged submission or check the card.":"No rule save receipt received. Check the card before retrying.");
+    committed=true;
+    if(event!==null){
+     // Confirmed commit only: a deliberate subsequent new rule gets a
+     // new token even if the fragment refresh is delayed or unavailable.
+     f.reset();const nextEvent=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+     f.elements.rule_event.defaultValue=nextEvent;f.elements.rule_event.value=nextEvent;
+    }
     if(active){active.submitting=false;closeEditor(false)}
     dirty=false;dirtyForms.clear();
     // Prefer the committed WSS snapshot; only fetch if the socket is delayed
@@ -687,7 +695,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
     if(pending?.generation===generation&&pending.path===route()&&new DOMParser().parseFromString(pending.html,"text/html").getElementById(rowID))replace(pending.html,true,["rules"]);
     if(!document.getElementById(rowID))await new Promise(resolve=>setTimeout(resolve,600));
     if(currentGeneration===generation&&!document.getElementById(rowID))await navigate(dest.href,dest.href!==location.href,true,false,["rules"]);
-   }catch(err){alert.textContent=err.message;alert.hidden=false;markRuleError(f,err.message,true);note(err.message)}
+   }catch(err){const message=committed?"Rule saved; refresh this card to see the committed result.":event!==null&&err instanceof TypeError?"Rule save not confirmed. Retry the unchanged submission or check the card.":err.message;alert.textContent=message;alert.hidden=false;markRuleError(f,message,true);note(message)}
    finally{delete f.dataset.ruleSubmitting;if(active)active.submitting=false;buttons.forEach(b=>b.disabled=false)}
    return;
   }

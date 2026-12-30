@@ -7,8 +7,9 @@ const disclosure = new WeakMap();
 const firstPresentation = new WeakSet();
 const queueNavSkeletons = new WeakMap();
 const key = node => node.dataset.wallFrame || node.id;
-// A fresh idempotency token alone is not a changed view. Actual reply submission forces the reply frame.
-const signatureOf=node=>node.outerHTML.replace(/<input type="hidden" name="reply_event" value="[a-f0-9]{32}">/g,'<input type="hidden" name="reply_event" value="">');
+// Fresh server-generated event tokens alone are not a changed view. Keep
+// an unsent or ambiguously committed form's original token across WSS.
+const signatureOf=node=>node.outerHTML.replace(/<input type="hidden" name="(reply_event|rule_event)" value="[a-f0-9]{32}">/g,'<input type="hidden" name="$1" value="">');
 
 function keyedChildren(parent) {
  const nodes = Array.from(parent.children), records = new Map();
