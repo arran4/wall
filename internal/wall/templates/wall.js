@@ -17,6 +17,30 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  history.replaceState({...history.state,wallTab:tab},"");
  const drafts=createSessionDrafts(main,tab,t=>status().textContent=t);
  rememberDiscussion(main());
+ // Keep the existing header and tab frames independent for WSS patching.
+ // Avoid pinning an unusually tall context (many labels or a small viewport).
+ let observedCardChrome=[];
+ const measureCardChrome=()=>{
+  const view=main(),header=view?.querySelector(".card-header"),tabs=view?.querySelector(".card-tabs");
+  if(!view||!header||!tabs)return;
+  const headerHeight=header.getBoundingClientRect().height,tabsHeight=tabs.getBoundingClientRect().height;
+  const height=headerHeight+tabsHeight;
+  view.toggleAttribute("data-card-sticky",height>0&&height<=innerHeight*0.4);
+  view.style.setProperty("--card-header-height",headerHeight+"px");
+  view.style.setProperty("--card-context-height",height+"px");
+ };
+ const cardChromeObserver=new ResizeObserver(measureCardChrome);
+ function observeCardChrome(){
+  const view=main(),elements=[view?.querySelector(".card-header"),view?.querySelector(".card-tabs")].filter(Boolean);
+  if(elements.length!==observedCardChrome.length||elements.some((element,i)=>element!==observedCardChrome[i])){
+   cardChromeObserver.disconnect();
+   observedCardChrome=elements;
+   for(const element of elements)cardChromeObserver.observe(element);
+  }
+  measureCardChrome();
+ }
+ window.addEventListener("resize",measureCardChrome);
+ observeCardChrome();
  let explicitPostAnchor="";
  function openPostAnchor(){
   const hash=location.hash;explicitPostAnchor=hash;if(hash==="#reply"){const composer=document.querySelector("details#reply");if(composer)composer.open=true;return}if(/^#rule-[0-9]+$/.test(hash)){document.getElementById(hash.slice(1))?.scrollIntoView({block:"nearest"});return}if(!/^#post-[0-9]+$/.test(hash))return;
@@ -319,6 +343,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(preserveFrames.length){
     if(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor,preserveFrames)){note("Comment saved. Your reply draft is retained; finish or discard it before refreshing.");return false}
   }else if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}
+  observeCardChrome();
   document.title=next.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());restoreFooter?.();if(preserveFrames.length){for(const f of dirtyForms)if(!f.isConnected)dirtyForms.delete(f);dirty=dirtyForms.size>0;}else{dirtyForms.clear();restoreDrafts(oldReply,wasDirty);}
   if(live&&searchForm()&&searchForm()!==oldSearch)drafts.restoreSearch(searchForm(),route());
   pending=null;note("");return true;

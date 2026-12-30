@@ -1,5 +1,6 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
+import {testCardLayout} from './test-card-layout-browser.mjs';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
 import {testRelationshipCount} from './test-relationship-count-browser.mjs';
 import {testLocalCommentPills} from './test-local-comment-pills-browser.mjs';
@@ -1413,6 +1414,7 @@ try {
 
 
   await testEffectiveGuidanceCopy({base,send,evaluate,waitDOM,submit});
+  await testCardLayout({base,send,evaluate,waitDOM,submit});
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     await Promise.race([send('Browser.close').catch(() => {}), delay(1500)]);
