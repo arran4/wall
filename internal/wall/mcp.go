@@ -91,7 +91,7 @@ type ruleTextArgs struct {
 }
 
 func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "Wall", Version: a.cfg.Version}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "Wall", Title: "Wall", Version: a.cfg.Version, WebsiteURL: a.cfg.BaseURL, Icons: []mcp.Icon{{Source: a.cfg.BaseURL + "/assets/favicon.svg", MIMEType: "image/svg+xml", Sizes: []string{"any"}}}}, nil)
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_identity", Annotations: readToolHints(), Description: "Return current agent identity, exact allowed scope tags, optional primary_tag (owner preference or sole grant), and base URL. Use primary_tag for new own cards; keep explicit namespace for stable retries."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, identityResult, error) {
 		a.store.mu.Lock()
 		defer a.store.mu.Unlock()
