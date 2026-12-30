@@ -228,9 +228,9 @@ export function installShortcutEditor(doc,saved=()=>{}){
   const button=event.target.closest?.('[data-load-confirm],[data-load-close]');if(!button)return;
   const dialog=doc.querySelector('#shortcut-load-dialog');
   if(button.hasAttribute('data-load-close')){if(!busy)dialog.close();return}
-  if(!loadPlan||busy)return;const editor=doc.querySelector('#shortcut-editor'),message=dialog.querySelector('[data-load-message]');
+  if(!loadPlan||busy)return;const editor=doc.querySelector('#shortcut-editor'),message=dialog.querySelector('[data-load-message]'),plan=loadPlan,form=loadForm;
   busy=true;button.disabled=true;message.textContent='Applying the confirmed preview…';
-  try{const body=new URLSearchParams({csrf:editor.dataset.csrf,plan:loadPlan.Token,confirm:'1',group:context(doc)});const response=await fetch(endpoint(editor,'load/apply'),{method:'POST',body,credentials:'same-origin'});if(!response.ok)await payload(response);refreshRows(doc,await response.text(),null,saved,loadPlan.Mode==='replace');saved(loadForm);loadForm.reset();editor.querySelector('[data-shortcut-page-status]').textContent='Filter pack applied.';dialog.close();editor.querySelector('input[name=name]')?.focus()}
+  try{const body=new URLSearchParams({csrf:editor.dataset.csrf,plan:plan.Token,confirm:'1',group:context(doc)});const response=await fetch(endpoint(editor,'load/apply'),{method:'POST',body,credentials:'same-origin'});if(!response.ok)await payload(response);refreshRows(doc,await response.text(),null,saved,plan.Mode==='replace');saved(form);form.reset();loadForm=null;editor.querySelector('[data-shortcut-page-status]').textContent='Filter pack applied.';dialog.close();editor.querySelector('input[name=name]')?.focus()}
   catch(error){message.textContent=error.message;button.disabled=false}
   finally{busy=false}
  });
@@ -251,5 +251,14 @@ export function installShortcutEditor(doc,saved=()=>{}){
   const generation=++previewGeneration,previewInput=form.elements.query.value,previewScope=context(doc);trigger=button;message.textContent='Checking formula…';list.replaceChildren();dialog.showModal();dialog.querySelector('[data-preview-close]').focus();
   try{const response=await fetch(endpoint(editor,'preview'),{method:'POST',body,credentials:'same-origin'});const result=await payload(response);if(generation!==previewGeneration||!dialog.open||!form.isConnected||form.elements.query.value!==previewInput||context(doc)!==previewScope)return;message.textContent=result.Count+' matching cards'+(result.Count>result.Cards.length?' (showing first '+result.Cards.length+')':'')+'. No read state or cards changed.';for(const card of result.Cards){const row=doc.createElement('li');row.textContent=card.Title+' · '+card.Status;list.append(row)}}catch(error){if(generation===previewGeneration&&dialog.open&&form.isConnected&&form.elements.query.value===previewInput&&context(doc)===previewScope)message.textContent=error.message}
  });
- doc.addEventListener('close',event=>{if(event.target.id==='shortcut-preview-dialog'){++previewGeneration;trigger?.focus();trigger=null}if(event.target.id==='shortcut-load-dialog'){loadPlan=null;loadForm?.querySelector('button[type=submit]')?.focus()}},true);
+ // Dialog.close() queues the close event. A user can reopen before that
+ // event runs; in that case it belongs to the previous modal session.
+ doc.addEventListener('close',event=>{
+  if(event.target.open)return;
+  if(event.target.id==='shortcut-preview-dialog'){++previewGeneration;trigger?.focus();trigger=null}
+  if(event.target.id==='shortcut-load-dialog'){loadPlan=null;loadForm?.querySelector('button[type=submit]')?.focus();loadForm=null}
+ },true);
+ // Match the close button's existing busy guard. During confirmation a
+ // request may already have committed; Escape must not discard its receipt.
+ doc.addEventListener('cancel',event=>{if(event.target.id==='shortcut-load-dialog'&&busy)event.preventDefault()},true);
 }
