@@ -132,3 +132,17 @@ test("local comment metadata refresh keeps the exact unsent reply and replaces o
  assert.equal(old.children[1].children[0].html,"new labels");
  assert.equal(old.children[0].html,"new revision");
 });
+
+test("first visible presentation stays open across receipts and resolution",()=>{
+ const fresh=Object.assign(new Node("post-1","new reply"),{tagName:"ARTICLE",hasAttribute:name=>name==="data-unseen-post"});
+ const old=card([fresh]);rememberDiscussion(old);
+ const received=Object.assign(new Node("post-1","receipt acknowledged"),{tagName:"ARTICLE"});
+ assert.ok(patchDiscussion(old,card([received])));
+ const resolved=Object.assign(new Node("post-1","now resolved"),{tagName:"DETAILS",open:false});
+ assert.ok(patchDiscussion(old,card([resolved])));
+ assert.equal(old.children[1].children[0].open,true);
+ resolved.open=false;
+ const changed=Object.assign(new Node("post-1","edited resolution metadata"),{tagName:"DETAILS",open:false});
+ assert.ok(patchDiscussion(old,card([changed])));
+ assert.equal(changed.open,false);
+});

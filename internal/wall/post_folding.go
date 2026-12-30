@@ -1,8 +1,11 @@
 package wall
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/arran4/wall/internal/db/sqlc"
 )
 
 // foldScope is the same authorized, bounded thread used to render a page.
@@ -35,7 +38,7 @@ func userComment(p Post) bool {
 // Agent information becomes historical when another visible comment follows.
 // Unresolved actions and legacy agent comments retain their explicit state.
 func agentFolded(p Post, hasLater bool) bool {
-	return !p.AttentionPending && (p.Done || p.Kind == CommentInformation && hasLater)
+	return p.Presented && !p.AttentionPending && (p.Done || p.Kind == CommentInformation && hasLater)
 }
 
 // foldBoundary finds the nearest *visible agent* outside this page. A user
@@ -49,7 +52,7 @@ func (s *Store) foldBoundary(scope foldScope, id int64, before bool) (bool, erro
 	}
 	var post Post
 	var pending bool
-	e := s.db.QueryRow("SELECT id,kind,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),owner_attention=1 AND owner_attention_ack=0 FROM posts WHERE "+q+" AND id"+operator+"? AND ((actor<>? AND kind<>?) OR (? AND owner_attention=1 AND owner_attention_ack=0)) ORDER BY id "+order+" LIMIT 1", append(args, id, owner.ID, CommentSummary, scope.principal.Owner)...).Scan(&post.ID, &post.Kind, &post.Done, &pending)
+	e := s.db.QueryRow("SELECT id,kind,EXISTS(SELECT 1 FROM post_done d WHERE d.post_id=posts.id),owner_attention=1 AND owner_attention_ack=0, EXISTS(SELECT 1 FROM post_presentations pp WHERE pp.post_id=posts.id AND pp.actor=?) FROM posts WHERE "+q+" AND id"+operator+"? AND ((actor<>? AND kind<>?) OR (? AND owner_attention=1 AND owner_attention_ack=0)) ORDER BY id "+order+" LIMIT 1", append([]any{scope.principal.ID}, append(args, id, owner.ID, CommentSummary, scope.principal.Owner)...)...).Scan(&post.ID, &post.Kind, &post.Done, &pending, &post.Presented)
 	if errors.Is(e, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -81,9 +84,20 @@ func (s *Store) projectPostFolds(scope foldScope, posts []Post) error {
 	if e != nil {
 		return e
 	}
+	presentedIDs, e := s.queries.ListPostPresentationsInRange(context.Background(), sqlc.ListPostPresentationsInRangeParams{
+		CardID: scope.cardID, Actor: scope.principal.ID, FirstID: posts[0].ID, LastID: posts[len(posts)-1].ID,
+	})
+	if e != nil {
+		return e
+	}
+	presented := make(map[int64]bool, len(presentedIDs))
+	for _, id := range presentedIDs {
+		presented[id] = true
+	}
 	for i := range posts {
+		posts[i].Presented = presented[posts[i].ID]
 		if userComment(posts[i]) {
-			posts[i].Folded = posts[i].Done
+			posts[i].Folded = posts[i].Presented && posts[i].Done
 			continue
 		}
 		posts[i].Folded = agentFolded(posts[i], i < len(posts)-1 || later)
@@ -117,7 +131,7 @@ func (s *Store) projectPostFolds(scope foldScope, posts []Post) error {
 		if left && right {
 			for i := start; i < end; i++ {
 				// A real outstanding action remains visible regardless of its neighbors.
-				if !posts[i].Done && posts[i].Kind != CommentAction {
+				if posts[i].Presented && !posts[i].Done && posts[i].Kind != CommentAction {
 					posts[i].Folded = true
 					posts[i].HistoryFold = true
 				}

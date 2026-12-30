@@ -369,6 +369,12 @@ type PostLabel struct {
 	Label  string
 }
 
+type PostPresentation struct {
+	PostID      int64
+	Actor       string
+	PresentedMs int64
+}
+
 type PostResolutionHistory struct {
 	ID             int64
 	PostID         int64

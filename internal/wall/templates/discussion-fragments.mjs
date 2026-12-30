@@ -3,6 +3,7 @@
 const snapshots = new WeakMap();
 // Carry explicit disclosure across a temporary article/details transition.
 const disclosure = new WeakMap();
+const firstPresentation = new WeakSet();
 const queueNavSkeletons = new WeakMap();
 const key = node => node.dataset.wallFrame || node.id;
 // A fresh idempotency token alone is not a changed view. Actual reply submission forces the reply frame.
@@ -103,11 +104,14 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
   // explicit disclosure state. Article ↔ details transitions still take the
   // server default when the comment becomes resolved or reopened.
   if(chosen===node && prior && /^post-[0-9]+$/.test(id)) {
+   const firstView=firstPresentation.has(prior)||prior.hasAttribute?.("data-unseen-post");
+   if(firstView)firstPresentation.add(node);
    if(prior.tagName==="DETAILS" && node.tagName==="DETAILS")node.open=prior.open;
    const manual=prior.tagName==="DETAILS" ? (prior.open||disclosure.has(prior)?prior.open:undefined) : disclosure.get(prior);
    if(manual!==undefined)disclosure.set(node,manual);
    if(prior.tagName!=="DETAILS" && node.tagName==="DETAILS") {
     if(manual!==undefined)node.open=manual;
+    else if(firstView)node.open=true;
     if(anchor==="#"+id)node.open=true;
    }
   }

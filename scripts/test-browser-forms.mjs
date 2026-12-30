@@ -757,7 +757,26 @@ try {
     return true;
   })()`,awaitPromise:true,returnByValue:true});
   assert.equal(folded.result.value,true);
-  await waitDOM(`[...document.querySelectorAll('details.resolved-post')].filter(d=>d.textContent.includes('Folded closed proof')||d.textContent.includes('Folded open proof')).length===2`,'resolved posts missing');
+  const proofNames=['Folded closed proof','Folded open proof'];
+  const proofPosts=names=>`[...document.querySelectorAll('[data-wall-frame=thread]>[id^=post-]')].filter(p=>${JSON.stringify(names)}.includes(p.querySelector('.post-body')?.textContent.trim()))`;
+  const presentProofPosts=async(names)=>{
+    for(const name of names){
+      const expr=proofPosts([name]);
+      await waitDOM(`${expr}.length===1`,'presentation fixture missing');
+      await evaluate(`${expr}[0].querySelector('.post-body').scrollIntoView({block:'center'});true`);
+      const id=await evaluate(`${expr}[0].id`);
+      await waitFor(async()=>{
+        const r=await send('Runtime.evaluate',{expression:`(async()=>{const d=new DOMParser().parseFromString(await (await fetch(location.pathname+location.search)).text(),'text/html');const p=d.getElementById(${JSON.stringify(id)});return !!p&&!p.matches('[data-unseen-post]')})()`,awaitPromise:true,returnByValue:true});
+        return r.result.value===true;
+      },'visible comment presentation receipt missing');
+    }
+  };
+  await waitDOM(`${proofPosts(proofNames)}.length===2 && ${proofPosts(proofNames)}.every(p=>p.tagName==='ARTICLE')`,'automatically resolved posts must be visible on first presentation');
+  await presentProofPosts(proofNames);
+  // A fresh view may fold them; the first presentation must never hide itself.
+  assert.ok(await evaluate(`${proofPosts(proofNames)}.every(p=>p.tagName==='ARTICLE'||p.open)`),'first presentation hid its own comment');
+  await send('Page.navigate',{url:base+path});
+  await waitDOM(`${proofPosts(proofNames)}.length===2 && ${proofPosts(proofNames)}.every(p=>p.matches('details.resolved-post:not([open])'))`,'seen resolved comments did not fold on reopening');
   await evaluate(`(()=>{
     const find=body=>[...document.querySelectorAll('details.resolved-post')].find(d=>d.textContent.includes(body));
     window.foldClosed=find('Folded closed proof');window.foldOpen=find('Folded open proof');
@@ -1218,8 +1237,12 @@ try {
   const postsFor=names=>`[...document.querySelectorAll('[data-wall-frame=thread]>[id^=post-]')].filter(p=>${JSON.stringify(names)}.includes(p.querySelector('.post-body')?.textContent.trim()))`;
   const userBodies=['History owner one','History owner two','History owner three'];
   await waitDOM(`${postsFor(userBodies)}.length===3 && ${postsFor(userBodies)}.every(p=>p.tagName==='ARTICLE') && document.getElementById('post-${rightBoundary.id}')?.tagName==='ARTICLE'`,'newest exchange folded prematurely');
+  await presentProofPosts(['History left boundary',...userBodies,'History right boundary']);
   await ownerPost('History newest reply');
-  await waitDOM(`${postsFor(userBodies)}.every(p=>p.matches('details.history-post:not([open])')) && document.getElementById('post-${rightBoundary.id}')?.matches('details.resolved-post') && ${postsFor(['History newest reply'])}[0]?.tagName==='ARTICLE'`,'resolved-context history run did not fold in live frame');
+  await waitDOM(`${postsFor(['History newest reply'])}[0]?.tagName==='ARTICLE'`,'latest reply missing');
+  assert.ok(await evaluate(`${postsFor(userBodies)}.every(p=>p.tagName==='ARTICLE'||p.open)`),'first view unexpectedly folded historical owner comments');
+  await send('Page.navigate',{url:base+path});
+  await waitDOM(`${postsFor(userBodies)}.length===3 && ${postsFor(userBodies)}.every(p=>p.matches('details.history-post:not([open])')) && document.getElementById('post-${rightBoundary.id}')?.matches('details.resolved-post') && ${postsFor(['History newest reply'])}[0]?.tagName==='ARTICLE'`,'seen resolved-context history run did not fold on fresh view');
   assert.ok(await evaluate(`${postsFor(userBodies)}.every(p=>p.querySelector('summary').textContent.includes('History · User comment')&&!p.querySelector('summary').textContent.includes('Done'))`),'historical owner comments mislabeled done');
   await testHumanAuthorBrowser({base,path,send,evaluate,waitDOM,submit,post:rightBoundary});
   const ownerID=await evaluate(`${postsFor(userBodies)}[0].id`);

@@ -40,6 +40,18 @@ func TestHistoricalUserRuns(t *testing.T) {
 			}
 		}
 	}
+	assertFold(owner, 0, 100, map[int64]bool{a.ID: false, u1.ID: false, u2.ID: false, u3.ID: false, b.ID: false})
+	present := func(who Principal) {
+		t.Helper()
+		var ids []int64
+		for _, post := range mustHistory(t, s, who, c.ID) {
+			ids = append(ids, post.ID)
+		}
+		if e := s.MarkPresented(who, c.ID, ids); e != nil {
+			t.Fatal(e)
+		}
+	}
+	present(owner)
 	assertFold(owner, 0, 100, map[int64]bool{a.ID: true, u1.ID: false, u2.ID: false, u3.ID: false, b.ID: false})
 	before := relationGet(t, s, c.ID)
 	tail := appendPost(owner, CommentLegacy, false)
@@ -66,6 +78,8 @@ func TestHistoricalUserRuns(t *testing.T) {
 	u4 := appendPost(owner, CommentLegacy, false)
 	next := appendPost(p, CommentInformation, false)
 	_ = appendPost(owner, CommentLegacy, false)
+	present(owner)
+	present(peer)
 	assertFold(owner, tail.ID, 100, map[int64]bool{hidden.ID: false, u4.ID: false, next.ID: true})
 	assertFold(peer, tail.ID, 100, map[int64]bool{u4.ID: true, next.ID: true})
 	assertFold(peer, tail.ID, 1, map[int64]bool{u4.ID: true})
@@ -77,6 +91,7 @@ func TestHistoricalUserRuns(t *testing.T) {
 	openUser := appendPost(owner, CommentLegacy, false)
 	end := appendPost(p, CommentInformation, false)
 	_ = appendPost(owner, CommentLegacy, false)
+	present(owner)
 	assertFold(owner, action.ID-1, 100, map[int64]bool{action.ID: false, actionOwner.ID: false, openUser.ID: false, end.ID: true})
 	if e := s.SetPostDoneWithEvidence(p, c.ID, action.ID, true, "verified specific result"); e != nil {
 		t.Fatal(e)

@@ -62,7 +62,35 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   for(const id of (header.dataset.attentionPosts||"").split(",").filter(Boolean))form.append("attention_post",id);
   readOpening=fetch("/cards/"+card+"/read",{method:"POST",body:form,credentials:"same-origin"}).then(r=>{if(!r.ok)note("Could not mark opened card as read.")}).catch(()=>note("Could not mark opened card as read."));
  }
- function openedCard(){opening=Boolean(main()?.dataset.card);maybeReadOpenedCard()}
+ // Browser presentations use individual post IDs, never the notification
+ // watermark. Only a visible, intersecting comment body is evidence of a view.
+ const presentationRequests=new Set();
+ let presentationObserver;
+ function observePresentedPosts(){
+  presentationObserver?.disconnect();
+  const card=main()?.dataset.card,header=main()?.querySelector(".card-header");
+  if(!card||!header||document.visibilityState!=="visible"||typeof IntersectionObserver==="undefined")return;
+  presentationObserver=new IntersectionObserver(entries=>{
+   const ids=[];
+   if(document.visibilityState!=="visible")return;
+   for(const entry of entries){
+    const post=entry.target.closest("[data-unseen-post]");
+    if(!entry.isIntersecting||!entry.intersectionRect.width||!entry.intersectionRect.height||!post?.isConnected||main()?.dataset.card!==card)continue;
+    const id=post.dataset.unseenPost,key=card+":"+id;
+    if(presentationRequests.has(key))continue;
+    presentationRequests.add(key);ids.push(id);
+   }
+   if(!ids.length)return;
+   const fields=new URLSearchParams({csrf:header.dataset.readCsrf,read_state:"presented"});
+   for(const id of ids)fields.append("presented_post",id);
+   fetch("/cards/"+card+"/read",{method:"POST",body:fields,credentials:"same-origin",keepalive:true}).then(r=>{
+    if(!r.ok)throw Error("presentation failed");
+   }).catch(()=>{for(const id of ids)presentationRequests.delete(card+":"+id)});
+  });
+  for(const body of main().querySelectorAll("[data-wall-frame=thread] [data-unseen-post] .post-body"))presentationObserver.observe(body);
+ }
+ document.addEventListener("visibilitychange",observePresentedPosts);
+ function openedCard(){opening=Boolean(main()?.dataset.card);maybeReadOpenedCard();observePresentedPosts()}
  document.addEventListener("visibilitychange",maybeReadOpenedCard);
  const forkDialog=()=>main()?.querySelector("#fork-dialog");
  const forkOpen=()=>Boolean(forkDialog()?.open);
@@ -321,7 +349,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   }else if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}
   document.title=next.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());restoreFooter?.();if(preserveFrames.length){for(const f of dirtyForms)if(!f.isConnected)dirtyForms.delete(f);dirty=dirtyForms.size>0;}else{dirtyForms.clear();restoreDrafts(oldReply,wasDirty);}
   if(live&&searchForm()&&searchForm()!==oldSearch)drafts.restoreSearch(searchForm(),route());
-  pending=null;note("");return true;
+  pending=null;note("");observePresentedPosts();return true;
  }
  function offer(event){
   pending=event;note("New activity. ");

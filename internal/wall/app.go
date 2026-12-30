@@ -1202,6 +1202,24 @@ func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
 		e = a.store.MarkRead(owner, id, 0)
 	case "unread":
 		e = a.store.MarkUnread(owner, id)
+	case "presented":
+		var ids []int64
+		for _, raw := range r.PostForm["presented_post"] {
+			pid, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || pid < 1 {
+				a.browserFail(w, r, ErrInvalid)
+				return
+			}
+			ids = append(ids, pid)
+		}
+		if e = a.store.MarkPresented(owner, id, ids); e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+		// No card revision or WebSocket event: a receipt must not hide the
+		// first presentation or refresh an otherwise unchanged thread.
+		w.WriteHeader(http.StatusNoContent)
+		return
 	case "opened", "dismiss":
 		through, err := strconv.ParseInt(r.PostForm.Get("through"), 10, 64)
 		if err != nil || through < 0 {
