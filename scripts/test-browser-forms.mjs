@@ -1100,11 +1100,11 @@ try {
   console.log('Native exact tag/label filter and malformed query feedback passed');
   await send('Page.navigate',{url:base+'/?view=all'});
   await waitDOM("document.readyState==='complete' && document.querySelector('.queue-query-picker') && document.querySelector('[data-wall-frame=queue-search] h1.sr-only')",'unified picker or accessible hidden heading missing');
-  await evaluate("window.queryPickerRoute=location.href;window.queryPickerDocument=true");
+  await evaluate("window.queryPickerInput=document.querySelector('input[name=q]');window.queryPickerDocument=true");
   await evaluate("document.querySelector('.queue-query-picker').open=true;document.querySelector('.queue-query-picker input[name=value]').value='pilot:browser';document.querySelector('.queue-query-picker button[value=include]').click()");
-  await waitDOM("document.querySelector('input[name=q]').value.includes('tag(\"pilot:browser\")') && location.href===window.queryPickerRoute && window.queryPickerDocument===true",'unified picker navigated instead of editing formula');
+  await waitDOM("document.querySelector('input[name=q]').value.includes('tag(\"pilot:browser\")') && document.querySelector('input[name=q]')===window.queryPickerInput && window.queryPickerDocument===true",'unified picker navigated instead of editing formula');
   await evaluate("const f=document.querySelector('form[data-query-compose]');f.elements.field.value='created.before';f.elements.field.dispatchEvent(new Event('change',{bubbles:true}));f.querySelector('[data-query-day]').value='2099-12-31';f.querySelector('button[value=include]').click()");
-  await waitDOM("document.querySelector('input[name=q]').value.includes('created.before') && location.href===window.queryPickerRoute && window.queryPickerDocument===true",'date helper did not append locally');
+  await waitDOM("document.querySelector('input[name=q]').value.includes('created.before') && document.querySelector('input[name=q]')===window.queryPickerInput && window.queryPickerDocument===true",'date helper did not append locally');
   await evaluate("document.querySelector('form[data-query-compose] button:not([name])').click()");
   await waitDOM("new URL(location.href).searchParams.get('q')?.includes('tag(\"pilot:browser\")') && new URL(location.href).searchParams.get('q')?.includes('created.before') && document.body.textContent.includes('Synthetic browser discussion')",'explicit Find did not apply composed filters');
   console.log('Native unified query picker passed');
