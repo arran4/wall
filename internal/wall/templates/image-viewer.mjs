@@ -22,6 +22,17 @@ export function measurePointers(pointers) {
  if(p.length===1)return {...p[0],d:0};
  return {x:(p[0].x+p[1].x)/2,y:(p[0].y+p[1].y)/2,d:Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y)};
 }
+// The browser normally restores the opener synchronously. A delayed
+ // close event is only a fallback for lost focus, not authority to steal
+ // focus from a control the user has subsequently chosen.
+export function restoreViewerFocus(doc,dialog,trigger){
+ if(dialog.open)return false;
+ const active=doc.activeElement;
+ if(active?.isConnected&&active!==doc.body&&active!==doc.documentElement&&!dialog.contains(active))return false;
+ const target=trigger?.isConnected?trigger:doc.querySelector("a.brand");
+ target?.focus({preventScroll:true});
+ return Boolean(target);
+}
 export function installImageViewer(doc) {
  if(typeof HTMLDialogElement==="undefined"||!HTMLDialogElement.prototype.showModal)return;
  const dialog=doc.querySelector("#wall-image-viewer");
@@ -68,7 +79,7 @@ export function installImageViewer(doc) {
   if(u.pathname.startsWith("/attachments/"))download.href=u.href+"?download=1";
   const id=++generation;image.onload=()=>{if(id===generation)reset(true)};
   image.onerror=()=>{if(id===generation)status.textContent="Unable to load image. Open the original link."};
-  dialog.showModal();reset(true);image.src=u.href;stage.focus();
+  control.focus({preventScroll:true});dialog.showModal();reset(true);image.src=u.href;stage.focus();
  }
  function activate(e){
   const control=e.target.closest("[data-wall-view-image]");if(!control||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
@@ -106,7 +117,7 @@ export function installImageViewer(doc) {
   const delta={"ArrowLeft":[40,0],"ArrowRight":[-40,0],"ArrowUp":[0,40],"ArrowDown":[0,-40]}[e.key];
   if(delta){e.preventDefault();x+=delta[0];y+=delta[1];fitMode=false;transform()}
  });
- dialog.addEventListener("close",()=>{generation++;pointers.clear();gesture=null;image.removeAttribute("src");if(trigger?.isConnected)trigger.focus();else doc.querySelector("a.brand")?.focus();trigger=null});
+ dialog.addEventListener("close",()=>{if(dialog.open)return;generation++;pointers.clear();gesture=null;image.removeAttribute("src");restoreViewerFocus(doc,dialog,trigger);trigger=null});
  window.addEventListener("resize",()=>{if(dialog.open&&fitMode)reset(true)});
 }
 
