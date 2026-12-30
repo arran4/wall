@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 // Use the actual capture, origin-sorted queue, folded reply and close form.
 // The successor's lifecycle remains untouched by navigation.
-export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,submit}){
+export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,submit,withDelayedNavigationModule}){
  let preferenceFixture;
  for(const title of ['Preference fixture','Close fixture A','Close fixture B']){
   await send('Page.navigate',{url:base+'/'});
@@ -63,10 +63,17 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
   await waitDOM("document.querySelector('h1')?.textContent==="+JSON.stringify(title),'handoff fixture missing');
  }
  const handoffQueue='/?'+new URLSearchParams({q:'=Text("Handoff fixture") ActionFor(owner) OrderBy(title,asc)'});
- await send('Page.navigate',{url:base+handoffQueue});
- await waitDOM("document.querySelector('.queue')?.textContent.includes('Handoff fixture A')&&document.querySelector('.queue')?.textContent.includes('Handoff fixture B')",'handoff queue missing');
- await evaluate("Array.from(document.querySelectorAll('.queue a[data-nav]')).find(a=>a.textContent==='Handoff fixture A').click()");
- await waitDOM("document.querySelector('h1')?.textContent==='Handoff fixture A'",'handoff origin missing');
+ await withDelayedNavigationModule(async()=>{
+  await send('Page.navigate',{url:base+handoffQueue});
+  await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.queue')?.textContent.includes('Handoff fixture A')&&document.querySelector('.queue')?.textContent.includes('Handoff fixture B')",'enhanced handoff queue missing');
+ });
+ const handoffLink="Array.from(document.querySelectorAll('.queue a[data-nav]')).find(a=>a.textContent==='Handoff fixture A')";
+ const expectedOrigin=JSON.parse(Buffer.from(await evaluate(handoffLink+".dataset.wallOrigin"),'base64url').toString('utf8'));
+ assert.match(expectedOrigin.q,/Handoff fixture/);
+ await evaluate(handoffLink+".click()");
+ await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('h1')?.textContent==='Handoff fixture A'",'handoff origin missing');
+ const actualOrigin=JSON.parse(Buffer.from(await evaluate("document.querySelector('main[data-wall]').dataset.origin"),'base64url').toString('utf8'));
+ for(const field of ['q','p','i','k'])assert.equal(actualOrigin[field],expectedOrigin[field],`handoff lost captured queue origin (${field})`);
  const handoffFirst=await evaluate('location.pathname');
  await evaluate("document.querySelector('.footer-menu>summary').click();document.querySelector('.footer-menu button[value=agent-next]').click()");
  await waitDOM("document.querySelector('h1')?.textContent==='Handoff fixture B'&&document.querySelector('button.footer-primary[value=agent-next]')",'agent handoff next or remembered primary failed');

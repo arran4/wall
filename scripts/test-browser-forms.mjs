@@ -38,7 +38,7 @@ browser.on('error', error => { launchError = error; });
 let socket;
 let callback;
 const pending = new Map();
-let seq = 0, delayedPostBlockRequests = 0;
+let seq = 0, delayedPostBlockRequests = 0, delayedNavigationModuleRequests = 0;
 let timezoneResponse, expectedReloadWarning=false;
 const observedFrames=[];
 async function waitFor(read, message) {
@@ -102,7 +102,8 @@ try {
     if(msg.method==="Network.webSocketFrameReceived"){try{const f=JSON.parse(msg.params.response.payloadData);if(f.type==="fragment")observedFrames.push(f)}catch{}}
     if(msg.method==="Fetch.requestPaused"){
       if(msg.params.request.url.endsWith("/settings/timezone/auto")){timezoneResponse=msg.params;return;}
-      delayedPostBlockRequests++;
+      if(msg.params.request.url.endsWith("/assets/post-blocks.mjs"))delayedPostBlockRequests++;
+      if(msg.params.request.url.endsWith("/assets/wall.js"))delayedNavigationModuleRequests++;
       setTimeout(()=>send("Fetch.continueRequest",{requestId:msg.params.requestId}).catch(()=>{}),750);
       return;
     }
@@ -236,7 +237,18 @@ try {
   await waitDOM("document.querySelector('h1').textContent==='Synthetic browser discussion'&&!document.querySelector('.wall-editor-dialog')",'Edit fixture restore failed');
   console.log('Native card edit in Actions, keyboard modal, focus and save passed');
   await testTimedBrowser({base,path,send,evaluate,waitDOM,submit});
-  await testClosedCardBrowser({base,path,send,evaluate,waitDOM,submit});
+  // Force a cold navigation module on the handoff queue. Its clean anchors
+  // intentionally lose the origin if clicked before the SPA handler exists.
+  // Ensure the test exercises the advertised enhanced navigation, rather than
+  // an accidental native navigation to the default Inbox.
+  const withDelayedNavigationModule=async action=>{
+    const before=delayedNavigationModuleRequests;
+    await send('Network.setCacheDisabled',{cacheDisabled:true});
+    await send('Fetch.enable',{patterns:[{urlPattern:'*/assets/wall.js',requestStage:'Request'}]});
+    try{await action();assert.ok(delayedNavigationModuleRequests>before,'the navigation module was not actually delayed')}
+    finally{await send('Fetch.disable');await send('Network.setCacheDisabled',{cacheDisabled:false})}
+  };
+  await testClosedCardBrowser({base,path,send,evaluate,waitDOM,submit,withDelayedNavigationModule});
   await testRelationshipCount({base,path,send,evaluate,waitDOM,submit});
   await testLocalCommentPills({base,path,send,evaluate,waitDOM,submit});
   await testStatusPopout({base,path,send,evaluate,waitDOM,submit});
