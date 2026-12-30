@@ -98,6 +98,17 @@ input[type=checkbox][name=post_done]{width:auto}
 @media(max-width:640px){.queue-query-options.query-tray{width:min(440px,calc(100vw - 24px));max-height:55vh}}
 .footer-actions{gap:6px;position:relative}.footer-split{display:inline-flex;align-items:stretch;gap:0;max-width:100%}.footer-split form{margin:0}.footer-primary{display:inline-flex;align-items:center;min-height:34px;border-radius:3px 0 0 3px}.footer-menu{position:relative;border:1px solid var(--border);border-left:0;border-radius:0 3px 3px 0;background:#e4edf8;min-width:30px;display:flex;align-items:center}.footer-menu>summary{list-style:none;text-align:center;padding:6px;min-width:30px}.footer-menu>summary::-webkit-details-marker{display:none}.footer-options{position:absolute;right:0;bottom:100%;z-index:12;width:min(260px,80vw);padding:8px;border:1px solid var(--border);background:#fff;box-shadow:0 3px 10px #15365a33}.footer-options form{display:grid;gap:4px;margin-top:4px}.footer-options a,.footer-options button{display:block;width:100%;text-align:left}.footer-options small{display:block}.footer-reason{flex-basis:100%}
 
+/* At phone widths retain the comment rail and card navigation within the
+   viewport without concealing their content behind document-level clipping. */
+@media(max-width:640px){
+ body>header .account-menu{min-width:0}
+ body>header .account-menu>summary{white-space:normal;overflow-wrap:anywhere}
+ main[data-card]:not([data-card=""]) .post{grid-template-columns:minmax(0,1fr)}
+ main[data-card]:not([data-card=""]) :is(.card-heading h1,.card-pills>*,.card-tabs>a,.site-breadcrumb>*,.footer-actions>a,.footer-split>[data-footer-primary-slot]){min-width:0;max-width:100%;overflow-wrap:anywhere}
+ main[data-card]:not([data-card=""]) .footer-primary{white-space:normal;overflow-wrap:anywhere;min-width:0}
+}
+
+
 /* Compact metadata changes stay anchored; larger editors use dialogs. */
 .local-comment-menu>summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px;cursor:pointer;list-style:none}.local-comment-menu>summary::-webkit-details-marker{display:none}.local-comment-menu>summary .pill{cursor:pointer}.local-comment-menu .card-popover{left:0;right:auto;top:100%}.local-comment-menu form{display:grid;gap:5px;margin:0}.local-comment-menu form>button{margin:0;text-align:left}.local-comment-menu [data-comment-error]{margin:0}.local-comment-menu [data-comment-error][hidden]{display:none}@media(max-width:740px){.local-comment-menu .card-popover{position:static;width:100%;min-width:0}}
 
