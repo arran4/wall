@@ -330,6 +330,25 @@ type Owner struct {
 	Username string
 }
 
+type OwnerCliPost struct {
+	PostID  int64
+	CardID  string
+	TokenID string
+	EventID string
+	Digest  string
+	Receipt string
+}
+
+type OwnerCliToken struct {
+	ID        string
+	Name      string
+	TokenHash string
+	CardID    sql.NullString
+	CreatedMs int64
+	ExpiresMs int64
+	RevokedMs sql.NullInt64
+}
+
 type Post struct {
 	ID                int64
 	CardID            string

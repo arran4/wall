@@ -149,3 +149,27 @@ func (b *tenantBoundary) serveProtocol(w http.ResponseWriter, r *http.Request) {
 	next.URL.RawPath = ""
 	b.handlers[app].ServeHTTP(w, next)
 }
+
+// CLI tokens are independent from both session and agent bearer routing.
+func (b *tenantBoundary) selectCLI(r *http.Request) (*App, error) {
+	token := cliBearer(r)
+	if token == "" {
+		return nil, ErrScope
+	}
+	var match *App
+	for app := range b.handlers {
+		if !app.oauthEnabled() {
+			continue
+		}
+		if _, err := app.store.authenticateCLI(token); err == nil {
+			if match != nil {
+				return nil, ErrConflict
+			}
+			match = app
+		}
+	}
+	if match == nil {
+		return nil, ErrScope
+	}
+	return match, nil
+}

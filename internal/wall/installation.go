@@ -201,6 +201,14 @@ func (i *Installation) Handler() http.Handler {
 			i.mu.Unlock()
 		}
 		switch {
+		case strings.HasPrefix(path, "/api/v1/cli/"):
+			app, e := b.selectCLI(r)
+			if e != nil {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="Wall CLI"`)
+				cliAPIError(w, 401, "invalid_cli_token")
+				return
+			}
+			b.handlers[app].ServeHTTP(w, r)
 		case strings.HasPrefix(path, "/t/"), strings.HasPrefix(path, "/.well-known/oauth-protected-resource/t/"), strings.HasPrefix(path, "/.well-known/oauth-authorization-server/t/"):
 			b.serveProtocol(w, r)
 		case path == "/login", passkeyLoginRoute(path), path == "/bootstrap", path == "/mcp", path == "/invite", strings.HasPrefix(path, "/invitations"), strings.HasPrefix(path, "/oauth/"), strings.HasPrefix(path, "/.well-known/"), strings.HasPrefix(path, "/assets/"), path == "/healthz":

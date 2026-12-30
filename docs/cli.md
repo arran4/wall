@@ -1,0 +1,50 @@
+# Owner command-line access
+
+The owner CLI credential is separate from the owner's browser session and
+from agent MCP authorization. It is initially append-only: it can post an
+informational comment and attach files to an explicitly selected card, or to
+all owned cards only when that wider permission is deliberately chosen. It
+cannot close, route, schedule, edit or delete cards, change read state, manage
+agents, or call MCP.
+
+In **Settings → Account → Command line access**, choose a device name, card
+scope and expiry. Confirm with your current password and authenticator or
+recovery code if configured. Copy the token from the one-time display into
+your private client credential facility. Never pass it on a command line,
+in a URL, or in an agent prompt. Use the revoke button if a token is no longer
+needed. Revocation is immediate, retains the existing post provenance, and
+does not affect browser sessions or agent grants.
+
+## HTTPS client protocol
+
+These endpoints use a distinct `Authorization: Bearer` credential and
+return JSON. Browser cookies, agent tokens and foreign browser Origin
+headers are not accepted. The token selects its own installation tenant; it
+cannot authenticate a different tenant or the regular MCP endpoint. No
+token or password is accepted in a query parameter. The only HTTP exception
+should be an isolated loopback development installation.
+
+- `GET /api/v1/cli/identity`: verified account, installation origin, tenant,
+  current credential's card scope, expiry and supported operation. Never
+  returns the secret.
+- `POST /api/v1/cli/revoke`: revoke the currently presented credential.
+- `POST /api/v1/cli/cards/{id}/posts`: multipart/form-data with one
+  `event_id` (required, stable on retry, max 160 characters), optional
+  `body` Markdown, and repeatable `files` parts. At least a nonempty body
+  or a file is required. Only these fields are accepted. The normal post
+  limits and direct attachment quota apply, including the 512 MiB
+  aggregate direct cap. The response includes the post ID, canonical card
+  and post URLs, attachment metadata and replay flag.
+
+New append returns 201; an exact event retry on the same card returns 200,
+even when the credential was renewed. Changed input with the same event ID
+returns 409 and does not append another comment. Invalid or revoked token
+returns 401, out-of-scope card 403, unavailable card 404, malformed requests
+400 (or 413 if too large). The comment is attributed to the real owner, not
+an agent. A separate database receipt records immutable CLI origin and the
+credential ID used at creation; the browser displays "via CLI". A repeat
+does not change that provenance. Attachments and receipts commit with the
+comment. No reply can automatically close or reroute the card.
+
+The GoSubcommand client and packaging are tracked as subsequent changes in
+issue #188; this server API is the first required slice.

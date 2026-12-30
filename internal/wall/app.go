@@ -74,6 +74,8 @@ type pageData struct {
 	Invites                                                           []tenantInvite
 	InviteLink, InviteCSRF                                            string
 	TOTPEnabled                                                       bool
+	CLIGrants                                                         []cliGrant
+	CLIAccessAvailable                                                bool
 	PasskeyAvailable                                                  bool
 	Passkeys                                                          []passkeyInfo
 	TOTPSecret                                                        string
@@ -321,6 +323,7 @@ func (a *App) Handler() http.Handler {
 	}
 	m.Handle("/mcp", a.mcpHandler())
 	a.oauthRoutes(m)
+	a.cliRoutes(m)
 	if a.installation != nil {
 		m.HandleFunc("GET /invitations", a.view(a.installation.invitesPage))
 		m.HandleFunc("POST /invitations", a.action(a.installation.createInvite))
@@ -469,6 +472,10 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 	d.PasskeyAvailable = rpErr == nil
 	if d.CSRF != "" && d.View == "account" {
 		d.Passkeys, _ = a.store.passkeys()
+		d.CLIAccessAvailable = a.oauthEnabled()
+		if d.CLIAccessAvailable {
+			d.CLIGrants, _ = a.store.listCLI()
+		}
 	}
 	d.Version = a.cfg.Version
 	d.Now = a.store.stamp()

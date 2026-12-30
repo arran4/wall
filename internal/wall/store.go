@@ -165,6 +165,7 @@ type Post struct {
 	AcknowledgedThroughPost *int64   `json:"acknowledged_through_post,omitempty"`
 	IntendedActor           string   `json:"intended_actor,omitempty"`
 	OwnerAttention          bool     `json:"owner_attention,omitempty"`
+	ViaCLI                  bool     `json:"via_cli,omitempty"`
 	AttentionPending        bool     `json:"-"`
 	Labels                  []string `json:"labels,omitempty"`
 	CardRevision            int64    `json:"card_revision,omitempty"`
@@ -668,6 +669,9 @@ func (s *Store) decorateVisiblePosts(scope foldScope, posts []Post) error {
 		}
 		if post.FollowUpPostID != 0 {
 			post.FollowUpPostURL = postURL(scope.cardID, post.FollowUpPostID)
+		}
+		if e = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM owner_cli_posts WHERE post_id=?)", post.ID).Scan(&post.ViaCLI); e != nil {
+			return e
 		}
 		if post.DisplayAuthor, e = canonicalAgentLabel(s.db, post.Actor, post.Author); e != nil {
 			return e
