@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {rememberDiscussion, patchDiscussion, sameServerFragment, patchQueue} from "./templates/discussion-fragments.mjs";
+import {rememberDiscussion, patchDiscussion, sameServerFragment, patchQueue, patchCatalogue} from "./templates/discussion-fragments.mjs";
 
 // Minimal DOM abstraction to verify identity and placement, independent of
 // clipboard, browser APIs and implementation-specific HTML serialization.
@@ -131,4 +131,20 @@ test("local comment metadata refresh keeps the exact unsent reply and replaces o
  assert.equal(old.children[2],draft);assert.equal(draft.html,"unsent body with original revision");
  assert.equal(old.children[1].children[0].html,"new labels");
  assert.equal(old.children[0].html,"new revision");
+});
+
+function searchControl(value,defaultValue=value){
+ return {value,defaultValue,type:"search",selectionStart:1,selectionEnd:2,setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end}};
+}
+function searchFrame(id,query,fields="q"){
+ const f=new Node("",query,[],id);f.dataset.liveSearchFields=fields;f.action="/groups";f.elements={q:searchControl(query)};return f;
+}
+test("live catalogue query keeps the exact input and group creation draft while replacing only results",()=>{
+ const input=searchFrame("catalog-search","before"),create=new Node("","create",[],"catalog-create"),oldResult=new Node("","old result",[],"saved-group-results");
+ const old=new Node("wall-groups","main",[input,create,oldResult]);rememberDiscussion(old);
+ input.elements.q.value="new";create.localState.unsent="keep";
+ const next=new Node("wall-groups","main",[searchFrame("catalog-search","new"),new Node("","create",[],"catalog-create"),new Node("","new result",[],"saved-group-results")]);
+ assert.ok(patchCatalogue(old,next,[],true));
+ assert.equal(old.children[0],input);assert.equal(input.elements.q.value,"new");assert.equal(input.elements.q.selectionStart,1);assert.equal(input.elements.q.defaultValue,"new");
+ assert.equal(old.children[1],create);assert.equal(create.localState.unsent,"keep");assert.equal(old.children[2].html,"new result");
 });
