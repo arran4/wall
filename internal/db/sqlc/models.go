@@ -179,6 +179,7 @@ type CardLink struct {
 	Url          string
 	Label        string
 	Revision     int64
+	Featured     int64
 }
 
 type CardReferenceRevision struct {
