@@ -24,6 +24,7 @@ archives:
     files:
       - README.md
       - docs/install.md
+      - docs/cli.md
       - docs/message-formatting.md
       - docs/mcp.md
       - docs/reconciliation.md

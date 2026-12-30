@@ -27,6 +27,15 @@ func env(n, d string) string {
 	return d
 }
 func run(args []string) error {
+	// Never let the generated flag parser echo a mistakenly supplied token.
+	for _, arg := range args {
+		if strings.Contains(arg, "wall_cli_") {
+			return fmt.Errorf("do not pass Wall credentials as command arguments; use auth login")
+		}
+	}
+	if len(args) > 0 && (args[0] == "auth" || args[0] == "post" || args[0] == "help" || args[0] == "--help") {
+		return runClient(args)
+	}
 	if len(args) > 0 && args[0] == "version" {
 		fmt.Println(version)
 		return nil

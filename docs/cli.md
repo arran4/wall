@@ -9,8 +9,7 @@ agents, or call MCP.
 
 In **Settings → Account → Command line access**, choose a device name, card
 scope and expiry. Confirm with your current password and authenticator or
-recovery code if configured. Copy the token from the one-time display into
-your private client credential facility. Never pass it on a command line,
+recovery code if configured. Copy the token from the one-time display into the hidden CLI sign-in prompt. Never pass it on a command line,
 in a URL, or in an agent prompt. Use the revoke button if a token is no longer
 needed. Revocation is immediate, retains the existing post provenance, and
 does not affect browser sessions or agent grants.
@@ -46,5 +45,33 @@ credential ID used at creation; the browser displays "via CLI". A repeat
 does not change that provenance. Attachments and receipts commit with the
 comment. No reply can automatically close or reroute the card.
 
-The GoSubcommand client and packaging are tracked as subsequent changes in
-issue #188; this server API is the first required slice.
+## Commands
+
+Use the same installed `wall` binary that can run the Wall server. Sign in
+once per origin/account; each file is stored atomically in a mode-0700
+`$XDG_CONFIG_HOME/wall` directory (default `~/.config/wall`) with mode 0600.
+No token belongs in command arguments. An explicit `--with-token` accepts
+protected stdin for scripted login. If multiple accounts are signed in at
+one origin, use `--account`.
+
+```sh
+wall auth login --hostname https://wall.example.com
+wall auth status --hostname https://wall.example.com
+wall post add --body-file summary.md --attach result.log --event-id check-example-001 \
+  https://wall.example.com/cards/0123456789abcdef0123456789abcdef
+wall auth logout --hostname https://wall.example.com
+```
+
+`post add` accepts `--body-file -` to read Markdown from stdin and multiple
+`--attach` flags. Use the same event ID and identical body/files for a
+retry. The command prints the JSON receipt containing the card/post URL,
+not a raw token. It never follows redirects with a credential. Logout
+revokes the server token before removing its local file; `--local-only`
+can remove an already-revoked or expired local copy, but does not revoke
+a server credential. Avoid putting live credentials, keys or private data
+in a log supplied as a file.
+
+This first client intentionally supports only owner append and credential
+management. General card read/search and resumable large uploads can be
+delivered separately with explicit operation scopes.
+
