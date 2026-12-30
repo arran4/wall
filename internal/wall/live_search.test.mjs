@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {isCurrentSearch,isSearchFragment,searchQuery} from './templates/live-search.mjs';
+import {isCurrentSearch,isSearchFragment,searchQuery,restoreStartupSearch} from './templates/live-search.mjs';
 
 function request(form,query,generation,from='/') {
  return {form,query:searchQuery(form),generation,from,path:'/?'+searchQuery(form),controller:new AbortController()};
@@ -42,4 +42,24 @@ test("all whitelisted fields participate in the same latest identity, not just q
  const settings={isConnected:true,dataset:{liveSearchFields:"query"},elements:{query:{value:"=Tag(project:a)"}}};
  const c=request(settings,"",3,"group-one");
  assert.equal(isCurrentSearch(c,c,3,"group-two"),false);
+});
+
+test("cold live search keeps actual early input and caret instead of restoring a stale draft",()=>{
+ const input={type:"search",value:"Native supplier",defaultValue:"",selectionStart:1,selectionEnd:5};
+ const prefix={type:"text",value:"workflow:",defaultValue:""};
+ const form={matches:selector=>selector==="form[data-live-search-fields]",dataset:{liveSearchFields:"q prefix"},elements:{q:input,prefix}};
+ const actions=[];
+ const drafts={saveSearch:(f,route)=>actions.push([route,searchQuery(f)]),restoreSearch:()=>{input.value="stale";input.selectionStart=0}};
+ assert.equal(restoreStartupSearch(form,"/groups",drafts),true);
+ assert.deepEqual(actions,[["/groups","q=Native+supplier&prefix=workflow%3A"]]);
+ assert.equal(input.value,"Native supplier");assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,5);
+});
+test("startup leaves untouched, hidden-context-only and unenhanced searches to normal draft restoration",()=>{
+ const calls=[];
+ const drafts={saveSearch:()=>{throw Error("unexpected early input")},restoreSearch:(f,route)=>calls.push(route)};
+ const form={matches:()=>true,dataset:{liveSearchFields:"tab evidence_q"},elements:{tab:{type:"hidden",value:"evidence",defaultValue:"posts"},evidence_q:{type:"search",value:"receipt",defaultValue:"receipt"}}};
+ assert.equal(restoreStartupSearch(form,"/cards/x",drafts),false);
+ assert.equal(restoreStartupSearch({...form,matches:()=>false,elements:{...form.elements,evidence_q:{type:"search",value:"typed",defaultValue:""}}},"/settings",drafts),false);
+ assert.equal(restoreStartupSearch(null,"/",drafts),false);
+ assert.deepEqual(calls,["/cards/x","/settings"]);
 });

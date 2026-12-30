@@ -41,7 +41,7 @@ let socket;
 let callback;
 const pending = new Map();
 let seq = 0, delayedPostBlockRequests = 0, delayedNavigationModuleRequests = 0;
-let timezoneResponse, expectedReloadWarning=false;
+let timezoneResponse, expectedReloadWarning=false, heldNavigationModule=null;
 const observedFrames=[];
 async function waitFor(read, message) {
   const deadline = Date.now() + 20000;
@@ -105,7 +105,10 @@ try {
     if(msg.method==="Fetch.requestPaused"){
       if(msg.params.request.url.endsWith("/settings/timezone/auto")){timezoneResponse=msg.params;return;}
       if(msg.params.request.url.endsWith("/assets/post-blocks.mjs"))delayedPostBlockRequests++;
-      if(msg.params.request.url.endsWith("/assets/wall.js"))delayedNavigationModuleRequests++;
+      if(msg.params.request.url.endsWith("/assets/wall.js")){
+        delayedNavigationModuleRequests++;
+        if(heldNavigationModule){heldNavigationModule.requestId=msg.params.requestId;return;}
+      }
       setTimeout(()=>send("Fetch.continueRequest",{requestId:msg.params.requestId}).catch(()=>{}),750);
       return;
     }
@@ -1135,7 +1138,18 @@ try {
   await send('Page.navigate',{url:base+'/'});
   await waitDOM("location.pathname==='/' && document.querySelector('.queue-nav [aria-current=page]')?.dataset.filterName==='Inbox'",'explicit root did not retain default Inbox');
   console.log('Native exact label collection, origin Next/Back and global composer passed');
-  await testGroupBrowser({base,send,evaluate,waitDOM});
+  // Hold the actual deferred module until the first catalogue input has
+  // been edited. The old startup discarded it: no live event listener yet.
+  const withHeldNavigationModule=async action=>{
+    assert.equal(heldNavigationModule,null);
+    const hold={requestId:null};heldNavigationModule=hold;
+    const release=async()=>{const requestId=await waitFor(()=>hold.requestId,'navigation module was not actually held');hold.requestId=null;await send('Fetch.continueRequest',{requestId})};
+    await send('Network.setCacheDisabled',{cacheDisabled:true});
+    await send('Fetch.enable',{patterns:[{urlPattern:'*/assets/wall.js',requestStage:'Request'}]});
+    try{await action(release)}
+    finally{if(hold.requestId)await release();heldNavigationModule=null;await send('Fetch.disable');await send('Network.setCacheDisabled',{cacheDisabled:false})}
+  };
+  await testGroupBrowser({base,send,evaluate,waitDOM,withHeldNavigationModule});
 
 
   await evaluate("document.querySelector('.account-menu').open=true");

@@ -1,6 +1,6 @@
 // Install post controls before SPA navigation or live discussion fragments.
 import "./post-blocks.mjs";
-import {isCurrentSearch,isSearchFragment,searchFields,searchQuery} from "./live-search.mjs";
+import {isCurrentSearch,isSearchFragment,searchFields,searchQuery,restoreStartupSearch} from "./live-search.mjs";
 import {installShortcutEditor} from "./shortcut-editor.mjs";
 import {installBulkRead} from "./bulk-read.mjs";
 import {createSessionDrafts} from "./session-drafts.mjs";
@@ -799,12 +799,17 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   };
   ws.onclose=()=>{clearInterval(beat);clearTimeout(reconnect);reconnect=setTimeout(connect,5000)};
  }
- restoreDrafts();if(searchForm())drafts.restoreSearch(searchForm(),route());
+ restoreDrafts();
+ const earlySearch=restoreStartupSearch(searchForm(),route(),drafts);
+ const startConnection=()=>{
+  connect();
+  if(earlySearch&&liveQueueForm(searchForm()))queueSearch(searchForm());
+ };
  if(initialHistoryOrigin&&initialHistoryOrigin!==main()?.dataset.origin){
   // Restore cached origin on the same DOM as the initial server view. Do
   // not subscribe before restoring: an old-origin fragment can otherwise
   // race the hydration request and a full replacement discards early clicks.
-  navigate(location.href,false,true,true,[],initialHistoryOrigin,[],true).finally(connect);
- }else{connect();syncOrigin();openPostAnchor();openedCard()}
+  navigate(location.href,false,true,true,[],initialHistoryOrigin,[],true).finally(startConnection);
+ }else{startConnection();syncOrigin();openPostAnchor();openedCard()}
 
 })();

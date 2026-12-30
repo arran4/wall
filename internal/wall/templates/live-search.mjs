@@ -15,3 +15,18 @@ export function isCurrentSearch(current, request, generation, route) {
 export function isSearchFragment(request,event) {
  return Boolean(request&&event.generation===request.generation&&event.path===request.path);
 }
+
+// A visible GET form can receive input before a deferred module is loaded.
+// Prefer its actual value over an older session draft, then let the normal
+// generation/debounce pipeline execute it once the listeners are installed.
+// Hidden context fields and untouched server defaults never trigger a search.
+export function restoreStartupSearch(form, route, drafts) {
+ if (!form) return false;
+ const edited = form.matches("form[data-live-search-fields]") && searchFields(form).some(name => {
+  const field = form.elements[name];
+  return field && field.type !== "hidden" && typeof field.defaultValue === "string" && field.value !== field.defaultValue;
+ });
+ if (edited) drafts.saveSearch(form, route);
+ else drafts.restoreSearch(form, route);
+ return edited;
+}
