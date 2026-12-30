@@ -63,6 +63,17 @@ export function rememberDiscussion(main) {
  if(rows)for(const child of rows.children)snapshots.set(child,signatureOf(child));
 }
 
+// Updating an executed search's default must not overwrite the live draft,
+ // selection direction or caret. Avoid writing the same current value.
+function refreshSearchDefault(current,fresh){
+ const value=current.value,start=current.selectionStart,end=current.selectionEnd,direction=current.selectionDirection;
+ if(current.defaultValue!==fresh.defaultValue)current.defaultValue=fresh.defaultValue;
+ if(current.value!==value)current.value=value;
+ if(typeof start==="number"&&typeof end==="number"&&
+    (current.selectionStart!==start||current.selectionEnd!==end||current.selectionDirection!==direction))
+  current.setSelectionRange(start,end,direction||"none");
+}
+
 // A new post is inserted into the existing thread. Unchanged nodes stay
 // attached in place, so native disclosure, focus, selection and timers survive.
 function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "", preserve = new Set(), preserveSearch=false) {
@@ -90,13 +101,13 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
    // caret, operands and disclosure attached.
    if(oldInput&&nextInput&&oldCatalog&&nextCatalog&&oldForm.getAttribute("action")===nextForm.getAttribute("action")&&(preserveSearch||oldInput.defaultValue===nextInput.defaultValue)){
     if(signatureOf(oldCatalog)!==signatureOf(nextCatalog))oldCatalog.replaceWith(nextCatalog);
-    if(preserveSearch){const raw=oldInput.value,start=oldInput.selectionStart,end=oldInput.selectionEnd;oldInput.defaultValue=nextInput.defaultValue;oldInput.value=raw;if(start!==null&&end!==null)oldInput.setSelectionRange(start,end);const heading=prior.querySelector("h1.sr-only"),newHeading=node.querySelector("h1.sr-only");if(heading&&newHeading)heading.textContent=newHeading.textContent;}
+    if(preserveSearch){refreshSearchDefault(oldInput,nextInput);const heading=prior.querySelector("h1.sr-only"),newHeading=node.querySelector("h1.sr-only");if(heading&&newHeading)heading.textContent=newHeading.textContent;}
     chosen=prior;
    }
-  } else if (["catalog-search","evidence-search"].includes(id)&&prior&&!force.has(id)&&prior.dataset.liveSearchFields===node.dataset.liveSearchFields&&prior.action===node.action) {
+  } else if (["catalog-search","evidence-search"].includes(id)&&prior&&!force.has(id)&&prior.dataset.liveSearchFields===node.dataset.liveSearchFields&&prior.getAttribute("action")===node.getAttribute("action")) {
    const fields=searchFields(prior);
    if(fields.every(name=>prior.elements[name]&&node.elements[name]&&(preserveSearch||prior.elements[name].defaultValue===node.elements[name].defaultValue))){
-    if(preserveSearch)for(const name of fields){const old=prior.elements[name],fresh=node.elements[name];if(old.type==="hidden")continue;const value=old.value,start=old.selectionStart,end=old.selectionEnd;old.defaultValue=fresh.defaultValue;old.value=value;if(start!==null&&end!==null&&typeof start==="number")old.setSelectionRange(start,end);}
+    if(preserveSearch)for(const name of fields){const old=prior.elements[name],fresh=node.elements[name];if(old.type==="hidden")continue;refreshSearchDefault(old,fresh);}
     chosen=prior;
    }
   } else if (id==="queue-nav" && prior && !force.has(id) && queueNavSkeletons.get(prior) && queueNavSkeletons.get(prior)===queueNavSkeleton(node)) {
