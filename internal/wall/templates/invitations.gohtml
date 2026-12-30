@@ -4,6 +4,6 @@
 {{if .InviteLink}}<p>Copy this one-use link now. It expires in 24 hours.</p><input readonly value="{{.InviteLink}}" aria-label="Invitation link">{{end}}
 <form method="post" action="/invitations"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Invite</button></form>
 <table><thead><tr><th>Created</th><th>Expires</th><th>Status</th></tr></thead><tbody>
-{{range .Invites}}<tr><td>{{time .Created}}</td><td>{{time .Expires}}</td><td>{{if .AcceptedTenant}}Accepted{{else if .Revoked}}Revoked{{else if lt .Expires $.Now}}Expired{{else}}Pending <form method="post" action="/invitations/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke</button></form>{{end}}</td></tr>{{else}}<tr><td colspan="3">No invitations.</td></tr>{{end}}
+{{range .Invites}}<tr><td>{{time .Created $.Timezone}}</td><td>{{time .Expires $.Timezone}}</td><td>{{if .AcceptedTenant}}Accepted{{else if .Revoked}}Revoked{{else if lt .Expires $.Now}}Expired{{else}}Pending <form method="post" action="/invitations/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke</button></form>{{end}}</td></tr>{{else}}<tr><td colspan="3">No invitations.</td></tr>{{end}}
 </tbody></table><a href="/settings/account">Return to account</a>
 </section>
