@@ -346,16 +346,21 @@ func TestCardReferenceMCP(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	in := SetCardLink{CardID: card.ID, Relationship: "source", URL: dest.URL + "/repo"}
+	featured := true
+	in := SetCardLink{CardID: card.ID, Relationship: "source", URL: dest.URL + "/repo", Featured: &featured}
 	var link CardLink
 	call("wall_set_card_link", in, &link)
 	var thread Thread
 	call("wall_get_card", map[string]string{"id": card.ID}, &thread)
-	if len(thread.Links) != 1 || thread.Links[0] != link {
+	if len(thread.Links) != 1 || thread.Links[0] != link || !link.Featured {
 		t.Fatal(thread)
 	}
 	var page Page
 	call("wall_list_cards", Filter{Status: "all", Search: in.URL}, &page)
+	if len(page.Cards) != 1 || page.Cards[0].ID != card.ID || requests.Load() != 0 {
+		t.Fatal(page, requests.Load())
+	}
+	call("wall_list_cards", Filter{Status: "all", Search: "Link.Featured(true)"}, &page)
 	if len(page.Cards) != 1 || page.Cards[0].ID != card.ID || requests.Load() != 0 {
 		t.Fatal(page, requests.Load())
 	}
