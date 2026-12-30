@@ -25,14 +25,34 @@ export async function testGroupBrowser({base,send,evaluate,waitDOM}) {
     return root;
   })()`);
   assert.match(fixture,/^\/groups\/[a-f0-9]{32}$/);
+  // Both catalogue search controls reuse the live fragments and preserve
+  // the form and current scope while narrowing their respective results.
+  await send('Page.navigate',{url:base+'/groups'});
+  await waitDOM("document.querySelector('[data-wall-frame=catalog-search]') && document.querySelector('[data-wall-frame=saved-group-results]').textContent.includes('Native supplier')",'group catalogue initial results missing');
+  await evaluate("window.catalogInput=document.querySelector('input[name=q]');catalogInput.focus();catalogInput.value='Native supplier';catalogInput.setSelectionRange(1,5);catalogInput.dispatchEvent(new Event('input',{bubbles:true}))");
+  await waitDOM("new URL(location.href).searchParams.get('q')==='Native supplier' && document.querySelector('[data-wall-frame=saved-group-results]').textContent.includes('Native supplier') && !document.querySelector('[data-wall-frame=saved-group-results]').textContent.includes('Native ready')",'group catalogue did not search as typed');
+  assert.ok(await evaluate("catalogInput===document.querySelector('input[name=q]')&&document.activeElement===catalogInput&&catalogInput.selectionStart===1&&catalogInput.selectionEnd===5"),'group catalogue lost input identity/caret');
+  await evaluate("const f=catalogInput.form;catalogInput.value='';f.elements.prefix.value='workflow:';f.elements.prefix.dispatchEvent(new Event('input',{bubbles:true}))");
+  await waitDOM("new URL(location.href).searchParams.get('prefix')==='workflow:' && document.querySelector('[data-wall-frame=label-group-results]').textContent.includes('workflow:native-ready') && !document.querySelector('[data-wall-frame=label-group-results]').textContent.includes('project:native-group')",'group prefix was ignored');
+  await send('Page.navigate',{url:base+'/projects'});
+  await waitDOM("document.querySelector('[data-wall-frame=project-results]')?.textContent.includes('project:native-group')",'project catalogue fixture missing');
+  await evaluate("window.projectInput=document.querySelector('input[name=q]');projectInput.value='native-group';projectInput.dispatchEvent(new Event('input',{bubbles:true}))");
+  await waitDOM("new URL(location.href).searchParams.get('q')==='native-group'&&document.querySelector('[data-wall-frame=project-results]').textContent.includes('project:native-group')",'project live search failed');
+  assert.ok(await evaluate("projectInput===document.querySelector('input[name=q]')"),'project search input was replaced');
   // Independent filters appear on both kinds of group, not the global queue.
   await send('Page.navigate',{url:base+'/collections/project:native-group'});
   await waitDOM("document.querySelector('[data-filter-name=\"Group open only\"]') && !document.querySelector('[data-filter-name=\"Inbox\"]')",'label-group filters missing');
+  await evaluate("window.collectionInput=document.querySelector('input[name=q]');collectionInput.value='Saved group C';collectionInput.dispatchEvent(new Event('input',{bubbles:true}))");
+  await waitDOM("document.querySelector('.queue')?.textContent.includes('Saved group C not ready') && !document.querySelector('.queue').textContent.includes('Saved group A')",'collection live search leaked label membership');
+  assert.ok(await evaluate("collectionInput===document.querySelector('input[name=q]')"),'collection search replaced input');
   await send('Page.navigate',{url:base+fixture});
   const groupPath=JSON.stringify(fixture);
   await waitDOM("location.pathname==="+groupPath+" && document.readyState==='complete' && window.wallFragments?.some(f=>f.path===location.pathname+location.search) && document.querySelector('[data-filter-name=\"Group open only\"]')",'saved-group queue missing');
   const rows="Array.from(document.querySelectorAll('.queue-card-title > a[data-nav]')).map(a=>a.textContent)";
   assert.deepEqual(await evaluate(rows),['Saved group A','Saved group B']);
+  await evaluate("window.scopedSearch=document.querySelector('input[name=q]');scopedSearch.value='Saved group B';scopedSearch.dispatchEvent(new Event('input',{bubbles:true}))");
+  await waitDOM("new URL(location.href).searchParams.get('q')==='Saved group B'&&document.querySelector('.queue').textContent.includes('Saved group B')&&!Array.from(document.querySelectorAll('.queue-card-title > a[data-nav]')).some(a=>a.textContent==='Saved group A')",'saved group live search failed');
+  assert.ok(await evaluate("scopedSearch===document.querySelector('input[name=q]')"),'saved group live search replaced input');
   await evaluate("document.querySelector('[data-filter-name=\"Group open only\"]').click()");
   await waitDOM("location.pathname==="+groupPath+" && document.querySelector('[data-filter-name=\"Group open only\"][aria-current=page]')",'group quick filter navigated away');
   assert.deepEqual(await evaluate(rows),['Saved group A','Saved group B']);

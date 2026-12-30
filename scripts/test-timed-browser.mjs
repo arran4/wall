@@ -23,12 +23,16 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
         await status('inbox');
     };
     await navigate('/settings/timezone');
+    // submit() changes the input on the old document before the native POST.
+    // Wait for the actual 303 destination, not our own input assignment. The
+    // subsequent shortcut form's preference version includes the saved zone.
+    await evaluate('window.__wallTimedTimezoneBeforeSave=true');
     await submit('/settings/timezone',{timezone:'Australia/Melbourne'});
-    await waitDOM("document.querySelector('input[name=timezone]')?.value==='Australia/Melbourne'",'timezone save failed');
+    await waitDOM("location.pathname==='/settings/timezone' && document.readyState==='complete' && window.__wallTimedTimezoneBeforeSave!==true && document.querySelector('input[name=timezone]')?.value==='Australia/Melbourne' && document.querySelector('.panel p strong')?.textContent==='Australia/Melbourne'",'timezone save redirect or persisted zone missing');
     await navigate('/settings/schedule-shortcuts');
-    await waitDOM("document.querySelector('input[name=\"4-name\"]')",'optional shortcut row missing');
-    await evaluate(`(()=>{const f=document.querySelector('form[action="/settings/schedule-shortcuts"]');f.elements.namedItem('4-name').value='Native eight hours';f.elements.namedItem('4-amount').value='480';f.elements.namedItem('4-position').value='1';f.querySelector('button[value=save]').click()})()`);
-    await waitDOM("document.readyState==='complete' && Array.from(document.querySelectorAll('fieldset legend')).some(e=>e.textContent==='Native eight hours')",'saved shortcut missing');
+    await waitDOM("document.querySelector('input[name=\"4-name\"]') && document.querySelector('main p strong')?.textContent==='Australia/Melbourne'",'optional shortcut row or persisted timezone missing');
+    await evaluate(`(()=>{window.__wallTimedShortcutBeforeSave=true;const f=document.querySelector('form[action="/settings/schedule-shortcuts"]');f.elements.namedItem('4-name').value='Native eight hours';f.elements.namedItem('4-amount').value='480';f.elements.namedItem('4-position').value='1';f.querySelector('button[value=save]').click()})()`);
+    await waitDOM("location.pathname==='/settings/schedule-shortcuts' && document.readyState==='complete' && window.__wallTimedShortcutBeforeSave!==true && Array.from(document.querySelectorAll('fieldset legend')).some(e=>e.textContent==='Native eight hours')",'saved shortcut missing');
     await navigate(path);
     await open();
     const elapsed=await evaluate("Array.from(document.querySelector('.wall-editor-dialog select[name=due_preset]').options).find(o=>o.textContent.startsWith('Native eight hours')).value");

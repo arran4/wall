@@ -43,3 +43,13 @@ func TestMarkdownAmbiguousFilenameAndAuthorizedAbsoluteImage(t *testing.T) {
 		t.Fatal(out, result)
 	}
 }
+
+func TestMarkdownTableKeepsSemanticStructureInsideScrollRegion(t *testing.T) {
+	result := renderPostMarkdown(Post{Body: "| # | Name |\n|---|---|\n| 1 | package |"}, "https://example.test")
+	out := string(result.HTML)
+	for _, want := range []string{`<div class="markdown-table-scroll" tabindex="0" role="region" aria-label="Scrollable Markdown table"><table>`, "<th>#</th>", "<td>1</td>", "<td>package</td>", "</table></div>"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in %s", want, out)
+		}
+	}
+}

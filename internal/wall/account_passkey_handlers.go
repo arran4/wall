@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -159,6 +160,12 @@ func (a *App) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	token, e := a.store.finishPasskeyLogin(rp, r.PostForm.Get("username"), c.Value, r.PostForm.Get("challenge"), r.PostForm.Get("factor"), lifetime, credentialRequest(r))
 	if e != nil {
+		if errors.Is(e, errLoginFactor) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			passkeyReply(w, map[string]bool{"factor_required": true})
+			return
+		}
 		passkeyError(w)
 		return
 	}

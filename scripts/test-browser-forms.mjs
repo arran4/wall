@@ -1,5 +1,6 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
+import {testCardLayout} from './test-card-layout-browser.mjs';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
 import {testRelationshipCount} from './test-relationship-count-browser.mjs';
 import {testLocalCommentPills} from './test-local-comment-pills-browser.mjs';
@@ -13,6 +14,7 @@ import {testShortcutEditorBrowser} from './test-shortcut-editor-browser.mjs';
 import {testBulkReadBrowser} from "./test-bulk-read-browser.mjs";
 
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
+import {testMarkdownTable} from './test-markdown-table-browser.mjs';
 import {testHumanAuthorBrowser} from './test-human-author-browser.mjs';
 import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
 import {testStagedAttachmentsBrowser} from './test-staged-attachments-browser.mjs';
@@ -416,6 +418,10 @@ try {
   console.log('Native long Unicode Markdown, rejected draft retention, comment labels and same-post filter passed');
   await send('Page.navigate',{url:base+path});
   await waitDOM("document.querySelector('#reply form')&&location.pathname==="+JSON.stringify(path),'return from completion fixture failed');
+  const historyOriginReady="document.readyState==='complete' && Boolean(history.state?.wallOrigin) && history.state.wallOrigin===document.querySelector('main[data-wall]')?.dataset.origin";
+  await waitDOM(historyOriginReady,'history fixture origin initialization failed');
+  const expectedHistoryOrigin=await evaluate("history.state.wallOrigin");
+
   console.log('Native explicit completed-card disposition preserves closing report');
 
 
@@ -426,6 +432,9 @@ try {
   for (const body of ['History proof third','History proof new reply']) {
     await submit(path+'/posts',{body,post_kind:'legacy'});
     await waitDOM('document.body.textContent.includes('+JSON.stringify(body)+')','history fixture reply missing');
+    await waitDOM(historyOriginReady,'history fixture origin missing after reply');
+    assert.equal(await evaluate("history.state.wallOrigin"),expectedHistoryOrigin,'reply lost originating context');
+
   }
   const visiblePosts=()=>evaluate("[...document.querySelectorAll('.thread > [id^=\\\"post-\\\"]')].map(x=>Number(x.id.slice(5)))");
   const priorPosts=await visiblePosts();
@@ -433,13 +442,25 @@ try {
   const lastHistoryPost=priorPosts.at(-1), firstHistoryPost=priorPosts[0];
   const originBeforeHistory=await evaluate("history.state.wallOrigin");
   await submit(path+'/posts/'+lastHistoryPost+'/done',{});
-  await waitDOM('document.querySelector("details#post-'+lastHistoryPost+'") && document.readyState==="complete"','history resolution did not apply');
+  const historyPost=`document.getElementById('post-${lastHistoryPost}')`;
+  // Resolution is a durable state, not an instruction to hide the comment.
+  // This new reply must remain visible during its first view even if resolved.
+  await waitDOM(`${historyPost}?.querySelector('form[action$="/done"] input[name=done][value="0"]') && document.readyState==="complete"`,'history resolution did not apply');
+  assert.ok(await evaluate(`${historyPost}.matches('article, details[open]')`),'resolving a comment hid its first presentation');
   assert.deepEqual(await visiblePosts(),priorPosts,'resolving a comment truncated earlier history');
   assert.equal(await evaluate("new URL(location.href).searchParams.get('after')"),null);
+  await waitDOM(historyOriginReady,'history origin not initialized after resolution');
   assert.equal(await evaluate("history.state.wallOrigin"),originBeforeHistory,'resolution lost origin');
-  await evaluate('document.querySelector("details#post-'+lastHistoryPost+'").open=true');
+  // Scroll the actual body into view and wait for the independently persisted
+  // presentation receipt, not an artificial read API call or arbitrary sleep.
+  await evaluate(`${historyPost}.querySelector('.post-body').scrollIntoView({block:'center'});true`);
+  await waitFor(async()=>{
+    const r=await send('Runtime.evaluate',{expression:`(async()=>{const res=await fetch(location.pathname+location.search);if(!res.ok)return false;const d=new DOMParser().parseFromString(await res.text(),'text/html');return !!d.querySelector('details#post-${lastHistoryPost}.resolved-post:not([open])')})()`,awaitPromise:true,returnByValue:true});
+    return r.result.value===true;
+  },'seen resolved history comment did not become eligible to fold in a fresh render');
+  assert.ok(await evaluate(`${historyPost}.matches('article, details[open]')`),'presentation receipt hid the current view');
   await submit(path+'/posts/'+lastHistoryPost+'/done',{});
-  await waitDOM('document.querySelector("article#post-'+lastHistoryPost+'") && document.readyState==="complete"','history reopen did not apply');
+  await waitDOM(`${historyPost}?.matches('article') && ${historyPost}.querySelector('form[action$="/done"] input[name=done][value="1"]') && document.readyState==="complete"`,'history reopen did not apply');
   assert.deepEqual(await visiblePosts(),priorPosts,'reopening a comment truncated earlier history');
   await waitDOM('window.historyProofSockets?.some(s=>s.readyState===1)','history live subscription not ready');
   await evaluate('window.historyProofSocketCount=window.historyProofSockets.length;window.historyProofSockets.find(s=>s.readyState===1).close()');
@@ -647,7 +668,7 @@ try {
   // Hold that exact module request, and observe readiness at WSS construction.
   await send('Page.addScriptToEvaluateOnNewDocument',{source:`{
     const NativeSocket=window.WebSocket;
-    window.wallFragments=[];
+    window.wallFragments=[];window.wallSubscriptions=[];
     window.WebSocket=class extends NativeSocket {
       constructor(...args){
         super(...args);
@@ -659,6 +680,7 @@ try {
           });
         }
       }
+      send(data){try{const v=JSON.parse(data);if(v.type==='subscribe')window.wallSubscriptions.push(v)}catch{}return super.send(data)}
     };
   }`});
   await send('Fetch.enable',{patterns:[{urlPattern:'*/assets/post-blocks.mjs',requestStage:'Request'}]});
@@ -671,13 +693,21 @@ try {
   // Reference type uses stable known keys and an explicit custom choice.
   await evaluate("Array.from(document.querySelectorAll('[data-wall-frame=references] summary')).find(e=>e.textContent==='Add reference').click()");
   await waitDOM("document.querySelector('.wall-editor-dialog:modal select[name=relationship]')",'reference type picker missing');
-  await evaluate(`(()=>{const f=document.querySelector('.wall-editor-dialog:modal form');f.elements.relationship.value='repository';f.elements.url.value='https://example.test/synthetic/repo';f.elements.label.value='Synthetic repository reference';if(f.elements.custom_relationship.offsetParent!==null)throw Error('custom input visible for known type');f.requestSubmit();return true})()`);
+  await evaluate(`(()=>{const f=document.querySelector('.wall-editor-dialog:modal form');f.elements.relationship.value='repository';f.elements.url.value='https://example.test/synthetic/repo';f.elements.label.value='Synthetic repository reference';f.elements.featured.checked=true;if(f.elements.custom_relationship.offsetParent!==null)throw Error('custom input visible for known type');f.requestSubmit();return true})()`);
   await waitDOM("document.querySelector('[data-wall-frame=references] a[href=\"https://example.test/synthetic/repo\"]') && !document.querySelector('.wall-editor-dialog:modal')",'known typed reference not saved');
   await evaluate("Array.from(document.querySelectorAll('[data-wall-frame=references] summary')).find(e=>e.textContent==='Add reference').click()");
   await waitDOM("document.querySelector('.wall-editor-dialog:modal select[name=relationship]')",'custom type picker missing');
-  await evaluate(`(()=>{const f=document.querySelector('.wall-editor-dialog:modal form');f.elements.relationship.value='__custom';if(f.elements.custom_relationship.offsetParent===null)throw Error('custom input not shown');f.elements.custom_relationship.value='invoice-custom';f.elements.url.value='https://example.test/synthetic/invoice';f.requestSubmit();return true})()`);
+  await evaluate(`(()=>{const f=document.querySelector('.wall-editor-dialog:modal form');f.elements.relationship.value='__custom';if(f.elements.custom_relationship.offsetParent===null)throw Error('custom input not shown');f.elements.custom_relationship.value='invoice-custom';f.elements.url.value='https://example.test/synthetic/invoice';f.elements.featured.checked=true;f.requestSubmit();return true})()`);
   await waitDOM("Array.from(document.querySelectorAll('[data-wall-frame=references] a.tag')).some(a=>a.textContent==='invoice-custom')",'custom typed reference not saved');
   assert.ok(await evaluate("Array.from(document.querySelectorAll('[data-wall-frame=references] a.tag')).some(a=>a.textContent==='Repository'&&decodeURIComponent(a.href).includes('link.type'))"),'reference type not search-linked');
+  await waitDOM("document.querySelector('[data-wall-frame=featured-references] a[href=\"https://example.test/synthetic/repo\"]')&&document.querySelector('[data-wall-frame=featured-references] a[href=\"https://example.test/synthetic/invoice\"]')",'multiple featured links not in header');
+  await send('Emulation.setDeviceMetricsOverride',{width:360,height:900,deviceScaleFactor:1,mobile:false});
+  assert.ok(await evaluate("(()=>{const x=document.querySelector('[data-wall-frame=featured-references]');return x.scrollWidth<=x.clientWidth+2})()"),'featured header overflows narrow screen');
+  await send('Emulation.clearDeviceMetricsOverride');
+  await evaluate("Array.from(document.querySelectorAll('[data-wall-frame=references] div')).find(d=>d.querySelector(':scope > p a[href=\"https://example.test/synthetic/invoice\"]'))?.querySelector('summary').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal input[name=featured]')?.checked",'featured edit omitted current flag');
+  await evaluate("const f=document.querySelector('.wall-editor-dialog:modal form');f.elements.featured.checked=false;f.requestSubmit()");
+  await waitDOM("!document.querySelector('.wall-editor-dialog:modal')&&!document.querySelector('[data-wall-frame=featured-references] a[href=\"https://example.test/synthetic/invoice\"]')&&document.querySelector('[data-wall-frame=references] a[href=\"https://example.test/synthetic/invoice\"]')",'demoting featured link removed or retained wrong data');
   await evaluate("document.querySelector('.card-tabs a[href*=\"tab=relationships\"]').click()");
   await waitDOM("document.querySelector('[data-wall-frame=relationships]') && document.body.textContent.includes('Synthetic fallback fork') && !document.querySelector('#reply')",'relationships tab did not show visible fork without discussion clutter');
 
@@ -757,7 +787,54 @@ try {
     return true;
   })()`,awaitPromise:true,returnByValue:true});
   assert.equal(folded.result.value,true);
-  await waitDOM(`[...document.querySelectorAll('details.resolved-post')].filter(d=>d.textContent.includes('Folded closed proof')||d.textContent.includes('Folded open proof')).length===2`,'resolved posts missing');
+  const proofNames=['Folded closed proof','Folded open proof'];
+  const proofPosts=names=>`[...document.querySelectorAll('[data-wall-frame=thread]>[id^=post-]')].filter(p=>${JSON.stringify(names)}.includes(p.querySelector('.post-body')?.textContent.trim()))`;
+  const presentProofPosts=async(names)=>{
+    for(const name of names){
+      const expr=proofPosts([name]);
+      await waitDOM(`${expr}.length===1`,'presentation fixture missing');
+      await evaluate(`${expr}[0].querySelector('.post-body').scrollIntoView({block:'center'});true`);
+      const id=await evaluate(`${expr}[0].id`);
+      await waitFor(async()=>{
+        const r=await send('Runtime.evaluate',{expression:`(async()=>{const d=new DOMParser().parseFromString(await (await fetch(location.pathname+location.search)).text(),'text/html');const p=d.getElementById(${JSON.stringify(id)});return !!p&&!p.matches('[data-unseen-post]')})()`,awaitPromise:true,returnByValue:true});
+        return r.result.value===true;
+      },'visible comment presentation receipt missing');
+    }
+  };
+  await waitDOM(`${proofPosts(proofNames)}.length===2 && ${proofPosts(proofNames)}.every(p=>p.tagName==='ARTICLE')`,'automatically resolved posts must be visible on first presentation');
+  await presentProofPosts(proofNames);
+  // A fresh view may fold them; the first presentation must never hide itself.
+  assert.ok(await evaluate(`${proofPosts(proofNames)}.every(p=>p.tagName==='ARTICLE'||p.open)`),'first presentation hid its own comment');
+  await send('Page.navigate',{url:base+'/?q='+encodeURIComponent('=Tag(pilot:browser)')});
+  const foldOriginLink="Array.from(document.querySelectorAll('.queue td:first-child a[data-nav]')).find(a=>a.textContent==='Synthetic browser discussion')";
+  await waitDOM(`document.readyState==='complete'&&window.wallSubscriptions?.some(s=>s.path===location.pathname+location.search)&&Boolean(${foldOriginLink})`,'fold proof origin queue not initialized');
+  await evaluate(foldOriginLink+".click()");
+  await waitDOM(`${proofPosts(proofNames)}.length===2 && ${proofPosts(proofNames)}.every(p=>p.matches('details.resolved-post:not([open])')) && history.state?.wallOrigin===document.querySelector('main[data-wall]').dataset.origin && !!history.state?.wallOrigin`,'seen resolved comments did not fold on reopening from a queue');
+  // Reload a clean card URL with a real remembered queue origin. Open one
+  // disclosure as soon as the server DOM is parsed, before Wall's origin
+  // hydration/module initialization, and verify that hydration preserves it.
+  const foldOrigin=await evaluate('history.state.wallOrigin');
+  const earlyFoldID=await evaluate(`${proofPosts(['Folded open proof'])}[0].id`);
+  const probe=await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.pathname===${JSON.stringify(path)}){
+    const early=new MutationObserver(()=>{const p=document.getElementById(${JSON.stringify(earlyFoldID)});if(!p?.matches('details.resolved-post'))return;window.earlyFoldWasClosed=!p.open;p.open=true;early.disconnect()});early.observe(document,{childList:true,subtree:true})
+  }`});
+  await send('Page.reload');
+  await waitDOM("document.readyState==='complete'&&window.earlyFoldWasClosed===true",'native early disclosure was not initially closed before hydration');
+  await send('Page.removeScriptToEvaluateOnNewDocument',{identifier:probe.identifier});
+  // A parsed initial page is not yet a live view. Wait for origin hydration,
+  // initialized controls and an actual frame for this exact subscription.
+  await waitDOM(`(()=>{const sub=window.wallSubscriptions?.at(-1);if(!sub||sub.path!==location.pathname+location.search||sub.origin!==(document.querySelector('main[data-wall]').dataset.origin||'')||document.readyState!=='complete'||!document.documentElement.classList.contains('has-post-block-controls'))return false;
+    const frame=window.wallFragments?.findLast(f=>f.generation===sub.generation&&f.path===sub.path);if(!frame)return false;
+    const parsed=new DOMParser().parseFromString(frame.html,'text/html');return ${proofPosts(proofNames)}.every(p=>parsed.getElementById(p.id)?.matches('details.resolved-post:not([open])'))
+  })()`,'folded view live subscription/origin not initialized');
+  assert.equal(await evaluate("history.state.wallOrigin"),foldOrigin,'hydration lost the remembered queue origin');
+  assert.ok(await evaluate(`document.getElementById(${JSON.stringify(earlyFoldID)})?.open`),'origin hydration discarded an early manual disclosure');
+  // This clean reload created a new document. Install the actual network
+  // monitor again after hydration, before replay and independent mutations.
+  await evaluate(`(() => {
+    const original=window.fetch;window.fragmentGets=0;
+    window.fetch=(url,options)=>{if(new Headers(options?.headers).has('X-Wall-Fragment'))window.fragmentGets++;return original(url,options)};
+  })()`);
   await evaluate(`(()=>{
     const find=body=>[...document.querySelectorAll('details.resolved-post')].find(d=>d.textContent.includes(body));
     window.foldClosed=find('Folded closed proof');window.foldOpen=find('Folded open proof');
@@ -767,8 +844,9 @@ try {
   })()`);
   const foldState=()=>evaluate(`window.foldIDs.map(id=>document.getElementById(id)?.open)`);
   assert.deepEqual(await foldState(),[false,true]);
-  await evaluate(`(()=>{const frame=window.wallFragments.at(-1);for(let i=0;i<3;i++)window.wallSocket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(frame)}));return true})()`);
+  await evaluate(`(()=>{const sub=window.wallSubscriptions.at(-1);const frame=window.wallFragments.findLast(f=>f.path===sub.path&&f.generation===sub.generation);if(!frame)throw Error('current live frame missing');for(let i=0;i<3;i++)window.wallSocket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(frame)}));return true})()`);
   assert.deepEqual(await foldState(),[false,true],'identical live frame changed disclosure state');
+  assert.ok(await evaluate("window.foldClosed===document.getElementById(window.foldIDs[0])&&window.foldOpen===document.getElementById(window.foldIDs[1])"),'identical live frame replaced a reader disclosure node');
   // Real mutation outside this discussion produces an independent server
   // frame; then alter each folded post while preserving its resolution.
   const foldMutation = await send('Runtime.evaluate',{expression:`(async()=>{
@@ -785,6 +863,7 @@ try {
   assert.equal(foldMutation.result.value,true);
   await waitDOM(`window.foldIDs.every(id=>document.getElementById(id)?.querySelector('input[name=expected_kind]')?.value==='action')`,'folded post content did not update');
   assert.deepEqual(await foldState(),[false,true],'changed folded posts lost reader disclosure state');
+  assert.equal(await evaluate('window.fragmentGets'),0,'folded comment WSS update performed a fragment GET');
   console.log('Native resolved comment open/closed state survives live refresh and changed content');
 
   await evaluate(`(() => {
@@ -926,7 +1005,7 @@ try {
   const oldOrigin=await evaluate("history.state.wallOrigin");
   await evaluate("window.__wallReloadDocumentProbe=true");
   await send('Page.reload');
-  await waitDOM("document.readyState==='complete' && window.__wallReloadDocumentProbe!==true && document.querySelector('#reply form')?.elements.body.value.includes('Unsent card B draft') && document.querySelector('#reply form').elements.post_labels.value==='review, proof' && !new URL(location.href).searchParams.has('origin') && history.state?.wallOrigin==="+JSON.stringify(oldOrigin),'reload lost text draft or per-entry origin');
+  await waitDOM("document.readyState==='complete' && window.__wallReloadDocumentProbe!==true && document.querySelector('#reply form')?.elements.body.value.includes('Unsent card B draft') && document.querySelector('#reply form').elements.post_labels.value==='review, proof' && !new URL(location.href).searchParams.has('origin') && history.state?.wallOrigin==="+JSON.stringify(oldOrigin)+" && document.querySelector('main[data-wall]').dataset.origin==="+JSON.stringify(oldOrigin),'reload lost text draft or per-entry origin');
   await evaluate("document.querySelector('#reply form').elements.body.value='Unsent card B draft';document.querySelector('#reply form').elements.body.dispatchEvent(new Event('input',{bubbles:true}))");
   // Explicit discard only; no automatic submit.
   await evaluate("(()=>{const confirm=window.confirm;window.confirm=()=>true;try{document.querySelector('[data-discard-reply-draft]').click()}finally{window.confirm=confirm}})()");
@@ -1128,11 +1207,11 @@ try {
   console.log('Native exact tag/label filter and malformed query feedback passed');
   await send('Page.navigate',{url:base+'/?view=all'});
   await waitDOM("document.readyState==='complete' && document.querySelector('.queue-query-picker') && document.querySelector('[data-wall-frame=queue-search] h1.sr-only')",'unified picker or accessible hidden heading missing');
-  await evaluate("window.queryPickerRoute=location.href;window.queryPickerDocument=true");
+  await evaluate("window.queryPickerInput=document.querySelector('input[name=q]');window.queryPickerDocument=true");
   await evaluate("document.querySelector('.queue-query-picker').open=true;document.querySelector('.queue-query-picker input[name=value]').value='pilot:browser';document.querySelector('.queue-query-picker button[value=include]').click()");
-  await waitDOM("document.querySelector('input[name=q]').value.includes('tag(\"pilot:browser\")') && location.href===window.queryPickerRoute && window.queryPickerDocument===true",'unified picker navigated instead of editing formula');
+  await waitDOM("document.querySelector('input[name=q]').value.includes('tag(\"pilot:browser\")') && document.querySelector('input[name=q]')===window.queryPickerInput && window.queryPickerDocument===true",'unified picker navigated instead of editing formula');
   await evaluate("const f=document.querySelector('form[data-query-compose]');f.elements.field.value='created.before';f.elements.field.dispatchEvent(new Event('change',{bubbles:true}));f.querySelector('[data-query-day]').value='2099-12-31';f.querySelector('button[value=include]').click()");
-  await waitDOM("document.querySelector('input[name=q]').value.includes('created.before') && location.href===window.queryPickerRoute && window.queryPickerDocument===true",'date helper did not append locally');
+  await waitDOM("document.querySelector('input[name=q]').value.includes('created.before') && document.querySelector('input[name=q]')===window.queryPickerInput && window.queryPickerDocument===true",'date helper did not append locally');
   await evaluate("document.querySelector('form[data-query-compose] button:not([name])').click()");
   await waitDOM("new URL(location.href).searchParams.get('q')?.includes('tag(\"pilot:browser\")') && new URL(location.href).searchParams.get('q')?.includes('created.before') && document.body.textContent.includes('Synthetic browser discussion')",'explicit Find did not apply composed filters');
   console.log('Native unified query picker passed');
@@ -1234,8 +1313,12 @@ try {
   const postsFor=names=>`[...document.querySelectorAll('[data-wall-frame=thread]>[id^=post-]')].filter(p=>${JSON.stringify(names)}.includes(p.querySelector('.post-body')?.textContent.trim()))`;
   const userBodies=['History owner one','History owner two','History owner three'];
   await waitDOM(`${postsFor(userBodies)}.length===3 && ${postsFor(userBodies)}.every(p=>p.tagName==='ARTICLE') && document.getElementById('post-${rightBoundary.id}')?.tagName==='ARTICLE'`,'newest exchange folded prematurely');
+  await presentProofPosts(['History left boundary',...userBodies,'History right boundary']);
   await ownerPost('History newest reply');
-  await waitDOM(`${postsFor(userBodies)}.every(p=>p.matches('details.history-post:not([open])')) && document.getElementById('post-${rightBoundary.id}')?.matches('details.resolved-post') && ${postsFor(['History newest reply'])}[0]?.tagName==='ARTICLE'`,'resolved-context history run did not fold in live frame');
+  await waitDOM(`${postsFor(['History newest reply'])}[0]?.tagName==='ARTICLE'`,'latest reply missing');
+  assert.ok(await evaluate(`${postsFor(userBodies)}.every(p=>p.tagName==='ARTICLE'||p.open)`),'first view unexpectedly folded historical owner comments');
+  await send('Page.navigate',{url:base+path});
+  await waitDOM(`${postsFor(userBodies)}.length===3 && ${postsFor(userBodies)}.every(p=>p.matches('details.history-post:not([open])')) && document.getElementById('post-${rightBoundary.id}')?.matches('details.resolved-post') && ${postsFor(['History newest reply'])}[0]?.tagName==='ARTICLE'`,'seen resolved-context history run did not fold on fresh view');
   assert.ok(await evaluate(`${postsFor(userBodies)}.every(p=>p.querySelector('summary').textContent.includes('History · User comment')&&!p.querySelector('summary').textContent.includes('Done'))`),'historical owner comments mislabeled done');
   await testHumanAuthorBrowser({base,path,send,evaluate,waitDOM,submit,post:rightBoundary});
   const ownerID=await evaluate(`${postsFor(userBodies)}[0].id`);
@@ -1380,9 +1463,14 @@ try {
   const recovery=await evaluate("document.querySelector('main li code').textContent");
   await submit('/logout',{});
   await waitDOM("document.querySelector('[data-passkey-login]') && !document.querySelector('[data-passkey-login]').hidden",'MFA passkey login UI missing');
+  assert.equal(await evaluate("Boolean(document.querySelector('input[name=factor]'))"),false,'login disclosed TOTP enrollment without first-factor proof');
   await delay(1100);
   await evaluate("document.querySelector('[data-passkey-login]').form.elements.username.value='fixture';document.querySelector('[data-passkey-login]').click()");
-  await waitDOM("location.pathname==='/login' && document.querySelector('[data-passkey-status]').textContent.includes('could not be verified')",'passkey bypassed TOTP');
+  await waitDOM("location.pathname==='/login' && document.querySelector('[data-passkey-status]').textContent.includes('Your passkey was verified') && document.querySelector('input[name=factor]')?.required",'passkey did not prompt for required TOTP');
+  assert.equal(await evaluate("document.querySelector('[data-passkey-login]').textContent"),'Verify code');
+  await delay(1100);
+  await evaluate("document.querySelector('input[name=factor]').value='invalid';document.querySelector('[data-passkey-login]').click()");
+  await waitDOM("location.pathname==='/login' && document.querySelector('[data-passkey-status]').textContent.includes('Code was not accepted')",'invalid factor did not preserve verified challenge');
   await delay(1100);
   await evaluate(`(() => {const b=document.querySelector('[data-passkey-login]');b.form.elements.factor.value=${JSON.stringify(recovery)};b.click();return true})()`);
   await waitDOM("location.pathname==='/' && document.body.textContent.includes('fixture') && document.querySelector('form[action=\"/logout\"]')",'TOTP recovery with passkey failed');
@@ -1438,9 +1526,11 @@ try {
   console.log('Native two-tenant passkey isolation and revocation passed');
   await testStagedAttachmentsBrowser({base,send,evaluate,waitDOM});
   await testRuleEditorBrowser({base,send,evaluate,waitDOM,submit});
+  await testMarkdownTable({base,send,evaluate,waitDOM,submit});
 
 
   await testEffectiveGuidanceCopy({base,send,evaluate,waitDOM,submit});
+  await testCardLayout({base,send,evaluate,waitDOM,submit});
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     await Promise.race([send('Browser.close').catch(() => {}), delay(1500)]);

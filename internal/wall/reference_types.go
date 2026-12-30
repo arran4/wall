@@ -1,5 +1,7 @@
 package wall
 
+import "net/url"
+
 // Built-in reference kinds are suggestions with stable search keys, not a
 // restriction on existing or custom types. A type describes a link; it never
 // implies an access tag, monitored resource or repository identity.
@@ -56,4 +58,42 @@ func referenceTypeLabel(value string) string {
 		}
 	}
 	return value
+}
+
+// Preserve the legacy reserved slot separately; ordinary typed references
+// can independently be featured. Bound the header, not the underlying list.
+const headerReferenceLimit = 4
+
+func (p pageData) FeaturedCardLinks() []CardLink {
+	limit := headerReferenceLimit
+	if p.Card.Link != "" {
+		limit--
+	}
+	out := []CardLink{}
+	for _, link := range p.CardLinks {
+		if link.Featured && len(out) < limit {
+			out = append(out, link)
+		}
+	}
+	return out
+}
+
+func (p pageData) FeaturedReferenceOverflow() int {
+	count := 0
+	for _, link := range p.CardLinks {
+		if link.Featured {
+			count++
+		}
+	}
+	return count - len(p.FeaturedCardLinks())
+}
+
+func referenceDisplayLabel(link CardLink) string {
+	if link.Label != "" {
+		return link.Label
+	}
+	if u, err := url.Parse(link.URL); err == nil && u.Hostname() != "" {
+		return u.Hostname()
+	}
+	return link.URL
 }

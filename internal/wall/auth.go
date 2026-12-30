@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"errors"
+	"fmt"
 	"golang.org/x/crypto/argon2"
 	"strings"
 	"time"
@@ -12,6 +13,9 @@ import (
 
 const sessionLifetime = 12 * time.Hour
 const DefaultRememberDuration = 30 * 24 * time.Hour
+
+// Only return after successful first-factor proof. Preserve ErrInvalid for store callers.
+var errLoginFactor = fmt.Errorf("second factor required or invalid: %w", ErrInvalid)
 
 type Session struct{ CSRF string }
 type Agent struct {
@@ -96,6 +100,9 @@ func (s *Store) loginAccountWithFactor(username, pass, factor string, lifetime t
 		return "", Session{}, ErrInvalid
 	}
 	if e = s.verifyFactorTx(tx, factor); e != nil {
+		if errors.Is(e, ErrInvalid) {
+			e = errLoginFactor
+		}
 		return "", Session{}, e
 	}
 	tok, session, e := s.createSessionTx(tx, lifetime)

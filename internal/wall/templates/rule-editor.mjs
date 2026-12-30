@@ -52,7 +52,7 @@ export function openRuleEditor(form){
     const response=await fetch(endpoint+"preview",{method:"POST",credentials:"same-origin",signal:controller.signal,body:new URLSearchParams({csrf:form.elements.csrf.value,rule_text:value})});
     if(response.redirected)throw Error("Sign in again to preview the rule.");
     if(!response.ok){const doc=new DOMParser().parseFromString(await response.text(),"text/html");throw Error(doc.querySelector("[data-wall-error]")?.textContent.trim()||"Invalid rule")}
-    const v=await response.json();if(raw.value===value&&!life.signal.aborted){preview.textContent="Preview: "+v.prototype;markRuleError(form,"")}
+    const v=await response.json();if(previewRequest===controller&&!controller.signal.aborted&&raw.value===value&&!life.signal.aborted){preview.textContent="Preview: "+v.prototype;markRuleError(form,"")}
    }catch(e){if(!controller.signal.aborted&&!life.signal.aborted&&raw.value===value){preview.textContent="Preview: "+e.message;markRuleError(form,e.message)}}
   },250);
  };
@@ -77,7 +77,7 @@ export function openRuleEditor(form){
     try{
      const r=await fetch(endpoint+"candidates?"+new URLSearchParams({q}),{credentials:"same-origin",signal:controller.signal});
      if(r.redirected||!r.ok)throw Error("Cannot search cards. Check the expression or sign in again.");
-     const rows=await r.json();if(life.signal.aborted||controller.signal.aborted||other.value!==q)return;
+     const rows=await r.json();if(life.signal.aborted||controller.signal.aborted||searchRequest!==controller||other.value!==q)return;
      for(const [i,c] of rows.entries()){
       const button=document.createElement("button");button.type="button";button.id=listID+"-"+i;button.setAttribute("role","option");button.setAttribute("aria-selected","false");button.tabIndex=-1;
       const title=document.createElement("strong"),meta=document.createElement("small");title.textContent=c.title;meta.textContent=c.status+(c.labels?.length?" · "+c.labels.join(", "):"");button.append(title,meta);listen(button,"mousedown",e=>e.preventDefault());listen(button,"click",()=>select(c));results.append(button);

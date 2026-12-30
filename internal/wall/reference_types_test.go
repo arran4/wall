@@ -113,7 +113,7 @@ func TestReferenceUISeparatesLegacyLinksAndTypes(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), ">"+child.Title+"</a>") || strings.Contains(w.Body.String(), `data-wall-frame="references"`) {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	form := url.Values{"csrf": {session.CSRF}, "relationship": {"__custom"}, "custom_relationship": {"invoice-custom"}, "url": {"https://example.test/invoice"}}
+	form := url.Values{"csrf": {session.CSRF}, "relationship": {"__custom"}, "custom_relationship": {"invoice-custom"}, "url": {"https://example.test/invoice"}, "featured_present": {"1"}, "featured": {"1"}}
 	w = req("POST", base+"/links", form)
 	if w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
@@ -125,7 +125,7 @@ func TestReferenceUISeparatesLegacyLinksAndTypes(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	w = req("GET", base+"?tab=links", nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "External references (3)") || !strings.Contains(w.Body.String(), "Spreadsheet") || !strings.Contains(w.Body.String(), `value="invoice-custom"`) || !strings.Contains(w.Body.String(), "invoice-custom") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "invoice-custom: example.test") || !strings.Contains(w.Body.String(), "Spreadsheet: docs.example.test") || !strings.Contains(w.Body.String(), "External references (3)") || !strings.Contains(w.Body.String(), "Spreadsheet") || !strings.Contains(w.Body.String(), `value="invoice-custom"`) || !strings.Contains(w.Body.String(), "invoice-custom") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	w = req("GET", base+"?tab=evidence", nil)

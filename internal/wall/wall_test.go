@@ -389,6 +389,10 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 		t.Fatal("MCP change ordering", kinds)
 	}
 
+	if e = s.MarkPresented(owner, thread.Card.ID, []int64{thread.Posts[0].ID}); e != nil {
+		t.Fatal(e)
+	}
+
 	r, e = client.Get(base + thread.Card.URL)
 	if e != nil {
 		t.Fatal(e)

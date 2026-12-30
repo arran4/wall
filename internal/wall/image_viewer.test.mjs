@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {attachmentImageURL,zoomAround,measurePointers,quarterTurn,fitImageScale} from "./templates/image-viewer.mjs";
+import {attachmentImageURL,zoomAround,measurePointers,quarterTurn,fitImageScale,restoreViewerFocus} from "./templates/image-viewer.mjs";
 test("accepts only same-origin attachment image endpoints",()=>{
  const origin="https://wall.example.test",id="0123456789abcdef0123456789abcdef";
  assert.equal(attachmentImageURL("/images/"+id,origin)?.origin,origin);
@@ -24,4 +24,22 @@ test("quarter turns normalize and fit dimensions follow displayed orientation",(
  assert.equal(fitImageScale(200,100,400,100,0),.5);
  assert.equal(fitImageScale(200,100,400,100,1),.25);
  assert.equal(fitImageScale(200,100,100,400,1),.5);
+});
+
+test("a queued viewer close only restores lost focus, not a new editor selection or reopened viewer",()=>{
+ let focused=[];
+ const trigger={isConnected:true,focus:()=>focused.push("trigger")},brand={isConnected:true,focus:()=>focused.push("brand")},input={isConnected:true};
+ const body={isConnected:true},dialog={open:false,contains:()=>false};
+ const doc={activeElement:input,body,querySelector:()=>brand};
+ assert.equal(restoreViewerFocus(doc,dialog,trigger),false);
+ assert.deepEqual(focused,[]);
+ doc.activeElement=body;
+ dialog.open=true;
+ assert.equal(restoreViewerFocus(doc,dialog,trigger),false);
+ dialog.open=false;
+ assert.equal(restoreViewerFocus(doc,dialog,trigger),true);
+ assert.deepEqual(focused,["trigger"]);
+ trigger.isConnected=false;
+ assert.equal(restoreViewerFocus(doc,dialog,trigger),true);
+ assert.deepEqual(focused,["trigger","brand"]);
 });

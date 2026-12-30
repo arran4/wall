@@ -111,6 +111,8 @@ func (v oauthRequest) DisplayName() string {
 		return "Gemini"
 	case "agent:chatgpt":
 		return "ChatGPT"
+	case "agent:muse":
+		return "Muse"
 	}
 	return v.Name
 }
@@ -121,6 +123,9 @@ func (v oauthRequest) DefaultTag() string {
 	}
 	if chatGPTOAuthRedirect(v.Redirect) {
 		return "agent:chatgpt"
+	}
+	if museOAuthRedirect(v.Redirect) {
+		return "agent:muse"
 	}
 	return ""
 }

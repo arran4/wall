@@ -1,16 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {rememberDiscussion, patchDiscussion, sameServerFragment, patchQueue} from "./templates/discussion-fragments.mjs";
+import {rememberDiscussion, patchDiscussion, sameServerFragment, patchQueue, patchCatalogue} from "./templates/discussion-fragments.mjs";
 
 // Minimal DOM abstraction to verify identity and placement, independent of
 // clipboard, browser APIs and implementation-specific HTML serialization.
 class Node {
  constructor(id,html,children=[],frame="") {
   this.id=id;this.html=html;this.children=[];this.dataset={wallFrame:frame};
-  this.localState={};
+  this.localState={};this.attrs=new Map();
   for (const c of children)this.insertBefore(c,null);
  }
  get outerHTML(){return this.html+this.children.map(c=>c.outerHTML).join("")}
+ get attributes(){return [...this.attrs].map(([name,value])=>({name,value}))}
+ getAttribute(name){return this.attrs.get(name)??null}
+ hasAttribute(name){return this.attrs.has(name)}
+ setAttribute(name,value){this.attrs.set(name,value)}
+ removeAttribute(name){this.attrs.delete(name)}
  insertBefore(node,before){
   if(node.parent)node.remove();
   const at=before?this.children.indexOf(before):this.children.length;
@@ -131,4 +136,75 @@ test("local comment metadata refresh keeps the exact unsent reply and replaces o
  assert.equal(old.children[2],draft);assert.equal(draft.html,"unsent body with original revision");
  assert.equal(old.children[1].children[0].html,"new labels");
  assert.equal(old.children[0].html,"new revision");
+});
+
+function searchControl(value,defaultValue=value){
+ return {value,defaultValue,type:"search",selectionStart:1,selectionEnd:2,selectionDirection:"backward",setSelectionRange(start,end,direction){this.selectionStart=start;this.selectionEnd=end;this.selectionDirection=direction}};
+}
+function searchFrame(id,query,fields="q"){
+ const f=new Node("",query,[],id);f.dataset.liveSearchFields=fields;f.action="/groups";f.setAttribute("action","/groups");f.elements={q:searchControl(query)};return f;
+}
+test("live catalogue query keeps the exact input and group creation draft while replacing only results",()=>{
+ const input=searchFrame("catalog-search","before"),create=new Node("","create",[],"catalog-create"),oldResult=new Node("","old result",[],"saved-group-results");
+ const old=new Node("wall-groups","main",[input,create,oldResult]);rememberDiscussion(old);
+ input.elements.q.value="new";create.localState.unsent="keep";
+ input.action="https://wall.example.test/groups";
+ const next=new Node("wall-groups","main",[searchFrame("catalog-search","new"),new Node("","create",[],"catalog-create"),new Node("","new result",[],"saved-group-results")]);
+ assert.ok(patchCatalogue(old,next,[],true));
+ assert.equal(old.children[0],input);assert.equal(input.elements.q.value,"new");assert.equal(input.elements.q.selectionStart,1);assert.equal(input.elements.q.selectionDirection,"backward");assert.equal(input.elements.q.defaultValue,"new");
+ assert.equal(old.children[1],create);assert.equal(create.localState.unsent,"keep");assert.equal(old.children[2].html,"new result");
+});
+
+test("first visible presentation stays open across receipts and resolution",()=>{
+ const fresh=Object.assign(new Node("post-1","new reply"),{tagName:"ARTICLE",hasAttribute:name=>name==="data-unseen-post"});
+ const old=card([fresh]);rememberDiscussion(old);
+ const received=Object.assign(new Node("post-1","receipt acknowledged"),{tagName:"ARTICLE"});
+ assert.ok(patchDiscussion(old,card([received])));
+ const resolved=Object.assign(new Node("post-1","now resolved"),{tagName:"DETAILS",open:false});
+ assert.ok(patchDiscussion(old,card([resolved])));
+ assert.equal(old.children[1].children[0].open,true);
+ resolved.open=false;
+ const changed=Object.assign(new Node("post-1","edited resolution metadata"),{tagName:"DETAILS",open:false});
+ assert.ok(patchDiscussion(old,card([changed])));
+ assert.equal(changed.open,false);
+});
+
+test("same-card origin hydration preserves manual and first-presentation disclosures",()=>{
+ const a=Object.assign(new Node("post-1","folded"),{tagName:"DETAILS",open:false});
+ const b=Object.assign(new Node("post-2","first seen"),{tagName:"ARTICLE",hasAttribute:name=>name==="data-unseen-post"});
+ const old=card([a,b]);old.dataset.origin="default";old.dataset.queueReturn="/old";
+ rememberDiscussion(old);a.open=true;
+ const sameA=Object.assign(new Node("post-1","folded"),{tagName:"DETAILS",open:false});
+ const firstB=Object.assign(new Node("post-2","now presented"),{tagName:"DETAILS",open:false});
+ const incoming=card([sameA,firstB],"restored origin");
+ incoming.dataset.origin="restored";incoming.dataset.queueReturn="/saved";
+ assert.ok(patchDiscussion(old,incoming));
+ assert.equal(old.dataset.origin,"restored");
+ assert.equal(old.dataset.queueReturn,"/saved");
+ assert.equal(old.children[1].children[0],a);
+ assert.equal(old.children[1].children[0].open,true);
+ assert.equal(old.children[1].children[1].open,true);
+ assert.ok(sameServerFragment(old,card([Object.assign(new Node("post-1","folded"),{tagName:"DETAILS"}),Object.assign(new Node("post-2","now presented"),{tagName:"DETAILS"})],"restored origin")));
+});
+
+test("nested evidence search retains exact form across inert document URL bases and changed results",()=>{
+ const evidenceForm=(value,resolved)=>{
+  const form=new Node("",value,[],"evidence-search");
+  form.dataset.liveSearchFields="tab evidence_q";form.setAttribute("action","/cards/a");
+  form.action=resolved;form.elements={tab:{type:"hidden",value:"evidence",defaultValue:"evidence"},evidence_q:searchControl(value)};
+  return form;
+ };
+ const make=(form,result)=>{
+  const main=new Node("wall-card:a","main",[new Node("","header",[],"header"),new Node("","evidence",[new Node("","heading",[],"evidence-heading"),form,new Node("",result,[],"evidence-results"),new Node("","refs",[],"evidence-references")],"card-evidence")]);
+  main.dataset.card="a";main.dataset.title="Example";return main;
+ };
+ const form=evidenceForm("old","https://wall.example.test/cards/a"),current=make(form,"old results");
+ rememberDiscussion(current);form.elements.evidence_q.value="new";
+ const incoming=make(evidenceForm("new","/cards/a"),"new results");
+ assert.ok(patchDiscussion(current,incoming,[],"",[],true));
+ assert.equal(current.children[1].children[1],form);
+ assert.equal(form.elements.evidence_q.value,"new");assert.equal(form.elements.evidence_q.defaultValue,"new");
+ assert.equal(form.elements.evidence_q.selectionStart,1);assert.equal(form.elements.evidence_q.selectionEnd,2);
+ assert.equal(form.elements.evidence_q.selectionDirection,"backward");
+ assert.equal(current.children[1].children[2].html,"new results");
 });

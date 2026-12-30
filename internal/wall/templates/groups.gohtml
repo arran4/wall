@@ -1,10 +1,10 @@
-<h1>Groups</h1>
-<p>Groups organise projects, workflows and other work without changing access permissions or workflow dependencies. A card can appear in several groups or none.</p>
-<form method="get" action="/groups"><label>Find groups<input type="search" name="q" maxlength="512" value="{{.Search}}"></label><label>Label prefix<input name="prefix" maxlength="96" value="{{.GroupPrefix}}" placeholder="project:, repo:, workflow:"></label><button>Find</button></form>
-<h2>Saved-query groups</h2>
+<h1 data-wall-frame="catalog-heading">Groups</h1>
+<p data-wall-frame="catalog-intro">Groups organise projects, workflows and other work without changing access permissions or workflow dependencies. A card can appear in several groups or none.</p>
+<form method="get" action="/groups" data-search data-live-search-fields="q prefix" data-wall-frame="catalog-search"><label>Find groups<input type="search" name="q" maxlength="512" value="{{.Search}}"></label><label>Label prefix<input name="prefix" maxlength="96" value="{{.GroupPrefix}}" placeholder="project:, repo:, workflow:"></label><button>Find</button><span role="status" aria-live="polite" data-live-search-status class="meta"></span></form>
+<section data-wall-frame="saved-group-results"><h2>Saved-query groups</h2>
 <table><thead><tr><th>Group</th><th>Kind</th><th>Cards</th></tr></thead><tbody>
-{{range .Groups}}<tr><td><a data-nav href="{{.Link}}">{{.Name}}</a></td><td>{{.Kind}}</td><td>{{.Count}}</td></tr>{{else}}<tr><td colspan="3">No matching saved groups.</td></tr>{{end}}</tbody></table>
-<details><summary>New saved-query group</summary><form method="post" action="/groups">
+{{range .Groups}}<tr><td><a data-nav href="{{.Link}}">{{.Name}}</a></td><td>{{.Kind}}</td><td>{{.Count}}</td></tr>{{else}}<tr><td colspan="3">No matching saved groups.</td></tr>{{end}}</tbody></table></section>
+<details data-wall-frame="catalog-create"><summary>New saved-query group</summary><form method="post" action="/groups">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="0">
 <label>Name<input name="name" required maxlength="120"></label>
 <label>Kind (optional)<input name="kind" maxlength="80" placeholder="Project, Workflow, Supplier campaign"></label>
@@ -12,7 +12,8 @@
 <label>Working notes label (optional)<input name="note_label" placeholder="project:example"></label>
 <label>Share group using existing access tag (optional)<input name="share_tag"></label>
 <button>Create group</button></form></details>
-<h2>Label groups</h2>
+<section data-wall-frame="label-group-results"><h2>Label groups</h2>
 <p>Every exact workflow label is a group. <a data-nav href="/projects">Project labels only</a>.</p>
 <table><thead><tr><th>Label</th><th>Cards</th></tr></thead><tbody>{{range .Collections}}<tr><td><a data-nav href="{{.URL}}">{{.Label}}</a></td><td>{{.CardCount}}</td></tr>{{else}}<tr><td colspan="2">No matching label groups.</td></tr>{{end}}</tbody></table>
 {{if .NextOffset}}<p><a data-nav href="/groups?q={{.Search}}&amp;prefix={{.GroupPrefix}}&amp;offset={{.NextOffset}}">Next label groups →</a></p>{{end}}
+</section>

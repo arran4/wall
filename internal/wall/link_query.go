@@ -74,6 +74,13 @@ func linkPredicate(p *tagQueryParser, token queryToken) (string, error) {
 		return "", ErrInvalid
 	}
 	switch component {
+	case "featured":
+		value = strings.ToLower(value)
+		if value != "true" && value != "false" {
+			return "", ErrInvalid
+		}
+		p.args = append(p.args, value == "true")
+		return "EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND l.featured=?)", nil
 	case "type":
 		value = strings.ToLower(value)
 		switch value {

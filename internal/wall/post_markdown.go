@@ -152,6 +152,17 @@ func renderPostMarkdown(post Post, origin string) renderedPost {
 					setAttr(n, "href", "")
 				}
 				setAttr(n, "rel", "noreferrer noopener")
+			case atom.Table:
+				// Keep the actual semantic table and its natural column
+				// layout in a separate scrollable formatting context.
+				block := element("div")
+				setAttr(block, "class", "markdown-table-scroll")
+				setAttr(block, "tabindex", "0")
+				setAttr(block, "role", "region")
+				setAttr(block, "aria-label", "Scrollable Markdown table")
+				parent.InsertBefore(block, n)
+				parent.RemoveChild(n)
+				block.AppendChild(n)
 			case atom.Pre:
 				if code := n.FirstChild; code != nil && code.DataAtom == atom.Code {
 					lang := strings.TrimPrefix(nodeAttr(code, "class"), "language-")

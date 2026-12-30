@@ -238,7 +238,6 @@ func (s *Store) AppendAttachmentsWithMetadata(p Principal, id, body string, file
 		out.ResolvedAt, out.ResolvedBy, out.ResolvedAuthor = now, p.ID, p.Name
 		out.ResolvedEvidence = meta.ResolutionEvidence
 		out.ResolutionOutcome = initialResolutionOutcome(meta.Kind)
-		out.Folded = true
 		if e = recordChange(tx, id, "post_resolved", pid, "", ""); e != nil {
 			return out, e
 		}

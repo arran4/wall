@@ -82,8 +82,23 @@ func chatGPTOAuthRedirect(raw string) bool {
 	return e == nil && u.Scheme == "https" && u.Host == "chatgpt.com" && u.User == nil && u.Fragment == "" && u.RawQuery == "" && u.RawPath == "" && u.Opaque == "" && (u.Path == "/connector_platform_oauth_redirect" || legacyCallback.MatchString(u.Path))
 }
 
+const museCallback = "https://agent.meta.ai/connect/hatch/oauth/callback"
+
+func museOAuthRedirect(raw string) bool { return raw == museCallback }
+
+func oauthRedirectProvider(raw string) string {
+	switch {
+	case googleOAuthRedirect(raw):
+		return "gemini"
+	case museOAuthRedirect(raw):
+		return "muse"
+	default:
+		return "legacy"
+	}
+}
+
 func (a *App) validOAuthRedirect(raw string) bool {
-	if googleOAuthRedirect(raw) {
+	if googleOAuthRedirect(raw) || museOAuthRedirect(raw) {
 		return true
 	}
 	u, e := url.Parse(raw)
@@ -116,14 +131,13 @@ func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, 400, "invalid_client_metadata")
 		return
 	}
-	provider := "legacy"
-	if googleOAuthRedirect(c.Redirects[0]) {
-		provider = "gemini"
-	}
+	provider := oauthRedirectProvider(c.Redirects[0])
 	if c.Name == "" {
 		c.Name = "OAuth client"
 		if provider == "gemini" {
 			c.Name = "Gemini"
+		} else if provider == "muse" {
+			c.Name = "Muse"
 		}
 	}
 	if c.AuthMethod == "" {
@@ -134,8 +148,9 @@ func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, u := range c.Redirects {
-		if !a.validOAuthRedirect(u) || (googleOAuthRedirect(u) != (provider == "gemini")) {
-			oauthError(w, 400, "invalid_redirect_uri")
+		if !a.validOAuthRedirect(u) || oauthRedirectProvider(u) != provider {
+			slog.Warn("OAuth request rejected", "request_id", w.Header().Get("X-Request-ID"), "reason", "invalid_redirect_uri", "status", 400)
+			oauthJSON(w, 400, map[string]string{"error": "invalid_redirect_uri", "error_description": "Register only a supported callback family: ChatGPT connector callbacks, Gemini Google redirect callbacks, or the exact Muse callback " + museCallback + ". HTTP loopback callbacks are allowed only on loopback HTTP Wall installations. Do not mix callback families."})
 			return
 		}
 	}

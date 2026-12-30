@@ -31,6 +31,6 @@ func setPrimaryLink(tx *sql.Tx, id, raw string) error {
 		_, e := tx.Exec("DELETE FROM card_links WHERE card_id=? AND relationship='primary'", id)
 		return e
 	}
-	_, e := tx.Exec("INSERT INTO card_links(id,card_id,relationship,url,label) VALUES(?,?,'primary',?,'') ON CONFLICT(card_id) WHERE relationship='primary' DO UPDATE SET url=excluded.url,revision=card_links.revision+1 WHERE card_links.url!=excluded.url", "primary:"+id, id, raw)
+	_, e := tx.Exec("INSERT INTO card_links(id,card_id,relationship,url,label,featured) VALUES(?,?,'primary',?,'',1) ON CONFLICT(card_id) WHERE relationship='primary' DO UPDATE SET url=excluded.url,revision=card_links.revision+1 WHERE card_links.url!=excluded.url", "primary:"+id, id, raw)
 	return e
 }

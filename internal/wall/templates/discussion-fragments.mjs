@@ -1,8 +1,10 @@
+import {searchFields} from "./live-search.mjs";
 // Compare incoming server HTML against the last server snapshot, not the
 // live DOM (which may contain local fold, focus, wrap or copy feedback).
 const snapshots = new WeakMap();
 // Carry explicit disclosure across a temporary article/details transition.
 const disclosure = new WeakMap();
+const firstPresentation = new WeakSet();
 const queueNavSkeletons = new WeakMap();
 const key = node => node.dataset.wallFrame || node.id;
 // A fresh idempotency token alone is not a changed view. Actual reply submission forces the reply frame.
@@ -27,7 +29,7 @@ function queueNavSkeleton(node){
 function rememberFrame(node){
  snapshots.set(node,signatureOf(node));
  if(node.dataset.wallFrame==="queue-nav")queueNavSkeletons.set(node,queueNavSkeleton(node));
- if(["header","heading","pills","access-group"].includes(node.dataset.wallFrame))
+ if(["header","heading","pills","access-group","card-evidence"].includes(node.dataset.wallFrame))
   for(const child of node.children)rememberFrame(child);
 }
 
@@ -62,9 +64,20 @@ export function rememberDiscussion(main) {
  if(rows)for(const child of rows.children)snapshots.set(child,signatureOf(child));
 }
 
+// Updating an executed search's default must not overwrite the live draft,
+ // selection direction or caret. Avoid writing the same current value.
+function refreshSearchDefault(current,fresh){
+ const value=current.value,start=current.selectionStart,end=current.selectionEnd,direction=current.selectionDirection;
+ if(current.defaultValue!==fresh.defaultValue)current.defaultValue=fresh.defaultValue;
+ if(current.value!==value)current.value=value;
+ if(typeof start==="number"&&typeof end==="number"&&
+    (current.selectionStart!==start||current.selectionEnd!==end||current.selectionDirection!==direction))
+  current.setSelectionRange(start,end,direction||"none");
+}
+
 // A new post is inserted into the existing thread. Unchanged nodes stay
 // attached in place, so native disclosure, focus, selection and timers survive.
-function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "", preserve = new Set()) {
+function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "", preserve = new Set(), preserveSearch=false) {
  const desired = [], keep = new Set();
  let restoreReplyFocus=null;
  for (const [id, node] of fresh) {
@@ -76,7 +89,7 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
    desired.push(prior);keep.add(prior);continue;
   }
   if (child && prior && !force.has(id)) {
-   applyKeyed(child.current,child.next,child.old,child.fresh,force,child.children,anchor,preserve);
+   applyKeyed(child.current,child.next,child.old,child.fresh,force,child.children,anchor,preserve,preserveSearch);
    syncFrameAttributes(prior,node);
    chosen = prior;
   } else if (id==="queue-search" && prior && !force.has(id) && prior.querySelector && node.querySelector) {
@@ -87,8 +100,15 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
    // The subscription still represents the executed query, not its local
    // draft. Refresh suggestions independently while keeping the live input,
    // caret, operands and disclosure attached.
-   if(oldInput&&nextInput&&oldCatalog&&nextCatalog&&oldForm.getAttribute("action")===nextForm.getAttribute("action")&&oldInput.defaultValue===nextInput.defaultValue){
+   if(oldInput&&nextInput&&oldCatalog&&nextCatalog&&oldForm.getAttribute("action")===nextForm.getAttribute("action")&&(preserveSearch||oldInput.defaultValue===nextInput.defaultValue)){
     if(signatureOf(oldCatalog)!==signatureOf(nextCatalog))oldCatalog.replaceWith(nextCatalog);
+    if(preserveSearch){refreshSearchDefault(oldInput,nextInput);const heading=prior.querySelector("h1.sr-only"),newHeading=node.querySelector("h1.sr-only");if(heading&&newHeading)heading.textContent=newHeading.textContent;}
+    chosen=prior;
+   }
+  } else if (["catalog-search","evidence-search"].includes(id)&&prior&&!force.has(id)&&prior.dataset.liveSearchFields===node.dataset.liveSearchFields&&prior.getAttribute("action")===node.getAttribute("action")) {
+   const fields=searchFields(prior);
+   if(fields.every(name=>prior.elements[name]&&node.elements[name]&&(preserveSearch||prior.elements[name].defaultValue===node.elements[name].defaultValue))){
+    if(preserveSearch)for(const name of fields){const old=prior.elements[name],fresh=node.elements[name];if(old.type==="hidden")continue;refreshSearchDefault(old,fresh);}
     chosen=prior;
    }
   } else if (id==="queue-nav" && prior && !force.has(id) && queueNavSkeletons.get(prior) && queueNavSkeletons.get(prior)===queueNavSkeleton(node)) {
@@ -103,11 +123,14 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
   // explicit disclosure state. Article ↔ details transitions still take the
   // server default when the comment becomes resolved or reopened.
   if(chosen===node && prior && /^post-[0-9]+$/.test(id)) {
+   const firstView=firstPresentation.has(prior)||prior.hasAttribute?.("data-unseen-post");
+   if(firstView)firstPresentation.add(node);
    if(prior.tagName==="DETAILS" && node.tagName==="DETAILS")node.open=prior.open;
    const manual=prior.tagName==="DETAILS" ? (prior.open||disclosure.has(prior)?prior.open:undefined) : disclosure.get(prior);
    if(manual!==undefined)disclosure.set(node,manual);
    if(prior.tagName!=="DETAILS" && node.tagName==="DETAILS") {
     if(manual!==undefined)node.open=manual;
+    else if(firstView)node.open=true;
     if(anchor==="#"+id)node.open=true;
    }
   }
@@ -122,7 +145,7 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
   }
   snapshots.set(chosen, signature);
   if(chosen===node&&id==="queue-nav")queueNavSkeletons.set(node,queueNavSkeleton(node));
-  if(chosen===node&&["header","heading","pills","access-group"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
+  if(chosen===node&&["header","heading","pills","access-group","card-evidence"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
   desired.push(chosen);keep.add(chosen);
  }
  // Remove obsolete nodes first: existing keyed nodes never need to detach
@@ -135,7 +158,7 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
  restoreReplyFocus?.();
 }
 
-export function patchDiscussion(current,next,forceFrames = [],anchor = "",preserveFrames=[]) {
+export function patchDiscussion(current,next,forceFrames = [],anchor = "",preserveFrames=[],preserveSearch=false) {
  if (!current?.dataset.card || current.dataset.card!==next.dataset.card || current.id!==next.id) return false;
  const old=keyedChildren(current),fresh=keyedChildren(next);
  if (!old||!fresh) return false;
@@ -154,9 +177,16 @@ export function patchDiscussion(current,next,forceFrames = [],anchor = "",preser
  if(thread)nested.set("thread",thread);
  const header=nestedFrame("header",old.get("header"),fresh.get("header"));
  if(header)nested.set("header",header);
+ const evidence=nestedFrame("card-evidence",old.get("card-evidence"),fresh.get("card-evidence"));
+ if(evidence)nested.set("card-evidence",evidence);
  if(preserveFrames.some(id=>!old.has(id)||!fresh.has(id)))return false;
- applyKeyed(current,next,old,fresh,new Set(forceFrames),nested,anchor,new Set(preserveFrames));
- current.dataset.title=next.dataset.title;
+ applyKeyed(current,next,old,fresh,new Set(forceFrames),nested,anchor,new Set(preserveFrames),preserveSearch);
+ // Origin hydration is a same-card refresh, not a new view. Copy its
+ // authoritative routing metadata while retaining keyed reader interaction.
+ for(const field of ["title","origin","composeUrl","queueReturn","queueScope","draftScope","timezoneAuto"]){
+  if(field in next.dataset)current.dataset[field]=next.dataset[field];
+  else delete current.dataset[field];
+ }
  snapshots.set(current,signature);
  return true;
 }
@@ -168,7 +198,7 @@ export function sameServerFragment(current,next){
 
 // Queue navigation/filters and unchanged rows remain live DOM objects. Only
 // changed rows, the pagination frame, or an explicitly changed form replace.
-export function patchQueue(current,next,forceFrames=[]){
+export function patchQueue(current,next,forceFrames=[],preserveSearch=false){
  if(!current||current.dataset.card||next.dataset.card||current.id!==next.id)return false;
  const old=keyedChildren(current),fresh=keyedChildren(next);
  if(!old||!fresh||!old.size||!fresh.size||[...old.values()].some(node=>!snapshots.has(node)))return false;
@@ -179,8 +209,21 @@ export function patchQueue(current,next,forceFrames=[]){
  const rows={id:"queue",current:a,next:b,old:keyedChildren(a),fresh:keyedChildren(b)};
  if(!rows.old||!rows.fresh||[...rows.old.values()].some(node=>!snapshots.has(node)))return false;
  const signature=signatureOf(next);
- applyKeyed(current,next,old,fresh,new Set(forceFrames),new Map([["queue",rows]]));
+ applyKeyed(current,next,old,fresh,new Set(forceFrames),new Map([["queue",rows]]),"",new Set(),preserveSearch);
  current.dataset.title=next.dataset.title;
+ if(preserveSearch){for(const key of ["composeUrl","queueReturn"])if(next.dataset[key]!==undefined)current.dataset[key]=next.dataset[key]}
  snapshots.set(current,signature);
  return true;
+}
+
+// Catalogue cards have keyed result sections and an independent read-only form.
+// The group creation form is never replaced solely because a search changed.
+export function patchCatalogue(current,next,forceFrames=[],preserveSearch=false){
+ if(!current||current.id!==next.id||!["wall-groups","wall-projects"].includes(current.id))return false;
+ const old=keyedChildren(current),fresh=keyedChildren(next);
+ if(!old||!fresh||!old.has("catalog-search")||!fresh.has("catalog-search")||[...old.values()].some(node=>!snapshots.has(node)))return false;
+ const signature=signatureOf(next);
+ applyKeyed(current,next,old,fresh,new Set(forceFrames),new Map(),"",new Set(),preserveSearch);
+ current.dataset.title=next.dataset.title;
+ snapshots.set(current,signature);return true;
 }

@@ -1,3 +1,4 @@
+import {isCurrentSearch,searchQuery} from "./live-search.mjs";
 // Both queue and settings use the exact server composer. The basic text
 // operand remains usable with a non-JS GET, including explicit UTC timestamps.
 const noOperand=new Set(["read","unread","new","deferred","assigned","triagepending"]);
@@ -74,6 +75,40 @@ function refreshRows(doc,html,acted,saved,replaceAll=false){
 export function installShortcutEditor(doc,saved=()=>{}){
  let busy=false,trigger=null,previewGeneration=0,loadPlan=null,loadForm=null;
  const endpoint=(editor,op)=>editor.dataset.settingsPath+'/'+op;
+ // Settings drafts are independent. A scoped read-only preview stays in the
+ // edited row; it never calls Save and never affects another row or group.
+ const inlineRequests=new WeakMap();let inlineGeneration=0;
+ function inlinePreview(form,immediate=false){
+  const prior=inlineRequests.get(form);if(prior){clearTimeout(prior.timer);prior.controller.abort()}
+  const panel=form.querySelector("[data-shortcut-live-preview]"),message=panel.querySelector("[data-inline-preview-message]"),list=panel.querySelector("[data-inline-preview-cards]"),editor=doc.querySelector("#shortcut-editor"),scope=context(doc);
+  panel.hidden=false;
+  if(doc.querySelector("#shortcut-group-context")&&!scope){list.replaceChildren();message.textContent="Choose a group to preview matches.";return}
+  const request={form,query:searchQuery(form),generation:++inlineGeneration,from:scope,controller:new AbortController()};
+  inlineRequests.set(form,request);message.textContent="Checking formula…";
+  const current=()=>isCurrentSearch(inlineRequests.get(form),request,request.generation,context(doc));
+  const run=async()=>{
+   if(!current())return;
+   const body=new URLSearchParams({csrf:form.elements.csrf.value,query:form.elements.query.value,group:scope});
+   try{
+    const response=await fetch(endpoint(editor,"preview"),{method:"POST",body,credentials:"same-origin",signal:request.controller.signal});
+    if(response.redirected)throw Error("Sign in again to preview.");
+    const result=await payload(response);if(!current())return;
+    message.textContent=result.Count+" matching cards"+(result.Count>result.Cards.length?" (showing first "+result.Cards.length+")":"")+". Unsaved preview.";
+    list.replaceChildren();for(const card of result.Cards){const row=doc.createElement("li");row.textContent=card.Title+" · "+card.Status;list.append(row)}
+   }catch(error){if(current())message.textContent=error.message+" Previous valid preview retained."}
+  };
+  if(immediate)run();else request.timer=setTimeout(run,250);
+ }
+ doc.addEventListener("input",event=>{
+  const form=event.target.closest?.("form[data-shortcut-row]");
+  if(form&&event.target===form.elements.query&&!event.isComposing)inlinePreview(form);
+  else if(form&&event.target===form.elements.query){const prior=inlineRequests.get(form);if(prior){clearTimeout(prior.timer);prior.controller.abort();}}
+ });
+ doc.addEventListener("change",event=>{
+  if(event.target.id!=="shortcut-group-context")return;
+  for(const form of doc.querySelectorAll("form[data-shortcut-row]"))if(!form.querySelector("[data-shortcut-live-preview]").hidden)inlinePreview(form);
+ });
+
  doc.addEventListener("change",event=>{
   const field=event.target.closest?.("[data-formula-field]");if(!field)return;
   const fields=field.closest("[data-query-fields]");fields.querySelector("[data-formula-value]").value="";setupOperands(doc,fields);
@@ -145,7 +180,7 @@ export function installShortcutEditor(doc,saved=()=>{}){
   try{const result=await payload(await fetch(form.dataset.queryCompose,{method:"POST",body,credentials:"same-origin"}));
    if(!form.isConnected)return;
    if(query.value!==initial){status.textContent="Search changed while composing; try again.";return}
-   query.value=result.query;query.dispatchEvent(new Event("input",{bubbles:true}));status.textContent="Expression updated. Find to search.";
+   query.value=result.query;query.dispatchEvent(new Event("input",{bubbles:true}));status.textContent="Expression updated.";
    // Keep the tray open and focus the canonical field after changing a node.
    query.focus();
   }catch(error){status.textContent=error.message}finally{delete form.dataset.composing}
@@ -193,9 +228,9 @@ export function installShortcutEditor(doc,saved=()=>{}){
   const button=event.target.closest?.('[data-load-confirm],[data-load-close]');if(!button)return;
   const dialog=doc.querySelector('#shortcut-load-dialog');
   if(button.hasAttribute('data-load-close')){if(!busy)dialog.close();return}
-  if(!loadPlan||busy)return;const editor=doc.querySelector('#shortcut-editor'),message=dialog.querySelector('[data-load-message]');
+  if(!loadPlan||busy)return;const editor=doc.querySelector('#shortcut-editor'),message=dialog.querySelector('[data-load-message]'),plan=loadPlan,form=loadForm;
   busy=true;button.disabled=true;message.textContent='Applying the confirmed preview…';
-  try{const body=new URLSearchParams({csrf:editor.dataset.csrf,plan:loadPlan.Token,confirm:'1',group:context(doc)});const response=await fetch(endpoint(editor,'load/apply'),{method:'POST',body,credentials:'same-origin'});if(!response.ok)await payload(response);refreshRows(doc,await response.text(),null,saved,loadPlan.Mode==='replace');saved(loadForm);loadForm.reset();editor.querySelector('[data-shortcut-page-status]').textContent='Filter pack applied.';dialog.close();editor.querySelector('input[name=name]')?.focus()}
+  try{const body=new URLSearchParams({csrf:editor.dataset.csrf,plan:plan.Token,confirm:'1',group:context(doc)});const response=await fetch(endpoint(editor,'load/apply'),{method:'POST',body,credentials:'same-origin'});if(!response.ok)await payload(response);refreshRows(doc,await response.text(),null,saved,plan.Mode==='replace');saved(form);form.reset();loadForm=null;editor.querySelector('[data-shortcut-page-status]').textContent='Filter pack applied.';dialog.close();editor.querySelector('input[name=name]')?.focus()}
   catch(error){message.textContent=error.message;button.disabled=false}
   finally{busy=false}
  });
@@ -213,8 +248,17 @@ export function installShortcutEditor(doc,saved=()=>{}){
    return;
   }
   const dialog=doc.querySelector('#shortcut-preview-dialog'),message=dialog.querySelector('[data-preview-message]'),list=dialog.querySelector('[data-preview-cards]');
-  const generation=++previewGeneration;trigger=button;message.textContent='Checking formula…';list.replaceChildren();dialog.showModal();dialog.querySelector('[data-preview-close]').focus();
-  try{const response=await fetch(endpoint(editor,'preview'),{method:'POST',body,credentials:'same-origin'});const result=await payload(response);if(generation!==previewGeneration||!dialog.open)return;message.textContent=result.Count+' matching cards'+(result.Count>result.Cards.length?' (showing first '+result.Cards.length+')':'')+'. No read state or cards changed.';for(const card of result.Cards){const row=doc.createElement('li');row.textContent=card.Title+' · '+card.Status;list.append(row)}}catch(error){if(generation===previewGeneration&&dialog.open)message.textContent=error.message}
+  const generation=++previewGeneration,previewInput=form.elements.query.value,previewScope=context(doc);trigger=button;message.textContent='Checking formula…';list.replaceChildren();dialog.showModal();dialog.querySelector('[data-preview-close]').focus();
+  try{const response=await fetch(endpoint(editor,'preview'),{method:'POST',body,credentials:'same-origin'});const result=await payload(response);if(generation!==previewGeneration||!dialog.open||!form.isConnected||form.elements.query.value!==previewInput||context(doc)!==previewScope)return;message.textContent=result.Count+' matching cards'+(result.Count>result.Cards.length?' (showing first '+result.Cards.length+')':'')+'. No read state or cards changed.';for(const card of result.Cards){const row=doc.createElement('li');row.textContent=card.Title+' · '+card.Status;list.append(row)}}catch(error){if(generation===previewGeneration&&dialog.open&&form.isConnected&&form.elements.query.value===previewInput&&context(doc)===previewScope)message.textContent=error.message}
  });
- doc.addEventListener('close',event=>{if(event.target.id==='shortcut-preview-dialog'){++previewGeneration;trigger?.focus();trigger=null}if(event.target.id==='shortcut-load-dialog'){loadPlan=null;loadForm?.querySelector('button[type=submit]')?.focus()}},true);
+ // Dialog.close() queues the close event. A user can reopen before that
+ // event runs; in that case it belongs to the previous modal session.
+ doc.addEventListener('close',event=>{
+  if(event.target.open)return;
+  if(event.target.id==='shortcut-preview-dialog'){++previewGeneration;trigger?.focus();trigger=null}
+  if(event.target.id==='shortcut-load-dialog'){loadPlan=null;loadForm?.querySelector('button[type=submit]')?.focus();loadForm=null}
+ },true);
+ // Match the close button's existing busy guard. During confirmation a
+ // request may already have committed; Escape must not discard its receipt.
+ doc.addEventListener('cancel',event=>{if(event.target.id==='shortcut-load-dialog'&&busy)event.preventDefault()},true);
 }
