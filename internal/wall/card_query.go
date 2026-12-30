@@ -508,7 +508,7 @@ func combineLegacySearch(search, tags, labels string) (string, error) {
 func addCardSearchTerm(search, field, value string, exclude bool) (string, error) {
 	field = strings.ToLower(field)
 	switch field {
-	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels", "postoutcome", "updated.before", "updated.after", "created.before", "created.after", "readstate":
+	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "link.featured", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels", "postoutcome", "updated.before", "updated.after", "created.before", "created.after", "readstate":
 	case "read", "unread", "new", "deferred", "assigned", "triagepending":
 		value = ""
 	default:
