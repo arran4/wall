@@ -13,6 +13,7 @@ import {testShortcutEditorBrowser} from './test-shortcut-editor-browser.mjs';
 import {testBulkReadBrowser} from "./test-bulk-read-browser.mjs";
 
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
+import {testMarkdownTable} from './test-markdown-table-browser.mjs';
 import {testHumanAuthorBrowser} from './test-human-author-browser.mjs';
 import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
 import {testStagedAttachmentsBrowser} from './test-staged-attachments-browser.mjs';
@@ -1410,6 +1411,7 @@ try {
   console.log('Native two-tenant passkey isolation and revocation passed');
   await testStagedAttachmentsBrowser({base,send,evaluate,waitDOM});
   await testRuleEditorBrowser({base,send,evaluate,waitDOM,submit});
+  await testMarkdownTable({base,send,evaluate,waitDOM,submit});
 
 
   await testEffectiveGuidanceCopy({base,send,evaluate,waitDOM,submit});

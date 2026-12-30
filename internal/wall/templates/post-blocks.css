@@ -24,3 +24,9 @@
 .post-block-dialog::backdrop{background:#15283c88}
 .post-block-dialog-heading{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:10px 0;background:#fff}
 .post-block-dialog .post-block-scroll,.post-block-dialog .post-quote-text{max-height:none}
+
+/* Markdown columns describe arbitrary data, not the queue's title/status
+   columns. Size them by content and keep unbreakable words scrollable. */
+.markdown-body table{table-layout:auto}
+.markdown-body th,.markdown-body td{overflow-wrap:normal;word-break:normal}
+.markdown-body td:first-child{width:auto;font-weight:inherit}
