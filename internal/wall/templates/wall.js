@@ -1,5 +1,6 @@
 // Install post controls before SPA navigation or live discussion fragments.
 import "./post-blocks.mjs";
+import {isCurrentSearch,isSearchFragment} from "./live-search.mjs";
 import {installShortcutEditor} from "./shortcut-editor.mjs";
 import {installBulkRead} from "./bulk-read.mjs";
 import {createSessionDrafts} from "./session-drafts.mjs";
@@ -30,6 +31,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  installAttachmentEditor(document);
  installChipEditor(document);
  let dirty=false,generation=1,pending=null,socket=null,subscribed=null;
+ let liveSearch=null,searchTimer=null,searchTimeout=null;
  const dirtyForms=new Set();
  installShortcutEditor(document,form=>{dirtyForms.delete(form);dirty=dirtyForms.size>0});
  installBulkRead(document);
@@ -285,7 +287,68 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  }
 
  const uploading=()=>Boolean(document.querySelector("main [data-uploading=true],#global-capture-dialog [data-uploading=true]"));
+ // Live card-list search shares the existing scoped fragment subscription.
+ // Changing the input invalidates the generation immediately (not after the
+ // debounce), so neither a slow old result nor an old error can touch the DOM.
+ const liveQueueForm=form=>form?.matches("form[data-query-compose]");
+ function searchNote(form,message){const status=form?.querySelector("[data-live-search-status]");if(status)status.textContent=message;}
+ function cancelSearch(){
+  clearTimeout(searchTimer);clearTimeout(searchTimeout);
+  liveSearch?.controller.abort();liveSearch=null;
+ }
+ function currentSearch(request){
+  return isCurrentSearch(liveSearch,request,generation,route());
+ }
+ function failSearch(request,message){
+  if(!currentSearch(request))return;
+  searchNote(request.form,message);cancelSearch();++generation;subscription();
+ }
+ function applySearch(request,html){
+  if(!currentSearch(request))return;
+  if(dirty||forkOpen()||editor||globalCapture||parentPreview||main()?.querySelector("[data-local-menu][open]")){
+   failSearch(request,"Close the edit or dialog, then retry Find.");return;
+  }
+  const fresh=new DOMParser().parseFromString(html,"text/html").querySelector("main[data-wall]");
+  if(!fresh||!patchQueue(main(),fresh,[],true)){failSearch(request,"Could not update these results. Try Find again.");return}
+  const from=request.from,path=request.path;
+  if(path!==from){
+   const state={wallTab:tab,wallLiveSearch:true};
+   if(history.state?.wallLiveSearch)history.replaceState(state,"",path);else history.pushState(state,"",path);
+  }
+  // The origin links and cards are server-generated for the query actually
+  // applied. Drop only the old search draft after a successful read-only result.
+  drafts.clearSearch(from);searchNote(request.form,"");cancelSearch();++generation;pending=null;
+  document.title=fresh.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());
+  subscription();note("");
+ }
+ async function fallbackSearch(request){
+  if(!currentSearch(request)||request.fallback)return;
+  request.fallback=true;
+  try{
+   const response=await fetch(request.path,{headers:fragmentHeaders(""),credentials:"same-origin",signal:request.controller.signal});
+   if(!currentSearch(request))return;
+   if(!response.ok||response.redirected){failSearch(request,"Search expression or session is invalid. Previous results retained.");return}
+   const html=await response.text();applySearch(request,html);
+  }catch(error){if(currentSearch(request))failSearch(request,"Search unavailable. Previous results retained.");}
+ }
+ function dispatchSearch(request){
+  if(!currentSearch(request))return;
+  clearTimeout(searchTimer);clearTimeout(searchTimeout);
+  if(socket?.readyState===WebSocket.OPEN){
+   subscribed={path:request.path,generation:request.generation,origin:""};
+   socket.send(JSON.stringify({type:"subscribe",...subscribed}));
+   searchTimeout=setTimeout(()=>fallbackSearch(request),4000);
+  }else fallbackSearch(request);
+ }
+ function queueSearch(form,immediate=false){
+  cancelSearch();const generationAtInput=++generation;pending=null;
+  const url=new URL(form.action,location.href);url.search=new URLSearchParams({q:form.elements.q.value});
+  const request={form,generation:generationAtInput,from:route(),path:url.pathname+url.search,query:form.elements.q.value,controller:new AbortController()};
+  liveSearch=request;searchNote(form,"Searching…");
+  if(immediate)dispatchSearch(request);else searchTimer=setTimeout(()=>dispatchSearch(request),250);
+ }
  function subscription(){
+  if(liveSearch){dispatchSearch(liveSearch);return}
   const path=location.pathname==="/"||location.pathname==="/guidance"||location.pathname==="/settings/guidance"||location.pathname==="/projects"||location.pathname==="/groups"||/^\/groups\/[a-f0-9]{32}$/.test(location.pathname)||location.pathname.startsWith("/collections/")||/^\/cards\/[a-f0-9]{32}$/.test(location.pathname)?route():"";
   subscribed={path,generation,origin:main()?.dataset.card?main().dataset.origin||"":""};
   if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"subscribe",...subscribed}));
@@ -335,7 +398,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(!force&&dirty){note("Finish your edit before navigating.");return}
   let dest=splitCardOrigin(url,location.href,tokenHint||"");
   if(dest.card&&!dest.origin&&tokenHint===undefined)dest=splitCardOrigin(dest.url,location.href,main()?.dataset.origin||"");
-  if(parentPreview)closeParentPreview();const n=++generation;pending=null;
+  if(parentPreview)closeParentPreview();cancelSearch();const n=++generation;pending=null;
   try{
    const r=await fetch(dest.url,{headers:fragmentHeaders(dest.origin),credentials:"same-origin"});
    if(new URL(r.url).pathname==="/login"){if(preserveFrames.length){note("Session expired. Your reply draft is retained.");return}location.assign(new URL(r.url).pathname+new URL(r.url).search);return}
@@ -350,7 +413,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  function edited(e){
   const f=e.target.closest("main form,#global-capture-dialog form");
   if(!f||e.target.closest("#fork-dialog"))return;
-  if(f.matches("form[data-search]")){drafts.saveSearch(f,route());return}
+  if(f.matches("form[data-search]")){drafts.saveSearch(f,route());if(liveQueueForm(f)&&e.target===f.elements.q){if(e.isComposing){cancelSearch();++generation}else queueSearch(f)}return}
   dirty=true;dirtyForms.add(f);
   if(f.matches("form[data-reply]"))drafts.saveReply(f);
  }
@@ -573,7 +636,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    finally{delete f.dataset.ruleSubmitting;if(active)active.submitting=false;buttons.forEach(b=>b.disabled=false)}
    return;
   }
-  if(f.matches("form[data-search]")){e.preventDefault();drafts.clearSearch(route());const u=new URL(f.action);const data=new FormData(f,e.submitter);if(f.matches("[data-query-compose]")){data.delete("field");data.delete("value");data.delete("add")}u.search=new URLSearchParams(data);navigate(u.href,true,true);return}
+  if(f.matches("form[data-search]")){e.preventDefault();if(liveQueueForm(f)){queueSearch(f,true);return}drafts.clearSearch(route());const u=new URL(f.action);const data=new FormData(f,e.submitter);if(f.matches("[data-query-compose]")){data.delete("field");data.delete("value");data.delete("add")}u.search=new URLSearchParams(data);navigate(u.href,true,true);return}
   const actionURL=new URL(f.action,location.href);
   const contextual=f.method.toLowerCase()==="post"&&actionURL.origin===location.origin&&/^\/cards\/[a-f0-9]{32}(?:\/.*)?$/.test(actionURL.pathname)&&Boolean(f.elements.origin?.value);
   if(!f.matches("form[data-async]")&&!contextual){dirtyForms.delete(f);dirty=dirtyForms.size>0;return;}
@@ -667,6 +730,11 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   ws.onmessage=e=>{
    if(socket!==ws)return;
    let event;try{event=JSON.parse(e.data)}catch{return}
+   if(isSearchFragment(liveSearch,event)){
+    const request=liveSearch;
+    if(event.type==="fragment_error"){failSearch(request,"Search expression is invalid or unavailable. Previous results retained.");return}
+    if(event.type==="fragment"&&typeof event.html==="string"){applySearch(request,event.html);return}
+   }
    if(event.type==="heartbeat"||!subscribed||event.generation!==generation||event.path!==route()||event.path!==subscribed.path)return;
    if(event.type==="fragment_error"){note("Cannot refresh this view live. Reload when ready.");return}
    if(event.type!=="fragment"||typeof event.html!=="string")return;
