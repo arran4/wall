@@ -64,7 +64,7 @@ export function rememberDiscussion(main) {
 
 // A new post is inserted into the existing thread. Unchanged nodes stay
 // attached in place, so native disclosure, focus, selection and timers survive.
-function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "", preserve = new Set()) {
+function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "", preserve = new Set(), preserveSearch=false) {
  const desired = [], keep = new Set();
  let restoreReplyFocus=null;
  for (const [id, node] of fresh) {
@@ -87,8 +87,9 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
    // The subscription still represents the executed query, not its local
    // draft. Refresh suggestions independently while keeping the live input,
    // caret, operands and disclosure attached.
-   if(oldInput&&nextInput&&oldCatalog&&nextCatalog&&oldForm.getAttribute("action")===nextForm.getAttribute("action")&&oldInput.defaultValue===nextInput.defaultValue){
+   if(oldInput&&nextInput&&oldCatalog&&nextCatalog&&oldForm.getAttribute("action")===nextForm.getAttribute("action")&&(preserveSearch||oldInput.defaultValue===nextInput.defaultValue)){
     if(signatureOf(oldCatalog)!==signatureOf(nextCatalog))oldCatalog.replaceWith(nextCatalog);
+    if(preserveSearch){const raw=oldInput.value,start=oldInput.selectionStart,end=oldInput.selectionEnd;oldInput.defaultValue=nextInput.defaultValue;oldInput.value=raw;if(start!==null&&end!==null)oldInput.setSelectionRange(start,end);const heading=prior.querySelector("h1.sr-only"),newHeading=node.querySelector("h1.sr-only");if(heading&&newHeading)heading.textContent=newHeading.textContent;}
     chosen=prior;
    }
   } else if (id==="queue-nav" && prior && !force.has(id) && queueNavSkeletons.get(prior) && queueNavSkeletons.get(prior)===queueNavSkeleton(node)) {
@@ -168,7 +169,7 @@ export function sameServerFragment(current,next){
 
 // Queue navigation/filters and unchanged rows remain live DOM objects. Only
 // changed rows, the pagination frame, or an explicitly changed form replace.
-export function patchQueue(current,next,forceFrames=[]){
+export function patchQueue(current,next,forceFrames=[],preserveSearch=false){
  if(!current||current.dataset.card||next.dataset.card||current.id!==next.id)return false;
  const old=keyedChildren(current),fresh=keyedChildren(next);
  if(!old||!fresh||!old.size||!fresh.size||[...old.values()].some(node=>!snapshots.has(node)))return false;
@@ -179,8 +180,9 @@ export function patchQueue(current,next,forceFrames=[]){
  const rows={id:"queue",current:a,next:b,old:keyedChildren(a),fresh:keyedChildren(b)};
  if(!rows.old||!rows.fresh||[...rows.old.values()].some(node=>!snapshots.has(node)))return false;
  const signature=signatureOf(next);
- applyKeyed(current,next,old,fresh,new Set(forceFrames),new Map([["queue",rows]]));
+ applyKeyed(current,next,old,fresh,new Set(forceFrames),new Map([["queue",rows]]),"",new Set(),preserveSearch);
  current.dataset.title=next.dataset.title;
+ if(preserveSearch){for(const key of ["composeUrl","queueReturn"])if(next.dataset[key]!==undefined)current.dataset[key]=next.dataset[key]}
  snapshots.set(current,signature);
  return true;
 }
