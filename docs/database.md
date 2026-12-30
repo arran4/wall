@@ -36,3 +36,7 @@ before removing the old table. An ID collision, invalid legacy storage class
 or incomplete copy aborts the migration rather than discarding data. The
 pre-upgrade backup must be retained; downgrading requires restoring it, not
 running an irreversible migration backwards.
+
+## Owner integrity diagnostics
+
+Open Settings → Integrity & diagnostics (`/settings/integrity`). The old schedule integrity URL (`/settings/schedules`) continues to open the Schedules filter. The report is a bounded, read-only snapshot of the signed-in account, with exact recorded IDs, card links, check time in the account time zone, actual and expected state, and copyable findings. Overview checks timers, assignment anchors and write eligibility, card/post and attachment references, rule endpoints and migration history. Choose Database explicitly for SQLite quick-check and foreign-key diagnostics; the quick check is not a complete index verification. The report distinguishes partial/truncated checks from a clean result; select the relevant filter to narrow the check. No error causes automatic timer replay, grant changes or deletion. Use existing explicit card/agent/rule controls for reviewed remediation, and preserve a backup before an operator database repair. An unidentified legacy timer remains a review-required timer with its original timestamp and no invented destination.

@@ -15,6 +15,7 @@ const (
 	settingsScheduleShortcutsPath = "/settings/schedule-shortcuts"
 	settingsTimezonePath          = "/settings/timezone"
 	settingsSchedulesPath         = "/settings/schedules"
+	settingsIntegrityPath         = "/settings/integrity"
 )
 
 type settingsPage struct {
@@ -32,7 +33,7 @@ var settingsPages = []settingsPage{
 	{"queue-settings", settingsGroupsPath, "", "Group filters", "Configure independent group quick-fill filter buttons.", "Preferences", false},
 	{"schedule-settings", settingsScheduleShortcutsPath, "", "Schedule shortcuts", "Configure exact wake-time shortcuts.", "Preferences", false},
 	{"timezone-settings", settingsTimezonePath, "", "Time zone", "Display and schedule dates in your time zone.", "Preferences", false},
-	{"schedule-audit", settingsSchedulesPath, "", "Schedule integrity", "Review scheduled actions and recover errors.", "Preferences", false},
+	{"integrity-audit", settingsIntegrityPath, settingsSchedulesPath, "Integrity & diagnostics", "Review schedules, assignments, references and database consistency.", "Preferences", false},
 }
 
 func settingForPath(path string) (settingsPage, bool) {
@@ -64,7 +65,7 @@ func (p pageData) CurrentSettingsPage() *settingsPage {
 func (a *App) settingsPageRoutes(m *http.ServeMux) {
 	handlers := map[string]func(http.ResponseWriter, *http.Request, Session){
 		"settings": a.settings, "account": a.accountPage, "agents": a.agents, "guidance": a.guidance,
-		"tags": a.tagsPage, "queue-settings": a.queueSettings, "timezone-settings": a.timezonePage, "schedule-audit": a.scheduleAuditPage, "schedule-settings": a.scheduleSettingsPage,
+		"tags": a.tagsPage, "queue-settings": a.queueSettings, "timezone-settings": a.timezonePage, "integrity-audit": a.integrityPage, "schedule-settings": a.scheduleSettingsPage,
 	}
 	for _, page := range settingsPages {
 		h := handlers[page.View]

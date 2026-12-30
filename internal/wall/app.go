@@ -53,7 +53,7 @@ type pageData struct {
 	TimezoneNames                                                     []string
 	ScheduleSettings                                                  *scheduleSettings
 	ScheduleConfirmation                                              *scheduleConfirmation
-	TimerIssues                                                       []TimerAudit
+	Integrity                                                         *IntegrityReport
 	CollectionHistory                                                 []CollectionNote
 	CollectionNote                                                    CollectionNote
 	CollectionView, CollectionSearch                                  string

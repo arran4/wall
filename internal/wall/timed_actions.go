@@ -521,8 +521,37 @@ func (s *Store) TimerAudit(p Principal, limit int) ([]TimerAudit, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, e := s.db.Query(`SELECT c.id,c.title,c.status,1,'',0,'missing_timer','','','scheduled without pending timer' FROM cards c WHERE c.status='scheduled' AND NOT EXISTS(SELECT 1 FROM timed_actions t WHERE t.card_id=c.id AND t.state IN ('pending','needs_review'))
- UNION ALL SELECT t.card_id,COALESCE(c.title,''),COALESCE(c.status,''),c.id IS NOT NULL,t.id,t.due_ms,t.state,t.outcome,t.action_json,CASE WHEN t.state='needs_review' THEN t.outcome WHEN c.id IS NULL THEN 'pending timer without card' ELSE 'pending timer on non-scheduled card' END FROM timed_actions t LEFT JOIN cards c ON c.id=t.card_id WHERE t.state='needs_review' OR (t.state='pending' AND (c.id IS NULL OR c.status!='scheduled')) ORDER BY 1,5 LIMIT ?`, limit)
+	return timerAudit(context.Background(), s.db, limit)
+}
+
+// Shared read-only timer diagnostics for the periodic check and owner snapshot.
+func timerAudit(ctx context.Context, q cardQueryer, limit int) ([]TimerAudit, error) {
+	rows, e := q.QueryContext(ctx, `WITH inspected AS (
+ SELECT t.card_id,COALESCE(c.title,'') AS title,COALESCE(c.status,'') AS status,c.id IS NOT NULL AS card_exists,
+ t.id,t.due_ms,t.state,t.outcome,t.action_json,t.condition_json,
+ CASE WHEN t.state='needs_review' THEN COALESCE(NULLIF(t.outcome,''),'timer needs review')
+ WHEN c.id IS NULL THEN 'pending timer without card'
+ WHEN c.status!='scheduled' THEN 'pending timer on non-scheduled card'
+ WHEN (SELECT count(*) FROM timed_actions x WHERE x.card_id=t.card_id AND x.state IN ('pending','needs_review'))>1 THEN 'card has more than one current timer'
+ WHEN t.actor!='owner' AND NOT EXISTS(
+ SELECT 1 FROM agents g LEFT JOIN oauth_grants o ON o.id=g.id
+ WHERE g.id=t.actor AND g.revoked=0 AND COALESCE(o.scope=?,g.can_write)
+ AND EXISTS(SELECT 1 FROM agent_tags at JOIN tags ct ON ct.tag=at.tag WHERE at.agent_id=t.actor AND ct.card_id=t.card_id))
+ THEN 'timer creator no longer has a write grant and access to this card'
+ WHEN NOT json_valid(t.action_json) OR NOT json_valid(t.condition_json) THEN 'pending timer return or condition is invalid'
+ WHEN json_type(t.action_json)!='object' OR json_type(t.condition_json)!='object' THEN 'pending timer return or condition is invalid'
+ WHEN COALESCE(json_extract(t.action_json,'$.status'),'') NOT IN ('inbox','blocked','planned','backlog','hold') OR
+ COALESCE(json_extract(t.action_json,'$.next_actor'),'') NOT IN ('owner','assigned_agent','none') OR
+ (t.actor!='owner' AND json_extract(t.action_json,'$.status')='hold') THEN 'pending timer return or condition is invalid'
+ WHEN json_extract(t.action_json,'$.next_actor')='assigned_agent' AND NOT EXISTS(
+ SELECT 1 FROM card_assignments x JOIN agents a ON a.id=x.agent_id LEFT JOIN oauth_grants o ON o.id=a.id
+ WHERE x.card_id=t.card_id AND a.revoked=0 AND COALESCE(o.scope=?,a.can_write)
+ AND EXISTS(SELECT 1 FROM agent_tags at JOIN tags ct ON ct.tag=at.tag WHERE at.agent_id=x.agent_id AND at.tag=x.tag AND ct.card_id=x.card_id))
+ THEN 'timer return has no eligible assigned writer'
+ ELSE '' END AS issue
+ FROM timed_actions t LEFT JOIN cards c ON c.id=t.card_id WHERE t.state IN ('pending','needs_review'))
+ SELECT c.id,c.title,c.status,1,'',0,'missing_timer','','','','scheduled without pending timer' FROM cards c WHERE c.status='scheduled' AND NOT EXISTS(SELECT 1 FROM timed_actions t WHERE t.card_id=c.id AND t.state IN ('pending','needs_review'))
+ UNION ALL SELECT * FROM inspected WHERE issue!='' ORDER BY 1,5 LIMIT ?`, oauthScope, oauthScope, limit)
 	if e != nil {
 		return nil, e
 	}
@@ -530,8 +559,8 @@ func (s *Store) TimerAudit(p Principal, limit int) ([]TimerAudit, error) {
 	out := []TimerAudit{}
 	for rows.Next() {
 		var a TimerAudit
-		var actionJSON string
-		if e = rows.Scan(&a.CardID, &a.CardTitle, &a.CardStatus, &a.CardExists, &a.TimerID, &a.DueMS, &a.State, &a.Outcome, &actionJSON, &a.Issue); e != nil {
+		var actionJSON, conditionJSON string
+		if e = rows.Scan(&a.CardID, &a.CardTitle, &a.CardStatus, &a.CardExists, &a.TimerID, &a.DueMS, &a.State, &a.Outcome, &actionJSON, &conditionJSON, &a.Issue); e != nil {
 			return nil, e
 		}
 		if a.TimerID != "" {
@@ -544,6 +573,12 @@ func (s *Store) TimerAudit(p Principal, limit int) ([]TimerAudit, error) {
 					a.Issue = "Legacy scheduled timestamp preserved; return status and next actor were not recorded"
 				} else if a.ReturnStatus == "" || a.ReturnActor == "" {
 					a.Issue += "; return " + a.missingDestination() + " not recorded"
+				}
+			}
+			if a.Outcome != "legacy destination unknown" {
+				var condition Condition
+				if json.Unmarshal([]byte(conditionJSON), &condition) != nil || condition.validate() != nil {
+					a.Issue += "; stored condition is invalid"
 				}
 			}
 		}
@@ -614,13 +649,12 @@ func (i *Installation) RunTimedActions(ctx context.Context) {
 		boundary := i.boundary
 		i.mu.Unlock()
 		for a := range boundary.handlers {
-			issues, e := a.store.TimerAudit(owner, 100)
-			if e != nil {
-				slog.Error("Timed action integrity check failed")
-				continue
+			report, e := a.store.IntegrityAudit(ctx, owner, "all")
+			if e != nil || report.Incomplete {
+				slog.Error("Account integrity check incomplete")
 			}
-			if len(issues) > 0 {
-				slog.Warn("Timed action integrity review needed", "count_at_least", len(issues))
+			if len(report.Findings) > 0 {
+				slog.Warn("Account integrity review needed", "visible_findings", len(report.Findings), "truncated", report.Truncated)
 			}
 		}
 	}

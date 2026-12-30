@@ -222,14 +222,6 @@ func (a *App) scheduleFromBrowser(w http.ResponseWriter, r *http.Request, s Sess
 	http.Redirect(w, r, cardActionDestination(r, c.CardID), 303)
 }
 
-func (a *App) scheduleAuditPage(w http.ResponseWriter, r *http.Request, s Session) {
-	issues, e := a.store.TimerAudit(owner, 100)
-	if e != nil {
-		a.fail(w, e)
-		return
-	}
-	a.draw(w, r, pageData{Title: "Schedule integrity", View: "schedule-audit", CSRF: s.CSRF, TimerIssues: issues})
-}
 func (a *App) cancelScheduleFromBrowser(w http.ResponseWriter, r *http.Request, s Session) {
 	if len(r.PostForm["expected_revision"]) != 1 || len(r.PostForm["timer_action"]) != 1 {
 		a.browserFail(w, r, ErrInvalid)

@@ -1,0 +1,21 @@
+<h1>{{.Title}}</h1>
+{{with .Integrity}}
+<p class="meta">Read-only checks for this account only. Snapshot: <time>{{.CheckedLabel $.Timezone}}</time>. No data or workflow changes are made here.</p>
+<nav class="integrity-filters" aria-label="Integrity filters">
+{{range .Filters}}<a data-nav data-integrity-category="{{.Key}}" href="{{.URL}}"{{if eq .Key $.Integrity.Category}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+</nav>
+{{if or (eq .Category "schedules") (eq .Category "all")}}<p class="meta">Wall checks queued timers at startup and hourly. A timer needing review is not automatically routed or retried. Legacy unknown return destinations must be reviewed; the recorded timestamp is preserved.</p>{{end}}
+{{if .DeepDatabase}}<p class="meta">Database checks include the migration history, SQLite quick check (not a full index verification), and foreign keys. Scans are time-bounded.</p>{{else}}<p class="meta">The deeper SQLite quick check and foreign-key check are only run when you choose <a data-nav href="/settings/integrity?category=database">Database</a>.</p>{{end}}
+{{if .Incomplete}}<p role="alert">Some checks could not finish. The report is incomplete; retry the relevant filter.</p>{{end}}
+{{if .Truncated}}<p role="status">More findings may exist. The report shows up to 100 visible entries; choose a narrower filter.</p>{{end}}
+<section data-post-block class="audit-copy"><button type="button" data-post-copy data-copy-label="Copy all" aria-label="Copy all visible integrity diagnostics">Copy all</button><span class="post-block-status" data-post-status role="status" aria-live="polite"></span><details><summary>All visible diagnostics as text</summary><pre data-post-text>{{$.IntegrityCopyText}}</pre></details></section>
+{{if .Findings}}
+<div class="timer-audit-scroll"><table class="timer-audit"><thead><tr><th>Record / card</th><th>Actual state</th><th>Expected invariant</th><th>Diagnostics</th></tr></thead><tbody>
+{{range .Findings}}<tr data-post-block>
+<td><small>{{.Category}} · {{.Record}}</small><br>{{if .CardURL}}<a data-nav href="{{.CardURL}}">{{.CardTitle}}</a><br>{{else if .CardTitle}}{{.CardTitle}}<br>{{end}}ID: <code>{{.ID}}</code>{{if .CardID}}<br><small>Card ID: <code>{{.CardID}}</code></small>{{end}}</td>
+<td>{{.Actual}}{{with .Timer}}<br><small>Scheduled: {{.DateLabel $.Timezone}}<br>Stored due_ms: {{.StoredDueLabel}}<br>Return status: {{if .ReturnStatus}}{{cardStatusLabel .ReturnStatus}}{{else}}Not recorded{{end}}<br>Next actor: {{if .ReturnActor}}{{.ReturnActor}}{{else}}Not recorded{{end}}</small>{{end}}</td>
+<td>{{.Expected}}</td><td>{{.Issue}}{{with .Timer}}{{if and .Outcome (ne .Outcome .Issue)}}<br><small>Recorded outcome: {{.Outcome}}</small>{{end}}{{end}}<div class="audit-copy"><button type="button" data-post-copy aria-label="Copy diagnostic for {{.Record}} {{.ID}}">Copy</button><span class="post-block-status" data-post-status role="status" aria-live="polite"></span><details><summary>Diagnostic text</summary><pre data-post-text>{{.CopyText $.BaseURL $.Timezone ($.Integrity.CheckedLabel $.Timezone)}}</pre></details></div></td>
+</tr>{{end}}</tbody></table></div>
+<p>Copy all includes only visible findings. Inspect the linked record and use its existing explicit, authorized recovery controls where appropriate. Unlinking, deleting, changing grants or replaying timers is never automatic.</p>
+{{else if not .Incomplete}}<p>{{if eq .Category "schedules"}}No inconsistent or review-required schedules.{{else}}No findings in the checks run for this filter.{{end}}</p>{{end}}
+{{end}}

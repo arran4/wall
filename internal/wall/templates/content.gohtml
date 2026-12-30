@@ -15,7 +15,7 @@
 {{else if eq .View "settings"}}{{template "settings.gohtml" .}}
 {{else if eq .View "schedule-settings"}}{{template "settings-nav.gohtml" .}}{{template "schedule-settings.gohtml" .}}
 {{else if eq .View "schedule-confirm"}}<nav class="site-breadcrumb" aria-label="Schedule breadcrumb"><a data-nav href="{{.OriginURL (printf "/cards/%s" .Card.ID)}}">Back to card</a> <span aria-hidden="true">›</span> <span aria-current="page">Confirm schedule</span></nav>{{template "schedule-confirm.gohtml" .}}
-{{else if eq .View "schedule-audit"}}{{template "settings-nav.gohtml" .}}{{template "schedule-audit.gohtml" .}}
+{{else if eq .View "integrity-audit"}}{{template "settings-nav.gohtml" .}}{{template "integrity-audit.gohtml" .}}
 {{else if eq .View "timezone-settings"}}{{template "settings-nav.gohtml" .}}{{template "timezone-settings.gohtml" .}}
 {{else if eq .View "queue-settings"}}{{template "settings-nav.gohtml" .}}{{template "queue-shortcuts.gohtml" .}}
 {{else if eq .View "groups"}}{{template "groups.gohtml" .}}

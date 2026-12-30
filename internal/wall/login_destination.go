@@ -34,6 +34,8 @@ func loginDestination(raw string) string {
 		keys = []string{"context"}
 	case "/groups":
 		keys = []string{"q", "prefix", "offset"}
+	case settingsIntegrityPath:
+		keys = []string{"category"}
 	case settingsGroupsPath:
 		keys = []string{"group"}
 	default:
@@ -68,6 +70,9 @@ func loginDestination(raw string) string {
 	filtered := url.Values{}
 	for _, key := range keys {
 		for _, v := range params[key] {
+			if key == "category" && !integrityCategory(v) {
+				continue
+			}
 			if key == "group" {
 				ctx, err := url.ParseRequestURI(v)
 				if err != nil || ctx.RawQuery != "" || ctx.IsAbs() || ctx.Host != "" || !queueReturnPath(ctx) || ctx.Path == "/" {

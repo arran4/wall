@@ -43,7 +43,7 @@ func TestMCPRequireInitialPostAtomic(t *testing.T) {
 	if e = json.Unmarshal(raw, &guidance); e != nil {
 		t.Fatal(e)
 	}
-	if guidance.DefaultVersion != "wall-basics-v12" {
+	if guidance.DefaultVersion != "wall-basics-v13" {
 		t.Fatal(guidance)
 	}
 	for _, text := range []string{"nonblank initial_post", "current verified state", "blockers", "who needs to act next only when", "durable context for another agent", "not be mistaken for owner tasks"} {

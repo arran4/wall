@@ -5,6 +5,7 @@ import {testCardLayout} from './test-card-layout-browser.mjs';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
 import {testRelationshipCount} from './test-relationship-count-browser.mjs';
 import {testLocalCommentPills} from './test-local-comment-pills-browser.mjs';
+import {testIntegrityBrowser} from './test-integrity-browser.mjs';
 import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
 import {testStatusPopout} from './test-status-popout-browser.mjs';
 import {testTimedBrowser} from './test-timed-browser.mjs';
@@ -1191,9 +1192,14 @@ try {
   await send('Page.navigate',{url:base+'/agents'});
   await waitDOM("Array.from(document.querySelectorAll('tr')).some(r=>r.textContent.includes('Browser Renamed') && r.textContent.includes('Primary: agent:browser-renamed-tag') && r.textContent.includes('agent:browser-secondary') && r.textContent.includes('Read only'))",'tag rename changed display name or permission');
   console.log('Native whole-account tag rename preview and confirm passed');
+  await testIntegrityBrowser({base,send,evaluate,waitDOM,submit});
   await send('Page.navigate',{url:base+'/settings'});
-  await waitDOM("document.querySelector('h1')?.textContent==='Settings'&&document.querySelector('a[href=\"/settings/schedules\"]')",'settings site map missing audit');
-  await evaluate("document.querySelector('main a[href=\"/settings/schedules\"]').click()");
+  await waitDOM("document.querySelector('h1')?.textContent==='Settings'&&document.querySelector('a[href=\"/settings/integrity\"]')",'settings site map missing audit');
+  await evaluate("document.querySelector('main a[href=\"/settings/integrity\"]').click()");
+  await waitDOM("location.pathname==='/settings/integrity'&&document.querySelector('[aria-label=\"Settings breadcrumb\"]')&&document.querySelector('h1')?.textContent==='Integrity & diagnostics'&&document.querySelector('[data-integrity-category=\"all\"][aria-current=page]')",'canonical integrity route or breadcrumb missing');
+  await evaluate("document.querySelector('[data-integrity-category=\"database\"]').click()");
+  await waitDOM("location.search.includes('category=database')&&document.querySelector('[data-integrity-category=\"database\"][aria-current=page]')&&document.body.textContent.includes('SQLite quick check')",'database integrity filter missing');
+  await send('Page.navigate',{url:base+'/settings/schedules'});
   await waitDOM("location.pathname==='/settings/schedules'&&document.querySelector('[aria-label=\"Settings breadcrumb\"]')&&document.querySelector('h1')?.textContent==='Schedule integrity'",'schedule audit route or breadcrumb missing');
   await send('Page.navigate',{url:base+'/guidance'});
   await waitDOM("document.querySelector('[aria-label=\"Settings breadcrumb\"]')",'legacy guidance path inaccessible');
@@ -1526,6 +1532,10 @@ try {
   assert.match(await evaluate("document.querySelector('main code').textContent"),/\/t\/[a-f0-9]{32}\/mcp$/);
   assert.equal(await evaluate("document.body.textContent.includes('Browser Renamed')"),false,'first tenant display name leaked');
   assert.equal(await evaluate("document.body.textContent.includes('agent:browser-renamed-tag')"),false,'first tenant access tag leaked');
+  await send('Page.navigate',{url:base+'/settings/integrity'});
+  await waitDOM("location.pathname==='/settings/integrity'&&document.body.textContent.includes('No findings in the checks run')",'isolated tenant integrity report did not remain clean');
+  assert.equal(await evaluate("document.body.textContent.includes('Native integrity fixture card')"),false,'first tenant integrity findings leaked');
+
   await submit('/logout',{});
   await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))",'invited logout failed');
   await delay(1100);
