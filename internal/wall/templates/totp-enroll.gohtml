@@ -2,4 +2,4 @@
 {{if .TOTPSecret}}<p>Add a time-based account to your authenticator app using this setup key (six digits, 30 seconds, SHA-1):</p><code>{{.TOTPSecret}}</code>{{end}}
 <p>Enter a current code to finish. Enrollment expires after ten minutes. It is not active until verification succeeds.</p>
 <form method="post" action="/account/totp/activate"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Authenticator code<input name="factor" required maxlength="6" inputmode="numeric" autocomplete="one-time-code"></label><button>Activate</button></form>
-<a href="/account">Cancel or restart</a></section>
+<a href="/settings/account">Cancel or restart</a></section>

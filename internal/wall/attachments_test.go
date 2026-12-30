@@ -50,6 +50,9 @@ func TestBrowserAttachments(t *testing.T) {
 		if e := m.WriteField("csrf", csrf); e != nil {
 			t.Fatal(e)
 		}
+		if e := m.WriteField("post_kind", "action"); e != nil {
+			t.Fatal(e)
+		}
 		if e := m.WriteField("post_done", "1"); e != nil {
 			t.Fatal(e)
 		}
@@ -100,7 +103,7 @@ func TestBrowserAttachments(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	thread, e := s.Get(owner, card.ID, 0, 10)
-	if e != nil || len(thread.Posts) != 1 || len(thread.Posts[0].Attachments) != 2 || !thread.Posts[0].Done || thread.Card.Status == "done" {
+	if e != nil || len(thread.Posts) != 1 || len(thread.Posts[0].Attachments) != 2 || !thread.Posts[0].Done || thread.Card.Status != "inbox" || thread.Card.NextActor != NextOwner {
 		t.Fatal(thread, e)
 	}
 	lookup := map[string]AttachmentRef{}
@@ -202,7 +205,7 @@ func TestAttachmentSettings(t *testing.T) {
 	if e != nil || d != DefaultAttachmentLimits() {
 		t.Fatal(d, e)
 	}
-	for _, v := range []AttachmentLimits{{MaxFileBytes: -1}, {MaxFileBytes: 10, MaxTotalBytes: 9}, {MaxTotalBytes: 2 << 30}, {MaxFiles: 101}, {Timeout: 1}} {
+	for _, v := range []AttachmentLimits{{MaxFileBytes: -1}, {MaxFileBytes: 10, MaxTotalBytes: 9}, {MaxTotalBytes: -1}, {MaxFiles: -1}, {MaxStagedBytes: 1}, {Timeout: 1}} {
 		if _, e = v.normalized(); e == nil {
 			t.Fatal(v)
 		}

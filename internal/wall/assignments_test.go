@@ -140,7 +140,7 @@ func TestCaptureNoJSOwnerForm(t *testing.T) {
 		return w
 	}
 	w := req("GET", "/", nil, true)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Title (optional)") || !strings.Contains(w.Body.String(), "Advanced fields") || !strings.Contains(w.Body.String(), a.ID+"|agent:review") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Title (optional)") || !strings.Contains(w.Body.String(), ">Advanced</summary>") || strings.Contains(w.Body.String(), "name=\"post_done\"") || !strings.Contains(w.Body.String(), a.ID+"|agent:review") {
 		t.Fatal(w.Code, w.Body)
 	}
 	values := url.Values{"body": {"Quick capture\nFurther text"}, "assignment": {a.ID + "|agent:review"}, "labels": {"triage"}, "post_done": {"1"}}
@@ -228,7 +228,7 @@ func TestCaptureActionMetadataAndAssignmentAtomic(t *testing.T) {
 		t.Fatal(x, e)
 	}
 	c, e = s.CaptureWithMetadata(Put{}, "Already verified", nil, PostMetadata{Kind: CommentAction, Done: &done, ResolutionEvidence: "Verified exact result"})
-	if e != nil || c.Status != "done" || c.OpenActions != 0 {
+	if e != nil || c.Status != "inbox" || c.NextActor != NextOwner || c.OpenActions != 0 {
 		t.Fatal(c, e)
 	}
 	x, e = s.Get(owner, c.ID, 0, 10)

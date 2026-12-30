@@ -25,6 +25,9 @@ function enhance(source){
  if(!label)return;
  source.dataset.chipEnhanced="true";
  const kind=source.dataset.chipEditor,wrap=document.createElement("div"),list=document.createElement("div");
+ // Capture has a local draft header. Move the same editable chip list
+ // there instead of maintaining a second copy of the submitted values.
+ const captureList=source.dataset.captureChipList&&source.form?.querySelector('[data-capture-chips="'+kind+'"]');
  wrap.className="chip-editor";list.className="chip-list";
  const input=document.createElement("input"),add=document.createElement("button");
  input.type="text";input.id="chip-input-"+(++sequence);input.placeholder=source.placeholder||"Add exact tag";
@@ -45,7 +48,7 @@ function enhance(source){
    const name=document.createElement("span"),cross=document.createElement("span");
    name.textContent=value;cross.textContent=" ×";cross.setAttribute("aria-hidden","true");
    button.append(name,cross);button.setAttribute("aria-label","Remove "+value);
-   button.addEventListener("click",()=>{chips=chips.filter(c=>c!==value);render();publish();input.focus()});
+   button.addEventListener("click",()=>{chips=chips.filter(c=>c!==value);render();publish();if(captureList){const menu=source.closest("details");if(menu)menu.open=true}input.focus()});
    list.append(button);
   }
  }
@@ -61,11 +64,13 @@ function enhance(source){
  });
  input.addEventListener("change",()=>{if(input.value.includes(","))commit()});
  add.addEventListener("click",()=>{commit();input.focus()});
+ source.addEventListener("wall:restore-chip",()=>{chips=parseChips(source.value);input.value="";render()});
  source.form?.addEventListener("reset",()=>queueMicrotask(()=>{
   chips=parseChips(source.value);input.value="";render();
  }));
  const entry=document.createElement("div");entry.className="chip-entry";entry.append(input,add);
- wrap.append(list,entry);label.after(wrap);render();
+ if(captureList){captureList.append(list);wrap.append(entry)}else wrap.append(list,entry);
+ label.after(wrap);render();
 }
 export function installChipEditor(root=document){
  const scan=()=>root.querySelectorAll("input[data-chip-editor]").forEach(enhance);

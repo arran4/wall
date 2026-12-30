@@ -40,5 +40,5 @@ func (a *App) disableTOTPForm(w http.ResponseWriter, r *http.Request, s Session)
 		return
 	}
 	a.cookie(w, tok)
-	http.Redirect(w, r, "/account", 303)
+	http.Redirect(w, r, settingsAccountPath, 303)
 }

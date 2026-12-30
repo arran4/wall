@@ -70,6 +70,11 @@ type Agent struct {
 	Revision  int64
 }
 
+type AgentPrimaryTag struct {
+	AgentID string
+	Tag     string
+}
+
 type AgentTag struct {
 	AgentID string
 	Tag     string
@@ -92,6 +97,14 @@ type AttachmentChunk struct {
 	AttachmentID string
 	ChunkNo      int64
 	Data         []byte
+}
+
+type BrowserCaptureReceipt struct {
+	Actor   string
+	EventID string
+	Digest  string
+	CardID  string
+	Expires int64
 }
 
 type Card struct {
@@ -468,7 +481,7 @@ type Session struct {
 
 type StagedAttachment struct {
 	ID       string
-	CardID   string
+	CardID   sql.NullString
 	Actor    string
 	EventID  string
 	Name     string

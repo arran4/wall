@@ -15,14 +15,18 @@
 </form></section>
 <section class="panel agent-management"><h2>Registered agents</h2>
 <table><thead><tr><th>Name</th><th>Access tags</th><th>Permissions</th><th>Status</th><th>Action</th></tr></thead><tbody>
-{{range .Agents}}{{$agent := .}}<tr><td>{{.Name}}<p class="meta">{{if .OAuth}}OAuth{{else}}Direct bearer{{end}} · Discussion name: {{.DisplayLabel}}</p></td>
-<td>{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</td><td>{{if .Write}}Read and write{{else}}Read only{{end}}</td>
+{{range .Agents}}{{$agent := .}}<tr><td><strong class="agent-display-name">{{.HumanName}}</strong><p class="meta">{{if .OAuth}}OAuth{{else}}Direct bearer{{end}} · Comment name: {{.DisplayLabel}}</p>{{template "agent-id.gohtml" .VisibleAgentID}}</td>
+<td>{{range .Tags}}<span class="tag">{{.}}</span>{{end}}{{if not .Revoked}}<p class="meta">{{if .EffectivePrimaryTag}}Primary: {{.EffectivePrimaryTag}}{{if not .PreferredTag}} (sole grant){{end}}{{else}}No primary selected{{end}}</p>{{end}}</td><td>{{if .Write}}Read and write{{else}}Read only{{end}}</td>
 <td>{{if .Revoked}}Revoked{{else}}Active{{end}}</td><td>
 {{if not .Revoked}}
 <details><summary>Rename display name</summary><form method="post" action="/agents/{{.ID}}/rename">
 <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="revision" value="{{.Revision}}">
-<label>Display name<input name="name" maxlength="80" value="{{.Name}}" required></label>
+<label>Display name<input name="name" maxlength="80" value="{{.HumanName}}" required></label>
 <p class="meta">Changes attributed display names only. Existing identity, access tags, assignments, tokens and historical authors are unchanged.</p><button>Rename display name</button></form></details>
+<details><summary>Choose primary access tag</summary><form method="post" action="/agents/{{.ID}}/primary-tag">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="revision" value="{{.Revision}}">
+<label>Primary access tag<select name="primary_tag"><option value=""{{if not .PreferredTag}} selected{{end}}>Automatic (sole grant only)</option>{{range .Tags}}<option value="{{.}}"{{if eq . $agent.PreferredTag}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<p class="meta">Default for newly created own cards. Does not change permissions, display name, or existing assignments.</p><button>Save primary tag</button></form></details>
 <details><summary>Edit grants</summary><form method="post" action="/agents/{{.ID}}/edit">
 <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="revision" value="{{.Revision}}">
 <input type="hidden" name="name" value="{{.Name}}">

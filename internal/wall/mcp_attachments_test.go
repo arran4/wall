@@ -67,7 +67,7 @@ func TestMCPGeneralAttachmentRoundTrip(t *testing.T) {
 	pdf := largeSyntheticPDF()
 	log := bytes.Repeat([]byte("synthetic log\n"), 90000)
 	files := []map[string]any{{"name": "proof.pdf", "base64": base64.StdEncoding.EncodeToString(pdf)}, {"name": "build.log", "base64": base64.StdEncoding.EncodeToString(log)}}
-	args := map[string]any{"id": card.ID, "body": "synthetic files", "event_id": "attachment-fixture-1", "files": files}
+	args := map[string]any{"id": card.ID, "body": "synthetic files", "event_id": "attachment-fixture-1", "files": files, "kind": "action", "done": true, "resolution_evidence": "Synthetic file readback verified"}
 	appendPost := func() Post {
 		t.Helper()
 		result, e := client.CallTool(ctx, &mcp.CallToolParams{Name: "wall_append_post", Arguments: args})
@@ -86,7 +86,7 @@ func TestMCPGeneralAttachmentRoundTrip(t *testing.T) {
 	}
 	post := appendPost()
 	retry := appendPost()
-	if post.ID != retry.ID || len(post.Attachments) != 2 || post.Attachments[0].ID != retry.Attachments[0].ID {
+	if !post.Done || post.CardStatus != "inbox" || retry.CardStatus != "inbox" || post.ID != retry.ID || len(post.Attachments) != 2 || post.Attachments[0].ID != retry.Attachments[0].ID {
 		t.Fatal("retry duplicated files")
 	}
 	for i, ref := range post.Attachments {
@@ -147,6 +147,9 @@ func TestMCPGeneralAttachmentRoundTrip(t *testing.T) {
 	args["body"] = "synthetic files"
 	args["event_id"] = "attachment-private"
 	args["agent_note"] = true
+	delete(args, "kind")
+	delete(args, "done")
+	delete(args, "resolution_evidence")
 	args["files"] = []map[string]any{{"name": "private.pdf", "base64": base64.StdEncoding.EncodeToString(syntheticPDF())}}
 	private := appendPost()
 	result, e := peer.CallTool(ctx, &mcp.CallToolParams{Name: "wall_get_attachment", Arguments: map[string]any{"id": private.Attachments[0].ID}})
@@ -199,9 +202,12 @@ func TestMCPDirectAttachmentBounds(t *testing.T) {
 		t.Fatal("accepted over-hard file limit")
 	}
 	invalid.MaxFileBytes = 512 << 20
-	invalid.MaxTotalBytes = 769 << 20
-	if _, e := invalid.normalized(); e == nil {
-		t.Fatal("accepted over-hard total limit")
+	invalid.MaxTotalBytes = 2 << 30
+	if _, e := invalid.normalized(); e != nil {
+		t.Fatal("optional total quota must not be limited by direct transport", e)
+	}
+	if invalid.browserLimits().MaxTotalBytes != 768<<20 || mcpDirectLimits(invalid).MaxTotalBytes != 512<<20 {
+		t.Fatal("transport bounds lost")
 	}
 	if mcpRequestLimit(defaults) < int64(base64.StdEncoding.EncodedLen(256<<20)) {
 		t.Fatal("base64 request overhead too small")

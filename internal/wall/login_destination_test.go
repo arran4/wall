@@ -21,6 +21,13 @@ func TestLoginDestinationValidation(t *testing.T) {
 	if got := loginDestination(card + "?after=3&token=not-retained"); got != card+"?after=3" {
 		t.Fatal(got)
 	}
+	replacement := card + "/posts/42/replacement"
+	if got := loginDestination(replacement + "?discussion_after=3&before=50&token=discard"); got != replacement+"?before=50&discussion_after=3" {
+		t.Fatal(got)
+	}
+	if got := loginDestination(card + "/posts/../replacement"); got != "/" {
+		t.Fatal(got)
+	}
 	if got := loginDestination("/?view=blocked&q=some+text"); got != "/?q=some+text&view=blocked" {
 		t.Fatal(got)
 	}

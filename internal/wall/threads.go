@@ -66,8 +66,8 @@ func (s *Store) SetPostResolution(p Principal, cardID string, postID int64, in R
 		return out, e
 	}
 	defer tx.Rollback()
-	var kind, intended string
-	if e = tx.QueryRow("SELECT kind,COALESCE(intended_actor,'') FROM posts WHERE id=?", postID).Scan(&kind, &intended); e != nil {
+	var kind string
+	if e = tx.QueryRow("SELECT kind FROM posts WHERE id=?", postID).Scan(&kind); e != nil {
 		return out, e
 	}
 	if kind == CommentInformation || kind == CommentSummary {
@@ -136,27 +136,7 @@ func (s *Store) SetPostResolution(p Principal, cardID string, postID int64, in R
 			return out, e
 		}
 		if !private && (kind == CommentAction || (kind == CommentLegacy && in.Done)) {
-			route := ""
-			if p.Owner && in.Done && in.Outcome == "completed" && kind == CommentAction && intended == NextOwner {
-				c, err := getCard(tx, p, cardID)
-				if err != nil {
-					return out, err
-				}
-				if c.Status == "inbox" && c.NextActor == NextOwner {
-					n, err := pendingOwnerActions(tx, cardID)
-					if err != nil {
-						return out, err
-					}
-					_, ok, err := actionAssignee(tx, cardID)
-					if err != nil {
-						return out, err
-					}
-					if n == 0 && ok {
-						route = NextAssignedAgent
-					}
-				}
-			}
-			if e = s.applyCommentAggregateWithNextActor(tx, p, cardID, route); e != nil {
+			if e = s.applyCommentRouting(tx, p, cardID); e != nil {
 				return out, e
 			}
 		}

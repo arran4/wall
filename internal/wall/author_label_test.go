@@ -14,10 +14,11 @@ func TestAgentDisplayLabel(t *testing.T) {
 		oauth bool
 		want  string
 	}{
-		{"OAuth: ChatGPT", []string{"project:private", "agent:chatgpt"}, true, fallback},
-		{"OAuth: Gemini", []string{"agent:ChatGPT"}, true, fallback},
-		{"OAuth: ChatGPT", nil, true, fallback},
-		{"OAuth: ChatGPT", []string{"agent:chatgpt", "agent:gemini"}, true, fallback},
+		{"OAuth: ChatGPT", []string{"project:private", "agent:chatgpt"}, true, "agent:ChatGPT"},
+		{"OAuth: Gemini", []string{"agent:ChatGPT"}, true, "agent:Gemini"},
+		{"OAuth: ChatGPT", nil, true, "agent:ChatGPT"},
+		{"OAuth: ChatGPT", []string{"agent:chatgpt", "agent:gemini"}, true, "agent:ChatGPT"},
+		{"OAuth: ", nil, true, fallback},
 		{"My Direct Agent", []string{"agent:other"}, false, "agent:My Direct Agent"},
 		{"Owner Edited", []string{"agent:one", "agent:two"}, true, "agent:Owner Edited"},
 		{"agent:Selected", nil, true, "agent:Selected"},
@@ -29,6 +30,18 @@ func TestAgentDisplayLabel(t *testing.T) {
 		a := Agent{ID: id, Name: tt.name, Tags: tt.tags, OAuth: tt.oauth}
 		if got := agentDisplayLabel(a); got != tt.want {
 			t.Errorf("%q %q: got %q want %q", a.Name, a.Tags, got, tt.want)
+		}
+	}
+}
+
+func TestVisibleAgentID(t *testing.T) {
+	const id = "01234567890123456789012345678901"
+	if (Post{Actor: id}).VisibleAgentID() != id || (Agent{ID: id}).VisibleAgentID() != id {
+		t.Fatal("stable ID unavailable")
+	}
+	for _, actor := range []string{owner.ID, "", "malformed:secret/path"} {
+		if (Post{Actor: actor}).VisibleAgentID() != "" {
+			t.Fatal("unexpected ID disclosure")
 		}
 	}
 }

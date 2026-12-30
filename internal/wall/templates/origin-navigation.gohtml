@@ -1,5 +1,17 @@
-<nav class="reply-actions" data-wall-frame="origin-navigation" aria-label="Originating queue">
+{{$primary:=.FooterPrimary}}
+<nav class="reply-actions footer-actions" data-wall-frame="origin-navigation" data-footer-preference="{{.FooterPreference}}" data-footer-primary-choice="{{$primary.Value}}" aria-label="Originating queue">
 <a data-nav href="{{.OriginBack}}">Back to {{.OriginName}}</a>
-{{if .OriginPrev}}<a data-nav href="{{.OriginPrev}}">Previous in {{.OriginName}}</a>{{else}}<span class="meta">No previous eligible card</span>{{end}}
-{{if .OriginNext}}<a data-nav href="{{.OriginNext}}">Next in {{.OriginName}}</a>{{else}}<span class="meta">No next eligible card</span>{{end}}
-</nav>
+{{if .OriginPrev}}<a data-nav href="{{cardOriginLink (.OriginPrev)}}" data-wall-origin="{{cardOriginLinkToken (.OriginPrev)}}">Previous in {{.OriginName}}</a>{{else}}<span class="meta">No previous eligible card</span>{{end}}
+<div class="footer-split"><div data-footer-primary-slot>
+{{if eq $primary.Value "next"}}{{if .OriginNext}}<a data-nav class="footer-primary" href="{{cardOriginLink (.OriginNext)}}" data-wall-origin="{{cardOriginLinkToken (.OriginNext)}}">Next in {{.OriginName}}</a>{{else}}<span class="meta footer-primary">No next eligible card</span>{{end}}{{else}}<form method="post" action="/cards/{{.Card.ID}}/footer-action" data-async data-footer-action>{{template "card-revision.gohtml" .}}<button class="footer-primary" name="footer_action" value="{{$primary.Value}}">{{$primary.Label}}</button></form>{{end}}</div>
+<details class="footer-menu"><summary aria-label="More queue actions" title="More queue actions">▾</summary><div class="footer-options">
+<a data-nav href="{{cardOriginLink (.FooterNextURL)}}" data-wall-origin="{{cardOriginLinkToken (.FooterNextURL)}}">{{if .OriginNext}}Next in {{.OriginName}}{{else}}Back to {{.OriginName}}{{end}} (no card changes)</a>
+<form method="post" action="/cards/{{.Card.ID}}/footer-action" data-async data-footer-action>{{template "card-revision.gohtml" .}}
+<button name="footer_action" value="next">Next &amp; remember (no card changes)</button>
+{{range .FooterChoices}}<button name="footer_action" value="{{.Value}}"{{if .Reason}} disabled title="{{.Reason}}"{{end}}>{{.Label}}</button>{{if .Reason}}<small>{{.Reason}}</small>{{end}}{{end}}
+{{if .Card.Assignment}}<small>Agent actions use {{.Card.Assignment.AgentName}}.</small>{{end}}
+{{if not .OriginNext}}<small>With no next card, next actions return to {{.OriginName}}.</small>{{end}}
+</form></div></details>
+</div>
+<template data-footer-safe-next>{{if .OriginNext}}<a data-nav class="footer-primary" href="{{cardOriginLink (.OriginNext)}}" data-wall-origin="{{cardOriginLinkToken (.OriginNext)}}">Next in {{.OriginName}}</a>{{else}}<span class="meta footer-primary">No next eligible card</span>{{end}}</template>
+{{if $primary.Reason}}<small class="footer-reason" role="status">{{$primary.Reason}} Navigation only.</small>{{else if and (not .OriginNext) (or (eq $primary.Value "close-next") (eq $primary.Value "agent-next"))}}<small class="footer-reason">No next eligible card: this action returns to {{.OriginName}}.</small>{{end}}</nav>

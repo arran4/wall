@@ -28,12 +28,12 @@ func TestCompletedUnreadIsIndependentOfTaskStatus(t *testing.T) {
 	}
 	found := false
 	for _, preset := range defaultQueueShortcuts() {
-		if preset.Name == "Completed unread" && preset.Search == q {
+		if preset.Name == "Closed unread" && preset.Search == q {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatal("missing default Completed unread preset")
+		t.Fatal("missing default Closed unread preset")
 	}
 	list, e := s.List(owner, Filter{Status: "all", Search: q})
 	if e != nil || len(list.Cards) != 1 || list.Cards[0].ID != card.ID || !list.Cards[0].Unread || list.Cards[0].Status != "done" {

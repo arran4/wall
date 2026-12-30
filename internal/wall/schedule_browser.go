@@ -1,6 +1,13 @@
 package wall
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -8,59 +15,6 @@ import (
 	"time"
 )
 
-type schedulePreset struct {
-	Value string
-	Label string
-}
-
-// Presets resolve to a precise local wall clock. The option includes the
-// displayed value, and save verifies it has not changed while the form was
-// open. A stale preset must be refreshed rather than silently shifted.
-func presetLocal(now time.Time, zone *time.Location, key string) (string, error) {
-	local := now.In(zone)
-	date := time.Date(local.Year(), local.Month(), local.Day(), 12, 0, 0, 0, time.UTC)
-	var days []time.Time
-	switch key {
-	case "today":
-		for _, clock := range [][2]int{{12, 0}, {15, 0}, {18, 0}, {21, 0}, {23, 59}} {
-			raw := date.Format("2006-01-02") + fmt.Sprintf("T%02d:%02d", clock[0], clock[1])
-			if ms, e := parseDeferIn(raw, zone.String()); e == nil && ms > now.UnixMilli() {
-				return raw, nil
-			}
-		}
-		return "", ErrInvalid
-	case "tomorrow":
-		days = []time.Time{date.AddDate(0, 0, 1)}
-	case "next-week":
-		delta := (8 - int(date.Weekday())) % 7
-		if delta == 0 {
-			delta = 7
-		}
-		days = []time.Time{date.AddDate(0, 0, delta)}
-	default:
-		return "", ErrInvalid
-	}
-	raw := days[0].Format("2006-01-02") + "T09:00"
-	if ms, e := parseDeferIn(raw, zone.String()); e != nil || ms <= now.UnixMilli() {
-		return "", ErrInvalid
-	}
-	return raw, nil
-}
-
-func (d pageData) SchedulePresets() []schedulePreset {
-	zone := d.Timezone
-	if zone == nil {
-		zone = time.UTC
-	}
-	now := time.UnixMilli(d.Now)
-	var out []schedulePreset
-	for _, p := range []struct{ key, label string }{{"today", "Later today"}, {"tomorrow", "Tomorrow"}, {"next-week", "Next week"}} {
-		if raw, e := presetLocal(now, zone, p.key); e == nil {
-			out = append(out, schedulePreset{p.key + "|" + raw, p.label + " · " + strings.Replace(raw, "T", " ", 1) + " " + zone.String()})
-		}
-	}
-	return out
-}
 func (d pageData) ScheduleStatus() string {
 	if d.Card.Schedule != nil {
 		return d.Card.Schedule.ReturnStatus
@@ -77,11 +31,79 @@ func (d pageData) ScheduleActor() string {
 	return d.Card.NextActor
 }
 func (d pageData) DefaultScheduleLocal() string {
+	if d.ScheduleSettings != nil {
+		return localDateTime(d.Card.DeferUntil, d.ScheduleSettings.Zone)
+	}
 	return localDateTime(d.Card.DeferUntil, d.Timezone)
 }
 
-func (a *App) scheduleFromBrowser(w http.ResponseWriter, r *http.Request, s Session) {
-	for _, key := range []string{"expected_revision", "due_preset", "due_local", "return_status", "return_actor"} {
+type scheduleConfirmation struct {
+	CardID                     string
+	Revision                   int64
+	DueMS                      int64
+	PreferenceVersion          string
+	Status, Actor, Zone, Label string
+	Token, Origin, ReturnTo    string `json:"-"`
+}
+
+func (c scheduleConfirmation) Local() string {
+	loc, e := loadTimezone(c.Zone)
+	if e != nil {
+		loc = time.UTC
+	}
+	return time.UnixMilli(c.DueMS).In(loc).Format("2006-01-02 15:04:05 MST (Z07:00)")
+}
+func (c scheduleConfirmation) UTC() string {
+	return time.UnixMilli(c.DueMS).UTC().Format(time.RFC3339Nano)
+}
+func scheduleMAC(q cardQueryer, raw string) (string, error) {
+	var key []byte
+	if e := q.QueryRow("SELECT secret FROM change_cursor_key WHERE id=1").Scan(&key); e != nil {
+		return "", e
+	}
+	if len(key) != 32 {
+		return "", ErrInvalid
+	}
+	h := hmac.New(sha256.New, key)
+	h.Write([]byte("wall-schedule-confirm-v1\x00" + raw))
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+func signSchedule(q cardQueryer, c scheduleConfirmation) (string, error) {
+	raw, e := json.Marshal(c)
+	if e != nil {
+		return "", e
+	}
+	encoded := base64.RawURLEncoding.EncodeToString(raw)
+	mac, e := scheduleMAC(q, encoded)
+	return encoded + "." + mac, e
+}
+func verifySchedule(q cardQueryer, token string) (scheduleConfirmation, error) {
+	var c scheduleConfirmation
+	if len(token) > 4096 {
+		return c, ErrInvalid
+	}
+	raw, mac, ok := strings.Cut(token, ".")
+	if !ok {
+		return c, ErrInvalid
+	}
+	expected, e := scheduleMAC(q, raw)
+	if e != nil {
+		return c, e
+	}
+	if !hmac.Equal([]byte(mac), []byte(expected)) {
+		return c, ErrInvalid
+	}
+	b, e := base64.RawURLEncoding.DecodeString(raw)
+	if e != nil {
+		return c, ErrInvalid
+	}
+	if strictJSON(string(b), &c) != nil {
+		return c, ErrInvalid
+	}
+	return c, nil
+}
+func (a *App) previewSchedule(w http.ResponseWriter, r *http.Request, s Session) {
+	for _, key := range []string{"expected_revision", "due_preset", "due_local", "return_status", "return_actor", "preference_version"} {
 		if len(r.PostForm[key]) != 1 {
 			a.browserFail(w, r, ErrInvalid)
 			return
@@ -92,54 +114,112 @@ func (a *App) scheduleFromBrowser(w http.ResponseWriter, r *http.Request, s Sess
 		a.browserFail(w, r, ErrConflict)
 		return
 	}
-	zone, _, e := a.store.userTimezone(owner)
+	prefs, e := readScheduleSettings(a.store.db, owner)
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
-	raw := r.PostForm.Get("due_local")
-	if preset := r.PostForm.Get("due_preset"); preset != "custom" {
-		key, shown, ok := strings.Cut(preset, "|")
-		if !ok {
+	if prefs.Version != r.PostForm.Get("preference_version") {
+		a.browserError(w, r, 409, "Schedule shortcuts or time zone changed. Reload and choose again.")
+		return
+	}
+	id := r.PathValue("id")
+	card, e := a.store.get(owner, id)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	if card.Revision != revision {
+		a.browserFail(w, r, ErrConflict)
+		return
+	}
+	now := time.UnixMilli(a.store.stamp())
+	var due int64
+	label := "Custom date and time"
+	if preset := r.PostForm.Get("due_preset"); preset == "custom" {
+		raw := r.PostForm.Get("due_local")
+		if len(raw) != len("2006-01-02T15:04") {
+			a.browserError(w, r, 400, "Choose a date and a clock time to the minute.")
+			return
+		}
+		due, e = parseDeferIn(raw, prefs.Zone.String())
+	} else {
+		index, err := strconv.Atoi(preset)
+		if err != nil || index < 0 || index >= len(prefs.Shortcuts) {
 			a.browserFail(w, r, ErrInvalid)
 			return
 		}
-		resolved, e := presetLocal(time.UnixMilli(a.store.stamp()), zone, key)
-		if e != nil || resolved != shown {
-			a.browserError(w, r, 400, "The selected preset has changed. Reload and choose its exact date and time again.")
-			return
-		}
-		raw = resolved
+		p := prefs.Shortcuts[index]
+		label = p.Name
+		due, e = p.resolve(now, prefs.Zone)
 	}
-	if len(raw) != len("2006-01-02T15:04") {
-		a.browserError(w, r, 400, "Choose a date and a clock time to the minute.")
-		return
-	}
-	due, e := parseDeferIn(raw, zone.String())
 	if e != nil {
 		a.browserError(w, r, 400, e.Error())
 		return
 	}
-	if due <= a.store.stamp() {
+	if due <= now.UnixMilli() {
 		a.browserError(w, r, 400, "Choose a future date and time.")
 		return
 	}
-	id := r.PathValue("id")
 	status := canonicalStatus(r.PostForm.Get("return_status"))
 	actor := r.PostForm.Get("return_actor")
-	if !statusValid(status) || status == "scheduled" || terminalStatus(status) || ownerStatus(status) {
+	if !statusValid(status) || status == "scheduled" || terminalStatus(status) || ownerStatus(status) || !nextActorValid(actor) {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	in := ScheduleInput{CardID: id, ExpectedRevision: revision, DueMS: due, Action: RelationAction{Status: status, NextActor: actor}}
-	in.EventID = "browser-schedule:" + hash(fmt.Sprintf("%s|%d|%d|%s|%s", id, revision, due, status, actor))
-	result, e := a.store.ScheduleCard(owner, in)
+	if terminalStatus(card.Status) || card.Status == "blocked" && (status != "blocked" || actor != card.NextActor) ||
+		card.Status == "scheduled" && card.Schedule != nil && card.Schedule.ReturnStatus == "blocked" && status != "blocked" {
+		a.browserError(w, r, 409, "This wake action would change an unresolved block or terminal card. Choose a permitted destination.")
+		return
+	}
+	if e = validateNextActor(a.store.db, owner, card, actor); e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	c := scheduleConfirmation{CardID: id, Revision: revision, DueMS: due, PreferenceVersion: prefs.Version, Zone: prefs.Zone.String(), Status: status, Actor: actor, Label: label, Origin: r.PostForm.Get("origin"), ReturnTo: r.PostForm.Get("return_to")}
+	c.Token, e = signSchedule(a.store.db, c)
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
+	a.draw(w, r, pageData{Title: "Confirm schedule", View: "schedule-confirm", CSRF: s.CSRF, Card: card, ScheduleConfirmation: &c})
+}
+func checkSchedulePreference(q cardQueryer, c scheduleConfirmation) error {
+	prefs, e := readScheduleSettings(q, owner)
+	if e != nil {
+		return e
+	}
+	if prefs.Version != c.PreferenceVersion || prefs.Zone.String() != c.Zone {
+		return fmt.Errorf("%w: schedule shortcuts or time zone changed; preview again", ErrConflict)
+	}
+	return nil
+}
+
+func (a *App) scheduleFromBrowser(w http.ResponseWriter, r *http.Request, s Session) {
+	if len(r.PostForm["schedule_token"]) != 1 {
+		a.browserError(w, r, 400, "Preview the exact wake time before confirming.")
+		return
+	}
+	c, e := verifySchedule(a.store.db, r.PostForm.Get("schedule_token"))
+	if e != nil || c.CardID != r.PathValue("id") {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	in := ScheduleInput{CardID: c.CardID, ExpectedRevision: c.Revision, DueMS: c.DueMS, Action: RelationAction{Status: c.Status, NextActor: c.Actor}}
+	in.EventID = "browser-schedule:" + hash(fmt.Sprintf("%s|%d|%d|%s|%s", c.CardID, c.Revision, c.DueMS, c.Status, c.Actor))
+	result, e := a.store.scheduleCard(owner, in, func(tx *sql.Tx) error {
+		return checkSchedulePreference(tx, c)
+	})
+	if e != nil {
+		if errors.Is(e, ErrConflict) {
+			a.browserError(w, r, 409, "The card, schedule shortcuts or time zone changed. Reload and preview again.")
+		} else {
+			a.browserFail(w, r, e)
+		}
+		return
+	}
 	a.changed(result.Card.ID)
-	http.Redirect(w, r, cardActionDestination(r, id), 303)
+	http.Redirect(w, r, cardActionDestination(r, c.CardID), 303)
 }
 
 func (a *App) scheduleAuditPage(w http.ResponseWriter, r *http.Request, s Session) {

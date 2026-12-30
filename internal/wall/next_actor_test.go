@@ -72,6 +72,10 @@ func TestNextActorRoutingAndIntendedActions(t *testing.T) {
 		t.Fatal(e)
 	}
 	c = relationGet(t, s, c.ID)
+	if c.Status != "inbox" || c.NextActor != NextAssignedAgent || c.OpenActions != 0 {
+		t.Fatal("comment resolution changed lifecycle or destination", c)
+	}
+	c = relationUpdate(t, s, owner, Update{ID: c.ID, Status: ptrComment("done")})
 	if c.Status != "done" || c.NextActor != NextNone {
 		t.Fatal(c)
 	}
@@ -132,7 +136,7 @@ func TestTerminalDispositionDoesNotReactivate(t *testing.T) {
 	}
 }
 
-func TestOwnerCompletionReturnsPendingAgentAction(t *testing.T) {
+func TestOwnerCommentCompletionDoesNotImplicitlyHandoff(t *testing.T) {
 	s, _ := newStore(t)
 	p, _ := agent(t, s, "worker", "project:a")
 	c, e := s.PutWithInitialPostKind(p, Put{Title: "Work", Namespace: "project:a", ExternalID: "agent-next", Tags: []string{"project:a"}, NextActor: NextAssignedAgent}, "Publish after review", CommentAction)
@@ -147,7 +151,11 @@ func TestOwnerCompletionReturnsPendingAgentAction(t *testing.T) {
 		t.Fatal(e)
 	}
 	c = relationGet(t, s, c.ID)
-	if c.Status != "inbox" || c.NextActor != NextAssignedAgent || c.OpenActions != 1 {
+	if c.Status != "inbox" || c.NextActor != NextOwner || c.OpenActions != 1 {
+		t.Fatal("implicit handoff", c)
+	}
+	c = relationUpdate(t, s, owner, Update{ID: c.ID, NextActor: ptrComment(NextAssignedAgent), ExpectedRevision: &c.Revision})
+	if c.NextActor != NextAssignedAgent || c.OpenActions != 1 {
 		t.Fatal(c)
 	}
 }

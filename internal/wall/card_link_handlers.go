@@ -3,7 +3,17 @@ package wall
 import "net/http"
 
 func (a *App) saveCardLink(w http.ResponseWriter, r *http.Request, s Session) {
-	in := SetCardLink{CardID: r.PathValue("id"), ID: r.PathValue("link"), Relationship: r.FormValue("relationship"), URL: r.FormValue("url"), Label: r.FormValue("label")}
+	for _, key := range []string{"relationship", "custom_relationship"} {
+		if len(r.PostForm[key]) > 1 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+	}
+	kind := r.FormValue("relationship")
+	if kind == customReferenceType {
+		kind = r.FormValue("custom_relationship")
+	}
+	in := SetCardLink{CardID: r.PathValue("id"), ID: r.PathValue("link"), Relationship: kind, URL: r.FormValue("url"), Label: r.FormValue("label")}
 	if in.ID != "" {
 		var e error
 		in.ExpectedRevision, e = formRevision(r, "expected_revision")

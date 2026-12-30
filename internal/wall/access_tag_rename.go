@@ -147,6 +147,9 @@ func rewriteShortcut(v QueueShortcut, source, destination string) (QueueShortcut
 			changed = true
 		}
 	}
+	if changed && v.ID != "" {
+		v.Revision++
+	}
 	if e := validateQueueShortcuts([]QueueShortcut{v}); e != nil {
 		return v, false, false, e
 	}

@@ -43,7 +43,7 @@ func parseAssignment(v string) (*CardAssignment, error) {
 func (s *Store) assignmentChoices() ([]assignmentChoice, error) {
 	rows, e := s.db.Query(`SELECT a.id,a.name,t.tag,
 	(SELECT COUNT(*) FROM agent_tags x JOIN agents g ON g.id=x.agent_id WHERE x.tag=t.tag AND g.revoked=0 AND g.id<>a.id),
-	COALESCE(o.scope=?,a.can_write)
+	COALESCE(o.scope=?,a.can_write),o.id IS NOT NULL
 	FROM agent_tags t JOIN agents a ON a.id=t.agent_id LEFT JOIN oauth_grants o ON o.id=a.id
 	WHERE a.revoked=0 ORDER BY a.name,a.id,t.tag`, oauthScope)
 	if e != nil {
@@ -53,9 +53,11 @@ func (s *Store) assignmentChoices() ([]assignmentChoice, error) {
 	var choices []assignmentChoice
 	for rows.Next() {
 		var c assignmentChoice
-		if e = rows.Scan(&c.AgentID, &c.Name, &c.Tag, &c.OtherAgents, &c.Write); e != nil {
+		var oauth bool
+		if e = rows.Scan(&c.AgentID, &c.Name, &c.Tag, &c.OtherAgents, &c.Write, &oauth); e != nil {
 			return nil, e
 		}
+		c.Name = (Agent{ID: c.AgentID, Name: c.Name, OAuth: oauth}).HumanName()
 		choices = append(choices, c)
 	}
 	return choices, rows.Err()
@@ -77,9 +79,10 @@ func validateAssignment(q cardQueryer, a *CardAssignment) error {
 func enrichAssignment(q cardQueryer, p Principal, c *Card) error {
 	c.Assignment = nil
 	var a CardAssignment
-	e := q.QueryRow(`SELECT x.agent_id,g.name,x.tag,x.pending,
+	var oauth bool
+	e := q.QueryRow(`SELECT x.agent_id,g.name,x.tag,x.pending,EXISTS(SELECT 1 FROM oauth_grants o WHERE o.id=g.id),
 	(g.revoked=0 AND EXISTS(SELECT 1 FROM agent_tags t JOIN tags ct ON ct.tag=t.tag WHERE t.agent_id=x.agent_id AND t.tag=x.tag AND ct.card_id=x.card_id))
-	FROM card_assignments x JOIN agents g ON g.id=x.agent_id WHERE x.card_id=? AND (? OR x.agent_id=?)`, c.ID, p.Owner, p.ID).Scan(&a.AgentID, &a.AgentName, &a.Tag, &a.Pending, &a.Reachable)
+	FROM card_assignments x JOIN agents g ON g.id=x.agent_id WHERE x.card_id=? AND (? OR x.agent_id=?)`, c.ID, p.Owner, p.ID).Scan(&a.AgentID, &a.AgentName, &a.Tag, &a.Pending, &oauth, &a.Reachable)
 	if errors.Is(e, sql.ErrNoRows) {
 		return nil
 	}
@@ -89,6 +92,7 @@ func enrichAssignment(q cardQueryer, p Principal, c *Card) error {
 	// The owner can inspect stale assignments. Other agents cannot learn
 	// assignee identity, even when sharing a different tag on the same card.
 	if p.Owner || a.Reachable {
+		a.AgentName = (Agent{ID: a.AgentID, Name: a.AgentName, OAuth: oauth}).HumanName()
 		c.Assignment = &a
 	}
 	return nil
@@ -112,15 +116,27 @@ func (s *Store) CaptureAttachmentsWithMetadata(v Put, body string, assignment *C
 	if e := validateAttachmentFiles(files, limits); e != nil {
 		return Card{}, e
 	}
+	first := ""
+	if len(files) > 0 {
+		first = files[0].Filename
+	}
+	v, body, e := s.prepareCapture(v, body, assignment, first)
+	if e != nil {
+		return Card{}, e
+	}
+	return s.put(owner, v, body, assignment, meta, files, false)
+}
+
+func (s *Store) prepareCapture(v Put, body string, assignment *CardAssignment, firstFilename string) (Put, string, error) {
 	body = strings.TrimSpace(body)
-	if body == "" && len(files) > 0 && strings.TrimSpace(v.Title) == "" {
-		v.Title = "Attachment: " + files[0].Filename
+	if body == "" && firstFilename != "" && strings.TrimSpace(v.Title) == "" {
+		v.Title = "Attachment: " + firstFilename
 		if len(v.Title) > 200 {
 			v.Title = "New attachment"
 		}
 	}
 	if e := s.validatePostText(body); e != nil {
-		return Card{}, e
+		return Put{}, "", e
 	}
 	if strings.TrimSpace(v.Title) == "" {
 		for _, line := range strings.Split(body, "\n") {
@@ -143,7 +159,7 @@ func (s *Store) CaptureAttachmentsWithMetadata(v Put, body string, assignment *C
 	if assignment != nil && !contains(v.Tags, assignment.Tag) {
 		v.Tags = append(v.Tags, assignment.Tag)
 	}
-	return s.put(owner, v, body, assignment, meta, files, false)
+	return v, body, nil
 }
 
 func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment *CardAssignment, complete bool) (Card, error) {

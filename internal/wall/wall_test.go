@@ -109,7 +109,11 @@ func TestScopeAndWorkflow(t *testing.T) {
 	if _, e = s.SetAssignment(owner, c.ID, c.Revision, &CardAssignment{AgentID: alpha.ID, Tag: "project:alpha"}, false); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.Update(alpha, Update{ID: c.ID, DeferUntil: &due}); e != nil {
+	c = relationGet(t, s, c.ID)
+	if _, e = s.Update(alpha, Update{ID: c.ID, DeferUntil: &due}); !errors.Is(e, ErrInvalid) {
+		t.Fatal("legacy timer requires current revision and stable event", e)
+	}
+	if _, e = s.Update(alpha, Update{ID: c.ID, DeferUntil: &due, ExpectedRevision: &c.Revision, EventID: "legacy-timer"}); e != nil {
 		t.Fatal(e)
 	}
 	p, e = s.List(alpha, Filter{})
@@ -406,10 +410,10 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 				_, open := attrs["open"]
 				folded = !open
 			}
-			if n.Data == "a" && strings.HasPrefix(attrs["href"], "/cards/"+child.ID+"?origin=") {
+			if n.Data == "a" && attrs["href"] == "/cards/"+child.ID && attrs["data-wall-origin"] != "" {
 				for ancestor := n.Parent; ancestor != nil; ancestor = ancestor.Parent {
 					for _, attr := range ancestor.Attr {
-						if attr.Key == "data-wall-frame" && attr.Val == "links" {
+						if attr.Key == "data-wall-frame" && attr.Val == "relationships" {
 							backlink = true
 						}
 					}
@@ -424,7 +428,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	if backlink {
 		t.Fatal("discussion renders link panel unexpectedly")
 	}
-	linkResp, e := client.Get(base + "/cards/" + thread.Card.ID + "?tab=links")
+	linkResp, e := client.Get(base + "/cards/" + thread.Card.ID + "?tab=relationships")
 	if e != nil {
 		t.Fatal(e)
 	}

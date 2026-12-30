@@ -21,7 +21,7 @@ class Page(HTMLParser):
 
 
 root = Path(sys.argv[1]).resolve()
-names = {"index.html", "install.html", "message-formatting.html", "mcp.html",
+names = {"index.html", "getting-started.html", "install.html", "message-formatting.html", "mcp.html",
          "reconciliation.html", "relations.html", "resources.html", "releases.html"}
 pages = {p.name: Page(p.read_text(encoding="utf-8")) for p in root.glob("*.html")}
 assert names == pages.keys(), f"Unexpected page inventory: {pages.keys()}"

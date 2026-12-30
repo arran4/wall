@@ -113,12 +113,20 @@ func (s *Store) UpdateAgent(id, name string, tags []string, write bool, expected
 		return e
 	}
 	if !slices.Equal(prior, tags) {
-		if _, e = tx.Exec("DELETE FROM agent_tags WHERE agent_id=?", id); e != nil {
-			return e
+		// Preserve unchanged grants (and their primary-tag reference).
+		// Removing the actual primary grant clears the preference via FK.
+		for _, tag := range prior {
+			if !contains(tags, tag) {
+				if _, e = tx.Exec("DELETE FROM agent_tags WHERE agent_id=? AND tag=?", id, tag); e != nil {
+					return e
+				}
+			}
 		}
 		for _, tag := range tags {
-			if _, e = tx.Exec("INSERT INTO agent_tags(agent_id,tag) VALUES(?,?)", id, tag); e != nil {
-				return e
+			if !contains(prior, tag) {
+				if _, e = tx.Exec("INSERT INTO agent_tags(agent_id,tag) VALUES(?,?)", id, tag); e != nil {
+					return e
+				}
 			}
 		}
 	}

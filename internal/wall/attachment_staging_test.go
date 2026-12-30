@@ -114,11 +114,11 @@ func TestMCPResumableLargeAttachment(t *testing.T) {
 		}
 		offset += n
 	}
-	args := map[string]any{"id": card.ID, "event_id": "large-append", "upload_ids": []string{stage.ID}, "body": "large PDF"}
+	args := map[string]any{"id": card.ID, "event_id": "large-append", "upload_ids": []string{stage.ID}, "body": "large PDF", "kind": "action", "done": true, "resolution_evidence": "Synthetic attachment checked"}
 	var post, replay Post
 	call(client, "wall_append_post", args, &post)
 	call(client, "wall_append_post", args, &replay)
-	if post.ID != replay.ID || len(post.Attachments) != 1 || post.Attachments[0].ID != replay.Attachments[0].ID {
+	if !post.Done || post.CardStatus != "inbox" || replay.CardStatus != "inbox" || post.ID != replay.ID || len(post.Attachments) != 1 || post.Attachments[0].ID != replay.Attachments[0].ID {
 		t.Fatal("finalize retry duplicated")
 	}
 	reject(client, "wall_attachment_upload_status", map[string]any{"upload_id": stage.ID})

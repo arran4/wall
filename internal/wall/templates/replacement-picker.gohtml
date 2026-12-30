@@ -1,0 +1,10 @@
+{{with .Replacement}}<section data-replacement-content>
+{{if .Choices}}<form method="post" data-replacement-form action="/cards/{{.CardID}}/posts/{{.PostID}}/done">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" .}}<input type="hidden" name="discussion_after" value="{{.DiscussionAfter}}"><input type="hidden" name="done" value="1"><input type="hidden" name="resolution_outcome" value="superseded">
+<label>Replacement action<select name="follow_up_post_id" required><option value="">Choose a newer open action</option>{{range .Choices}}<option value="{{.ID}}">{{time .Created $.Timezone}} · {{.Author}} · {{.Excerpt}}</option>{{end}}</select></label>
+<div data-replacement-reason><label>Why is this action replaced?<input name="resolution_evidence" maxlength="2000" required></label><button>Mark superseded</button></div><p class="meta">The replacement stays open. This does not claim the previous action succeeded.</p></form>
+{{else}}<p>No newer open actionable comments on this card. Post a replacement action before superseding this one.</p>{{end}}
+{{if .NextBefore}}<a data-supersede-load href="{{.PageURL .NextBefore}}">More replacement choices</a>{{end}}
+{{if .Before}}<a data-supersede-load href="{{.PageURL 0}}">Newest choices</a>{{end}}
+<p data-replacement-back><a href="{{.OriginURL (printf "/cards/%s?after=%d#post-%d" .CardID .DiscussionAfter .PostID)}}">Back to comment</a></p>
+</section>{{end}}

@@ -106,7 +106,13 @@ func TestTimezoneFormsAndAutoDetection(t *testing.T) {
 		t.Fatal(e)
 	}
 	form := url.Values{"csrf": {session.CSRF}, "expected_revision": {"1"}, "due_preset": {"custom"}, "due_local": {"2031-01-02T08:30"}, "return_status": {"inbox"}, "return_actor": {"owner"}}
-	if w := req("POST", "/cards/"+card.ID+"/schedule", form, true); w.Code != 303 {
+	prefs, e := readScheduleSettings(s.db, owner)
+	if e != nil {
+		t.Fatal(e)
+	}
+	form.Set("preference_version", prefs.Version)
+	previewToken := scheduleTokenFromResponse(t, req("POST", "/cards/"+card.ID+"/schedule/preview", form, true))
+	if w := req("POST", "/cards/"+card.ID+"/schedule", url.Values{"csrf": {session.CSRF}, "schedule_token": {previewToken}}, true); w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	thread, e := s.Get(owner, card.ID, 0, 10)

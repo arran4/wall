@@ -76,6 +76,14 @@ func (o queueOrigin) effectiveSearch() (string, error) {
 	}
 	return o.Search, nil
 }
+func (o queueOrigin) groupID() string {
+	u, e := url.ParseRequestURI(o.Path)
+	if e != nil {
+		return ""
+	}
+	id, _ := groupPathID(u)
+	return id
+}
 func (o queueOrigin) collection() *LabelCollection {
 	u, e := url.ParseRequestURI(o.Path)
 	if e != nil {
@@ -121,6 +129,42 @@ func originURL(raw, token string) string {
 	u.RawQuery = q.Encode()
 	return u.String()
 }
+
+// Legacy URLs are accepted only as validated read-only navigation hints.
+// Templates expose the context in a data attribute and the anchor itself is clean.
+func cardOriginLink(raw string) string {
+	u, e := url.Parse(raw)
+	if e != nil || u.IsAbs() || u.Host != "" || u.User != nil || !loginCardPath.MatchString(u.Path) {
+		return raw
+	}
+	q := u.Query()
+	q.Del("origin")
+	u.RawQuery = q.Encode()
+	u.ForceQuery = false
+	return u.String()
+}
+func cardOriginLinkToken(raw string) string {
+	u, e := url.Parse(raw)
+	if e != nil || u.IsAbs() || u.Host != "" || u.User != nil || !loginCardPath.MatchString(u.Path) {
+		return ""
+	}
+	token := u.Query().Get("origin")
+	if _, e = parseQueueOrigin(token); e != nil {
+		return ""
+	}
+	return token
+}
+func cardOriginRequestToken(r *http.Request) string {
+	if r.Header.Get("X-Wall-Fragment") == "1" {
+		if token := r.Header.Get("X-Wall-Origin"); token != "" {
+			if _, e := parseQueueContext(token, true); e == nil {
+				return token
+			}
+			return ""
+		}
+	}
+	return r.URL.Query().Get("origin")
+}
 func originCardURL(c Card, o queueOrigin) string { return originURL(c.URL, o.forCard(c).token()) }
 
 func (s *Store) adjacentQueueCard(p Principal, o queueOrigin, previous bool) (Card, error) {
@@ -130,6 +174,20 @@ func (s *Store) adjacentQueueCard(p Principal, o queueOrigin, previous bool) (Ca
 	effective, e := o.effectiveSearch()
 	if e != nil {
 		return zero, e
+	}
+	if id := o.groupID(); id != "" {
+		graph, e := loadGroupGraph(s.db, p)
+		if e != nil {
+			return zero, e
+		}
+		membership, e := graph.effective(id)
+		if e != nil {
+			return zero, e
+		}
+		effective, e = groupMembershipSearch(membership, o.Search)
+		if e != nil {
+			return zero, e
+		}
 	}
 	predicate, args, sort, e := compileCardSearchOrder(p, effective, s.stamp())
 	if e != nil {
@@ -204,7 +262,7 @@ func (p pageData) ComposeToken() string {
 	if o, e := parseQueueOrigin(p.OriginToken); e == nil {
 		return o.token()
 	}
-	if p.View == "queue" || p.View == "collection" {
+	if p.QueueView() {
 		return p.queueContext().token()
 	}
 	return defaultOrigin().token()
@@ -216,6 +274,8 @@ func (p pageData) queueContext() queueOrigin {
 	name := queueTitle(append(append([]queueButton{}, p.QueueButtons...), p.AgentQueues...), p.Search)
 	if p.Collection != nil {
 		name = p.Collection.Label + " · " + name
+	} else if p.Group != nil {
+		name = p.Group.Name + " · " + name
 	}
 	return queueOrigin{Search: p.Search, Name: name, Path: p.QueuePath()}
 }
@@ -225,7 +285,7 @@ func (p pageData) QueueNoticeURL(c Card) string {
 }
 func (p pageData) OriginURL(raw string) string { return originURL(raw, p.OriginToken) }
 func (a *App) cardOrigin(r *http.Request, c Card) (queueOrigin, Card, Card, error) {
-	o, e := parseQueueOrigin(r.URL.Query().Get("origin"))
+	o, e := parseQueueContext(cardOriginRequestToken(r), true)
 	if e != nil {
 		o = defaultOrigin()
 	}
@@ -236,6 +296,11 @@ func (a *App) cardOrigin(r *http.Request, c Card) (queueOrigin, Card, Card, erro
 		o = o.forCard(c)
 	}
 	prev, e := a.store.adjacentQueueCard(owner, o, true)
+	if errors.Is(e, ErrNotFound) && o.groupID() != "" {
+		o = defaultOrigin().forCard(c)
+		o.Opened = a.store.stamp()
+		prev, e = a.store.adjacentQueueCard(owner, o, true)
+	}
 	if e != nil {
 		return o, Card{}, Card{}, e
 	}
@@ -253,7 +318,17 @@ type originRedirectWriter struct {
 func (w originRedirectWriter) WriteHeader(status int) {
 	if status == http.StatusSeeOther || status == http.StatusFound || status == http.StatusTemporaryRedirect || status == http.StatusPermanentRedirect {
 		if target := w.Header().Get("Location"); target != "" {
-			w.Header().Set("Location", originURL(target, w.token))
+			// Preserve an explicitly computed new origin (for example close & next).
+			u, e := url.Parse(target)
+			var explicit bool
+			if e == nil && !u.IsAbs() && u.Host == "" {
+				if o, e := parseQueueOrigin(u.Query().Get("origin")); e == nil && u.Path == "/cards/"+o.ID {
+					explicit = true
+				}
+			}
+			if !explicit {
+				w.Header().Set("Location", cardOriginLink(target))
+			}
 		}
 	}
 	w.ResponseWriter.WriteHeader(status)
@@ -269,8 +344,8 @@ func (a *App) agentQueueButtons(search, path string) ([]queueButton, error) {
 	var buttons []queueButton
 	current, order, err := canonicalCardSearch(search)
 	for _, agent := range agents {
-		name := "Agent " + agent.Name
-		availability := agent.Name
+		name := "Agent " + agent.HumanName()
+		availability := agent.HumanName()
 		if agent.Revoked {
 			availability += " (revoked)"
 		} else if !agent.Write {

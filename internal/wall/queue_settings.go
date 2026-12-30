@@ -19,6 +19,8 @@ import (
 var schemaQueueSettings string
 
 type QueueShortcut struct {
+	ID                               string `json:"ID,omitempty"`
+	Revision                         int64  `json:"Revision,omitempty"`
 	Name, View, Search, Tags, Labels string
 	// CarrySearch preserves the current search and filters when changing views.
 	CarrySearch bool
@@ -55,7 +57,7 @@ func queueViewSearch(view, search string) (string, error) {
 		return addCardSearchTerm(search, "actionfor", NextAssignedAgent, false)
 	case "unread":
 		return addCardSearchTerm(search, "new", "", false)
-	case "completed-unread":
+	case "completed-unread", "closed-unread":
 		q, e := addCardSearchTerm(search, "status", "done", false)
 		if e != nil {
 			return "", e
@@ -88,12 +90,35 @@ func defaultQueueShortcuts() []QueueShortcut {
 		if view == "agent-queues" {
 			name = "Agent queues"
 		} else if view == "completed-unread" {
-			name = "Completed unread"
+			name = "Closed unread"
+		} else if view == "done" {
+			name = "Closed"
 		}
 		q, _ := queueViewSearch(view, "")
 		shortcuts = append(shortcuts, QueueShortcut{Name: name, View: "all", Search: q})
 	}
 	return shortcuts
+}
+
+// Separate owner-internal preference key, preserving the existing per-owner
+// settings table and legacy array representation (including on older binaries).
+const groupShortcutSuffix = ":group-shortcuts"
+
+func defaultGroupShortcuts() []QueueShortcut {
+	terminal := `OR(Status(done) Status(skipped) Status(abandoned) Status(failed))`
+	return []QueueShortcut{{Name: "All", View: "all"}, {Name: "Open", View: "all", Search: "=NOT(" + terminal + ")"}, {Name: "Closed", View: "all", Search: "=Status(done)"}, {Name: "Blocked", View: "all", Search: "=Status(blocked)"}, {Name: "Planned / backlog", View: "all", Search: "=OR(Status(planned) Status(backlog))"}, {Name: "Agent", View: "all", Search: "=ActionFor(assigned_agent)"}, {Name: "Owner", View: "all", Search: `=OR(ActionFor(owner) AttentionFor(owner))`}}
+}
+func shortcutKey(p Principal, group bool) string {
+	if group {
+		return p.ID + groupShortcutSuffix
+	}
+	return p.ID
+}
+func shortcutDefaults(group bool) []QueueShortcut {
+	if group {
+		return defaultGroupShortcuts()
+	}
+	return defaultQueueShortcuts()
 }
 func validateQueueShortcuts(v []QueueShortcut) error {
 	if len(v) > 24 {
@@ -122,13 +147,15 @@ func validateQueueShortcuts(v []QueueShortcut) error {
 	return nil
 }
 
-func (s *Store) queueShortcuts(p Principal) ([]QueueShortcut, error) {
+func (s *Store) queueShortcuts(p Principal) ([]QueueShortcut, error) { return s.shortcuts(p, false) }
+func (s *Store) groupShortcuts(p Principal) ([]QueueShortcut, error) { return s.shortcuts(p, true) }
+func (s *Store) shortcuts(p Principal, group bool) ([]QueueShortcut, error) {
 	if !p.Owner {
 		return nil, ErrScope
 	}
-	raw, err := s.queries.GetQueueShortcuts(context.Background(), p.ID)
+	raw, err := s.queries.GetQueueShortcuts(context.Background(), shortcutKey(p, group))
 	if errors.Is(err, sql.ErrNoRows) {
-		return defaultQueueShortcuts(), nil
+		return shortcutDefaults(group), nil
 	}
 	if err != nil {
 		return nil, err
@@ -141,14 +168,23 @@ func (s *Store) queueShortcuts(p Principal) ([]QueueShortcut, error) {
 }
 
 func (s *Store) saveQueueShortcuts(p Principal, shortcuts []QueueShortcut) error {
+	return s.saveShortcuts(p, shortcuts, false)
+}
+func (s *Store) saveGroupShortcuts(p Principal, shortcuts []QueueShortcut) error {
+	return s.saveShortcuts(p, shortcuts, true)
+}
+func (s *Store) saveShortcuts(p Principal, shortcuts []QueueShortcut, group bool) error {
 	if !p.Owner {
 		return ErrScope
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveShortcutsLocked(p, shortcuts, group)
+}
+func (s *Store) saveShortcutsLocked(p Principal, shortcuts []QueueShortcut, group bool) error {
 	if err := validateQueueShortcuts(shortcuts); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := validateShortcutAliases(s.db, shortcuts); err != nil {
 		return err
 	}
@@ -156,7 +192,7 @@ func (s *Store) saveQueueShortcuts(p Principal, shortcuts []QueueShortcut) error
 	if err != nil {
 		return err
 	}
-	return s.queries.SaveQueueShortcuts(context.Background(), sqlc.SaveQueueShortcutsParams{Principal: p.ID, Shortcuts: string(raw)})
+	return s.queries.SaveQueueShortcuts(context.Background(), sqlc.SaveQueueShortcutsParams{Principal: shortcutKey(p, group), Shortcuts: string(raw)})
 }
 
 func queueSearchURL(search string) string {
@@ -190,29 +226,23 @@ func (a *App) settings(w http.ResponseWriter, r *http.Request, s Session) {
 }
 
 func (a *App) queueSettings(w http.ResponseWriter, r *http.Request, s Session) {
-	shortcuts, err := a.store.queueShortcuts(owner)
-	if err != nil {
-		a.browserFail(w, r, err)
+	group := r.URL.Path == "/settings/groups"
+	data, e := a.shortcutEditorPage(group, r.URL.Query().Get("group"), s)
+	if e != nil {
+		a.browserFail(w, r, e)
 		return
 	}
-	rows := make([]queueShortcutRow, 0, len(shortcuts)+1)
-	for i, shortcut := range shortcuts {
-		q, e := effectiveShortcut(shortcut)
-		if e != nil {
-			a.browserFail(w, r, e)
-			return
-		}
-		rows = append(rows, queueShortcutRow{QueueShortcut: QueueShortcut{Name: shortcut.Name, View: "all", Search: q}, Position: i + 1})
-	}
-	rows = append(rows, queueShortcutRow{QueueShortcut: QueueShortcut{View: "all"}, Position: len(shortcuts) + 1, New: true})
-	a.draw(w, r, pageData{Title: "Queue filter buttons", View: "queue-settings", CSRF: s.CSRF, QueueShortcuts: rows})
+	a.draw(w, r, data)
 }
-
 func (a *App) saveSettings(w http.ResponseWriter, r *http.Request, s Session) {
+	group := r.URL.Path == "/settings/groups"
 	shortcuts := []QueueShortcut{}
 	switch r.FormValue("operation") {
+	case "save-one", "add-one", "remove-one":
+		a.editShortcutHandler(w, r, s, group)
+		return
 	case "reset":
-		shortcuts = defaultQueueShortcuts()
+		shortcuts = shortcutDefaults(group)
 	case "save":
 		count, err := strconv.Atoi(r.FormValue("count"))
 		if err != nil || count < 1 || count > 25 {
@@ -262,7 +292,7 @@ func (a *App) saveSettings(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	if err := a.store.saveQueueShortcuts(owner, shortcuts); err != nil {
+	if err := a.store.saveShortcuts(owner, shortcuts, group); err != nil {
 		a.browserFail(w, r, err)
 		return
 	}

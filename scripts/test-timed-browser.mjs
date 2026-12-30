@@ -9,18 +9,14 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
         await waitDOM('location.pathname==='+JSON.stringify(p)+' && document.readyState===\'complete\'','timed page navigation failed');
     };
     const open=async()=>{
-        await waitDOM("Boolean(document.querySelector('[data-wall-frame=status] summary'))", "status control missing");
-        const scheduled=await evaluate("Boolean(document.querySelector('[data-wall-frame=schedule] summary'))");
-        if(scheduled)await evaluate("document.querySelector('[data-wall-frame=schedule] summary').click()");
-        else{
-            await evaluate("document.querySelector('[data-wall-frame=status] summary').click()");
-            await waitDOM("document.querySelector('.wall-editor-dialog:modal .schedule-action > summary')",'unscheduled action absent from status dialog');
-            await evaluate("document.querySelector('.wall-editor-dialog .schedule-action > summary').click()");
-        }
-        await waitDOM("document.querySelector('.wall-editor-dialog:modal form[action$=\"/schedule\"]')",'schedule not modal');
+        await waitDOM("Boolean(document.querySelector('.card-actions-menu [data-wall-frame=schedule] summary'))", "schedule control missing");
+        assert.ok(await evaluate("!document.querySelector('.card-header [data-wall-frame=schedule], .card-header .schedule-action')"),"card has duplicate schedule entry");
+        await evaluate("document.querySelector('.card-actions-menu').open=true;document.querySelector('[data-wall-frame=schedule] summary').click()");
+        await waitDOM("document.querySelector('.wall-editor-dialog:modal form[action$=\"/schedule/preview\"]')",'schedule not modal');
     };
     const status=async value=>waitDOM("document.querySelector('.state-pill')?.classList.contains("+JSON.stringify(value)+")",'timed status did not become '+value);
-    const timerSubmit=fields=>submit(path+'/schedule',{return_actor:'owner',return_status:'inbox',...fields});
+    const timerPreview=fields=>submit(path+'/schedule/preview',{return_actor:'owner',return_status:'inbox',...fields});
+    const timerSubmit=async fields=>{await timerPreview(fields);await waitDOM("document.querySelector('.wall-editor-dialog [data-schedule-confirm] code')",'exact schedule preview missing');const shown=await evaluate("document.querySelector('.wall-editor-dialog [data-schedule-confirm] strong').textContent");assert.ok(await evaluate("document.querySelector('.wall-editor-dialog [data-schedule-confirm] code').textContent.endsWith('Z')"));await submit(path+'/schedule',{});return shown};
     const cancel=async value=>{
         await open();
         await evaluate("document.querySelector('.wall-editor-dialog button[value="+JSON.stringify(value)+"]').click()");
@@ -29,16 +25,28 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
     await navigate('/settings/timezone');
     await submit('/settings/timezone',{timezone:'Australia/Melbourne'});
     await waitDOM("document.querySelector('input[name=timezone]')?.value==='Australia/Melbourne'",'timezone save failed');
+    await navigate('/settings/schedule-shortcuts');
+    await waitDOM("document.querySelector('input[name=\"4-name\"]')",'optional shortcut row missing');
+    await evaluate(`(()=>{const f=document.querySelector('form[action="/settings/schedule-shortcuts"]');f.elements.namedItem('4-name').value='Native eight hours';f.elements.namedItem('4-amount').value='480';f.elements.namedItem('4-position').value='1';f.querySelector('button[value=save]').click()})()`);
+    await waitDOM("document.readyState==='complete' && Array.from(document.querySelectorAll('fieldset legend')).some(e=>e.textContent==='Native eight hours')",'saved shortcut missing');
     await navigate(path);
+    await open();
+    const elapsed=await evaluate("Array.from(document.querySelector('.wall-editor-dialog select[name=due_preset]').options).find(o=>o.textContent.startsWith('Native eight hours')).value");
+    const before=Date.now();await timerPreview({due_preset:elapsed,due_local:''});
+    await waitDOM("document.querySelector('.wall-editor-dialog [data-schedule-confirm] code')",'elapsed preview missing');
+    const absolute=await evaluate("document.querySelector('.wall-editor-dialog [data-schedule-confirm] code').textContent");
+    const due=Date.parse(absolute);assert.ok(due>=before+8*3600000&&due<=Date.now()+8*3600000,'elapsed must be eight exact hours at preview');
+    await delay(1100);assert.equal(await evaluate("document.querySelector('.wall-editor-dialog [data-schedule-confirm] code').textContent"),absolute,'preview changed while open');
+    await submit(path+'/schedule',{});await status('scheduled');await cancel('cancel');
     await open();
     await timerSubmit({due_preset:'custom',due_local:'2035-01-02T14:37'});
     await status('scheduled');
     await waitDOM("document.querySelector('[data-wall-frame=schedule] summary')?.textContent.includes('2035-01-02 14:37')",'precise local wake time missing');
     await open();
     const tomorrow=await evaluate("Array.from(document.querySelector('.wall-editor-dialog select[name=due_preset]').options).find(o=>o.textContent.startsWith('Tomorrow')).value");
-    assert.match(tomorrow,/^tomorrow\|\d{4}-\d{2}-\d{2}T09:00$/);
-    await timerSubmit({due_preset:tomorrow,due_local:''});
-    await waitDOM("document.querySelector('[data-wall-frame=schedule] summary')?.textContent.includes("+JSON.stringify(tomorrow.split('|')[1].replace('T',' '))+")",'reschedule preset failed');
+    assert.match(tomorrow,/^\d+$/);
+    const shown=await timerSubmit({due_preset:tomorrow,due_local:''});
+    await waitDOM("document.querySelector('[data-wall-frame=schedule] summary')?.textContent.includes("+JSON.stringify(shown.slice(0,16))+")",'reschedule preset failed');
     await cancel('cancel');
     await open();
     await timerSubmit({due_preset:'custom',due_local:'2035-01-03T16:42'});
@@ -47,7 +55,7 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
     // Melbourne advances clocks on the first Sunday in October; 02:30
     // does not exist on that date. Never shift it to a different time.
     await open();
-    await timerSubmit({due_preset:'custom',due_local:'2035-10-07T02:30'});
+    await timerPreview({due_preset:'custom',due_local:'2035-10-07T02:30'});
     await waitDOM("document.body.textContent.includes('ambiguous or does not exist')",'DST gap was silently accepted');
     await navigate(path);
     await status('inbox');
@@ -63,5 +71,24 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
         await delay(250);
     }
     assert.equal(await evaluate("document.querySelector('.state-pill')?.classList.contains('inbox')"),true,'due transition did not reach browser by WSS');
+    // The detailed card has one Actions entry; queue rows use the compact
+    // status action until scheduled, and preserve the current queue on save.
+    await send('Page.navigate',{url:base+'/?view=all'});
+    const row=`[...document.querySelectorAll('.queue-card-title>a[data-nav]')].find(a=>new URL(a.href,location.href).pathname===${JSON.stringify(path)})?.closest('tr')`;
+    await waitDOM(`document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&(${row})`,'schedule queue fixture unavailable');
+    assert.equal(await evaluate(`Boolean((${row}).querySelector('[data-wall-frame=schedule]'))`),false,'unscheduled row exposes prominent timer control');
+    const queueSearch=await evaluate("document.querySelector('input[name=q]').value");
+    await evaluate(`(${row}).querySelector('[data-wall-frame=status]>summary').click()`);
+    await waitDOM("document.querySelector('[data-status-editor][open] .schedule-action>summary')",'queue status schedule entry missing');
+    await evaluate("document.querySelector('[data-status-editor][open] .schedule-action>summary').click()");
+    await timerSubmit({due_preset:'custom',due_local:'2035-01-04T11:42'});
+    await waitDOM(`location.pathname==='/'&&document.querySelector('input[name=q]')?.value===${JSON.stringify(queueSearch)}&&(${row})?.querySelector('[data-wall-frame=schedule] summary')?.textContent.includes('2035-01-04 11:42')`,'queue schedule lost context or active timer');
+    await evaluate(`(${row}).querySelector('[data-wall-frame=schedule]>summary').click()`);
+    await waitDOM("document.querySelector('.wall-editor-dialog:modal button[value=cancel]')",'active queue schedule cancel missing');
+    await evaluate("document.querySelector('.wall-editor-dialog button[value=cancel]').click()");
+    await waitDOM(`location.pathname==='/'&&document.querySelector('input[name=q]')?.value===${JSON.stringify(queueSearch)}&&!(${row})?.querySelector('[data-wall-frame=schedule]')`,'queue cancellation lost context');
+    await navigate(path);
+    await status('inbox');
+    console.log('Native queue exact schedule preview, active summary and contextual cancellation passed');
     console.log('Native scheduling, exact local time, presets, DST rejection, cancel, return now and due WSS passed');
 }

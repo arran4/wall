@@ -39,7 +39,7 @@ func (a *App) drawForkForm(w http.ResponseWriter, r *http.Request, s Session, id
 		return
 	}
 	d := pageData{Title: "Fork card", View: "fork", CSRF: s.CSRF, Card: c, ForkPostID: postID, ForkPrivate: private, ForkCancelURL: postURL(id, postID), ForkTitle: title}
-	token := r.URL.Query().Get("origin")
+	token := cardOriginRequestToken(r)
 	if token == "" {
 		token = r.PostForm.Get("origin")
 	}

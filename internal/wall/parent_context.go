@@ -94,7 +94,7 @@ func (a *App) parentContext(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	d := pageData{Title: fmt.Sprintf("Parent context: %s", ctx.Parent.Title), View: "parent-context", CSRF: s.CSRF, ParentContext: &ctx}
-	if o, e := parseQueueOrigin(r.URL.Query().Get("origin")); e == nil {
+	if o, e := parseQueueOrigin(cardOriginRequestToken(r)); e == nil {
 		d.OriginToken = o.token()
 	}
 	// No Card or ReadThrough is supplied; this read-only route never invokes

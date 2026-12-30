@@ -139,6 +139,21 @@ func TestScopedDependencyEvaluationChain(t *testing.T) {
 		if !r.Done || r.CardURL != c.URL {
 			t.Fatal(r)
 		}
+		after := fetch(c).Card
+		if after.Status != th.Card.Status || after.NextActor != th.Card.NextActor || after.OpenActions != 0 {
+			t.Fatal("comment resolution changed lifecycle", after)
+		}
+		if fetch(eval).Card.Status != "blocked" && c.ID == src.ID {
+			t.Fatal("comment resolution released evaluation")
+		}
+		if fetch(release).Card.Status != "blocked" {
+			t.Fatal("comment resolution released dependent")
+		}
+		var closed Card
+		call(a, "wall_update_card", map[string]any{"id": c.ID, "status": "done", "expected_revision": after.Revision, "event_id": "explicit-close:" + c.ID}, &closed)
+		if closed.Status != "done" {
+			t.Fatal(closed)
+		}
 	}
 	closeAction(src, "Synthetic provider confirms the selected merge SHA")
 	active := fetch(eval).Card

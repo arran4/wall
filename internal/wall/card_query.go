@@ -4,9 +4,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
-var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|deferred|assigned|triagepending|postoutcome|actionfor|attentionfor|assignedto|post\\.(?:label|labels)|link\\.[a-z]+)\\s*\\(")
+var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|readstate|deferred|assigned|triagepending|postoutcome|(?:updated|created)\\.(?:before|after)|actionfor|attentionfor|assignedto|post\\.(?:label|labels)|link\\.[a-z]+)\\s*\\(")
 
 func isCardQuery(input string) bool {
 	return strings.HasPrefix(strings.TrimSpace(input), "=") || cardQueryPrefix.MatchString(input) || isLinkQuery(input)
@@ -14,9 +15,10 @@ func isCardQuery(input string) bool {
 
 // Functional groups are used by the public repos/stars catalogue: =AND(...).
 // Infix expressions remain supported by the shared query parser.
-func functionalQuery(p *tagQueryParser, depth int) (string, error) {
+func functionalQuery[T any](p *queryParser[T], depth int) (T, error) {
+	var zero T
 	if depth > 24 || p.i >= len(p.tokens) {
-		return "", ErrInvalid
+		return zero, ErrInvalid
 	}
 	token := p.tokens[p.i]
 	p.i++
@@ -25,15 +27,15 @@ func functionalQuery(p *tagQueryParser, depth int) (string, error) {
 		return p.atom(p, token)
 	}
 	if !p.take("(") {
-		return "", ErrInvalid
+		return zero, ErrInvalid
 	}
 	child, err := functionalQuery(p, depth+1)
 	if err != nil {
-		return "", err
+		return zero, err
 	}
 	if op == "NOT" {
 		if !p.take(")") {
-			return "", ErrInvalid
+			return zero, ErrInvalid
 		}
 		return p.negate(child), nil
 	}
@@ -41,7 +43,7 @@ func functionalQuery(p *tagQueryParser, depth int) (string, error) {
 		p.take(",")
 		next, err := functionalQuery(p, depth+1)
 		if err != nil {
-			return "", err
+			return zero, err
 		}
 		child = p.combine(op, child, next)
 	}
@@ -145,9 +147,7 @@ func extractCardSort(tokens []queryToken, functional bool) ([]queryToken, cardSo
 			return nil, order, ErrInvalid
 		}
 		order.field, order.direction = strings.ToLower(strings.TrimSpace(split[0])), strings.ToLower(strings.TrimSpace(split[1]))
-		switch order.field {
-		case "updated", "created", "title", "status", "deferred":
-		default:
+		if !validCardSortField(order.field) {
 			return nil, cardSort{}, ErrInvalid
 		}
 		if order.direction != "asc" && order.direction != "desc" {
@@ -238,7 +238,7 @@ func cardTextPredicate(p Principal, text string) (string, []any) {
 	return "(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR EXISTS(SELECT 1 FROM card_reference_revisions n WHERE n.card_id=c.id AND n.revision=(SELECT MAX(n2.revision) FROM card_reference_revisions n2 WHERE n2.card_id=c.id) AND (instr(lower(n.description),?)>0 OR instr(lower(n.body),?)>0)) OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND instr(lower(" + resourceURLExpression + "),?)>0) OR EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND (instr(lower(l.url),?)>0 OR instr(lower(l.label),?)>0)) OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0) OR EXISTS(SELECT 1 FROM attachments i LEFT JOIN posts p ON p.id=i.post_id WHERE COALESCE(i.card_id,p.card_id)=c.id AND (i.card_id IS NOT NULL OR ? OR p.private=0 OR p.actor=?) AND (instr(lower(i.name),?)>0 OR instr(lower(i.mime),?)>0)))", []any{v, v, v, v, v, v, v, p.Owner, p.ID, v, p.Owner, p.ID, v, v}
 }
 
-func cardAtomValue(p *tagQueryParser, token queryToken) (string, string, error) {
+func cardAtomValue[T any](p *queryParser[T], token queryToken) (string, string, error) {
 	kind := strings.ToLower(token.text)
 	if token.quoted || !p.take("(") {
 		return "", "", ErrInvalid
@@ -296,6 +296,12 @@ func cardAtomValue(p *tagQueryParser, token queryToken) (string, string, error) 
 		if len(value) != 32 || !regexp.MustCompile(`^[0-9a-f]+$`).MatchString(value) {
 			return "", "", ErrInvalid
 		}
+	case "updated.before", "updated.after", "created.before", "created.after":
+		instant, e := parseQueryInstant(value)
+		if e != nil {
+			return "", "", e
+		}
+		value = instant.UTC().Format(time.RFC3339Nano)
 	case "text":
 		if strings.TrimSpace(value) == "" || len(value) > 2048 {
 			return "", "", ErrInvalid
@@ -336,6 +342,20 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 			return "", err
 		}
 		switch kind {
+		case "updated.before", "updated.after", "created.before", "created.after":
+			instant, e := parseQueryInstant(value)
+			if e != nil {
+				return "", e
+			}
+			column, op := "c.updated", "<"
+			if strings.HasPrefix(kind, "created.") {
+				column = "c.created"
+			}
+			if strings.HasSuffix(kind, ".after") {
+				op = ">"
+			}
+			parser.args = append(parser.args, instant.UnixMilli())
+			return column + op + "?", nil
 		case "postoutcome":
 			parser.args = append(parser.args, p.Owner, p.ID, value)
 			return "EXISTS(SELECT 1 FROM posts x JOIN post_done d ON d.post_id=x.id WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND d.outcome=?)", nil
@@ -488,7 +508,7 @@ func combineLegacySearch(search, tags, labels string) (string, error) {
 func addCardSearchTerm(search, field, value string, exclude bool) (string, error) {
 	field = strings.ToLower(field)
 	switch field {
-	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels", "postoutcome", "readstate":
+	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels", "postoutcome", "updated.before", "updated.after", "created.before", "created.after", "readstate":
 	case "read", "unread", "new", "deferred", "assigned", "triagepending":
 		value = ""
 	default:

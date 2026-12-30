@@ -87,6 +87,15 @@ func TestDeclarativePrerequisitesSDK(t *testing.T) {
 		th := get(c)
 		var res PostResolution
 		call(a, "wall_set_post_done", map[string]any{"id": c.ID, "post_id": th.Posts[0].ID, "done": true, "evidence": "Synthetic independent verification passed."}, &res)
+		after := get(c).Card
+		if !res.Done || after.Status != th.Card.Status || after.NextActor != th.Card.NextActor || after.OpenActions != 0 {
+			t.Fatal("comment resolution changed card", after)
+		}
+		var closed Card
+		call(a, "wall_update_card", map[string]any{"id": c.ID, "status": "done", "expected_revision": after.Revision, "event_id": "explicit-close:" + c.ID}, &closed)
+		if closed.Status != "done" {
+			t.Fatal(closed)
+		}
 	}
 	src1, src2 := create("first", nil), create("second", nil)
 	dec := PrerequisiteDeclaration{Operation: "create", All: []PrerequisiteSource{{ID: src1.ID, ExpectedRevision: src1.Revision}, {ID: src2.ID, ExpectedRevision: src2.Revision}}, OnSuccess: RelationAction{Status: "inbox", NextActor: NextAssignedAgent}}
