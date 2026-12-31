@@ -102,6 +102,16 @@ export function createSessionDrafts(getMain,tab,notify){
   remove(replyKey(form));delete form.dataset.replyDraftMissing;delete form.dataset.replyRestoredAttempt;delete form.dataset.replyDraftInvalid;
   if(discard){form.reset();restoreReplyFiles(form,[]);const alert=form.querySelector("[data-reply-draft-status]");if(alert){alert.textContent="";alert.hidden=true}const button=form.querySelector("[data-discard-reply-draft]");if(button)button.hidden=true;}
  }
+ // Authentication-version changes can invalidate the draft scope. Even
+ // a draft saved on another card in this tab is not safe to reload blindly.
+ function hasReplyDrafts(){
+  updateScope();
+  const prefix=scope&&"wall.draft:"+tab+":"+scope+":reply:";
+  if(!prefix)return false;
+  if([...memory].some(([k,v])=>k.startsWith(prefix)&&validDraft(v)))return true;
+  try{const s=storage();for(let i=0;s&&i<s.length;i++){const k=s.key(i);if(k?.startsWith(prefix)&&validDraft(read(k)))return true}}catch{}
+  return false;
+ }
  function reloadSafe(form){const k=replyKey(form),v=read(k);return Boolean(k&&persisted.has(k)&&!v?.files?.length)}
  function searchKey(route){updateScope();return key("search",route)}
  function saveSearch(form,route){const values={};for(const name of searchFields(form)){const field=form.elements[name];if(field&&field.type!=="hidden")values[name]=field.value;}if(Object.keys(values).length)write(searchKey(route),{values});}
@@ -109,5 +119,5 @@ export function createSessionDrafts(getMain,tab,notify){
  function clearSearch(route){remove(searchKey(route))}
  function clearAll(){clearScope(scope);memory.clear();persisted.clear();try{storage()?.removeItem(scopeKey())}catch{};scope=""}
  updateScope();
- return {saveReply,restoreReply,readyReply,clearReply,reloadSafe,saveSearch,restoreSearch,clearSearch,clearAll};
+ return {saveReply,restoreReply,readyReply,clearReply,hasReplyDrafts,reloadSafe,saveSearch,restoreSearch,clearSearch,clearAll};
 }

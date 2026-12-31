@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {nativeDOMCondition} from './native-browser-readiness.mjs';
 import {testCardLayout} from './test-card-layout-browser.mjs';
+import {testVersionReloadBrowser} from './test-version-reload-browser.mjs';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
 import {testRelationshipCount} from './test-relationship-count-browser.mjs';
 import {testLocalCommentPills} from './test-local-comment-pills-browser.mjs';
@@ -1560,6 +1561,7 @@ try {
 
   await testEffectiveGuidanceCopy({base,send,evaluate,waitDOM,submit});
   await testCardLayout({base,send,evaluate,waitDOM,submit});
+  await testVersionReloadBrowser({base,send,evaluate,waitDOM,submit});
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     await Promise.race([send('Browser.close').catch(() => {}), delay(1500)]);

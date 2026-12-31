@@ -1,5 +1,6 @@
 // Install post controls before SPA navigation or live discussion fragments.
 import "./post-blocks.mjs";
+import {installVersionReload, protectedDOM} from "./version-reload.mjs";
 import {isCurrentSearch,isSearchFragment,searchFields,searchQuery,restoreStartupSearch} from "./live-search.mjs";
 import {installShortcutEditor} from "./shortcut-editor.mjs";
 import {installBulkRead} from "./bulk-read.mjs";
@@ -339,6 +340,10 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  }
 
  const uploading=()=>Boolean(document.querySelector("main [data-uploading=true],#global-capture-dialog [data-uploading=true]"));
+ const versionReload=installVersionReload({
+  version:document.documentElement.dataset.wallVersion,
+  protectedState:()=>dirty||dirtyForms.size>0||drafts.hasReplyDrafts()||uploading()||forkOpen()||editor||globalCapture||captureLoading||parentPreview||parentLoading||forkSubmitting||liveSearch||protectedDOM(document),
+ });
  // Live card-list search shares the existing scoped fragment subscription.
  // Changing the input invalidates the generation immediately (not after the
  // debounce), so neither a slow old result nor an old error can touch the DOM.
@@ -449,6 +454,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  }
  async function responseError(r){const doc=new DOMParser().parseFromString(await r.text(),"text/html");return doc.querySelector("[data-wall-error]")?.textContent.trim()||"Request failed ("+r.status+")"}
  async function navigate(url,push=true,force=false,opened=true,forceFrames=[],tokenHint=undefined,preserveFrames=[],hydrateOrigin=false){
+  if(versionReload.pending()){versionReload.tryReload();return}
   if(uploading()){note("Wait for the attachment upload to finish.");return}
   if(!force&&dirty){note("Finish your edit before navigating.");return}
   let dest=splitCardOrigin(url,location.href,tokenHint||"");
@@ -779,11 +785,12 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
 
  let reconnect;
  function connect(){
+  if(versionReload.pending())return;
   const u=new URL("/ws",location.href);u.protocol=location.protocol==="https:"?"wss:":"ws:";
   const ws=new WebSocket(u);socket=ws;let beat;
-  ws.onopen=()=>{subscription();beat=setInterval(()=>ws.readyState===1&&ws.send("ping"),20000)};
+  ws.onopen=()=>{versionReload.check();subscription();beat=setInterval(()=>ws.readyState===1&&ws.send("ping"),20000)};
   ws.onmessage=e=>{
-   if(socket!==ws)return;
+   if(socket!==ws||versionReload.pending())return;
    let event;try{event=JSON.parse(e.data)}catch{return}
    if(isSearchFragment(liveSearch,event)){
     const request=liveSearch;
@@ -797,7 +804,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(sameServerFragment(main(),next)){if(pending){pending=null;note("")}return;}
    if(dirty||forkOpen()||editor||globalCapture||parentPreview||main()?.querySelector("[data-local-menu][open]"))offer(event);else replace(event.html,true);
   };
-  ws.onclose=()=>{clearInterval(beat);clearTimeout(reconnect);reconnect=setTimeout(connect,5000)};
+  ws.onclose=()=>{clearInterval(beat);versionReload.check();clearTimeout(reconnect);reconnect=setTimeout(connect,5000)};
  }
  restoreDrafts();
  const earlySearch=restoreStartupSearch(searchForm(),route(),drafts);
