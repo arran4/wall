@@ -30,7 +30,8 @@ For Docker, storage, HTTPS and backups, see [Installation](docs/install.md).
 - [Linked card rules](docs/relations.md)
 - [Message formatting](docs/message-formatting.md)
 - [MCP integration](docs/mcp.md)
-- [Authenticated owner CLI](docs/cli.md)
+- [Authenticated owner CLI and bundled agent skill](docs/cli.md)
+- [Canonical Wall agent skill](https://github.com/arran4/wall/blob/main/skills/wall/SKILL.md)
 - [Release workflow](docs/releases.md)
 
 ## Development

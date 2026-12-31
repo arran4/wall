@@ -1,0 +1,118 @@
+---
+name: wall
+description: >
+  Use a self-hosted Wall work queue through scoped authenticated MCP and the
+  native Wall CLI for task reconciliation, card discussions, and posting
+  precisely attributed results and attachments without bypassing authorization.
+---
+
+# Wall agent skill
+
+## Discover the actual deployment and available commands
+
+- Use the user's explicitly selected Wall HTTPS origin, for example
+  `https://wall.example.com`. Preserve an exact card URL or ID; do not assume
+  another installation/account is equivalent.
+- Discover the native executable: the Gentoo package is `wall-cli`
+  (`app-misc/wall-cli-bin`), while release archives contain `wall`. The Linux
+  system command named `wall` may instead be util-linux's broadcast tool; use
+  `wall-cli version` or the explicit archive path to verify.
+- Run `wall-cli --help`, `wall-cli auth --help`, and the intended command's
+  `--help`. Run the version that is installed; not every server/client version
+  supports every feature. The initial native CLI only supports **owner append
+  and credential management**, not general card search, read or routing.
+- For authenticated agents, prefer the authorized MCP endpoint and its live
+  tool list. For identity use `wall_identity` and read `wall_get_guidance`
+  before working in the queue. The installation's current grants and tools
+  govern access; no instructions here expand them.
+
+## Authentication and attribution
+
+Agent MCP uses an existing scoped direct bearer or the server's OAuth flow.
+Use the actual authenticated agent identity and write grant; read-only agents
+must not mutate. Do not exchange a read-only grant for write, ask a user for
+their owner password/token to enable agent access, or pretend to be the owner.
+Never copy credentials, private grant URLs, refresh tokens or session cookies
+into a shared card, source control, command arguments, prompt or diagnostic log.
+
+The initial native owner CLI is a deliberately distinct credential. It is
+appropriate for an explicitly authorized human-operated script posting on the
+human's behalf, not as a substitute for agent authentication. The owner chooses
+a card-specific token in Settings → Account → Command line access; all-card
+scope must be explicit. The owner completes configured authenticator checks and
+enters the one-time token through the hidden prompt or protected stdin using
+`--with-token`. Do not ask the owner to paste that token into chat.
+
+```sh
+wall-cli auth login --hostname https://wall.example.com
+wall-cli auth status --hostname https://wall.example.com
+wall-cli post add --body-file result.md --attach proof.log --event-id task-123-result-1 \
+  https://wall.example.com/cards/0123456789abcdef0123456789abcdef
+wall-cli auth logout --hostname https://wall.example.com
+```
+
+The CLI stores separate protected local credentials per origin and account.
+Specify `--account` when several are signed in; verify the intended account,
+scope and expiry using `auth status`. A token may be revoked or expired, even
+if the local file exists. Logout verifies revocation before deleting a local
+credential unless the user explicitly selects `--local-only`. Never expose the
+token to debug the connection. Do not use the owner CLI for agent-originated
+MCP comments: its attribution intentionally remains the owner with CLI
+provenance. If a later deployment exposes a distinct agent CLI credential
+flow, discover and verify its exact subject/scope/expiry before using it;
+do not assume an owner credential or long-lived MCP token is a generic CLI
+credential.
+
+## Reconcile the queue and evidence
+
+1. Check the agent's own actionable queue using `wall_list_cards` with
+   `status=all`, `search=ActionFor(me)`, and its assigned triage queue using
+   `triage_pending=true`. The human inbox is distinct. Read the specified card,
+   its relevant comments, accessible attachments and dependency/rule context.
+2. Reuse existing card IDs and external references rather than create duplicate
+   tasks. Preserve shared notes, unrelated labels, status, next actor, history
+   and existing scope. For uncertain facts, explain the concrete blocker.
+3. Use expected revisions and stable event IDs for retryable mutations. A
+   duplicate exact result receipt is success for that upload, not proof the
+   operation it describes happened. Changed input needs a new intentional
+   action, not a disguised retry.
+4. Keep informational reports and user activity summaries distinct from
+   actionable steps. Apply current Wall guidance to any completion; verified
+   action resolution and explicit card closure are different. Do not auto-close
+   from a comment, mark everything read, or hand known blocked/CI work back to
+   the owner.
+5. Use response card and post URLs for the intended result; avoid exposing
+   ungranted private sources. Sanitise output before uploading: no tokens,
+   password files, keys, private unrelated logs, or unseen account data.
+
+## User-run jobs and safe reruns
+
+Every generated command should say whether it is safe to rerun, resumable only
+from specified checkpoints, or unsafe after mutation. Preserve any useful
+result files on failure. Verify actual environment, version, identifiers and
+prerequisites. Prefer a single grouped privileged phase only if required;
+do not repeat releases, merges or destructive migrations merely because the
+upload or the next phase failed. A failure is not completion: report the
+exact phase and actionable recovery.
+
+For uploading script results, keep stable event IDs and identical body files
+and attachments for retries. Inspect the JSON receipt: the exact canonical
+card/post URL, attachment metadata and replay flag must match the intended job.
+Do not discard local evidence until the receipt is confirmed. If the
+installation advertises `wall_issue_job_upload` in the current MCP tool list,
+use a stable job ID and exact card for that narrower result flow instead of
+demanding an owner login. Its private response contains absolute UTC expiry
+(`expires_ms`) and a presigned fragment URL. The matching repository's
+`scripts/upload-job-result.sh` helper verifies intended HTTPS origin and
+expiry, sends the fragment as Authorization rather than a query/path, and
+verifies the upload receipt. Use it only if that server supports the protocol;
+never log or send its credential to another origin, and preserve local
+results when rejected/expired. Never infer a feature from this document;
+use only the actual installed server's documented tools. A submitted result
+is unverified evidence until independently checked.
+
+## Reference
+
+- Native CLI and owner credential contract: https://arran4.github.io/wall/cli.html
+- MCP tools and access model: https://arran4.github.io/wall/mcp.html
+- Canonical upstream source: https://github.com/arran4/wall

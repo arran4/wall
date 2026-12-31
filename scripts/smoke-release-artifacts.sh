@@ -15,6 +15,9 @@ tar -xzf "${amd[0]}" -C "$scratch/amd"
 tar -xzf "${arm[0]}" -C "$scratch/arm"
 test -x "$scratch/amd/wall"
 test -x "$scratch/arm/wall"
+cmp ../skills/wall/SKILL.md "$scratch/amd/skills/wall/SKILL.md"
+cmp ../skills/wall/SKILL.md "$scratch/arm/skills/wall/SKILL.md"
+sh ../scripts/test-skill.sh "$scratch/amd/wall" "$scratch/amd/skills/wall/SKILL.md"
 file "$scratch/arm/wall" | grep -q 'ARM aarch64'
 expected="$(jq -er '.tag | strings | select(length>0)' metadata.json)"
 [[ "$("$scratch/amd/wall" version)" == "$expected" ]]

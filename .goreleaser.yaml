@@ -26,6 +26,7 @@ archives:
       - LICENSE
       - docs/install.md
       - docs/cli.md
+      - skills/wall/SKILL.md
       - docs/message-formatting.md
       - docs/mcp.md
       - docs/reconciliation.md

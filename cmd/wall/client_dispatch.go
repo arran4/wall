@@ -23,6 +23,11 @@ func (clientCommands) PostAdd(host, account, body string, files []string, event,
 	return wallclient.PostAdd(host, account, body, files, event, card)
 }
 
+func (clientCommands) SkillExport(output string) error { return wallclient.SkillExport(output) }
+func (clientCommands) SkillInstall(scope, agent string) error {
+	return wallclient.SkillInstall(scope, agent)
+}
+
 func runClient(args []string) error {
 	root, e := dispatch.NewRootWithOptions("wall", version, "", "", dispatch.RootOptions{Dispatcher: clientCommands{}})
 	if e != nil {

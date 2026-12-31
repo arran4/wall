@@ -29,4 +29,6 @@ RESTRICT="strip"
 src_install() {
 	newbin wall wall-cli
 	dodoc README.md LICENSE docs/*.md
+	insinto /usr/share/wall/skills/wall
+	doins skills/wall/SKILL.md
 }
