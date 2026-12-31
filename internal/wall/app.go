@@ -316,7 +316,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("X-Wall-Version", a.cfg.Version)
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "queue-origin.mjs", "session-drafts.mjs", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "rule-editor.mjs", "passkey.mjs", "shortcut-editor.mjs", "bulk-read.mjs", "live-search.mjs", "version-reload.mjs", "schedule-fields.mjs", "live-connection.mjs"} {
+	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "queue-origin.mjs", "session-drafts.mjs", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "rule-editor.mjs", "passkey.mjs", "shortcut-editor.mjs", "bulk-read.mjs", "live-search.mjs", "version-reload.mjs", "schedule-fields.mjs", "live-connection.mjs", "reply-navigation.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -421,6 +421,7 @@ func (a *App) Handler() http.Handler {
 
 	m.HandleFunc("POST /cards/{id}/sharing", a.action(a.editSharing))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
+	m.HandleFunc("POST /cards/{id}/reply-recovery", a.action(a.recoverReply))
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
 	m.HandleFunc("POST /cards/{id}/posts/{post}/kind", a.action(a.postKind))
 	m.HandleFunc("POST /cards/{id}/posts/{post}/labels", a.action(a.postLabels))
@@ -626,6 +627,9 @@ func (a *App) actionBounded(next func(http.ResponseWriter, *http.Request, Sessio
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(r.FormValue("csrf")), []byte(s.CSRF)) != 1 {
+			if r.Header.Get("X-Wall-Reply") == "1" {
+				slog.Info("reply rejected", "reason", "csrf_invalid")
+			}
 			a.browserError(w, r, http.StatusForbidden, "Form security token is invalid. Reload before trying again.")
 			return
 		}

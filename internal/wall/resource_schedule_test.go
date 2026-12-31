@@ -207,7 +207,7 @@ func TestResourceCheckScheduleHTTP(t *testing.T) {
 	get.AddCookie(&http.Cookie{Name: "wall_session", Value: cookie})
 	w := httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, get)
-	for _, needle := range []string{"Approximate interval", "Advanced cron schedule", "name=\"schedule_zone\" value=\"Australia/Melbourne\"", "not an exact execution promise"} {
+	for _, needle := range []string{"Approximate interval", "Advanced cron schedule", "name=\"schedule_zone\" value=\"Australia/Melbourne\"", "not an exact execution promise", "name=\"provider_origin\""} {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), needle) {
 			t.Fatal(needle, w.Code, w.Body.String())
 		}
@@ -221,7 +221,8 @@ func TestResourceCheckScheduleHTTP(t *testing.T) {
 		app.Handler().ServeHTTP(w, req)
 		return w
 	}
-	form := url.Values{"csrf": {session.CSRF}, "provider": {"github"}, "repository": {"example/repo"}, "kind": {"issue"}, "identifier": {"3"}, "schedule_mode": {"cron"}, "schedule_cron": {"0 9 * * 1-5"}, "schedule_zone": {"Australia/Melbourne"}, "check_preset": {"custom"}, "custom_check_minutes": {"bad ignored"}}
+	nav := (queueOrigin{Path: "/", Name: "Inbox"}).forCard(card).token()
+	form := url.Values{"csrf": {session.CSRF}, "origin": {nav}, "provider_origin": {""}, "provider": {"github"}, "repository": {"example/repo"}, "kind": {"issue"}, "identifier": {"3"}, "schedule_mode": {"cron"}, "schedule_cron": {"0 9 * * 1-5"}, "schedule_zone": {"Australia/Melbourne"}, "check_preset": {"custom"}, "custom_check_minutes": {"bad ignored"}}
 	if w = post(route, form); w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -230,6 +231,32 @@ func TestResourceCheckScheduleHTTP(t *testing.T) {
 		t.Fatal(page, e)
 	}
 	v := page.Resources[0]
+	if v.Origin != "https://github.com" {
+		t.Fatal("navigation origin displaced provider default", v.Origin)
+	}
+	for _, legacy := range []bool{false, true} {
+		identifier := "4"
+		if legacy {
+			identifier = "5"
+		}
+		other := url.Values{"csrf": {session.CSRF}, "origin": {nav}, "provider_origin": {"https://gitlab.example.test"}, "provider": {"gitlab"}, "repository": {"example/repo"}, "kind": {"issue"}, "identifier": {identifier}, "schedule_mode": {"interval"}, "check_preset": {"60"}}
+		if legacy {
+			other.Del("provider_origin")
+			other.Add("origin", "https://gitlab.example.test")
+		}
+		if w = post(route, other); w.Code != 303 {
+			t.Fatal("provider origin form", legacy, w.Code, w.Body.String())
+		}
+	}
+	page, e = s.ListResources(owner, ResourceFilter{CardID: card.ID})
+	if e != nil || len(page.Resources) != 3 {
+		t.Fatal(page, e)
+	}
+	for _, resource := range page.Resources {
+		if resource.Provider == "gitlab" && resource.Origin != "https://gitlab.example.test" {
+			t.Fatal("wrong persisted provider origin", resource)
+		}
+	}
 	edit := url.Values{"csrf": {session.CSRF}, "expected_revision": {strconv.FormatInt(v.Revision, 10)}, "schedule_mode": {"interval"}, "check_preset": {"1440"}, "schedule_cron": {"invalid ignored"}}
 	if w = post(route+"/"+v.ID+"/schedule", edit); w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())

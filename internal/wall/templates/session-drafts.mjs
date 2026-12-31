@@ -82,6 +82,7 @@ export function createSessionDrafts(getMain,tab,notify){
    form.elements.reply_revision.value=v.attempt.revision;
    warnings.push("Previous submission was not confirmed. Review the card; retry uses the original event and revision.");
    form.dataset.replyRestoredAttempt="true";
+   const recovery=form.querySelector("[data-reply-recovery]");if(recovery)recovery.hidden=false;
   }
   const available=v.staged||[];
   if(available.length&&!restoreReplyFiles(form,available))warnings.push("The staged files could not be restored. Select them again.");
@@ -100,6 +101,15 @@ export function createSessionDrafts(getMain,tab,notify){
   const missing=v.files.filter(x=>!available.some(f=>f.file.name===x.name&&f.file.size===x.size));
   if(missing.length&&form.dataset.replyDraftMissing==="true"){display(form,"Select the same saved files before submitting, or discard the draft explicitly: "+missing.map(f=>f.name).join(", "));return false}
   return true;
+ }
+ // Only call after the server confirmed the original event has no receipt
+ // and cannot commit at its old revision. Keep editable text/labels/role and
+ // file identities; deliberately reset routing and post-commit navigation.
+ function prepareReplyAgain(form){
+  if(!saveReply(form))return false;
+  const k=replyKey(form),v=read(k);if(!validDraft(v)||!v.attempt)return false;
+  const values={body:v.fields.body||"",post_labels:v.fields.post_labels||"",post_kind:v.fields.post_kind||"information",reply_disposition:"unchanged",reply_navigation:"stay"};
+  return write(k,{fields:values,files:v.files,staged:v.staged});
  }
  function clearReply(form,discard=false){
   remove(replyKey(form));delete form.dataset.replyDraftMissing;delete form.dataset.replyRestoredAttempt;delete form.dataset.replyDraftInvalid;
@@ -122,5 +132,5 @@ export function createSessionDrafts(getMain,tab,notify){
  function clearSearch(route){remove(searchKey(route))}
  function clearAll(){clearScope(scope);memory.clear();persisted.clear();try{storage()?.removeItem(scopeKey())}catch{};scope=""}
  updateScope();
- return {saveReply,restoreReply,readyReply,clearReply,hasReplyDrafts,reloadSafe,saveSearch,restoreSearch,clearSearch,clearAll};
+ return {saveReply,restoreReply,readyReply,prepareReplyAgain,clearReply,hasReplyDrafts,reloadSafe,saveSearch,restoreSearch,clearSearch,clearAll};
 }

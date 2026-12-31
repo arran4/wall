@@ -159,20 +159,31 @@ func TestPostBlocksCardFragmentAndEmbeddedAssets(t *testing.T) {
 	if got := postTextNodes(t, readPostHTML(t, w.Body.String())); !reflect.DeepEqual(got, []string{"\tcommand  \n"}) {
 		t.Fatalf("copy text in actual fragment: %#v", got)
 	}
-	for _, asset := range []struct{ name, mime string }{
-		{"post-blocks.css", "text/css; charset=utf-8"},
-		{"post-blocks.mjs", "application/javascript; charset=utf-8"},
-		{"card-copy.mjs", "application/javascript; charset=utf-8"},
-		{"live-search.mjs", "application/javascript; charset=utf-8"},
-	} {
+	entries, err := assets.ReadDir("templates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		var mime string
+		switch {
+		case strings.HasSuffix(name, ".css"):
+			mime = "text/css; charset=utf-8"
+		case strings.HasSuffix(name, ".js"), strings.HasSuffix(name, ".mjs"):
+			mime = "application/javascript; charset=utf-8"
+		case strings.HasSuffix(name, ".svg"):
+			mime = "image/svg+xml"
+		default:
+			continue
+		}
 		w = httptest.NewRecorder()
-		app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assets/"+asset.name, nil))
-		expected, err := assets.ReadFile("templates/" + asset.name)
+		app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assets/"+name, nil))
+		expected, err := assets.ReadFile("templates/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != asset.mime || !bytes.Equal(w.Body.Bytes(), expected) {
-			t.Fatalf("embedded asset %s not served exactly", asset.name)
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != mime || !bytes.Equal(w.Body.Bytes(), expected) {
+			t.Fatalf("embedded asset %s not served exactly", name)
 		}
 	}
 }

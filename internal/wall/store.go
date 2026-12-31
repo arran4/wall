@@ -1529,7 +1529,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 			return out, ErrInvalid
 		}
 		if *meta.ExpectedRevision != card.Revision {
-			return out, ErrConflict
+			return out, errReplyStale
 		}
 		if e = validateReplyDisposition(tx, p, card, meta); e != nil {
 			return out, e

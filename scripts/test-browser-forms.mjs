@@ -5,6 +5,7 @@ import {testSharingBrowser} from './test-sharing-browser.mjs';
 import {testCardEditBrowser} from './test-card-edit-browser.mjs';
 import {testCardLayout} from './test-card-layout-browser.mjs';
 import {testVersionReloadBrowser} from './test-version-reload-browser.mjs';
+import {testReplyRecoveryBrowser} from './test-reply-recovery-browser.mjs';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
 import {testNavigationContextBrowser} from './test-navigation-context-browser.mjs';
 
@@ -1630,6 +1631,7 @@ try {
   await testCardLayout({base,send,evaluate,waitDOM,submit});
   await testCardEditBrowser({base,send,evaluate,waitDOM,submit});
   await testSharingBrowser({base,send,evaluate,waitDOM,submit});
+  await testReplyRecoveryBrowser({base,send,evaluate,waitDOM,submit});
   await testVersionReloadBrowser({base,send,evaluate,waitDOM,submit});
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {

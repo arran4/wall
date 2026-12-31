@@ -457,3 +457,96 @@ func TestReplyCompletionCannotTreatSkippedActionAsSuccess(t *testing.T) {
 		t.Fatal(after, e)
 	}
 }
+
+func TestReplyRecoveryRequiresStaleUncommittedEvent(t *testing.T) {
+	s, _ := newStore(t)
+	if e := s.Bootstrap("synthetic-password"); e != nil {
+		t.Fatal(e)
+	}
+	token, session, e := s.Login("synthetic-password")
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, _ := agent(t, s, "recovery", "project:recovery")
+	c, e := s.PutWithInitialPostKind(p, Put{Title: "Recovery fixture", Namespace: "project:recovery", ExternalID: "recovery", Tags: []string{"project:recovery"}, NextActor: NextOwner}, "Review", CommentInformation)
+	if e != nil {
+		t.Fatal(e)
+	}
+	app, e := NewApp(s, Config{BaseURL: "https://example.test", CookieSecure: true})
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := app.Handler()
+	root := "/cards/" + c.ID
+	post := func(path, event string, revision int64, body, disposition, csrf string) *httptest.ResponseRecorder {
+		v := url.Values{"csrf": {csrf}, "reply_event": {event}, "reply_revision": {fmt.Sprint(revision)}, "body": {body}, "reply_disposition": {disposition}, "post_kind": {CommentInformation}}
+		req := httptest.NewRequest("POST", "https://example.test"+root+path, strings.NewReader(v.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", "https://example.test")
+		req.Header.Set("X-Wall-Reply", "1")
+		req.AddCookie(&http.Cookie{Name: "wall_session", Value: token})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	// An unchanged or unknown in-flight attempt is not safe to replace.
+	w := post("/reply-recovery", "uncommitted", c.Revision, "", "", session.CSRF)
+	if w.Code != 409 || w.Header().Get("X-Wall-Reply-Recovery") != "not_stale" {
+		t.Fatal(w.Code, w.Header())
+	}
+	w = post("/posts", "committed", c.Revision, "An actual saved reply", ReplyQueueAgent, session.CSRF)
+	if w.Code != 204 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	receipt := w.Header().Get("X-Wall-Reply-Post")
+	th, e := s.Get(owner, c.ID, 0, 100)
+	if e != nil || th.Card.Revision <= c.Revision {
+		t.Fatal(th, e)
+	}
+	// Exact committed retries still return the original receipt before revision checks.
+	w = post("/posts", "committed", c.Revision, "An actual saved reply", ReplyQueueAgent, session.CSRF)
+	if w.Code != 204 || w.Header().Get("X-Wall-Reply-Post") != receipt {
+		t.Fatal(w.Code, w.Header())
+	}
+	w = post("/posts", "committed", c.Revision, "Changed payload", ReplyQueueAgent, session.CSRF)
+	if w.Code != 409 || w.Header().Get("X-Wall-Reply-Conflict") != "event_input_conflict" {
+		t.Fatal(w.Code, w.Header())
+	}
+	w = post("/reply-recovery", "committed", c.Revision, "", "", session.CSRF)
+	if w.Code != 409 || w.Header().Get("X-Wall-Reply-Recovery") != "receipt_exists" {
+		t.Fatal(w.Code, w.Header())
+	}
+	// Stale submissions reject repeatedly without appending. Reloading
+	// and retrying the same event cannot change this, exactly as reported.
+	for i := 0; i < 2; i++ {
+		w = post("/posts", "uncommitted", c.Revision, "Keep my draft", ReplyComplete, session.CSRF)
+		if w.Code != 409 || w.Header().Get("X-Wall-Reply-Conflict") != "revision_changed" {
+			t.Fatal(w.Code, w.Header())
+		}
+	}
+	w = post("/reply-recovery", "uncommitted", c.Revision, "", "", "wrong")
+	if w.Code != 403 || w.Header().Get("X-Wall-Reply-Recovery") != "" {
+		t.Fatal(w.Code, w.Header())
+	}
+	w = post("/reply-recovery", "uncommitted", c.Revision, "", "", session.CSRF)
+	if w.Code != 204 || w.Header().Get("X-Wall-Reply-Recovery") != "stale_uncommitted" {
+		t.Fatal(w.Code, w.Header())
+	}
+	two, e := s.Get(owner, c.ID, 0, 100)
+	if e != nil || len(two.Posts) != 2 || two.Card.Revision != th.Card.Revision || two.Card.NextActor != th.Card.NextActor {
+		t.Fatal(two, e)
+	}
+	// Even if an original network retry arrives late, stale revision fences it.
+	w = post("/posts", "uncommitted", c.Revision, "Keep my draft", ReplyComplete, session.CSRF)
+	if w.Code != 409 {
+		t.Fatal(w.Code)
+	}
+	w = post("/posts", "revised-event", th.Card.Revision, "Keep my draft", ReplyUnchanged, session.CSRF)
+	if w.Code != 204 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	three, e := s.Get(owner, c.ID, 0, 100)
+	if e != nil || len(three.Posts) != 3 || three.Card.NextActor != th.Card.NextActor || three.Card.Status != th.Card.Status {
+		t.Fatal(three, e)
+	}
+}

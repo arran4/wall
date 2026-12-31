@@ -9,9 +9,9 @@ export async function testQueryActionLinks({base,path,send,evaluate,waitDOM,subm
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:name,code:name,windowsVirtualKeyCode:name==='Tab'?9:27});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:name,code:name,windowsVirtualKeyCode:name==='Tab'?9:27});
  };
- const prove=async(selector,first,second)=>{
+ const prove=async(selector,first,second,trigger=null)=>{
   const s=JSON.stringify(selector),expr=`document.querySelector(${s})`;
-  await evaluate(`${expr}.querySelector('summary').click()`);
+  await evaluate(trigger?`document.querySelector(${JSON.stringify(trigger)}).click()`:`${expr}.querySelector('summary').click()`);
   await waitDOM(`${expr}.querySelector('.query-link-actions a')?.getBoundingClientRect().width>0`,'query link menu did not open '+selector);
   const proof=await evaluate(`(()=>{const group=${expr}.querySelector('.query-link-actions'),links=[...group.querySelectorAll(':scope>a')],rect=group.getBoundingClientRect(),[a,b]=links.map(x=>x.getBoundingClientRect());window.queryLinkGroup=group;links[0].focus();return {role:group.getAttribute('role'),labels:links.slice(0,2).map(x=>x.textContent),hrefs:links.slice(0,2).map(x=>new URL(x.href).searchParams.get('q')),native:links.every(x=>x.tagName==='A'&&x.hasAttribute('data-nav')&&x.tabIndex>=0),gap:b.left-a.right>=3||b.top-a.bottom>=3,contained:links.every(x=>{const r=x.getBoundingClientRect();return r.width>0&&r.left>=rect.left-1&&r.right<=rect.right+1})}})()`);
   assert.equal(proof.role,'group');assert.deepEqual(proof.labels,[first,second]);
@@ -26,7 +26,7 @@ export async function testQueryActionLinks({base,path,send,evaluate,waitDOM,subm
   await prove('.card-header [data-wall-frame="read-state"]','Add Read to query','Add NOT Read to query');
   await prove('.card-header [data-status-editor]','Include status in query','Exclude status from query');
   await prove('.card-header [data-wall-frame="pill-workflow-review"]','Include in query','Exclude from query');
-  await prove('.card-header [data-wall-frame="pill-access-access:query-link-layout"]','Include in query','Exclude from query');
+  await prove('.wall-editor-dialog:modal [data-sharing-row="access:query-link-layout"]','Include in query','Exclude from query','.card-header [data-sharing-focus="access:query-link-layout"]');
  }finally{await send('Emulation.clearDeviceMetricsOverride')}
  await send('Page.navigate',{url:base+'/?q='+encodeURIComponent('=Text("Query link spacing fixture")')});
  await waitDOM(`[...document.querySelectorAll('.queue a[data-nav]')].some(a=>new URL(a.href).pathname===${JSON.stringify(card)})&&document.querySelector('.queue-pills [data-wall-frame=read-state] summary')`,'query link queue fixture missing');
