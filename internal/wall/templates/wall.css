@@ -74,12 +74,22 @@ input[type=checkbox][name=post_done]{width:auto}
 [data-query-date]:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
 [data-query-fields] [hidden]{display:none!important}
 [data-query-status]{font-size:.85rem;min-height:1em}
-.bulk-read-controls:not([hidden]){display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}
-[data-bulk-actions]:not([hidden]){display:inline-flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+/* A fixed, trailing selection disclosure never changes the search-input geometry. */
+.heading[data-wall-frame=queue-search]{display:grid;grid-template-columns:minmax(0,1fr) 8.5rem;align-items:end;gap:8px}
+.heading[data-wall-frame=queue-search]>.queue-filters{min-width:0}
+.bulk-read-controls:not([hidden]){position:relative;min-width:0;width:8.5rem;align-self:end}
+[data-bulk-toggle]{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;white-space:nowrap}
+[data-bulk-toggle][aria-pressed=true]{background:#365b83;color:#fff}
+.bulk-read-popover{position:absolute;right:0;top:calc(100% + 3px);z-index:14;width:min(18rem,calc(100vw - 24px));padding:8px;background:#fff;border:1px solid var(--border);box-shadow:0 3px 9px #15365a33;border-radius:4px}
+.bulk-read-popover:not(:has([data-bulk-actions]:not([hidden]))):has([data-bulk-status]:empty){display:none}
+[data-bulk-actions]:not([hidden]){display:grid;grid-template-columns:1fr;gap:4px}
+[data-bulk-actions] button{text-align:left}
+[data-bulk-status]:not(:empty){display:block;padding:4px 0}
+@media(max-width:640px){.heading[data-wall-frame=queue-search]{grid-template-columns:minmax(0,1fr)}.bulk-read-controls{justify-self:end}}
 .bulk-card-check:not([hidden]){display:inline-flex;align-items:center;margin:0 .3rem 0 0;vertical-align:middle}
 .bulk-card-check input{width:auto;margin:0}
 [data-bulk-status]{font-size:.83rem}
-.bulk-card-check[hidden],[data-bulk-controls][hidden],[data-bulk-actions][hidden],[data-bulk-toggle][hidden]{display:none!important}
+.bulk-card-check[hidden],[data-bulk-controls][hidden],[data-bulk-actions][hidden],[data-bulk-toggle][hidden],[data-bulk-label][hidden],[data-bulk-count][hidden]{display:none!important}
 
 .settings-menu-shortcuts{margin-left:12px;border-left:1px solid var(--border);padding-left:8px}.settings-menu-shortcuts a{display:block}.settings-breadcrumb{padding:8px 0;font-size:.9rem}.settings-page-list li{margin-block:.7rem}
 
