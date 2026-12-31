@@ -17,6 +17,6 @@ export async function testResourceCheckBrowser({base,path,send,evaluate,waitDOM,
   await submit(edit,{schedule_mode:'interval',check_preset:'1440',schedule_cron:'invalid inactive cron'});
   await waitDOM("!document.querySelector('.wall-editor-dialog')&&document.querySelector('[data-wall-frame=external]')?.textContent.includes('About daily')",'interval edit did not persist');
   await send('Page.navigate',{url:base+path});
-  await waitDOM("document.readyState==='complete'&&document.querySelector('#reply')",'could not return to comments');
+  await waitDOM("document.querySelector('[data-wall-frame=thread]') && document.readyState==='complete'&&document.querySelector('#reply')",'could not return to comments');
   console.log('Native approximate/cron external resource scheduling and editing passed');
 }

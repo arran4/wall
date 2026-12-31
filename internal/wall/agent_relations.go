@@ -49,7 +49,8 @@ func (s *Store) CreateAgentRelation(p Principal, in AgentRelationInput) (Relatio
 	if e != nil {
 		return Relation{}, e
 	}
-	c, t, a, e := parseRuleDSL(in.RuleText)
+	var invalidation RelationInvalidation
+	c, t, a, e := parseRuleDSL(in.RuleText, &invalidation)
 	if e != nil {
 		return Relation{}, e
 	}
@@ -86,7 +87,7 @@ func (s *Store) CreateAgentRelation(p Principal, in AgentRelationInput) (Relatio
 	if source.Revision != in.SourceRevision || target.Revision != in.TargetRevision {
 		return Relation{}, ErrConflict
 	}
-	v, e := insertRelation(tx, p, Relation{SourceID: in.SourceID, TargetID: in.TargetID, Condition: c, TargetCondition: t, Action: a})
+	v, e := insertRelation(tx, p, Relation{SourceID: in.SourceID, TargetID: in.TargetID, Condition: c, TargetCondition: t, Action: a, Invalidation: &invalidation})
 	if e != nil {
 		return Relation{}, e
 	}

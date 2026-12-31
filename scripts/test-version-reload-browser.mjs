@@ -26,7 +26,7 @@ export async function testVersionReloadBrowser({base,send,evaluate,waitDOM,submi
   await waitDOM("window.versionProbeCount>window.__versionProbe",'same version focus did not probe');
   await delay(750);
   assert.ok(await evaluate("window.__versionDocument===document.querySelector('main[data-wall]')&&!document.getElementById('wall-version-notice')"),'same version replaced the document');
-  await evaluate(`(()=>{const t=document.querySelector('#reply textarea');t.closest('details').open=true;t.value='Unsent version upgrade reply';t.dispatchEvent(new Event('input',{bubbles:true}));t.focus();window.__versionInput=t;window.mockVersion='synthetic-other-version';window.historyProofSockets.at(-1).close()})()`);
+  await evaluate(`(()=>{const t=document.querySelector('#reply textarea');t.closest('#reply').querySelector('[data-footer-tab=reply]').click();t.value='Unsent version upgrade reply';t.dispatchEvent(new Event('input',{bubbles:true}));t.focus();window.__versionInput=t;window.mockVersion='synthetic-other-version';window.historyProofSockets.at(-1).close()})()`);
   await waitDOM("document.querySelector('#wall-version-notice')?.textContent.includes('Wall has been updated')",'version mismatch during reconnect not detected');
   await delay(650);
   assert.ok(await evaluate("window.__versionDocument===document.querySelector('main[data-wall]')&&window.__versionInput.value==='Unsent version upgrade reply'&&window.__versionInput.isConnected"),'upgrade discarded unsent reply');

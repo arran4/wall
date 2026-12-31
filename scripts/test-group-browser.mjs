@@ -52,6 +52,7 @@ export async function testGroupBrowser({base,send,evaluate,waitDOM,withHeldNavig
   await send('Page.navigate',{url:base+fixture});
   const groupPath=JSON.stringify(fixture);
   await waitDOM("location.pathname==="+groupPath+" && document.readyState==='complete' && window.wallFragments?.some(f=>f.path===location.pathname+location.search) && document.querySelector('[data-filter-name=\"Group open only\"]')",'saved-group queue missing');
+  assert.ok(await evaluate("document.querySelector('.configure-queue')?.textContent.trim()==='Group filters'&&new URL(document.querySelector('.configure-queue').href).pathname==='/settings/groups'&&new URL(document.querySelector('.configure-queue').href).searchParams.get('group')===location.pathname"),'group contextual filter settings link lost group');
   const rows="Array.from(document.querySelectorAll('.queue-card-title > a[data-nav]')).map(a=>a.textContent)";
   assert.deepEqual(await evaluate(rows),['Saved group A','Saved group B']);
   await evaluate("window.scopedSearch=document.querySelector('input[name=q]');scopedSearch.value='Saved group B';scopedSearch.dispatchEvent(new Event('input',{bubbles:true}))");
@@ -73,7 +74,7 @@ export async function testGroupBrowser({base,send,evaluate,waitDOM,withHeldNavig
   assert.match(await evaluate("window.groupCopied"),/^https?:\/\/[^/]+\/cards\/[a-f0-9]{32}$/);
   await evaluate("document.querySelector('.queue-card-title a[data-nav]').click()");
   await waitDOM("document.querySelector('h1').textContent==='Saved group A' && document.querySelector('[aria-label=\"Originating queue\"]')",'saved-group card origin missing');
-  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Next in')).click()");
+  await evaluate("(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=options]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
   await waitDOM("document.querySelector('h1').textContent==='Saved group B'",'group next included outsider');
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Back to')).click()");
   await waitDOM("location.pathname==="+groupPath+" && document.querySelector('input[name=q]').value==="+JSON.stringify(search),'group back lost filter');

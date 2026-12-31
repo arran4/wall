@@ -123,3 +123,7 @@ not revoke the previous token. Exact event IDs/bytes replay the original
 receipt even after renewal. A failed or expired upload leaves local files
 unchanged. Logout confirms server revocation before deleting the profile;
 `--local-only` explicitly removes an expired/revoked local profile.
+
+### Optional agent activity confirmation
+
+When minting an append-only agent CLI credential through MCP, an agent that currently owns an active Working lease can supply its exact `activity_generation`. A newly committed agent informational append renews only that generation while it is active and still eligible. The normal JSON receipt reports `activity_renewed` if the original append renewed it. An expired or invalidated generation does not prevent the authorized append, and an identical retry never renews activity again. The CLI cannot accept work or create, end, replace, or revive leases.

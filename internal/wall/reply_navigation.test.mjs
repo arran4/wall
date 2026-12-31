@@ -11,3 +11,24 @@ test("label describes reply disposition and independent navigation without promi
  assert.equal(replySubmitLabel("schedule","next",true),"Reply, snooze & next");
  assert.equal(replySubmitLabel("schedule","stay",true),"Post reply and schedule");
 });
+
+import {createFooterChoiceModel,optionSubmitLabel} from './templates/reply-navigation.mjs';
+test('one-shot may disable or override a locked disposition without changing it',()=>{
+ const none={disposition:'unchanged',agent:''},close={disposition:'complete',agent:''};
+ const m=createFooterChoiceModel();assert.deepEqual(m.effective(none),none);
+ m.choose(close);assert.deepEqual(m.effective(none),close);
+ assert.equal(m.lock(close),true);assert.deepEqual(m.effective(none),close);
+ m.choose(none);assert.deepEqual(m.effective(none),none);assert.deepEqual(m.snapshot().locked,close);
+ m.consume();assert.deepEqual(m.effective(none),close);
+ m.choose({disposition:'queue_agent',agent:'writer'});m.unlock();assert.equal(m.effective(none).agent,'writer');
+ m.consume();assert.deepEqual(m.effective(none),none);
+ assert.equal(m.lock({disposition:'schedule',agent:''}),false);
+});
+test('lock preserves explicit destination and separate direction on restoration',()=>{
+ const m=createFooterChoiceModel();
+ m.lock({disposition:'queue_agent',agent:'writer-a'});m.choose({disposition:'queue_agent',agent:'writer-b'});m.direction('previous');
+ const r=createFooterChoiceModel(m.snapshot());assert.equal(r.effective({disposition:'unchanged',agent:''}).agent,'writer-b');
+ r.consume();assert.equal(r.effective({disposition:'unchanged',agent:''}).agent,'writer-a');assert.equal(r.snapshot().navigation,'previous');
+ assert.equal(optionSubmitLabel('complete','next',false,false,true),'Close card & back to search');
+ assert.equal(optionSubmitLabel('schedule','next'),'Preview exact wake time');
+});

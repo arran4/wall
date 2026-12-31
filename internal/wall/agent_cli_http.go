@@ -89,7 +89,7 @@ func (a *App) registerAgentCLITools(srv *mcp.Server, p Principal) {
 	if !a.oauthEnabled() {
 		return
 	}
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_issue_agent_cli_token", Annotations: mutableToolHints(false), Description: "Mint a signed, revocable agent-only bearer for append informational posts/files to exactly one authorized card. Default 60 minutes, range 1–1440. No owner authorization, read, routing, status, or broad API scope. Secret returned once: never print or place in URL; use protected local credential input."}, func(_ context.Context, _ *mcp.CallToolRequest, in AgentCLIInput) (*mcp.CallToolResult, AgentCLIGrant, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_issue_agent_cli_token", Annotations: mutableToolHints(false), Description: "Mint a signed, revocable agent-only bearer for append informational posts/files to exactly one authorized card. Default 60 minutes, range 1–1440. No owner authorization, read, routing, status, or broad API scope. Optional activity_generation binds an already-active lease of this agent/card; a newly committed informational append may renew only that exact live generation, never begin or restore it. Secret returned once: never print or place in URL; use protected local credential input."}, func(_ context.Context, _ *mcp.CallToolRequest, in AgentCLIInput) (*mcp.CallToolResult, AgentCLIGrant, error) {
 		v, e := a.store.issueAgentCLI(p, a.issuerURL(), a.agentCLIAudience(), in)
 		return nil, v, safeError(e)
 	})

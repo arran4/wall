@@ -40,7 +40,7 @@ export async function testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit
   await submit(path+'/reference',{body:'## Evidence note\n![Screenshot](attachment:evidence-preview.png)\n[log](attachment:evidence.log)'});
   await waitDOM("!document.querySelector('.wall-editor-dialog') && document.querySelector('[data-card-reference-body] img[src^=\\\"/attachments/\\\"]') && document.querySelector('[data-card-reference-body] a[href$=\\\"?download=1\\\"]')",'existing direct evidence did not resolve in reference Markdown');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
-  await waitDOM("document.querySelector('#reply')",'discussion missing after evidence');
+  await waitDOM("document.querySelector('[data-wall-frame=thread]') && document.querySelector('#reply')",'discussion missing after evidence');
   assert.equal(await evaluate("document.querySelectorAll('[data-wall-frame=thread] .post').length"),posts,'direct evidence must not create a dummy comment');
   console.log('Native card evidence upload, preview, search, reference and discussion preservation passed');
 }

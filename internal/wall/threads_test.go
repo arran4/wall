@@ -48,6 +48,13 @@ func TestThreadResolutionAndForks(t *testing.T) {
 	must(s.SetPostDone(owner, parent.ID, public.ID, false))
 	thread, e = s.Get(alpha, parent.ID, 0, 20)
 	must(e)
+	// Resolution/reopening preserves body identity, but irreversible agent
+	// exposure is deliberately independent of the resolution lifecycle.
+	if thread.Posts[1].BodyRevision != 1 || thread.Posts[1].AgentSeenAt == 0 || thread.Posts[1].OwnerEditable {
+		t.Fatalf("agent exposure unexpectedly lost: %+v", thread.Posts[1])
+	}
+	public.BodyRevision = thread.Posts[1].BodyRevision
+	public.AgentSeenAt = thread.Posts[1].AgentSeenAt
 	if !reflect.DeepEqual(thread.Posts[1], public) {
 		t.Fatalf("reopen differs from original: %+v / %+v", thread.Posts[1], public)
 	}

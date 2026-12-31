@@ -25,6 +25,18 @@ description: >
   tool list. For identity use `wall_identity` and read `wall_get_guidance`
   before working in the queue. The installation's current grants and tools
   govern access; no instructions here expand them.
+- For an explicit owner-directed card URL, read the card and promptly use
+  `wall_accept_card` with its current revision and stable event ID when available.
+  It can accept your own or a writable legacy unassigned inbox card, not a
+  shared card assigned to another agent, an offered claim, or a scheduled card.
+  Respect the receipt: `queued:true` means agent-owned work; unresolved owner
+  steps retain their routing until independently verified. The append-only CLI
+  does not grant this routing authority.
+- Optional `wall_card_activity` begin/renew/end reports recent confirmation,
+  not continuous execution. Begin only on your own unscheduled agent-queued
+  card; renew/end using the exact generation. It expires into the same queue,
+  with no automatic owner action or completion. Avoid Working for CI/external
+  blockers. Existing append-only CLI credentials cannot start a lease.
 
 ## Authentication and attribution
 

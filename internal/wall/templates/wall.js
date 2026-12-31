@@ -5,7 +5,7 @@ import {isCurrentSearch,isSearchFragment,searchFields,searchQuery,restoreStartup
 import {installShortcutEditor} from "./shortcut-editor.mjs";
 import {installBulkRead} from "./bulk-read.mjs";
 import {createSessionDrafts} from "./session-drafts.mjs";
-import {replySubmitLabel} from "./reply-navigation.mjs";
+import {replySubmitLabel,optionSubmitLabel,createFooterChoiceModel} from "./reply-navigation.mjs";
 import {splitCardOrigin,originHistory,historyOrigin,fragmentHeaders,queueReturnDestination} from "./queue-origin.mjs";
 import {installCardCopy} from "./card-copy.mjs";
 import { installImageViewer } from "./image-viewer.mjs";
@@ -15,10 +15,12 @@ import { patchDiscussion, patchQueue, patchCatalogue, sameServerFragment, rememb
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
 import {installScheduleFields} from "./schedule-fields.mjs";
 
+import {installActivityExpiry} from "./activity-lease.mjs";
 import {createLiveConnection} from "./live-connection.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
  if(!status()||location.pathname==="/oauth/consent")return;
+ installActivityExpiry();
  const tab=typeof history.state?.wallTab==="string"&&/^[a-f0-9]{32}$/.test(history.state.wallTab)?history.state.wallTab:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
  history.replaceState({...history.state,wallTab:tab},"");
  const drafts=createSessionDrafts(main,tab,t=>status().textContent=t);
@@ -49,7 +51,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  observeCardChrome();
  let explicitPostAnchor="";
  function openPostAnchor(){
-  const hash=location.hash;explicitPostAnchor=hash;if(hash==="#reply"){const composer=document.querySelector("details#reply");if(composer)composer.open=true;return}if(/^#rule-[0-9]+$/.test(hash)){document.getElementById(hash.slice(1))?.scrollIntoView({block:"nearest"});return}if(!/^#post-[0-9]+$/.test(hash))return;
+  const hash=location.hash;explicitPostAnchor=hash;if(hash==="#reply"){const composer=document.querySelector("#reply");if(composer)setFooterTab(composer,"reply");return}if(/^#rule-[0-9]+$/.test(hash)){document.getElementById(hash.slice(1))?.scrollIntoView({block:"nearest"});return}if(!/^#post-[0-9]+$/.test(hash))return;
   const post=document.getElementById(hash.slice(1));
   if(post?.matches("details.resolved-post"))post.open=true;
   post?.scrollIntoView({block:"nearest"});
@@ -71,7 +73,9 @@ import {createLiveConnection} from "./live-connection.mjs";
  function restoreDrafts(oldReply=null,wasDirty=false){
   const f=replyForm();
   if(f&&(f===oldReply?wasDirty:drafts.restoreReply(f)))dirtyForms.add(f);
+  if(f?.dataset.replyRestoredAttempt==="true"&&f!==oldReply)f.closest("#reply").dataset.footerMode="reply";
   syncScheduleFields();
+  syncFooter();
   dirty=dirtyForms.size>0;
  }
  function preserveReply(){
@@ -80,6 +84,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  }
  function otherDirty(except=null){return [...dirtyForms].some(f=>f.isConnected&&f!==except&&!f.matches("form[data-reply],form[data-search]"))}
  function canLeave(message="Discard unsaved edit?"){
+  if(footerAttempt&&footerAttempt.card===main()?.dataset.card){note("Retry the pending Options action before leaving this card.");return false}
   if(uploading()||replyForm()?.dataset.replySubmitting==="true"){note("Wait for the current submission to finish.");return false}
   if(!preserveReply()){if(!confirm("The reply draft could not be saved. Discard it?"))return false;drafts.clearReply(replyForm(),true);dirtyForms.delete(replyForm())}
   return !otherDirty()||confirm(message);
@@ -242,7 +247,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  }
  refreshComposeLink();refreshQueueReturn();
  function replyError(f,message){
-  const composer=f.closest("details#reply");if(composer)composer.open=true;const alert=f.querySelector("[data-reply-error]");alert.textContent=message;alert.hidden=false;
+  const composer=f.closest("#reply");if(composer)setFooterTab(composer,"reply");const alert=f.querySelector("[data-reply-error]");alert.textContent=message;alert.hidden=false;
   f.querySelector("[data-reply-recovery]").hidden=false;note(message);
  }
  document.addEventListener("click",async e=>{
@@ -282,7 +287,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    // including staged File objects; never submit or select a route here.
    ++generation;pending=null;
    if(!replace(html,false))throw Error("Could not open the latest card.");
-   const current=replyForm();current.closest("details#reply").open=true;
+   const current=replyForm();setFooterTab(current.closest("#reply"),"reply");
    const alert=current.querySelector("[data-reply-draft-status]");alert.hidden=false;alert.textContent="Previous attempt was not saved. Review the latest card and choose the reply disposition again. Nothing was submitted. "+alert.textContent;
    current.elements.body.focus({preventScroll:true});syncOrigin();subscription();
   }catch(error){if(f.isConnected)replyError(f,error.message)}
@@ -451,7 +456,6 @@ import {createLiveConnection} from "./live-connection.mjs";
    failSearch(request,"Close the edit or dialog, then retry Find.");return;
   }
   const fresh=new DOMParser().parseFromString(html,"text/html").querySelector("main[data-wall]");
-  const restoreFooter=fresh?prepareLiveFooter(main(),fresh):null;
   if(!fresh||!(patchQueue(main(),fresh,[],true)||patchCatalogue(main(),fresh,[],true)||patchDiscussion(main(),fresh,[],"",[],true))){failSearch(request,"Could not update these results. Try Find again.");return}
   const from=request.from,path=request.path;
   if(path!==from){
@@ -461,7 +465,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   // The origin links and cards are server-generated for the query actually
   // applied. Drop only the old search draft after a successful read-only result.
   drafts.clearSearch(from);searchNote(request.form,"");cancelSearch();++generation;pending=null;
-  document.title=fresh.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());restoreFooter?.();
+  document.title=fresh.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());syncFooter();
   subscription();note("");
  }
  async function fallbackSearch(request){
@@ -496,51 +500,17 @@ import {createLiveConnection} from "./live-connection.mjs";
   subscribed={path,generation,origin:main()?.dataset.card?main().dataset.origin||"":""};
   if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"subscribe",...subscribed}));
  }
- // A live update must not turn a currently displayed navigation control into
- // a different mutation under the pointer. New navigation reads the stored
- // preference again; live changes can only retain or demote to safe Next.
- function prepareLiveFooter(current,next){
-  if(!current?.dataset.card||current.dataset.card!==next.dataset.card)return null;
-  const old=current.querySelector('.footer-actions'),fresh=next.querySelector('.footer-actions');if(!old||!fresh)return null;
-  if(old.dataset.footerFrozen==='true'||old.dataset.footerPreference!==fresh.dataset.footerPreference||old.dataset.footerPrimaryChoice!==fresh.dataset.footerPrimaryChoice||old.dataset.footerPreviousChoice!==fresh.dataset.footerPreviousChoice){
-   fresh.dataset.footerFrozen='true';
-   let demoted=false;
-   for(const [direction,field] of [['previous','footerPreviousChoice'],['next','footerPrimaryChoice']]){
-    if(fresh.dataset[field]===direction)continue;
-    const split=fresh.querySelector('[data-footer-direction="'+direction+'"]'),slot=split?.querySelector('[data-footer-primary-slot]'),safe=split?.querySelector('template[data-footer-safe-direction]');
-    if(slot&&safe){slot.replaceChildren(safe.content.cloneNode(true));fresh.dataset[field]=direction;demoted=true}
-   }
-   if(demoted){
-    let reason=fresh.querySelector('.footer-reason');if(!reason){reason=document.createElement('small');reason.className='footer-reason';reason.setAttribute('role','status');fresh.append(reason)}
-    reason.textContent='Action choice changed. Navigation only on this card; use the menu for an explicit action.';
-   }
-  }
-  const active=document.activeElement,focused=old.contains(active),activeDirection=active?.closest('[data-footer-direction]')?.dataset.footerDirection;
-  const openDirections=[...old.querySelectorAll('.footer-menu[open]')].map(m=>m.closest('[data-footer-direction]').dataset.footerDirection);
-  const previousPanelOpen=old.querySelector("[data-footer-previous-panel]")?.open;
-  if(!focused&&!openDirections.length&&!previousPanelOpen)return null;
-  const value=focused&&active.matches('button[name=footer_action]')?active.value:null,wasSummary=focused&&active.matches('.footer-menu>summary'),wasPrimary=focused&&active.matches('.footer-primary');
-  return ()=>{const nav=main()?.querySelector('.footer-actions');if(!nav)return;
-   if(previousPanelOpen){const panel=nav.querySelector("[data-footer-previous-panel]");if(panel)panel.open=true}
-   for(const direction of openDirections){const menu=nav.querySelector('[data-footer-direction="'+direction+'"] .footer-menu');if(menu)menu.open=true}
-   if(!focused||active.isConnected)return;
-   const split=activeDirection?nav.querySelector('[data-footer-direction="'+activeDirection+'"]'):null,menu=split?.querySelector('.footer-menu');
-   const target=wasSummary?menu?.querySelector('summary'):wasPrimary?split?.querySelector('.footer-primary'):value?[...split.querySelectorAll('button[name=footer_action]')].find(b=>b.value===value&&!b.disabled):null;
-   (target?.matches('button,a,summary')?target:menu?.querySelector('summary')||nav.querySelector('a'))?.focus({preventScroll:true});
-  }
- }
  function replace(html,live=false,forceFrames=[],preserveFrames=[],hydrateOrigin=false){
   const doc=new DOMParser().parseFromString(html,"text/html"),next=doc.querySelector("main[data-wall]");
   if(!next)return false;
   const incremental=live||hydrateOrigin;
-  const restoreFooter=live?prepareLiveFooter(main(),next):null;
   if(incremental&&!forceFrames.length&&sameServerFragment(main(),next))return true;
   const oldReply=replyForm(),oldSearch=searchForm(),wasDirty=dirtyForms.has(oldReply);
   if(preserveFrames.length){
     if(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor,preserveFrames)){note("Comment saved. Your reply draft is retained; finish or discard it before refreshing.");return false}
   }else if(!incremental||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames)&&!patchCatalogue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}
   observeCardChrome();
-  document.title=next.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());restoreFooter?.();if(preserveFrames.length||live){for(const f of dirtyForms)if(!f.isConnected)dirtyForms.delete(f);restoreDrafts(oldReply,wasDirty);dirty=dirty||liveSubmitting.size>0;}else{dirtyForms.clear();restoreDrafts(oldReply,wasDirty);}
+  document.title=next.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());if(preserveFrames.length||live){for(const f of dirtyForms)if(!f.isConnected)dirtyForms.delete(f);restoreDrafts(oldReply,wasDirty);dirty=dirty||liveSubmitting.size>0;}else{dirtyForms.clear();restoreDrafts(oldReply,wasDirty);}
   if(live&&searchForm()&&searchForm()!==oldSearch)drafts.restoreSearch(searchForm(),route());
   pending=null;note("");observePresentedPosts();return true;
  }
@@ -551,6 +521,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  function validPending(event){return Boolean(event&&!versionReload.pending()&&!document.getElementById("wall-version-notice")&&event.generation===generation&&event.path===route()&&event.path===subscribed?.path)}
  function localProtection(){
   const nodes=[...dirtyForms].filter(f=>f.isConnected);
+  if(footerAttempt?.card===main()?.dataset.card&&replyForm())nodes.push(replyForm());
   if(editor?.details?.isConnected)nodes.push(editor.details);
   if(forkOpen())nodes.push(forkDialog());
   for(const menu of main()?.querySelectorAll("[data-local-menu][open]")||[])nodes.push(menu);
@@ -571,8 +542,8 @@ import {createLiveConnection} from "./live-connection.mjs";
     if(!validPending(pending))return;
     const next=new DOMParser().parseFromString(pending.html,"text/html").querySelector("main[data-wall]");
     if(!next)return;
-    prepareLiveFooter(main(),next);
     const impact=liveFragmentImpact(main(),next),affected=node=>node&&protectedFragmentImpact(impact,[node],null);
+    if(footerAttempt?.card===main()?.dataset.card&&affected(replyForm())){note("Retry the pending Options action before applying the affected update.");schedulePending();return}
     if((uploading()&&[...dirtyForms].some(affected))||[...liveSubmitting].some(affected)){note("Wait for the affected submission to finish.");schedulePending();return}
     if(affected(editor?.details)||(forkOpen()&&affected(forkDialog()))||[...main().querySelectorAll("[data-local-menu][open]")].some(affected)){note("Close the affected editor before applying updates.");schedulePending();return}
     const selection=document.getSelection();
@@ -593,10 +564,8 @@ import {createLiveConnection} from "./live-connection.mjs";
   const next=new DOMParser().parseFromString(event.html,"text/html").querySelector("main[data-wall]");
   if(!next){pending=null;clearLiveNotice();note("Cannot refresh this view live. Reload when ready.");return}
   if(sameServerFragment(main(),next)){pending=null;clearLiveNotice();return}
-  // The footer may be demoted for safety before the actual patch: inspect the
-  // same incoming DOM that will be patched, never the reader-modified snapshot.
-  prepareLiveFooter(main(),next);
-  if(sameServerFragment(main(),next)){pending=null;clearLiveNotice();return}
+  // The shared Options/Reply model is synchronized after applying the same
+  // incoming server frame inspected by the affected-fragment planner.
   const local=localProtection(),impact=liveFragmentImpact(main(),next);
   if(protectedFragmentImpact(impact,local.nodes,local.selection)){offer(event);return}
   // A generic submit may be between request and response without a tracked
@@ -627,6 +596,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   const f=e.target.closest("main form,#global-capture-dialog form");
   if(!f||e.target.closest("#fork-dialog"))return;
   if(f.matches("form[data-search]")){drafts.saveSearch(f,route());if(liveQueueForm(f)&&searchFields(f).includes(e.target.name)){if(e.isComposing){cancelSearch();++generation}else queueSearch(f)}return}
+  if(f.matches("form[data-reply]") && f.closest("#reply")?.dataset.footerMode==="options" && !dirtyForms.has(f) && !e.target.closest("[data-footer-reply-editor]"))return;
   dirty=true;dirtyForms.add(f);
   if(f.matches("form[data-reply]"))drafts.saveReply(f);
  }
@@ -642,9 +612,22 @@ import {createLiveConnection} from "./live-connection.mjs";
  document.addEventListener("click",e=>{
   const button=e.target.closest("[data-discard-reply-draft]");
   if(!button)return;const f=button.closest("form[data-reply]");
-  if(f&&confirm("Discard this card's saved unsent draft?")){drafts.clearReply(f,true);dirtyForms.delete(f);dirty=dirtyForms.size>0;f.elements.body.focus()}
+  if(f&&confirm("Discard this card's saved unsent draft?")){drafts.clearReply(f,true);dirtyForms.delete(f);dirty=dirtyForms.size>0;syncFooter();f.elements.body.focus()}
  });
 
+ document.addEventListener("click",e=>{
+  const correction=e.target.closest("[data-comment-correction]");
+  if(!correction)return;
+  const f=correction.closest("form[data-comment-edit]"),target=main()?.querySelector("#reply textarea");
+  if(!f||!target)return;
+  if(target.value.trim()&&!confirm("Append this correction to your existing reply draft?"))return;
+  const id=f.closest(".post")?.closest("[id^=post-]")?.id.replace("post-","");
+  target.value+=(target.value?"\n\n":"")+"Correction to comment #"+id+":\n\n"+f.elements.body.value;
+  target.dispatchEvent(new Event("input",{bubbles:true}));
+  dirtyForms.delete(f);dirty=dirtyForms.size>0;
+  closeCardMenu(f.closest("[data-comment-menu]"));
+  const composer=target.closest("details#reply");if(composer)composer.open=true;target.focus();target.scrollIntoView({block:"nearest"});
+ });
  document.addEventListener("click",e=>{
   const reply=e.target.closest("a[data-comment-reply]");
   if(!reply||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
@@ -657,7 +640,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    closeEditor();
   }
   const commentMenu=reply.closest("[data-comment-menu]");if(commentMenu?.open){if([...dirtyForms].some(f=>commentMenu.contains(f))&&!confirm("Discard unfinished comment action?"))return;closeCardMenu(commentMenu)}
-  const composer=target.closest("details#reply");if(composer)composer.open=true;target.focus();target.scrollIntoView({block:"nearest"});
+  const composer=target.closest("#reply");if(composer)setFooterTab(composer,"reply");target.focus();target.scrollIntoView({block:"nearest"});
  });
  document.addEventListener("click",e=>{
   const trigger=e.target.closest("a[data-fork-trigger]");
@@ -686,10 +669,121 @@ import {createLiveConnection} from "./live-connection.mjs";
   const trigger=forkTrigger;forkTrigger=null;
   if(trigger?.isConnected)trigger.focus();
  },true);
- function footerHasDraft(f){const reply=main()?.querySelector('#reply form');return [...dirtyForms].some(other=>other!==f)||Boolean(reply?.elements.body?.value||reply?.elements.attachment?.files?.length||reply?.querySelector('[data-staged-files]:not([hidden])'))}
- document.addEventListener("toggle",e=>{if(e.target.matches?.('.footer-menu[open]'))for(const other of e.target.closest('.footer-actions').querySelectorAll('.footer-menu[open]'))if(other!==e.target)other.open=false},true);
- document.addEventListener("keydown",e=>{const menu=e.target.closest('.footer-menu[open]');if(e.key==='Escape'&&menu){e.preventDefault();menu.open=false;menu.querySelector('summary').focus()}});
+ const footerStoreKey=()=>"wall.disposition:"+tab+":"+(main()?.dataset.draftScope||"");
+ let footerScope="",footerState=createFooterChoiceModel(),footerStateKey="",footerAttempt=null,footerReady=false;
+ const footerRoot=()=>main()?.querySelector("[data-disposition-tabs]");
+ function footerSaved(){
+  try{const v=JSON.parse(sessionStorage.getItem(footerStoreKey())||"null");return v||{}}catch{return {}}
+ }
+ function footerPersist(){
+  try{sessionStorage.setItem(footerStoreKey(),JSON.stringify({scope:footerScope,state:footerState.snapshot(),attempt:footerAttempt}))}catch{}
+ }
+ function newOptionEvent(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("")}
+ function footerChoice(form){return {disposition:form.elements.reply_disposition.value,agent:form.elements.reply_disposition.value==="queue_agent"?form.elements.reply_agent.value:""}}
+ function footerName(form,choice){
+  if(!choice)return "None";
+  const base={unchanged:"None",complete:"Close",queue_agent:"Send",schedule:"Snooze"}[choice.disposition]||"None";
+  if(choice.disposition!=="queue_agent")return base;
+  const agent=[...form.elements.reply_agent.options].find(o=>o.value===choice.agent);
+  return base+" to "+(agent?.textContent.trim()||"unavailable agent");
+ }
+ function setFooterTab(root,mode,focus=false){
+  if(!root)return;
+  const form=root.querySelector("form[data-reply]");
+  if(!form||form.dataset.replySubmitting==="true"||form.dataset.optionSubmitting==="true"||form.dataset.replyPreviewing)return;
+  root.dataset.footerMode=mode;
+  if(focus)root.querySelector('[data-footer-tab="'+mode+'"]')?.focus({preventScroll:true});
+  syncFooter();
+ }
+ function syncFooter(){
+  const root=footerRoot(),f=root?.querySelector("form[data-reply]");if(!root||!f)return;
+  const nav=main()?.querySelector(".footer-actions");if(nav){root.dataset.searchContext=nav.dataset.searchContext||"";root.dataset.hasNext=String(Boolean(nav.dataset.nextUrl));root.dataset.hasPrevious=String(Boolean(nav.dataset.previousUrl))}
+  let context=root.dataset.searchContext||"";
+  if(!footerReady&&history.state?.wallScope===main()?.dataset.draftScope&&history.state?.wallPath===location.pathname+location.search&&history.state?.wallOrigin){try{const raw=history.state.wallOrigin.replaceAll("-","+").replaceAll("_","/");const o=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw),c=>c.charCodeAt(0))));if(o.i===main()?.dataset.card)context=o.p+"?"+new URLSearchParams({q:o.q})}catch{}}
+  let scope="card:"+main()?.dataset.card;if(context){const u=new URL(context,location.href);scope=JSON.stringify([u.pathname,u.searchParams.get("q")||""])}
+  const key=footerStoreKey();footerReady=true;
+  if(key!==footerStateKey||scope!==footerScope){
+   const saved=footerSaved();footerScope=scope;footerStateKey=key;
+   footerState=createFooterChoiceModel(saved.scope===scope?saved.state:{});
+   footerAttempt=saved.attempt||null;footerPersist();
+  }
+  if(!f.dataset.footerInitialized){
+   f.dataset.footerInitialized="true";f.dataset.footerReplyDefault=f.elements.reply_disposition.value;
+   f.dataset.footerReplyAgent=f.elements.reply_agent.value;
+  }
+  root.dataset.enhanced="true";root.querySelector("[data-footer-tabs]").hidden=false;
+  const attempt=footerAttempt&&footerAttempt.card===main()?.dataset.card?footerAttempt:null;
+  if(attempt)root.dataset.footerMode="options";
+  const mode=root.dataset.footerMode==="reply"?"reply":"options",reply=mode==="reply";
+  const panel=root.querySelector("[data-footer-reply-panel]");
+  panel.hidden=!reply;panel.open=reply;
+  root.querySelector("[data-footer-options-panel]").hidden=reply;
+  for(const t of root.querySelectorAll("[data-footer-tab]")){const active=t.dataset.footerTab===mode;t.setAttribute("aria-selected",String(active));t.tabIndex=active?0:-1}
+  const primary=f.querySelector("[data-reply-submit]"),option=f.querySelector("[data-options-submit]");
+  primary.hidden=!reply;option.hidden=reply;
+  const retry=Boolean(f.dataset.replyRestoredAttempt==="true"||f.dataset.replyAttempted==="true"||f.dataset.replySubmitting==="true"||root.dataset.replyRetry==="true");
+  const state=footerState.snapshot(),disp=f.elements.reply_disposition;
+  const reason=reply?root.dataset.replyCloseReason:root.dataset.optionCloseReason;
+  const close=[...disp.options].find(o=>o.value==="complete");
+  if(close&&!retry)close.disabled=Boolean(reason);
+  const schedule=f.querySelector("[data-reply-schedule-option]");
+  if(schedule&&!schedule.dataset.unavailable&&!retry)schedule.disabled=false;
+  const fallback={disposition:reply?f.dataset.footerReplyDefault:"unchanged",agent:reply?f.dataset.footerReplyAgent:""};
+  const desired=footerState.effective(fallback);
+  let unavailable="";
+  if(!retry&&!attempt){
+   const selected=[...disp.options].find(o=>o.value===desired.disposition&&!o.disabled);
+   const agent=[...f.elements.reply_agent.options].find(o=>o.value===desired.agent&&!o.disabled);
+   if(!selected||(desired.disposition==="queue_agent"&&(!desired.agent||!agent))){
+    unavailable=footerName(f,desired)+" unavailable; this action keeps the queue.";
+    disp.value="unchanged";
+   }else{
+    if(disp.value!==desired.disposition&&f.elements.reply_schedule_token)f.elements.reply_schedule_token.value="";
+    disp.value=desired.disposition;
+    if(desired.disposition==="queue_agent")f.elements.reply_agent.value=desired.agent;
+   }
+   const nav=f.elements.reply_navigation,requested=state.navigation||(reply?"stay":root.dataset.searchContext?"next":"stay");
+   if([...nav.options].some(o=>o.value===requested&&!o.disabled))nav.value=requested;
+   else nav.value="stay";
+  }
+  const controls=f.querySelector("[data-lock-controls]");controls.hidden=false;
+  const label=f.querySelector("[data-lock-label]"),l=state.locked?"Locked: "+footerName(f,state.locked):"No locked default";
+  if(label.textContent!==l)label.textContent=l;
+  f.querySelector("[data-lock-current]").disabled=retry||Boolean(attempt)||!root.dataset.searchContext||disp.value==="schedule"||Boolean(unavailable);
+  f.querySelector("[data-unlock]").hidden=!state.locked;f.querySelector("[data-use-lock]").hidden=!state.once||!state.locked;
+  for(const b of [f.querySelector("[data-unlock]"),f.querySelector("[data-use-lock]")])b.disabled=retry||Boolean(attempt);
+  const indicator=f.querySelector("[data-disposition-indicator]"),caption=unavailable||footerName(f,footerChoice(f))+(state.once?" once":"")+(state.locked?" · "+l:"");
+  if(indicator.textContent!==caption)indicator.textContent=caption;
+  const picker=f.querySelector("[data-reply-agent-picker]");if(picker)picker.hidden=disp.value!=="queue_agent";
+  if(attempt){const alert=f.querySelector("[data-option-error]");if(attempt.error&&alert.textContent!==attempt.error)alert.textContent=attempt.error;if(attempt.error)alert.hidden=false;const p=attempt.params;option.textContent="Retry "+optionSubmitLabel(p.reply_disposition,p.reply_navigation,Boolean(p.reply_schedule_token),root.dataset.hasNext==="true",root.dataset.hasPrevious==="true");primary.disabled=true;}
+  else if(!f.dataset.replySubmitting&&!f.dataset.optionSubmitting&&!f.dataset.replyPreviewing){
+   primary.disabled=false;
+   option.disabled=retry||Boolean(f.dataset.optionNeedsRefresh);
+  }
+  prepareReplySchedule(f);
+  if(attempt){option.disabled=Boolean(f.dataset.optionSubmitting);if(reply)primary.disabled=true;}
+  if(retry&&!reply){option.disabled=true;option.textContent="Resolve attempted reply first";}
+ }
+ document.addEventListener("click",e=>{
+  const root=e.target.closest("[data-disposition-tabs]"),f=root?.querySelector("form[data-reply]");if(!f)return;
+  const tabButton=e.target.closest("[data-footer-tab]");if(tabButton){e.preventDefault();setFooterTab(root,tabButton.dataset.footerTab,true);return}
+  if(e.target.closest("[data-lock-current]")){footerState.lock(footerChoice(f));footerPersist();syncFooter()}
+  else if(e.target.closest("[data-unlock]")){footerState.unlock();footerPersist();syncFooter()}
+  else if(e.target.closest("[data-use-lock]")){footerState.useLock();footerPersist();syncFooter()}
+ });
+ document.addEventListener("keydown",e=>{
+  const t=e.target.closest("[data-footer-tab]");if(!t||!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;
+  e.preventDefault();const mode=e.key==="Home"?"options":e.key==="End"?"reply":t.dataset.footerTab==="options"?"reply":"options";setFooterTab(t.closest("#reply"),mode,true);
+ });
+ document.addEventListener("change",e=>{
+  const f=e.target.closest("form[data-reply]");if(!f||!["reply_disposition","reply_agent","reply_navigation"].includes(e.target.name)||f.dataset.replyRestoredAttempt==="true"||f.dataset.replyAttempted==="true"||footerAttempt&&footerAttempt.card===main()?.dataset.card)return;
+  // An unavailable destination cannot silently inherit a different agent.
+  if(e.target.name==="reply_navigation")footerState.direction(e.target.value);
+  else {if(e.target.name==="reply_disposition"&&f.elements.reply_disposition.value==="queue_agent"&&!f.elements.reply_agent.value){const valid=[...f.elements.reply_agent.options].filter(o=>o.value&&!o.disabled);if(valid.length===1)f.elements.reply_agent.value=valid[0].value;}footerState.choose(footerChoice(f))}
+  footerPersist();syncFooter();
+ });
  document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav],a[data-wall-origin]");if(e.defaultPrevented||!a||a.matches("[data-supersede-load]")||(a.target&&a.target!=="_self")||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(!canLeave())return;const menu=a.closest("details.account-menu");if(menu)menu.open=false;if(editor)closeEditor();navigate(a.href,true,true,true,[],a.dataset.wallOrigin)});
+ document.addEventListener("keydown",e=>{const menu=e.target.closest("details.account-menu");if(!menu)return;const summary=menu.querySelector(":scope > summary");if(e.key==="Escape"&&menu.open){e.preventDefault();menu.open=false;summary.focus();return}if(e.target===summary&&["Enter"," "].includes(e.key)&&!e.repeat){e.preventDefault();menu.open=!menu.open;summary.focus()}});
  function prepareReplySchedule(f){
   if(f.dataset.uploading==="true"||f.dataset.replySubmitting==="true")return;
   const option=f.querySelector("[data-reply-schedule-option]");
@@ -698,14 +792,17 @@ import {createLiveConnection} from "./live-connection.mjs";
   const picker=f.querySelector("[data-reply-agent-picker]");if(picker)picker.hidden=disposition!=="queue_agent";
   const panel=f.querySelector("[data-reply-schedule]");
   const active=disposition==="schedule";
-  const button=f.querySelector("[data-reply-submit]");
-  if(!active){const label=replySubmitLabel(disposition,f.elements.reply_navigation?.value);if(button.textContent!==label)button.textContent=label}
+  const root=f.closest("#reply"),options=root?.dataset.footerMode==="options";
+  const button=f.querySelector(options?"[data-options-submit]":"[data-reply-submit]");
+  if(options&&footerAttempt&&footerAttempt.card===main()?.dataset.card)return;
+  const actionLabel=confirmed=>options?optionSubmitLabel(disposition,f.elements.reply_navigation?.value,confirmed,root.dataset.hasNext==="true",root.dataset.hasPrevious==="true"):replySubmitLabel(disposition,f.elements.reply_navigation?.value,confirmed);
+  if(!active){const label=actionLabel(false);if(button.textContent!==label)button.textContent=label}
   if(!panel)return;
   panel.hidden=!active;
   const confirmed=Boolean(f.elements.reply_schedule_token.value);
   panel.querySelector("[data-reply-schedule-choose]").hidden=confirmed;
   panel.querySelector("[data-reply-schedule-confirm]").hidden=!confirmed;
-  if(active){const label=replySubmitLabel(disposition,f.elements.reply_navigation?.value,confirmed);if(button.textContent!==label)button.textContent=label;}
+  if(active){const label=actionLabel(confirmed);if(button.textContent!==label)button.textContent=label;}
  }
  // A newly swapped reply frame has native controls disabled until enhanced.
  const enableReplySchedules=()=>{for(const f of document.querySelectorAll("form[data-reply]"))prepareReplySchedule(f)};
@@ -722,10 +819,10 @@ import {createLiveConnection} from "./live-connection.mjs";
  });
  async function previewReplySchedule(f){
   if(f.dataset.replyPreviewing)return;
-  f.dataset.replyPreviewing="true";dirty=true;dirtyForms.add(f);
-  const button=f.querySelector("[data-reply-submit]");button.disabled=true;
+  f.dataset.replyPreviewing="true";if(f.closest("#reply")?.dataset.footerMode==="reply"){dirty=true;dirtyForms.add(f)}
+  const options=f.closest("#reply")?.dataset.footerMode==="options";const button=f.querySelector(options?"[data-options-submit]":"[data-reply-submit]");button.disabled=true;
   try{
-   const fields=new URLSearchParams({csrf:f.elements.csrf.value,expected_revision:f.elements.reply_revision.value});
+   const fields=new URLSearchParams({csrf:f.elements.csrf.value,expected_revision:options?f.elements.option_revision.value:f.elements.reply_revision.value});
    for(const k of ["preference_version","due_preset","due_local","return_status","return_actor"])fields.set(k,f.elements[k].value);
    const selection=fields.toString();
    const r=await fetch(f.action.replace(/\/posts$/,"/schedule/preview"),{method:"POST",body:fields,credentials:"same-origin",headers:{"X-Wall-Fragment":"1"}});
@@ -741,7 +838,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    f.elements.reply_schedule_token.value=token;
    f.querySelector("[data-reply-error]").hidden=true;
    prepareReplySchedule(f);
-  }catch(err){replyError(f,err.message)}
+  }catch(err){if(options){const alert=f.querySelector("[data-option-error]");alert.textContent=err.message;alert.hidden=false}else replyError(f,err.message)}
   finally{delete f.dataset.replyPreviewing;button.disabled=false;if(f.elements.reply_schedule_token.value)button.focus()}
  }
  function prepareReplacementPicker(form){
@@ -775,10 +872,65 @@ import {createLiveConnection} from "./live-connection.mjs";
   }catch(err){if(active.isConnected&&active.open){error.hidden=false;error.textContent=err.message}}
   finally{delete picker.dataset.loading}
  });
+ function optionsError(f,message,refresh=false){
+  const alert=f.querySelector("[data-option-error]");alert.textContent=message;alert.hidden=false;
+  f.querySelector("[data-option-reset]").hidden=!refresh;
+  if(refresh)f.dataset.optionNeedsRefresh="true";
+  note(message);
+ }
+ async function submitOptions(f){
+  if(f.dataset.optionSubmitting||f.dataset.replySubmitting||uploading()||f.dataset.replyRestoredAttempt==="true"||f.dataset.replyAttempted==="true")return;
+  const root=f.closest("#reply"),card=main()?.dataset.card;
+  if(!card||f.dataset.optionNeedsRefresh)return;
+  if(footerAttempt&&footerAttempt.card!==card){optionsError(f,"Review the pending Options action on its original card before starting another.");return}
+  if(!footerAttempt&&f.elements.reply_disposition.value==="schedule"&&!f.elements.reply_schedule_token.value){await previewReplySchedule(f);return}
+  if(otherDirty(f)&&!confirm("Discard other unfinished edits and continue?"))return;
+  if(!preserveReply()){optionsError(f,"Could not preserve the unsent reply. Nothing changed.");return}
+  if(!footerAttempt&&dirtyReply()&&f.elements.reply_disposition.value!=="unchanged"&&!confirm("Apply the selected option without posting your unsent reply? The draft is kept."))return;
+  if(!footerAttempt){
+   const params={option_event:f.elements.option_event.value,option_revision:f.elements.option_revision.value,reply_disposition:f.elements.reply_disposition.value,reply_navigation:f.elements.reply_navigation.value,origin:f.elements.origin?.value||"",reply_agent:f.elements.reply_disposition.value==="queue_agent"?f.elements.reply_agent.value:"",reply_schedule_token:f.elements.reply_disposition.value==="schedule"?f.elements.reply_schedule_token.value:""};
+   footerAttempt={card,params};footerPersist();
+  }
+  const attempt=footerAttempt;
+  f.dataset.optionSubmitting="true";liveSubmitting.add(f);f.querySelector("[data-options-submit]").disabled=true;
+  try{
+   const body=new URLSearchParams({...attempt.params,csrf:f.elements.csrf.value});
+   const response=await fetch("/cards/"+card+"/options",{method:"POST",body,credentials:"same-origin",headers:{"X-Wall-Options":"1"}});
+   if(!response.ok){
+    const rejection=response.headers.get("X-Wall-Options-Rejected");
+    if(rejection==="stale"||rejection==="invalid"){footerAttempt=null;footerPersist();f.elements.option_event.value=newOptionEvent()}
+    optionsError(f,await responseError(response),rejection==="stale");return;
+   }
+   const locationHeader=response.headers.get("X-Wall-Options-Location");
+   if(response.status!==204||response.headers.get("X-Wall-Options-Event")!==attempt.params.option_event||!locationHeader)throw Error("No exact action receipt received. Retry the very same Options action.");
+   footerAttempt=null;footerState.consume();footerPersist();f.elements.option_event.value=newOptionEvent();f.elements.option_revision.value=response.headers.get("X-Wall-Options-Revision")||f.elements.option_revision.value;
+   const dest=new URL(locationHeader,location.href).href,same=new URL(dest).pathname===location.pathname;
+   if(f.elements.reply_schedule_token)f.elements.reply_schedule_token.value="";
+   await navigate(dest,splitCardOrigin(dest,location.href).url!==location.href,true,!same,[],attempt.params.origin,same&&dirtyReply()?["reply"]:[]);
+  }catch(err){if(footerAttempt===attempt){attempt.error=err.message;footerPersist()}optionsError(f,err.message)}
+  finally{liveSubmitting.delete(f);delete f.dataset.optionSubmitting;syncFooter()}
+ }
+ document.addEventListener("click",async e=>{
+  const b=e.target.closest("[data-option-reset]"),f=b?.closest("form[data-reply]");if(!f||!f.dataset.optionNeedsRefresh)return;
+  if(!preserveReply())return;
+  try{
+   const r=await fetch(location.href,{headers:fragmentHeaders(main()?.dataset.origin||""),credentials:"same-origin"});
+   if(!r.ok||r.redirected)throw Error("Could not review latest card.");
+   const html=await r.text(),fresh=new DOMParser().parseFromString(html,"text/html").querySelector("form[data-reply]");
+   if(!fresh||!fresh.elements.option_revision)throw Error("No current card revision.");
+   f.elements.option_revision.value=fresh.elements.option_revision.value;f.elements.option_event.value=newOptionEvent();
+   delete f.dataset.optionNeedsRefresh;f.querySelector("[data-option-error]").hidden=true;b.hidden=true;
+   // Retain the unsent reply's original guard; Options are now explicitly re-prepared.
+   if(!replace(html,true,[],["reply"]))throw Error("Could not apply current metadata.");
+   syncFooter();
+  }catch(err){optionsError(f,err.message,true)}
+ });
  document.addEventListener("submit",async e=>{
   const f=e.target;
   if(f.matches('form[action="/logout"]')){try{sessionStorage.removeItem(queueReturnKey())}catch{};drafts.clearAll();dirtyForms.clear();dirty=false;return}
   if(globalCapture?.form===f&&(!preserveReply()||(otherDirty(f)&&!confirm("Discard other unsaved edits and open the new card?")))){e.preventDefault();return}
+  if(f.matches("form[data-reply]")&&(f.closest("#reply")?.dataset.footerMode==="options"||e.submitter?.hasAttribute("data-options-submit"))){e.preventDefault();await submitOptions(f);return}
+  if(f.matches("form[data-reply]")&&footerAttempt&&footerAttempt.card===main()?.dataset.card){e.preventDefault();note("Retry the pending Options action before posting.");return}
   if(f.matches("form[data-reply]")&&f.elements.reply_disposition.value==="schedule"&&!f.elements.reply_schedule_token.value){
    e.preventDefault();await previewReplySchedule(f);return;
   }
@@ -816,7 +968,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    const labelEditor=Boolean(menu?.hasAttribute("data-comment-label-editor")),actionMenu=Boolean(menu?.hasAttribute("data-comment-menu")),bottomMenu=actionMenu&&commentAnchor(menu)?.matches("[data-comment-menu-bottom]");
    const index=menu&&post?Array.from(post.querySelectorAll("[data-comment-menu]")).indexOf(menu):0;
    const active=editor?.details===menu?editor:null;
-   let alert=local?.querySelector("[data-comment-error]")||active?.dialog.querySelector("[data-comment-error]");
+   let alert=f.querySelector("[data-comment-error]")||local?.querySelector("[data-comment-error]")||active?.dialog.querySelector("[data-comment-error]");
    if(active&&!alert){alert=document.createElement("p");alert.dataset.commentError="";alert.setAttribute("role","alert");active.dialog.prepend(alert)}
    if(alert){alert.hidden=true;alert.textContent=""}
    const buttons=[...f.querySelectorAll("button")];const body=new FormData(f,e.submitter);
@@ -825,7 +977,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    try{
     const r=await fetch(f.action,{method:"POST",body,credentials:"same-origin"});
     if(new URL(r.url,location.href).pathname==="/login")throw Error("Session expired. Sign in separately before retrying.");
-    if(!r.ok)throw Error(await responseError(r));
+    if(!r.ok){if(r.status===409&&f.matches("[data-comment-edit]"))f.querySelector("[data-comment-correction]").hidden=false;throw Error(await responseError(r));}
     if(!r.redirected||new URL(r.url).pathname!==location.pathname)throw Error("No comment action redirect received. Check the card before retrying.");
     if(active){active.submitting=false;closeEditor(false)}
     if(local)local.open=false;
@@ -873,7 +1025,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    return;
   }
   if(f.matches("form[data-navigation-context]")){
-   e.preventDefault();if(f.dataset.contextSubmitting||uploading()||replyForm()?.dataset.replySubmitting==="true")return;
+   e.preventDefault();if(f.dataset.contextSubmitting||uploading()||replyForm()?.dataset.replySubmitting==="true"||footerAttempt&&footerAttempt.card===main()?.dataset.card){note("Finish the current action before changing search.");return;}
    if(otherDirty(f)&&!confirm("Discard other unfinished edits and apply search context?"))return;
    if(!preserveReply()){note("Your reply draft could not be saved. Finish it before changing the context.");return}
    const formData=new FormData(f,e.submitter),from=route(),oldOrigin=main()?.dataset.origin||"",error=f.querySelector("[data-navigation-context-error]");
@@ -933,14 +1085,14 @@ import {createLiveConnection} from "./live-connection.mjs";
    }catch(e){if(capture){delete f.dataset.captureSubmitting;captureFormError(f,e.message)}else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}
    return;
   }
-  e.preventDefault();if(f.dataset.replySubmitting==="true"||f.dataset.statusSubmitting==="true"||f.dataset.captureSubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;const statusForm=f.matches("[data-status-form]"),keepReply=Boolean((statusForm||f.matches("[data-routing-preference]")||f.closest("[data-route-schedule]"))&&[...dirtyForms].some(other=>other.matches("form[data-reply]")));const footer=f.matches('form[data-footer-action]'),footerNav=footer?f.closest('.footer-actions'):null;if(footerNav?.dataset.submitting)return;if((footer?footerHasDraft(f):f.closest(".card-header,.card-actions-menu,.queue-label-editor,[data-sharing-editor],form[data-close-next]")&&(!preserveReply()||otherDirty(f)))&&!confirm("Discard other unsaved edits and continue?"))return;if(footerNav)footerNav.dataset.submitting="true";if(statusForm){clearStatusError(f);f.dataset.statusSubmitting="true";dirtyForms.add(f)}dirty=true;liveSubmitting.add(f);
+  e.preventDefault();if(f.dataset.replySubmitting==="true"||f.dataset.statusSubmitting==="true"||f.dataset.captureSubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;const statusForm=f.matches("[data-status-form]"),keepReply=Boolean((statusForm||f.matches("[data-routing-preference]")||f.closest("[data-route-schedule]"))&&[...dirtyForms].some(other=>other.matches("form[data-reply]")));const footerNav=null;if((f.closest(".card-header,.card-actions-menu,.queue-label-editor,[data-sharing-editor],form[data-close-next]")&&(!preserveReply()||otherDirty(f)))&&!confirm("Discard other unsaved edits and continue?"))return;if(footerNav)footerNav.dataset.submitting="true";if(statusForm){clearStatusError(f);f.dataset.statusSubmitting="true";dirtyForms.add(f)}dirty=true;liveSubmitting.add(f);
   const scheduleSave=Boolean(f.elements.schedule_token&&f.closest("[data-schedule-confirm]"));if(scheduleSave){f.dataset.statusSubmitting="true";dirtyForms.add(f)}
   const cardEdit=(editor?.details.hasAttribute("data-card-edit")||editor?.details.hasAttribute("data-sharing-editor"))&&editor.content.contains(f);
   let cardEditError=null;
   if(cardEdit){cardEditError=f.querySelector("[data-card-edit-error]");if(!cardEditError){cardEditError=document.createElement("p");cardEditError.setAttribute("role","alert");cardEditError.setAttribute("data-card-edit-error","");f.append(cardEditError)}cardEditError.hidden=true;cardEditError.textContent="";}
   const isCapture=f.matches('form[action="/cards"]'),captureSubmit=isCapture?f.querySelector(".capture-actions button:not([data-capture-cancel])"):null;
   let captureSaved=false;
-  try{const reply=f.matches("[data-reply]");if(reply){f.dataset.replySubmitting="true";dirtyForms.add(f);drafts.saveReply(f,true)}
+  try{const reply=f.matches("[data-reply]");if(reply){f.dataset.replySubmitting="true";f.dataset.replyAttempted="true";dirtyForms.add(f);drafts.saveReply(f,true)}
     const body=new FormData(f,e.submitter);
     if(isCapture){f.dataset.captureSubmitting="true";dirtyForms.add(f);f.querySelector("[data-capture-inline-error]")?.setAttribute("hidden","");globalCapture?.dialog.querySelector("[data-capture-error]")?.setAttribute("hidden","");if(captureSubmit)captureSubmit.disabled=true}
     const r=await fetch(f.getAttribute("action"),{method:"POST",body,credentials:"same-origin",headers:reply?{"X-Wall-Reply":"1"}:scheduleSave?{"X-Wall-Schedule":"1"}:{}});
@@ -957,7 +1109,7 @@ import {createLiveConnection} from "./live-connection.mjs";
     if(reply){
       if(r.url&&new URL(r.url).pathname==="/login")throw Error("Session expired. Your draft is retained; sign in separately before retrying.");
       if(r.status!==204||!r.headers.get("X-Wall-Reply-Location")||!r.headers.get("X-Wall-Reply-Post"))throw Error("No save receipt received. Draft retained. Check the card or retry the same submission.");
-      dest=new URL(r.headers.get("X-Wall-Reply-Location"),location.href).href;drafts.clearReply(f);dirtyForms.delete(f);
+      dest=new URL(r.headers.get("X-Wall-Reply-Location"),location.href).href;const once=footerState.snapshot().once,used=footerChoice(f);if(once&&once.disposition===used.disposition&&once.agent===used.agent){footerState.consume();footerPersist();}drafts.clearReply(f);delete f.dataset.replyAttempted;dirtyForms.delete(f);
     }
     if(scheduleSave){if(r.status!==204||!r.headers.get("X-Wall-Schedule-Location")||!r.headers.get("X-Wall-Schedule-Timer"))throw Error("No timer save receipt received. Stay here and retry the same confirmed preview.");dest=new URL(r.headers.get("X-Wall-Schedule-Location"),location.href).href;}
     const sameCard=new URL(dest,location.href).pathname===location.pathname;
@@ -1113,6 +1265,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   const localSchedule=menu.querySelector("[data-route-schedule]");if(localSchedule){localSchedule.querySelector("[data-schedule-confirm]")?.remove();const preview=localSchedule.querySelector("[data-schedule-preview]");if(preview)preview.hidden=false;setScheduleNavigation(menu,"stay");}
   for(const f of menu.querySelectorAll("form")){f.reset();dirtyForms.delete(f);if(f.matches("[data-status-form]")){clearStatusError(f);statusReason(f)}}
   for(const alert of menu.querySelectorAll("[data-comment-error],[data-navigation-context-error]")){alert.hidden=true;alert.textContent=""}
+  for(const button of menu.querySelectorAll("[data-comment-correction]"))button.hidden=true;
   if(menu.hasAttribute("data-comment-menu")){
    for(const section of menu.querySelectorAll(".comment-action-options details"))section.open=false;
    for(const picker of menu.querySelectorAll("[data-supersede-picker]")){picker.querySelector("[data-supersede-result]").replaceChildren();picker.querySelector("p").hidden=false;picker.querySelector("[data-supersede-error]").hidden=true;}

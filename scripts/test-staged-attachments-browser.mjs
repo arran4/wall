@@ -9,7 +9,7 @@ export async function testStagedAttachmentsBrowser({base,send,evaluate,waitDOM})
     await evaluate(`(()=>{const f=document.querySelector(${JSON.stringify(selector)});
       f.dataset.directTransferBytes='65536';
       if(f.elements.body){f.elements.body.value=${JSON.stringify(body)};f.elements.body.setSelectionRange(f.elements.body.value.length,f.elements.body.value.length);}
-      if(f.elements.reply_disposition)f.elements.reply_disposition.value='unchanged';
+      if(f.elements.reply_disposition){f.closest('#reply').querySelector('[data-footer-tab=reply]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='stay';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));}
       const dt=new DataTransfer();
       dt.items.add(new File(['A'.repeat(90000)],${JSON.stringify(prefix+'-a.log')},{type:'text/plain'}));
       dt.items.add(new File(['B'.repeat(90000)],${JSON.stringify(prefix+'-b.log')},{type:'text/plain'}));
@@ -51,7 +51,7 @@ export async function testStagedAttachmentsBrowser({base,send,evaluate,waitDOM})
   await waitDOM("!document.querySelector('.wall-editor-dialog') && document.querySelector('.evidence-list')?.textContent.includes('staged-evidence-b.log')",'staged evidence not saved');
   await check('staged-evidence');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
-  await waitDOM("document.querySelector('#reply')",'discussion missing after staged evidence');
+  await waitDOM("document.querySelector('[data-wall-frame=thread]') && document.querySelector('#reply')",'discussion missing after staged evidence');
   assert.equal(await evaluate("document.querySelectorAll('[data-wall-frame=thread] .post').length"),posts,'staged evidence created an unwanted comment');
   console.log('Native staged capture, reply and evidence each committed two separate chunks and exact downloads');
 }

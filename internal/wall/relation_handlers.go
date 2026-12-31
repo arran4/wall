@@ -46,12 +46,13 @@ func (a *App) createRelation(w http.ResponseWriter, r *http.Request, s Session) 
 		TargetCondition: Condition{Status: r.PostForm.Get("target_status"), All: splitTags(r.PostForm.Get("target_all")), None: splitTags(r.PostForm.Get("target_none")), Any: splitTags(r.PostForm.Get("target_any"))},
 		Action:          RelationAction{Status: r.PostForm.Get("set_status"), Add: splitTags(r.PostForm.Get("add")), Remove: splitTags(r.PostForm.Get("remove"))}}
 	if text := r.PostForm.Get("rule_text"); text != "" {
-		source, target, action, e := parseRuleDSL(text)
+		var invalidation RelationInvalidation
+		source, target, action, e := parseRuleDSL(text, &invalidation)
 		if e != nil {
 			a.browserError(w, r, http.StatusBadRequest, e.Error())
 			return
 		}
-		v.Condition, v.TargetCondition, v.Action = source, target, action
+		v.Condition, v.TargetCondition, v.Action, v.Invalidation = source, target, action, &invalidation
 	}
 	switch r.PostForm.Get("direction") {
 	case "outgoing":

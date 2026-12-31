@@ -177,6 +177,7 @@ func (a *App) ws(w http.ResponseWriter, r *http.Request) {
 		tick := time.NewTicker(30 * time.Second)
 		defer tick.Stop()
 		var sub fragmentSubscription
+		var activityRevision, activityExpiry int64
 		send := func(event fragmentEvent) error {
 			ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
 			return websocket.JSON.Send(ws, event)
@@ -189,6 +190,7 @@ func (a *App) ws(w http.ResponseWriter, r *http.Request) {
 			if sub.Path == "" {
 				return true
 			}
+			activityRevision, activityExpiry, _ = a.store.activityState()
 			event := a.renderWallFragment(r, session, sub)
 			if _, e = a.session(r); e != nil {
 				return false
@@ -208,6 +210,11 @@ func (a *App) ws(w http.ResponseWriter, r *http.Request) {
 			case <-tick.C:
 				if _, e := a.session(r); e != nil {
 					return
+				}
+				if rev, _, err := a.store.activityState(); err == nil && sub.Path != "" && (rev != activityRevision || (activityExpiry > 0 && activityExpiry <= a.store.stamp())) {
+					if !render() {
+						return
+					}
 				}
 				if send(fragmentEvent{Type: "heartbeat"}) != nil {
 					return

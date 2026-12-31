@@ -112,7 +112,7 @@ export function createSessionDrafts(getMain,tab,notify){
   return write(k,{fields:values,files:v.files,staged:v.staged});
  }
  function clearReply(form,discard=false){
-  remove(replyKey(form));delete form.dataset.replyDraftMissing;delete form.dataset.replyRestoredAttempt;delete form.dataset.replyDraftInvalid;
+  remove(replyKey(form));delete form.dataset.replyDraftMissing;delete form.dataset.replyRestoredAttempt;delete form.dataset.replyAttempted;delete form.dataset.replyDraftInvalid;
   if(discard){form.reset();restoreReplyFiles(form,[]);const alert=form.querySelector("[data-reply-draft-status]");if(alert){alert.textContent="";alert.hidden=true}const button=form.querySelector("[data-discard-reply-draft]");if(button)button.hidden=true;}
  }
  // Authentication-version changes can invalidate the draft scope. Even

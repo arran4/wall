@@ -143,6 +143,22 @@ type Card struct {
 	NextActor  string
 }
 
+type CardActivityClock struct {
+	Singleton int64
+	Revision  int64
+}
+
+type CardActivityLease struct {
+	CardID      string
+	AgentID     string
+	Generation  string
+	StartedMs   int64
+	ConfirmedMs int64
+	ExpiresMs   int64
+	Invalidated int64
+	EndedMs     sql.NullInt64
+}
+
 type CardAgentPreference struct {
 	CardID         string
 	PreferredAgent string
@@ -262,6 +278,11 @@ type CardRelation struct {
 	Enabled             int64
 	Creator             sql.NullString
 	GroupID             sql.NullString
+	InvalidationJson    string
+	InvalidatedAt       sql.NullInt64
+	InvalidatedReason   sql.NullString
+	InvalidatedCardID   sql.NullString
+	InvalidatedRevision sql.NullInt64
 }
 
 type CardStatusHistory struct {
@@ -432,6 +453,14 @@ type OwnerCliToken struct {
 	CreatedMs int64
 	ExpiresMs int64
 	RevokedMs sql.NullInt64
+}
+
+type OwnerCommentEdit struct {
+	PostID       int64
+	BodyRevision int64
+	EditedMs     sql.NullInt64
+	AgentSeenMs  sql.NullInt64
+	AgentSeenBy  sql.NullString
 }
 
 type Post struct {

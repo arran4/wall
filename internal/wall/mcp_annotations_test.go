@@ -63,7 +63,7 @@ func TestMCPTermAndAuthorizationHints(t *testing.T) {
 		"wall_upsert_card":              additive, "wall_fork_card": additive, "wall_propose_guidance": additive, "wall_create_relation_rule": additive,
 		"wall_schedule_card": mutableStable, "wall_cancel_schedule": mutableStable, "wall_apply_card_batch": mutableStable, "wall_observe_resource": mutableStable, "wall_disable_own_relation": mutableStable,
 		"wall_update_card": mutable, "wall_set_card_link": mutable, "wall_remove_card_link": mutable, "wall_append_post": mutable,
-		"wall_claim_card": mutableStable, "wall_complete_triage": mutable, "wall_mark_read": mutable, "wall_begin_attachment": mutable,
+		"wall_accept_card": mutableStable, "wall_card_activity": mutableStable, "wall_claim_card": mutableStable, "wall_complete_triage": mutable, "wall_mark_read": mutable, "wall_begin_attachment": mutable,
 		"wall_upload_attachment_chunk": mutable, "wall_abort_attachment": mutable, "wall_set_post_done": mutable, "wall_set_post_labels": mutableStable,
 	}
 	seen := map[string]bool{}
