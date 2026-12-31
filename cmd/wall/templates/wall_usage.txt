@@ -27,6 +27,14 @@ Subcommands:
 {{- if .Recursive}}
     {{formatHelpRow $maxSize "post add" "Append an owner comment with optional files."}}
 {{- end}}
+    {{formatHelpRow $maxSize "scenario" ""}}
+{{- if .Recursive}}
+    {{formatHelpRow $maxSize "scenario apply" "Create a new private demo data directory."}}
+    {{formatHelpRow $maxSize "scenario list" "List embedded executable scenarios."}}
+    {{formatHelpRow $maxSize "scenario serve" "Serve a disposable, populated loopback instance."}}
+    {{formatHelpRow $maxSize "scenario show" "Show the scenario description and named operations."}}
+    {{formatHelpRow $maxSize "scenario validate" "Validate and replay in a disposable store."}}
+{{- end}}
     {{formatHelpRow $maxSize "skill" ""}}
 {{- if .Recursive}}
     {{formatHelpRow $maxSize "skill export" "Print the bundled Wall skill or export it create-only."}}

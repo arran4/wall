@@ -60,3 +60,15 @@ func (clientCommands) AttachmentList(host, account, search string, limit, offset
 func (clientCommands) AttachmentDownload(host, account, output, sha256, card, attachment string) error {
 	return wallclient.AttachmentDownload(host, account, output, sha256, card, attachment)
 }
+
+func (clientCommands) ScenarioList() error                { return wallclient.ScenarioList() }
+func (clientCommands) ScenarioShow(scenario string) error { return wallclient.ScenarioShow(scenario) }
+func (clientCommands) ScenarioValidate(anchor, scenario string) error {
+	return wallclient.ScenarioValidate(anchor, scenario)
+}
+func (clientCommands) ScenarioApply(dataDir, anchor, scenario string) error {
+	return wallclient.ScenarioApply(dataDir, anchor, scenario)
+}
+func (clientCommands) ScenarioServe(listen, anchor, scenario string) error {
+	return wallclient.ServeScenarioVersion(listen, anchor, scenario, version)
+}

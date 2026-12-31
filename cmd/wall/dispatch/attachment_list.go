@@ -34,7 +34,7 @@ type UsageDataAttachmentList struct {
 }
 
 func (c *AttachmentList) Usage() {
-	err := executeUsage(c.outputStderr(), "list_usage.txt", UsageDataAttachmentList{c, false})
+	err := executeUsage(c.outputStderr(), "attachment_list_usage.txt", UsageDataAttachmentList{c, false})
 	if err != nil {
 		fmt.Fprintf(c.outputStderr(), "Error generating usage: %s\n", err)
 	}
@@ -47,7 +47,7 @@ func (c *AttachmentList) usageError(kind cmd.UsageErrorKind, flag string, cause 
 func (c *AttachmentList) commandPath() string { return "wall attachment list" }
 
 func (c *AttachmentList) UsageRecursive() {
-	err := executeUsage(c.outputStderr(), "list_usage.txt", UsageDataAttachmentList{c, true})
+	err := executeUsage(c.outputStderr(), "attachment_list_usage.txt", UsageDataAttachmentList{c, true})
 	if err != nil {
 		fmt.Fprintf(c.outputStderr(), "Error generating usage: %s\n", err)
 	}

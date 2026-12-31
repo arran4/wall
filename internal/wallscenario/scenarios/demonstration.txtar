@@ -1,0 +1,178 @@
+A product launch work queue.
+
+Who: Sam is the project owner; Avery handles engineering and Morgan handles design.
+What: An inbox with new and read work, an assigned agent task, a blocked dependent,
+a scheduled follow-up, a closed card, a shared Markdown note and an attached log.
+Why: Explore the real application without private data, reproduce UI states and
+capture independent demos. Use the private generated manifest for login and card URLs.
+Checks: Avery can see engineering work but not the private launch schedule;
+Morgan can see design but not Avery's engineering card. Closing the acceptance
+card promotes its blocked dependency. All accounts and artifacts are synthetic.
+
+-- scenario.meta --
+Format: wall-scenario/v1
+Name: demonstration
+-- events/010-owner.event --
+Op: owner.bootstrap
+Ref: sam
+Username: sam
+At: -48h
+-- events/020-engineering-agent.event --
+Op: agent.create
+Ref: avery
+Name: Avery Engineering
+Tags: agent:avery
+At: -47h
+-- events/030-design-agent.event --
+Op: agent.create
+Ref: morgan
+Name: Morgan Design
+Tags: agent:morgan
+At: -46h
+-- events/040-acceptance.event --
+Op: card.create
+Ref: acceptance
+Title: Verify launch candidate on staging
+Tags: agent:avery
+Labels: project:launch review
+At: -36h
+
+Confirm the new landing page, signup and accessibility checks before publication.
+-- events/041-acceptance-report.event --
+Op: comment.append
+Ref: acceptance-report
+Actor: avery
+Card: acceptance
+Kind: information
+At: -35h
+
+The smoke tests pass. Keyboard navigation is ready for your final review. The test log is attached separately.
+-- events/042-acceptance-note.event --
+Op: card.note
+Card: acceptance
+Description: Staging smoke passed; awaiting final owner acceptance.
+At: -34h
+
+## Acceptance criteria
+
+- [x] Navigation and signup
+- [x] Keyboard focus and contrast
+- [ ] Final product owner review
+
+The release should only proceed after this card is closed.
+-- events/043-acceptance-evidence.event --
+Op: card.evidence
+Card: acceptance
+Asset: attachments/staging-smoke.log
+At: -33h
+-- events/044-read-acceptance.event --
+Op: card.read
+Card: acceptance
+Actor: sam
+At: -32h
+-- events/050-publication.event --
+Op: card.create
+Ref: publication
+Title: Publish launch announcement
+Tags: agent:morgan
+Labels: project:launch publish
+At: -30h
+
+Prepare the release announcement after staging acceptance.
+-- events/051-block-publication.event --
+Op: card.status
+Card: publication
+Status: blocked
+Reason: Await staging acceptance
+At: -29h
+-- events/052-acceptance-dependency.event --
+Op: card.relate
+Source: acceptance
+Target: publication
+SourceStatus: done
+TargetStatus: blocked
+Status: inbox
+Next: owner
+At: -28h
+-- events/060-build.event --
+Op: card.create
+Ref: build
+Title: Prepare build and deployment checklist
+Tags: agent:avery
+Labels: project:launch engineering
+At: -24h
+
+Record deployment phases, rollback requirements and evidence.
+-- events/061-assign-build.event --
+Op: card.assign
+Card: build
+Agent: avery
+Tag: agent:avery
+At: -23h
+-- events/062-route-build.event --
+Op: card.route
+Card: build
+Next: assigned_agent
+At: -22h
+-- events/070-design.event --
+Op: card.create
+Ref: design
+Title: Review the onboarding illustrations
+Tags: agent:morgan
+Labels: project:launch design
+At: -14h
+
+Check that the visual hierarchy works on desktop and mobile.
+-- events/080-follow-up.event --
+Op: card.create
+Ref: follow-up
+Title: Check launch metrics tomorrow
+Labels: project:launch follow-up
+At: -12h
+
+Review the dashboard after the initial rollout. This is an owner-only discussion.
+-- events/081-schedule-follow-up.event --
+Op: card.schedule
+Card: follow-up
+Due: +24h
+Next: owner
+At: -11h
+-- events/090-closed.event --
+Op: card.create
+Ref: archived
+Title: Confirm product naming
+Labels: project:launch review
+At: -10h
+
+The team approved the final name.
+-- events/091-close.event --
+Op: card.status
+Card: archived
+Status: done
+At: -9h
+-- events/095-expect-avery.event --
+Op: expect.visible
+Actor: avery
+Card: acceptance
+At: -2h
+-- events/096-expect-private.event --
+Op: expect.hidden
+Actor: avery
+Card: follow-up
+At: -2h
+-- events/097-expect-morgan.event --
+Op: expect.visible
+Actor: morgan
+Card: design
+At: -2h
+-- events/098-expect-hidden-build.event --
+Op: expect.hidden
+Actor: morgan
+Card: build
+At: -2h
+-- attachments/staging-smoke.log --
+Synthetic staging audit
+PASS: landing page loads
+PASS: signup flow simulated
+PASS: keyboard focus order
+No production data used.

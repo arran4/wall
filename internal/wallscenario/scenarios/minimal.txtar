@@ -1,0 +1,22 @@
+Minimal Wall workspace.
+
+Who: Sam is the only user.
+What: One open card with an introductory note, no external integrations.
+Why: A small starting point for development and repeatable tests.
+
+-- scenario.meta --
+Format: wall-scenario/v1
+Name: minimal
+-- events/010-owner.event --
+Op: owner.bootstrap
+Ref: sam
+Username: sam
+At: -1h
+-- events/020-welcome.event --
+Op: card.create
+Ref: welcome
+Title: Welcome to the example workspace
+Labels: project:demo
+At: -30m
+
+Use this card to explore the discussion interface.

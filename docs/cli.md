@@ -154,3 +154,87 @@ unchanged. Logout confirms server revocation before deleting the profile;
 ### Optional agent activity confirmation
 
 When minting an append-only agent CLI credential through MCP, an agent that currently owns an active Working lease can supply its exact `activity_generation`. A newly committed agent informational append renews only that generation while it is active and still eligible. The normal JSON receipt reports `activity_renewed` if the original append renewed it. An expired or invalidated generation does not prevent the authorized append, and an identical retry never renews activity again. The CLI cannot accept work or create, end, replace, or revive leases.
+
+## Executable application scenarios and demos
+
+Use a release archive's `wall` (or Gentoo `wall-cli`) to inspect reproducible
+synthetic application states. Scenarios are useful to humans, CI, and agents
+for demonstrations, development, bug reproduction, and screenshots, not just
+visual testing. They use normal application operations and migrated SQLite,
+not SQL fixture rows or copied production data.
+
+```sh
+wall-cli scenario list
+wall-cli scenario show demonstration
+wall-cli scenario validate demonstration
+wall-cli scenario serve demonstration --listen localhost:8081
+```
+
+Open the printed local URL. The process prints a path to private
+`scenario-result.json`, which contains generated **synthetic** owner login,
+scoped demo agent credentials, and named card IDs. Each card is at
+`/cards/<id>`. This file is mode 0600. Never share it or use its credentials on
+another server. `demonstration` shows mixed queue states, scoped agents, a
+blocked dependency, an upcoming timer, Notes and textual evidence;
+`minimal` creates one user and one card. `serve` ignores normal Wall data,
+base URL, secret and bootstrap environment settings, binds only loopback,
+and removes its temporary SQLite and manifest on normal shutdown. No
+production database or external services are needed. Port `0` selects a
+free loopback port.
+
+For persistent **new** demo state, explicitly name a non-existing directory:
+
+```sh
+wall-cli scenario apply demonstration --data-dir ./demo-state
+wall-cli serve --data-dir ./demo-state --listen localhost:8081 --base-url http://localhost:8081
+```
+
+`validate` performs a complete replay in a temporary migrated store without
+opening the configured application database. `apply` validates first and
+refuses any existing target, including an empty directory; it is not an
+idempotent update to a live database. A failed apply removes only its newly
+created target. To reproduce the data again, use a separate new directory.
+
+### Authoring a scenario
+
+Pass the embedded name, the path to an external `.txtar` file, or a directory
+containing `scenario.txtar`. The TXTAR comment is the who/what/why description
+shown by `scenario show`. `scenario.meta` contains `Format: wall-scenario/v1`
+and `Name: <symbol>`. The ordered `events/*.event` files carry `Op`, `At` and
+operation-specific headers, optionally followed by a blank line and Markdown
+body. References identify prior semantic operations, never database IDs.
+`At` accepts RFC3339 or a signed duration relative to invocation, such as
+`-24h` (or `0s`). All events are applied in filename order and must have
+non-decreasing times. Pass `--anchor 2026-12-01T09:00:00Z` to validate, apply or serve to reproduce exact relative timestamps (a past anchor may make schedules immediately due in a running demo). For a schedule, `Due` uses the same syntax and must be
+after its event's `At`. Textual assets live under `attachments/`; an
+explicit `Encoding: base64` evidence operation can refer to encoded binary
+bytes inside the archive. The archive is bounded to 8 MiB and 200 events;
+unknown fields, duplicate refs, unsupported operations and unsafe paths fail
+preflight. No external asset fetches or scripts are executed.
+
+```text
+A sample launch checklist.
+
+-- scenario.meta --
+Format: wall-scenario/v1
+Name: launch
+-- events/010-owner.event --
+Op: owner.bootstrap
+Ref: sam
+Username: sam
+At: -1h
+-- events/020-card.event --
+Op: card.create
+Ref: checklist
+Title: Review launch checklist
+Labels: project:launch
+At: -30m
+
+Check the launch notes.
+```
+
+The built-in [demonstration scenario](https://github.com/arran4/wall/blob/main/internal/wallscenario/scenarios/demonstration.txtar) is the current complete example of the operation vocabulary. This initial catalogue supports one primary owner, scoped agents, cards, comments, notes, evidence, assignments, routing, statuses, reads, schedules,
+linked actions and positive/negative visibility checks. It deliberately does
+not bypass authentication or simulate cross-tenant sharing. Extend the
+scenario registry alongside the domain operations, and execute every built-in
+in CI so it continues to create meaningful current application state.

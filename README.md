@@ -34,6 +34,12 @@ For Docker, storage, HTTPS and backups, see [Installation](docs/install.md).
 - [Canonical Wall agent skill](https://github.com/arran4/wall/blob/main/skills/wall/SKILL.md)
 - [Release workflow](docs/releases.md)
 
+## Demonstration
+
+Run `wall scenario serve demonstration` to explore a disposable populated local instance
+(or `wall-cli` on Gentoo). See [executable scenarios](docs/cli.md#executable-application-scenarios-and-demos)
+for login, repeatable data and authoring. This does not touch your existing Wall installation.
+
 ## Development
 
 ```sh

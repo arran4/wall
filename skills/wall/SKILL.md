@@ -155,3 +155,16 @@ is unverified evidence until independently checked.
 - Native CLI and owner credential contract: https://arran4.github.io/wall/cli.html
 - MCP tools and access model: https://arran4.github.io/wall/mcp.html
 - Canonical upstream source: https://github.com/arran4/wall
+
+## Reproducible local demonstrations
+
+When the task is a UI demo, a bug reproduction or documentation that needs
+synthetic state, use the scenario commands if available in the installed
+binary: `wall-cli scenario list`, `scenario show demonstration`, and
+`scenario serve demonstration --listen localhost:0`. The command returns a
+loopback URL and a local private manifest with generated demo credentials and
+named card IDs. Open that actual site, use the recorded card refs, and keep
+credentials confined to local files. It does not touch normal Wall data and
+cleans its disposable state on normal exit. Never use production content,
+production tokens, or a public listener for this purpose. A screenshot is one
+possible output; the scenario exists for reusable semantic application state.
