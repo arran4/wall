@@ -14,9 +14,9 @@ export async function testNavigationContextBrowser({base,send,evaluate,waitDOM,s
  await send('Page.navigate',{url:base+queue});
  await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.queue')?.textContent.includes('Navigation context fixture C')",'navigation query missing');
  await evaluate("Array.from(document.querySelectorAll('.queue a[data-nav]')).find(a=>a.textContent==='Navigation context fixture B').click()");
- const next='document.querySelector(\'[data-footer-direction=next] .footer-menu a[data-nav]\')?.getAttribute("href")';
+ const next='document.querySelector(\'.footer-actions\')?.dataset.nextUrl';
  await waitDOM(`location.pathname===${JSON.stringify(ids.B)}&&${next}===${JSON.stringify(ids.C)}`,'middle card next not C');
- assert.equal(await evaluate("document.querySelector('[data-footer-previous-panel]').open"),false,'Previous should not be prominent');
+ assert.equal(await evaluate("document.querySelector('#reply').dataset.footerMode"),"options",'Options defaults before Reply');
  // Keep a live unsent reply intact when changing only its search context.
  await evaluate(`(()=>{const f=document.querySelector('#reply form');window.navigationDraft=f;f.elements.body.value='unsent navigation draft';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-navigation-context-menu]>summary').click();return true})()`);
  await evaluate("document.querySelector('[data-navigation-context] button[value=reverse]').click()");

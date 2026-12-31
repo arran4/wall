@@ -406,6 +406,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.browserRequestLimit(), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
 	m.HandleFunc("POST /cards/{id}/footer-action", a.action(a.footerAction))
+	m.HandleFunc("POST /cards/{id}/options", a.action(a.optionDisposition))
 	m.HandleFunc("POST /cards/{id}/navigation-context", a.action(a.navigationContext))
 	m.HandleFunc("POST /cards/{id}/reference", a.action(a.saveCardReference))
 	m.HandleFunc("POST /cards/{id}/evidence", a.actionBounded(a.uploadCardEvidence, a.cfg.Attachments.browserRequestLimit(), 1<<20, true))

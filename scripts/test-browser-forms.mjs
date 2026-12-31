@@ -104,7 +104,7 @@ async function submit(path, fields) {
   const selector = 'form[action="'+path+'"]';
   await waitDOM('Boolean(document.querySelector('+JSON.stringify(selector)+'))', 'form missing: '+path);
   await evaluate(`(() => {
-    const forms=[...document.querySelectorAll(${JSON.stringify(selector)})];const form=forms.find(f=>f.closest("dialog:modal"))||forms.find(f=>f.getClientRects().length>0)||forms.find(f=>!f.closest("[data-card-edit]"))||forms[0];if(form.matches("[data-reply]"))form.closest("details#reply")?.setAttribute("open","");
+    const forms=[...document.querySelectorAll(${JSON.stringify(selector)})];const form=forms.find(f=>f.closest("dialog:modal"))||forms.find(f=>f.getClientRects().length>0)||forms.find(f=>!f.closest("[data-card-edit]"))||forms[0];if(form.matches("[data-reply]"))form.closest("#reply")?.querySelector("[data-footer-tab=reply]")?.click();
     let submitter;
     for (const [name,value] of Object.entries(${JSON.stringify(fields)})) {
       const button=[...form.querySelectorAll('button[name]')].find(b=>b.name===name&&b.value===value);if(button){submitter=button;continue;}
@@ -337,7 +337,7 @@ try {
   // A real rejected CSRF request, misleading 2xx/login-shaped response,
   // and lost acknowledgement after a real committed POST must not discard
   // the editor or duplicate a reply when its stable event is retried.
-  await evaluate(`(()=>{const f=document.querySelector('#reply form');
+  await evaluate(`(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=reply]').click();
     window.replyProofForm=f;window.replyProofCSRF=f.elements.csrf.value;
     window.replyProofEvent=f.elements.reply_event.value;
     f.elements.body.value='Reply receipt recovery proof';
@@ -368,10 +368,10 @@ try {
   await waitDOM("document.querySelector('[data-reply-error]')?.textContent.includes('Synthetic lost receipt after commit')",'committed lost-receipt failure not visible');
   assert.ok(await evaluate("window.replyProofForm===document.querySelector('#reply form')&&window.replyProofForm.elements.body.value==='Reply receipt recovery proof'&&window.replyProofForm.elements.reply_event.value===window.replyProofEvent"));
   await evaluate("document.querySelector('.card-tabs a[href*=reference]').click()");
-  await waitDOM("location.search.includes('tab=reference') && !document.querySelector('#reply form')",'saved attempted reply did not navigate without discard prompt');
+  await waitDOM("location.search.includes('tab=reference') && document.querySelector('#reply form')",'saved attempted reply did not navigate without discard prompt');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
   await waitDOM("document.querySelector('#reply form')?.elements.body.value==='Reply receipt recovery proof' && document.querySelector('#reply form').elements.reply_event.value===window.replyProofEvent",'attempted receipt draft not restored on return');
-  await evaluate("window.replyProofForm=document.querySelector('#reply form');window.replyProofForm.requestSubmit();true");
+  await evaluate("window.replyProofForm=document.querySelector('#reply form');document.querySelector('[data-footer-tab=reply]').click();window.replyProofForm.requestSubmit();true");
   await waitDOM("document.querySelector('#reply form')!==window.replyProofForm&&[...document.querySelectorAll('.thread > [id^=post-]')].filter(p=>p.textContent.includes('Reply receipt recovery proof')).length===1",'exact retry duplicated reply or failed to replace saved editor');
   console.log('Native reply draft survives rejection/ambiguous response/lost receipt; exact retry saves once');
   const completionFixture=await send('Runtime.evaluate',{expression:`(async()=>{
@@ -393,7 +393,7 @@ try {
   const schedulePath=scheduleFixture.result.value;
   await send('Page.navigate',{url:base+schedulePath});
   await waitDOM("document.querySelector('[data-reply-schedule-option]')?.disabled===false",'reply schedule option did not enhance');
-  await evaluate(`(()=>{const f=document.querySelector('#reply form');f.closest('details').open=true;
+  await evaluate(`(()=>{const f=document.querySelector('#reply form');f.closest('#reply').querySelector('[data-footer-tab=reply]').click();
     window.scheduleForm=f;window.scheduleEvent=f.elements.reply_event.value;
     f.elements.body.value='Check status at the confirmed wake time';
     f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
@@ -444,7 +444,7 @@ try {
   await send('Page.navigate',{url:base+completionPath});
   await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.state-pill.done')&&document.querySelector('#reply form')",'return from reply schedule fixture failed');
 
-  await evaluate(`(()=>{const f=document.querySelector('#reply form');window.longReplyForm=f;window.longReplyEvent=f.elements.reply_event.value;
+  await evaluate(`(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=reply]').click();window.longReplyForm=f;window.longReplyEvent=f.elements.reply_event.value;
     f.elements.body.value='漢'.repeat(40000);f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
     f.elements.post_labels.value='question, review';f.elements.reply_disposition.value='unchanged';f.requestSubmit();return true;})()`);
   await waitDOM("document.querySelector('[data-reply-error]')?.textContent.includes('UTF-8 bytes')",'long Unicode rejection missing byte-specific feedback');
@@ -552,7 +552,7 @@ try {
 
   // Paste and drop arbitrary files, then resolve the two unique references.
   await evaluate(`(() => {
-    const textarea=document.querySelector('#reply textarea');textarea.closest("details#reply").open=true;
+    const textarea=document.querySelector('#reply textarea');textarea.closest("#reply").querySelector("[data-footer-tab=reply]").click();
     textarea.value='Synthetic staged draft';textarea.focus();textarea.setSelectionRange(textarea.value.length,textarea.value.length);
     const transfer=new DataTransfer();transfer.items.add(new File(['first'],'report.txt',{type:'text/plain'}));
     textarea.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
@@ -563,7 +563,7 @@ try {
   await waitDOM("document.querySelector('#reply input[name=attachment]').files.length===2 && document.querySelector('#reply textarea').value.includes('attachment:report%20%282%29.txt')",'editor did not stage duplicate files uniquely');
   assert.equal(await evaluate("document.querySelector('#reply input[name=attachment]').files[1].name"),'report (2).txt');
   assert.ok(await evaluate("document.querySelector('[data-attachment-status]').textContent.includes('not uploaded')"));
-  await evaluate("document.querySelector('#reply form').requestSubmit()");
+  await evaluate("document.querySelector('[data-footer-tab=reply]').click();document.querySelector('#reply form').requestSubmit()");
   await waitDOM("document.querySelectorAll('.markdown-body a[href^=\"/attachments/\"]').length>=2 && document.body.textContent.includes('Synthetic staged draft')",'staged files did not become authorized attachment links');
   const downloaded=await send('Runtime.evaluate',{expression:`Promise.all(Array.from(document.querySelectorAll('.markdown-body a[href^="/attachments/"]')).map(a=>fetch(a.href).then(r=>r.text())))`,awaitPromise:true,returnByValue:true});
   assert.deepEqual(downloaded.result.value.sort(),['first','second']);
@@ -682,7 +682,7 @@ try {
   const childPath=await evaluate('location.pathname');
   await waitDOM("document.querySelector('#reply textarea') && document.querySelector('a[data-parent-context]') && window.historyProofSockets?.some(s=>s.readyState===1)",'child context trigger/live socket not ready');
   await evaluate(`(() => {
-    const input=document.querySelector('#reply textarea');input.value='Child draft during parent preview';input.dispatchEvent(new Event('input',{bubbles:true}));
+    const input=document.querySelector('#reply textarea');document.querySelector('[data-footer-tab=reply]').click();input.value='Child draft during parent preview';input.dispatchEvent(new Event('input',{bubbles:true}));
     window.parentContextTrigger=document.querySelector('a[data-parent-context]');window.parentContextTrigger.click();
   })()`);
   await waitDOM("document.querySelector('#parent-context-dialog')?.matches(':modal') && document.querySelector('[data-context-post=\""+commentID+"\"]')",'read-only parent modal not rendered');
@@ -699,7 +699,7 @@ try {
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await waitDOM("!document.querySelector('#parent-context-dialog') && document.activeElement===window.parentContextTrigger",'parent context close did not restore focus');
   assert.equal(await evaluate("document.querySelector('#reply textarea').value"),'Child draft during parent preview');
-  await evaluate("document.querySelector('#reply form').requestSubmit()");
+  await evaluate("document.querySelector('[data-footer-tab=reply]').click();document.querySelector('#reply form').requestSubmit()");
   await waitDOM("document.querySelector('.thread').textContent.includes('Child draft during parent preview') && document.querySelector('#reply textarea').value===''",'child reply after preview was lost');
   await send('Page.navigate',{url:base+childPath+'/parent-context'});
   await waitDOM("document.querySelector('main[data-wall]')?.id==='wall-parent-context' && document.querySelector('[data-context-post=\""+commentID+"\"]')",'standalone parent context fallback missing');
@@ -1037,7 +1037,7 @@ try {
   const actualOrigin=JSON.parse(Buffer.from(captured,'base64url').toString('utf8'));
   for(const field of ['q','p','i','k'])assert.equal(actualOrigin[field],expectedOrigin[field],`draft fixture lost captured origin (${field})`);
   assert.ok(actualOrigin.t>0,'origin opening timestamp not recorded');
-  const draftEvent=await evaluate(`(()=>{const f=document.querySelector('#reply form'),t=f.elements.body;t.value='Unsent card B draft';t.dispatchEvent(new Event('input',{bubbles:true}));f.elements.post_labels.value='review, proof';f.elements.post_labels.dispatchEvent(new Event('input',{bubbles:true}));t.setSelectionRange(t.value.length,t.value.length);const d=new DataTransfer();d.items.add(new File(['draft bytes'],'saved-draft.txt',{type:'text/plain'}));t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));return f.elements.reply_event.value})()`);
+  const draftEvent=await evaluate(`(()=>{const f=document.querySelector('#reply form'),t=f.elements.body;document.querySelector('[data-footer-tab=reply]').click();t.value='Unsent card B draft';t.dispatchEvent(new Event('input',{bubbles:true}));f.elements.post_labels.value='review, proof';f.elements.post_labels.dispatchEvent(new Event('input',{bubbles:true}));t.setSelectionRange(t.value.length,t.value.length);const d=new DataTransfer();d.items.add(new File(['draft bytes'],'saved-draft.txt',{type:'text/plain'}));t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));return f.elements.reply_event.value})()`);
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Next in')).click()");
   try{
     await waitDOM("document.querySelector('h1').textContent==='Origin fixture C' && document.querySelector('#reply form').elements.body.value==='' && !new URL(location.href).searchParams.has('origin')",'per-card draft crossed into another card');
@@ -1055,7 +1055,7 @@ try {
   await send('Page.reload');
   await waitDOM("document.querySelector('#reply form')?.dataset.replyDraftMissing==='true' && document.querySelector('[data-reply-draft-status]')?.textContent.includes('saved-draft.txt') && document.querySelector('#reply form').elements.attachment.files.length===0",'lost file warning not restored');
   expectedReloadWarning=false;
-  await evaluate("document.querySelector('#reply form').requestSubmit()");
+  await evaluate("document.querySelector('[data-footer-tab=reply]').click();document.querySelector('#reply form').requestSubmit()");
   await waitDOM("document.querySelector('[data-reply-draft-status]').textContent.includes('Select the same saved files')",'missing-file draft permitted submission');
   await evaluate(`(()=>{const t=document.querySelector('#reply textarea'),d=new DataTransfer();d.items.add(new File(['draft bytes'],'saved-draft.txt',{type:'text/plain'}));t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));})()`);
   await waitDOM("document.querySelector('#reply form').elements.attachment.files.length===1 && document.querySelector('#reply textarea').value.split('attachment:saved-draft.txt').length===2 && !document.querySelector('#reply form').dataset.replyDraftMissing",'file reselection duplicated references or remained missing');

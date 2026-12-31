@@ -74,7 +74,7 @@ func TestFooterChoicesCommitAndFreshOrigin(t *testing.T) {
 	}
 	pref(footerNext)
 	w := req("GET", originCardURL(a, o), nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `class="footer-primary" href=`) || !strings.Contains(w.Body.String(), "Next in Owner queue") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `data-footer-mode="options"`) || !strings.Contains(w.Body.String(), "Next in current search") {
 		t.Fatal(w.Code)
 	}
 	w = req("GET", originCardURL(b, o), nil)
@@ -99,8 +99,8 @@ func TestFooterChoicesCommitAndFreshOrigin(t *testing.T) {
 		t.Fatal(origin, e)
 	}
 	w = req("GET", originCardURL(b, o), nil)
-	if !strings.Contains(w.Body.String(), `class="footer-primary" name="footer_action" value="close-next"`) {
-		t.Fatal("remembered close not primary")
+	if !strings.Contains(w.Body.String(), `data-footer-mode="options"`) || strings.Contains(w.Body.String(), `name="footer_action"`) {
+		t.Fatal("legacy global close preference must not become the new primary")
 	}
 	// A separate tab chooses back while preserving its own descending query.
 	reverse := queueOrigin{Search: `=AND(Text("Footer") ActionFor(owner)) OrderBy(title,desc)`, Name: "Reverse", Path: "/", Opened: 222}.forCard(b)
@@ -119,8 +119,8 @@ func TestFooterChoicesCommitAndFreshOrigin(t *testing.T) {
 		t.Fatal("successor mutated")
 	}
 	w = req("GET", originCardURL(c, o), nil)
-	if !strings.Contains(w.Body.String(), "Already queued for the assigned agent.") || !strings.Contains(w.Body.String(), "Navigation only.") {
-		t.Fatal("unsafe remembered action not explained")
+	if !strings.Contains(w.Body.String(), `data-footer-mode="options"`) || strings.Contains(w.Body.String(), `name="footer_action"`) {
+		t.Fatal("legacy global agent preference must not be surfaced as an action")
 	}
 	w = action(d, o.forCard(d), footerAgentBack, d.Revision)
 	if w.Code != 303 || w.Header().Get("Location") != o.BackURL() {
@@ -301,14 +301,13 @@ func TestFooterPreviousDispositionLinkedAndDirectional(t *testing.T) {
 		t.Fatal("wrong card mutated")
 	}
 	w := req("GET", originCardURL(a, origin), nil)
-	if !strings.Contains(w.Body.String(), `data-footer-primary-choice="close-next" data-footer-previous-choice="close-previous"`) {
-		t.Fatal("previous disposition did not become linked next/previous choice")
+	if !strings.Contains(w.Body.String(), `data-footer-mode="options"`) || strings.Contains(w.Body.String(), `name="footer_action"`) {
+		t.Fatal("legacy preference auto-selected an action")
 	}
 	w = req("GET", originCardURL(b, origin), nil)
 	html := w.Body.String()
-	if !strings.Contains(html, `data-footer-primary-choice="next" data-footer-previous-choice="previous"`) ||
-		!strings.Contains(html, `value="close-previous" disabled`) || !strings.Contains(html, "Previous in Previous fixture") ||
-		!strings.Contains(html, "Next in Previous fixture") {
+	if !strings.Contains(html, `data-option-close-reason="This card is already closed or terminal."`) ||
+		!strings.Contains(html, "Previous in current search") || !strings.Contains(html, "Next in current search") {
 		t.Fatal("closed card did not retain harmless directional navigation")
 	}
 	destination(action(get(b), footerPrevious, get(b).Revision), a)
@@ -320,8 +319,8 @@ func TestFooterPreviousDispositionLinkedAndDirectional(t *testing.T) {
 		t.Fatal("agent & previous routed the wrong card")
 	}
 	w = req("GET", originCardURL(a, origin), nil)
-	if !strings.Contains(w.Body.String(), `data-footer-primary-choice="agent-next" data-footer-previous-choice="agent-previous"`) {
-		t.Fatal("agent disposition did not link both directions")
+	if !strings.Contains(w.Body.String(), `data-footer-mode="options"`) || strings.Contains(w.Body.String(), `name="footer_action"`) {
+		t.Fatal("legacy assigned-agent preference auto-selected an action")
 	}
 	// First eligible card has no predecessor and returns to the source queue.
 	w = action(a, footerPrevious, a.Revision)

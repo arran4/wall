@@ -10,7 +10,7 @@ export async function testLiveReconnectBrowser({base,path,send,evaluate,waitDOM,
  await waitDOM("document.querySelector('h1')?.textContent==='Live reconnect fixture'&&document.querySelector('#live-connection')?.dataset.connectionState==='live'","initial live connection unhealthy");
  const card=await evaluate("location.pathname");
  await evaluate(`(()=>{
-  const f=document.querySelector("#reply form");window.reconnectDraft=f;f.closest("#reply").open=true;
+  const f=document.querySelector("#reply form");window.reconnectDraft=f;f.closest("#reply").querySelector("[data-footer-tab=reply]").click();
   f.elements.body.value="Retained live reconnect draft";f.elements.body.dispatchEvent(new Event("input",{bubbles:true}));
   f.elements.body.focus();f.elements.body.setSelectionRange(2,8);
   const active=window.historyProofSockets.at(-1),Native=window.WebSocket;
