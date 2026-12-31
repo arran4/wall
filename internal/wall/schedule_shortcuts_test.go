@@ -60,7 +60,7 @@ func TestScheduleShortcutSettingsAndConfirmation(t *testing.T) {
 	other, _ := newStore(t)
 	p, _ := agent(t, s, "agent", "access:test")
 	prefs, e := readScheduleSettings(s.db, owner)
-	if e != nil || len(prefs.Shortcuts) != 4 {
+	if e != nil || len(prefs.Shortcuts) != 8 {
 		t.Fatal(prefs, e)
 	}
 	if e = s.saveScheduleShortcuts(p, prefs.Shortcuts, prefs.Version); !errors.Is(e, ErrScope) {
@@ -106,7 +106,7 @@ func TestScheduleShortcutSettingsAndConfirmation(t *testing.T) {
 		t.Fatal(prefs, e)
 	}
 	independent, e := readScheduleSettings(other.db, owner)
-	if e != nil || len(independent.Shortcuts) != 4 {
+	if e != nil || len(independent.Shortcuts) != 8 {
 		t.Fatal(independent, e)
 	}
 	c, e := s.Put(owner, Put{Title: "Schedule test"})
@@ -175,5 +175,46 @@ func TestScheduleShortcutSettingsAndConfirmation(t *testing.T) {
 	th, e := s.Get(owner, c.ID, 0, 10)
 	if e != nil || th.Card.DeferUntil != conf.DueMS || th.Card.Schedule.ReturnActor != "owner" {
 		t.Fatal(th, e)
+	}
+}
+
+func TestBusinessDayShortcutAndSavedDefaults(t *testing.T) {
+	zone, e := time.LoadLocation("Australia/Melbourne")
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := ScheduleShortcut{Name: "Next workday", Kind: "business-day", Clock: "09:00"}
+	for _, tc := range []struct{ now, want string }{
+		{"2027-10-01T09:00:00+10:00", "2027-10-04T09:00:00+11:00"},
+		{"2027-10-02T09:00:00+10:00", "2027-10-04T09:00:00+11:00"},
+		{"2027-10-03T09:00:00+11:00", "2027-10-04T09:00:00+11:00"},
+		{"2027-10-04T08:00:00+11:00", "2027-10-05T09:00:00+11:00"},
+	} {
+		now, _ := time.Parse(time.RFC3339, tc.now)
+		want, _ := time.Parse(time.RFC3339, tc.want)
+		due, e := p.resolve(now, zone)
+		if e != nil || due != want.UnixMilli() {
+			t.Fatal(tc, due, e)
+		}
+	}
+	original := defaultScheduleShortcuts()[:4]
+	s, _ := newStore(t)
+	prefs, e := readScheduleSettings(s.db, owner)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.saveScheduleShortcuts(owner, original, prefs.Version); e != nil {
+		t.Fatal(e)
+	}
+	prefs, e = readScheduleSettings(s.db, owner)
+	if e != nil || len(prefs.Shortcuts) != 4 {
+		t.Fatal("saved legacy list replaced", prefs, e)
+	}
+	if e = s.saveScheduleShortcuts(owner, []ScheduleShortcut{}, prefs.Version); e != nil {
+		t.Fatal(e)
+	}
+	prefs, e = readScheduleSettings(s.db, owner)
+	if e != nil || len(prefs.Shortcuts) != 0 {
+		t.Fatal("saved empty list replaced", prefs, e)
 	}
 }

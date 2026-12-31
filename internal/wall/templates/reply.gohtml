@@ -23,8 +23,7 @@
 <input type="hidden" name="reply_schedule_token" value="{{.ReplyScheduleToken}}">
 <div data-reply-schedule-choose {{if .ReplyScheduleToken}}hidden{{end}}>
 <input type="hidden" name="preference_version" value="{{.ScheduleSettings.Version}}">
-<label>Wake time ({{.ScheduleSettings.Zone}})<select name="due_preset"><option value="custom">Custom date and time</option>{{range $i,$p:=.ScheduleSettings.Shortcuts}}<option value="{{$i}}">{{$p.Name}} · {{$p.Description}}</option>{{end}}</select></label>
-<label>Custom date and clock time<input type="datetime-local" name="due_local" step="60" value="{{.DefaultScheduleLocal}}"></label>
+{{template "schedule-wake-fields" .}}
 {{if .ScheduleStatus}}<input type="hidden" name="return_status" value="{{.ScheduleStatus}}"><p>Return status: {{.ScheduleStatus}}</p>{{else}}<label>Return status<select name="return_status"><option value="">Choose safe destination</option><option value="inbox">Inbox</option><option value="blocked">Blocked</option><option value="planned">Planned</option><option value="backlog">Backlog</option></select></label>{{end}}
 <label>Return queue<select name="return_actor"><option value="owner" {{if eq .ScheduleActor "owner"}}selected{{end}}>Owner</option>{{if .Card.Assignment}}<option value="assigned_agent" {{if eq .ScheduleActor "assigned_agent"}}selected{{end}}>Assigned agent</option>{{end}}<option value="none" {{if eq .ScheduleActor "none"}}selected{{end}}>No actionable queue</option></select></label>
 </div><div data-reply-schedule-confirm {{if not .ReplyScheduleToken}}hidden{{end}}><p data-reply-schedule-time>{{with .ReplySchedule}}{{.Label}} · {{.Local}} · {{.Zone}} · Absolute time: {{.UTC}}. Return to {{.Status}} / {{.Actor}}.{{end}}</p><button type="button" data-reply-schedule-edit>Change wake time</button></div>

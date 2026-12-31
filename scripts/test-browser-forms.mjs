@@ -375,7 +375,7 @@ try {
     f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
     f.elements.reply_disposition.value='schedule';
     f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));
-    f.elements.due_preset.value='2';f.requestSubmit();return true;
+    f.elements.due_preset.value='2';f.elements.due_preset.dispatchEvent(new Event('change',{bubbles:true}));if(!f.querySelector('[data-custom-wake]').hidden||!f.elements.due_local.disabled)throw Error('reply preset exposes custom time');f.requestSubmit();return true;
   })()`);
   await waitDOM("document.querySelector('[data-reply-schedule-time]')?.textContent.includes('Absolute time:')&&document.querySelector('[data-reply-submit]')?.textContent==='Post reply and schedule'",'exact reply wake preview absent');
   assert.ok(await evaluate("window.scheduleForm===document.querySelector('#reply form')&&window.scheduleForm.elements.body.value==='Check status at the confirmed wake time'&&window.scheduleForm.elements.reply_event.value===window.scheduleEvent&&document.querySelector('.state-pill.inbox')&&document.querySelectorAll('.thread > [id^=post-]').length===1"),'preview mutated card or lost draft');

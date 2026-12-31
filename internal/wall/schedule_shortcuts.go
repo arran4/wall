@@ -35,7 +35,16 @@ type shortcutRow struct {
 }
 
 func defaultScheduleShortcuts() []ScheduleShortcut {
-	return []ScheduleShortcut{{Name: "Tomorrow 9am", Kind: "calendar", Amount: 1, Clock: "09:00"}, {Name: "Next midnight", Kind: "next-clock", Clock: "00:00"}, {Name: "+8 hours", Kind: "elapsed", Amount: 480}, {Name: "Next week 9am", Kind: "weekday", Clock: "09:00", Weekday: 1}}
+	return []ScheduleShortcut{
+		{Name: "Tomorrow 9am", Kind: "calendar", Amount: 1, Clock: "09:00"},
+		{Name: "Next midnight", Kind: "next-clock", Clock: "00:00"},
+		{Name: "+8 hours", Kind: "elapsed", Amount: 480},
+		{Name: "Next week 9am", Kind: "weekday", Clock: "09:00", Weekday: 1},
+		{Name: "+30 minutes", Kind: "elapsed", Amount: 30},
+		{Name: "+1 hour", Kind: "elapsed", Amount: 60},
+		{Name: "+4 hours", Kind: "elapsed", Amount: 240},
+		{Name: "Next business day 9am", Kind: "business-day", Clock: "09:00"},
+	}
 }
 func validateScheduleShortcuts(v []ScheduleShortcut) error {
 	if len(v) > maxScheduleShortcuts {
@@ -57,7 +66,7 @@ func validateScheduleShortcuts(v []ScheduleShortcut) error {
 			if p.Amount < 1 || p.Amount > 365 || !clockOK() || p.Weekday != 0 {
 				return ErrInvalid
 			}
-		case "next-clock":
+		case "next-clock", "business-day":
 			if p.Amount != 0 || !clockOK() || p.Weekday != 0 {
 				return ErrInvalid
 			}
@@ -156,6 +165,12 @@ func (p ScheduleShortcut) resolve(now time.Time, zone *time.Location) (int64, er
 			days = 7
 		}
 		date = date.AddDate(0, 0, days)
+	case "business-day":
+		// Strictly the next Monday–Friday local date; no holiday calendar.
+		date = date.AddDate(0, 0, 1)
+		for date.Weekday() == time.Saturday || date.Weekday() == time.Sunday {
+			date = date.AddDate(0, 0, 1)
+		}
 	case "next-clock":
 		if local.Format("15:04") >= p.Clock {
 			date = date.AddDate(0, 0, 1)
@@ -227,7 +242,7 @@ func (a *App) saveScheduleSettings(w http.ResponseWriter, r *http.Request, s Ses
 					a.browserFail(w, r, ErrInvalid)
 					return
 				}
-			case "next-clock", "weekday":
+			case "next-clock", "weekday", "business-day":
 			default:
 				a.browserFail(w, r, ErrInvalid)
 				return
@@ -267,6 +282,8 @@ func (p ScheduleShortcut) Description() string {
 		return fmt.Sprintf("Local date +%d days at %s", p.Amount, p.Clock)
 	case "next-clock":
 		return "Next local " + p.Clock
+	case "business-day":
+		return "Next Monday–Friday at " + p.Clock + " (holidays not excluded)"
 	case "weekday":
 		return "Next " + time.Weekday(p.Weekday).String() + " at " + p.Clock
 	}

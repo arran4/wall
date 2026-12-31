@@ -11,6 +11,7 @@ import { openRuleEditor, markRuleError } from "./rule-editor.mjs";
 import { installChipEditor } from "./chip-editor.mjs";
 import { patchDiscussion, patchQueue, patchCatalogue, sameServerFragment, rememberDiscussion } from "./discussion-fragments.mjs";
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
+import {installScheduleFields} from "./schedule-fields.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
  if(!status()||location.pathname==="/oauth/consent")return;
@@ -54,6 +55,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  installImageViewer(document);
  installAttachmentEditor(document);
  installChipEditor(document);
+ const syncScheduleFields=installScheduleFields(document);
  let dirty=false,generation=1,pending=null,socket=null,subscribed=null;
  let liveSearch=null,searchTimer=null,searchTimeout=null;
  const dirtyForms=new Set();
@@ -65,6 +67,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  function restoreDrafts(oldReply=null,wasDirty=false){
   const f=replyForm();
   if(f&&(f===oldReply?wasDirty:drafts.restoreReply(f)))dirtyForms.add(f);
+  syncScheduleFields();
   dirty=dirtyForms.size>0;
  }
  function preserveReply(){

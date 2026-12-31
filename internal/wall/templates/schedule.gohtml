@@ -9,8 +9,7 @@
 {{if .ScheduleSettings}}<form method="post" action="/cards/{{.Card.ID}}/schedule/preview" data-schedule-preview>
 <input type="hidden" name="preference_version" value="{{.ScheduleSettings.Version}}">
 {{template "card-revision.gohtml" .}}{{if .QueueView}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
-<label>Wake time ({{.ScheduleSettings.Zone}})<select name="due_preset"><option value="custom">Custom date and time</option>{{range $i,$p:=.ScheduleSettings.Shortcuts}}<option value="{{$i}}">{{$p.Name}} · {{$p.Description}}</option>{{end}}</select></label>
-<label>Custom date and clock time<input type="datetime-local" name="due_local" step="60" value="{{.DefaultScheduleLocal}}"></label>
+{{template "schedule-wake-fields" .}}
 {{if .ScheduleStatus}}<input type="hidden" name="return_status" value="{{.ScheduleStatus}}"><p class="meta">Return status: {{.ScheduleStatus}}</p>{{else}}<label>Return status<select name="return_status" required><option value="">Choose safe destination</option><option value="inbox">Inbox</option><option value="blocked">Blocked</option><option value="planned">Planned</option><option value="backlog">Backlog</option></select></label>{{end}}
 <label>Return queue<select name="return_actor"><option value="owner" {{if eq .ScheduleActor "owner"}}selected{{end}}>Owner</option>{{if .Card.Assignment}}<option value="assigned_agent" {{if eq .ScheduleActor "assigned_agent"}}selected{{end}}>Assigned agent</option>{{end}}<option value="none" {{if eq .ScheduleActor "none"}}selected{{end}}>No actionable queue</option></select></label>
 <p role="alert" data-schedule-error></p><button>Preview exact wake time</button><button type="reset" data-close-card-menu>Close</button>
@@ -19,3 +18,8 @@
 {{template "card-revision.gohtml" .}}{{if .QueueView}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}{{if eq .Card.Schedule.State "needs_review"}}<label>Recover to status<select name="recovery_status" required><option value="">Choose destination</option><option value="inbox">Inbox</option><option value="blocked">Blocked</option><option value="planned">Planned</option><option value="backlog">Backlog</option></select></label><label>Return queue<select name="recovery_actor"><option value="owner">Owner</option>{{if .Card.Assignment}}<option value="assigned_agent">Assigned agent</option>{{end}}<option value="none">No actionable queue</option></select></label>{{end}}<button name="timer_action" value="return-now">Return now</button><button name="timer_action" value="cancel">Cancel schedule</button>
 </form>{{end}}
 {{end}}
+
+{{define "schedule-wake-fields"}}<div data-wake-picker>
+<label>Wake time ({{.ScheduleSettings.Zone}})<select name="due_preset"><option value="custom">Custom date and time</option>{{range $i,$p:=.ScheduleSettings.Shortcuts}}<option value="{{$i}}">{{$p.Name}} · {{$p.Description}}</option>{{end}}</select></label>
+<label data-custom-wake>Custom date and clock time<input type="datetime-local" name="due_local" step="60" value="{{.DefaultScheduleLocal}}"></label>
+<p class="meta"><a data-nav href="/settings/schedule-shortcuts">Configure schedule shortcuts</a></p></div>{{end}}
