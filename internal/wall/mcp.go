@@ -155,6 +155,16 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_accept_card", Annotations: mutableToolHints(true), Description: "Accept work explicitly directed to you by the owner using a card URL, before starting it. Supply the exact current card id, expected_revision and stable event_id. Claim a writable legacy unassigned inbox card or keep your existing eligible assignment; never expands grants, steals other assignments, claims a first-available offer, or bypasses a schedule. Queues you immediately if no unresolved owner or unknown legacy steps remain; otherwise retains existing routing and reports owner_actions_pending. Do not treat acceptance as resolution of those steps. A stale replay cannot restore prior ownership. Use only when the owner actually directed this card to you, not to sweep arbitrary shared cards."}, func(_ context.Context, _ *mcp.CallToolRequest, v DirectAcceptInput) (*mcp.CallToolResult, DirectAcceptReceipt, error) {
+		x, e := a.store.AcceptCard(p, v)
+		if e == nil {
+			x.Card.URL = a.cardCanonicalURL(x.Card.ID)
+			if !x.Replayed {
+				a.changed(x.Card.ID)
+			}
+		}
+		return nil, x, safeError(e)
+	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_collections", Annotations: readToolHints(), Description: "List exact workflow-label collections and counts of currently visible cards; prefix defaults to project: (use repo: or another literal prefix for alternative groupings). Grouping alone grants no access to cards or notes."}, func(_ context.Context, _ *mcp.CallToolRequest, v CollectionFilter) (*mcp.CallToolResult, CollectionPage, error) {
 		x, e := a.store.ListCollections(p, v)
 		for i := range x.Collections {
@@ -596,7 +606,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_issue_agent_cli_token", "wall_issue_job_upload", "wall_revoke_job_upload", "wall_add_card_evidence", "wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_claim_card", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_set_post_labels", "wall_fork_card")
+		srv.RemoveTools("wall_issue_agent_cli_token", "wall_issue_job_upload", "wall_revoke_job_upload", "wall_add_card_evidence", "wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_claim_card", "wall_accept_card", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_set_post_labels", "wall_fork_card")
 	}
 	return srv
 }
