@@ -4,6 +4,7 @@
 <p role="alert" data-queue-action-error hidden></p>
 {{if .QueueRowScheduleReason}}<p class="meta">Snooze unavailable: {{.QueueRowScheduleReason}}</p>
 {{else}}<details class="queue-row-schedule"><summary>{{if eq .Card.Status "scheduled"}}Manage schedule{{else}}Snooze / Schedule{{end}}</summary>{{template "schedule-fields" .}}</details>{{end}}
+<details><summary>Edit short description</summary><form method="post" action="/cards/{{.Card.ID}}/reference" data-async data-queue-description><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="expected_revision" value="{{.Card.ReferenceRevision}}"><input type="hidden" name="return_to" value="{{.QueueCurrentURL}}"><label>Short description<input name="description" maxlength="500" value="{{.Card.Description}}"></label><button>Save description</button></form></details>
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
 {{template "card-revision.gohtml" .}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">
 <button name="next_actor" value="assigned_agent" {{if .QueueRowAgentReason}}disabled title="{{.QueueRowAgentReason}}"{{end}}>Send to assigned agent</button>{{if .QueueRowAgentReason}}<small>{{.QueueRowAgentReason}}</small>{{end}}

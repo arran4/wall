@@ -1164,7 +1164,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    if(new URL(r.url,location.href).pathname==="/login")throw Error("Session expired. Sign in separately before retrying.");
    if(!r.ok){if(r.status===409)active.queueConflict=true;throw Error(await responseError(r))}
    const nextRevision=Number(r.headers.get("X-Wall-Queue-Revision"));
-   if(r.status!==204||r.headers.get("X-Wall-Queue-Card")!==id||!Number.isSafeInteger(nextRevision)||nextRevision<=revision)throw Error("No action receipt received. Check the queue before retrying.");
+   if(r.status!==204||r.headers.get("X-Wall-Queue-Card")!==id||!Number.isSafeInteger(nextRevision)||(f.hasAttribute("data-queue-description")?nextRevision<revision:nextRevision<=revision))throw Error("No action receipt received. Check the queue before retrying.");
    committed=true;
    const nextRow=row.nextElementSibling,prevRow=row.previousElementSibling;
    const fallback=nextRow?.dataset.wallFrame||prevRow?.dataset.wallFrame;

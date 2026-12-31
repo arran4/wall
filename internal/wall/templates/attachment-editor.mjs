@@ -63,7 +63,7 @@ function addFiles(form,files){
   }
   const name=uniqueFileName(incoming.name,used);
   const file=name===incoming.name?incoming:new File([incoming],name,{type:incoming.type,lastModified:incoming.lastModified});
-  const reference=textarea?attachmentMarkdown(name,file.type):"",at=textarea?(textarea.selectionEnd??textarea.value.length):0;
+  const reference=textarea?(form.hasAttribute("data-note-attachments")?attachmentMarkdown(name,file.type).replace("(attachment:","(new-attachment:"):attachmentMarkdown(name,file.type)):"",at=textarea?(textarea.selectionEnd??textarea.value.length):0;
   const inserted=[...references,reference].join("\n"),separator=textarea&&at>0&&textarea.value[at-1]!=="\n"?1:0;
   if(textarea&&textarea.value.length+inserted.length+separator+1>textarea.maxLength){failures.push(name);continue}
   used.add(name);next.push({file,reference});if(!(form.dataset.replyDraftMissing==="true"&&textarea?.value.includes(reference)))references.push(reference);total+=file.size;
@@ -80,6 +80,14 @@ export function installAttachmentEditor(root=document){
  if(typeof DataTransfer!=="function"||typeof File!=="function")return;
  const find=target=>target.closest?.("form[data-attachment-editor]");
  const dropTarget=(form,target)=>target===form.elements.body||form.hasAttribute("data-evidence-upload")&&target.closest?.("[data-evidence-drop]");
+ root.addEventListener("reset",event=>{
+  const form=event.target;
+  if(!form.matches?.("form[data-note-attachments]"))return;
+  const batch=batches.get(form);
+  if(batch)void discardBatch(form,batch);
+  state.delete(form);
+  queueMicrotask(()=>{if(form.isConnected){show(form);tell(form,"");}});
+ });
  root.addEventListener("paste",event=>{
   const form=find(event.target),files=Array.from(event.clipboardData?.files||[]);
   if(!form||!dropTarget(form,event.target)||!files.length)return;
@@ -130,7 +138,7 @@ function submitDirectAttachmentEditor(form){
     progress.value=Math.round(event.loaded/event.total*100);tell(form,"Uploading attachments: "+progress.value+"%.");
    }
   };
-  xhr.upload.onload=()=>{progress.removeAttribute("value");tell(form,form.hasAttribute("data-evidence-upload")?"Upload sent; saving evidence...":"Upload sent; saving comment and files...")};
+  xhr.upload.onload=()=>{progress.removeAttribute("value");tell(form,form.hasAttribute("data-note-attachments")?"Upload sent; saving Notes and attachments...":form.hasAttribute("data-evidence-upload")?"Upload sent; saving evidence...":"Upload sent; saving comment and files...")};
   function finish(message,success=false){
    if(settled)return;settled=true;
    controls.forEach(v=>v.disabled=false);delete form.dataset.uploading;progress.hidden=true;tell(form,message);
@@ -140,7 +148,7 @@ function submitDirectAttachmentEditor(form){
    if(xhr.status>=200&&xhr.status<300){
     if(new URL(xhr.responseURL).pathname==="/login"){finish("Session expired. Your staged draft is retained; sign in before retrying.");return}
     if(reply&&(xhr.status!==204||!xhr.getResponseHeader("X-Wall-Reply-Location")||!xhr.getResponseHeader("X-Wall-Reply-Post"))){finish("No save receipt received. Draft and files retained; check the thread or retry the same submission.");return}
-    finish(form.hasAttribute("data-evidence-upload")?"Evidence saved.":"Comment and attachments saved.",true);return;
+    finish(form.hasAttribute("data-note-attachments")?"Notes and attachments saved.":form.hasAttribute("data-evidence-upload")?"Evidence saved.":"Comment and attachments saved.",true);return;
    }
    const doc=new DOMParser().parseFromString(xhr.responseText,"text/html");
    finish((doc.querySelector("[data-wall-error]")?.textContent.trim()||"Upload failed ("+xhr.status+").")+" Draft and files retained.");
@@ -181,7 +189,7 @@ async function submitStagedAttachmentEditor(form,files){
  const data=new FormData(form);
  data.delete("attachment");
  const reply=form.hasAttribute("data-reply");
- const cardID=new URL(form.action).pathname.match(/^\/cards\/([^/]+)\/(?:posts|evidence)$/)?.[1]||"";
+ const cardID=new URL(form.action).pathname.match(/^\/cards\/([^/]+)\/(?:posts|evidence|reference)$/)?.[1]||"";
  const progress=form.querySelector("[data-attachment-progress]"),cancel=form.querySelector("[data-cancel-upload]");
  const controls=Array.from(form.querySelectorAll("button,input,textarea,select")).filter(v=>!v.disabled&&v!==cancel);
  form.dataset.uploading="true";controls.forEach(v=>v.disabled=true);progress.hidden=false;

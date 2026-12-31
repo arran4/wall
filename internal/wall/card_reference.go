@@ -188,7 +188,7 @@ func (s *Store) updateCardReferenceTx(tx *sql.Tx, p Principal, in CardReferenceI
 }
 
 func (a *App) saveCardReference(w http.ResponseWriter, r *http.Request, s Session) {
-	for _, key := range []string{"expected_revision", "description", "body"} {
+	for _, key := range []string{"expected_revision", "description", "body", "event_id"} {
 		if len(r.PostForm[key]) > 1 {
 			a.browserFail(w, r, ErrInvalid)
 			return
@@ -199,7 +199,7 @@ func (a *App) saveCardReference(w http.ResponseWriter, r *http.Request, s Sessio
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	in := CardReferenceInput{ID: r.PathValue("id"), ExpectedRevision: &rev}
+	in := CardReferenceInput{ID: r.PathValue("id"), ExpectedRevision: &rev, EventID: r.PostForm.Get("event_id")}
 	if r.PostForm.Has("description") {
 		v := r.PostForm.Get("description")
 		in.Description = &v
@@ -208,9 +208,29 @@ func (a *App) saveCardReference(w http.ResponseWriter, r *http.Request, s Sessio
 		v := r.PostForm.Get("body")
 		in.Body = &v
 	}
-	out, e := a.store.UpdateCardReference(owner, in)
+	var files []FileInput
+	if r.MultipartForm != nil && len(r.MultipartForm.File["attachment"]) > 0 {
+		var cleanup func()
+		files, cleanup, e = multipartEvidenceFiles(r.MultipartForm.File["attachment"], a.cfg.Attachments)
+		defer cleanup()
+		if e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+	}
+	ids := r.PostForm["upload_id"]
+	var out CardReferenceReceipt
+	if len(files)+len(ids) > 0 {
+		out, e = a.store.updateNoteWithFiles(owner, browserUploadPrincipal(s), in, files, ids, a.cfg.Attachments)
+	} else {
+		if in.Body != nil && strings.Contains(*in.Body, "](new-attachment:") {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		out, e = a.store.UpdateCardReference(owner, in)
+	}
 	if errors.Is(e, ErrConflict) {
-		a.browserError(w, r, http.StatusConflict, "The reference revision changed. Refresh and reconcile your unsaved changes before saving.")
+		a.browserError(w, r, http.StatusConflict, "The Notes revision changed. Refresh and reconcile your unsaved changes before saving.")
 		return
 	}
 	if e != nil {
@@ -218,9 +238,18 @@ func (a *App) saveCardReference(w http.ResponseWriter, r *http.Request, s Sessio
 		return
 	}
 	a.changed("")
+	if r.PostForm.Get("return_to") != "" && in.Body == nil && len(files)+len(ids) == 0 {
+		browserCardMutationResponse(w, r, Card{ID: out.ID, Revision: out.CardRevision})
+		return
+	}
 	destination := out.URL
 	if o, e := parseQueueOrigin(r.PostForm.Get("origin")); e == nil && o.ID == out.ID {
 		destination = originURL(destination, o.token())
+	}
+	if len(ids) > 0 && r.Header.Get("X-Wall-Staged") == "1" {
+		w.Header().Set("X-Wall-Staged-Location", destination)
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
 	http.Redirect(w, r, destination, http.StatusSeeOther)
 }

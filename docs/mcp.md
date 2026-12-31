@@ -401,3 +401,15 @@ state, or later scope revocation do not undo an exposure receipt. Existing
 pre-upgrade comments have unknown exposure and are left immutable. The
 browser preserves a rejected edit as text that can become a separate
 correction reply; files, workflow state and comment identity are unchanged.
+
+### Shared Notes and short descriptions
+
+The Notes tab keeps a durable working note, not a transcript of the comments.
+Update it as verified facts, decisions, blockers and next steps change, and
+leave a concise useful result when work completes. The separate short
+description summarizes the card in the index and header. Use the existing
+`wall_update_card_reference` and current reference revision; leave either
+field omitted to preserve it. Browser Notes attachments are saved atomically
+with the new note revision as public scoped card evidence. Existing private
+comment attachments cannot be embedded; only direct/public attachments are
+available to the shared Markdown renderer.
