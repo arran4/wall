@@ -170,6 +170,7 @@ type Post struct {
 	EditedAt                int64           `json:"edited_ms,omitempty"`
 	AgentSeenAt             int64           `json:"-"`
 	OwnerEditable           bool            `json:"-"`
+	OwnAuthored             bool            `json:"-"`
 	MetadataEvents          []MetadataEvent `json:"metadata_events,omitempty"`
 	AcknowledgedThroughPost *int64          `json:"acknowledged_through_post,omitempty"`
 	IntendedActor           string          `json:"intended_actor,omitempty"`
@@ -717,6 +718,13 @@ func (s *Store) decorateVisiblePosts(scope foldScope, posts []Post) error {
 		if e = s.db.QueryRow("SELECT COALESCE((SELECT id FROM job_upload_grants WHERE post_id=?),''),COALESCE((SELECT job_id FROM job_upload_grants WHERE post_id=?),'')", post.ID, post.ID).Scan(&post.JobUploadID, &post.ScriptJobID); e != nil {
 			return e
 		}
+		// Browser owners are tenant-local principals: the installation routes
+		// each account to its own Store. Compare the recorded actor to the
+		// scoped viewer, never a display name or an agent access tag.
+		// Delegated/CLI evidence keeps its own provenance instead of "You".
+		post.OwnAuthored = scope.principal.Owner && post.Actor == scope.principal.ID &&
+			!post.Private && post.Kind != CommentSummary && !post.ViaCLI &&
+			post.AgentCLIGrantID == "" && post.JobUploadID == ""
 		post.OwnerEditable = scope.principal.Owner && post.Actor == "owner" && !post.Private && post.Kind != "summary" && !post.ViaCLI && post.JobUploadID == "" && post.BodyRevision > 0 && post.AgentSeenAt == 0
 		if post.DisplayAuthor, e = canonicalAgentLabel(s.db, post.Actor, post.Author); e != nil {
 			return e
