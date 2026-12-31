@@ -36,7 +36,5 @@
 {{else if eq .CardTab "external"}}{{template "resources.gohtml" .}}
 {{else}}{{template "metadata-history.gohtml" .}}<section class="thread" data-wall-frame="thread">{{range .Posts}}{{template "discussion-post.gohtml" (postView . $.Card.ID $.CSRF $.OriginToken $.DiscussionAfter $.Timezone)}}{{else}}<p data-wall-frame="thread-empty">No comments yet. Add a comment below.</p>{{end}}</section>{{if .NextAfter}}<a data-wall-frame="pagination" data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}">Next posts →</a>{{end}}
 
-{{template "reply.gohtml" .}}
-
-{{end}}{{template "origin-navigation.gohtml" .}}<dialog id="fork-dialog" aria-labelledby="fork-heading"><h2 id="fork-heading">Duplicate card</h2>{{template "fork-form.gohtml" .}}</dialog>
+{{end}}{{template "origin-navigation.gohtml" .}}{{template "reply.gohtml" .}}<dialog id="fork-dialog" aria-labelledby="fork-heading"><h2 id="fork-heading">Duplicate card</h2>{{template "fork-form.gohtml" .}}</dialog>
 {{else}}{{template "queue-controls.gohtml" .}}{{template "queue-table.gohtml" .}}<datalist id="queue-label-catalog">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>{{template "pill-catalogs.gohtml" .}}{{template "capture.gohtml" .}}{{end}}</main>

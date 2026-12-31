@@ -1,3 +1,2 @@
 <h1>Settings</h1>
-<section class="panel"><h2>Account and access</h2><ul class="settings-page-list">{{range .SettingsPages}}{{if eq .Section "Account and access"}}<li><a data-nav href="{{.Path}}">{{.Name}}</a> — {{.Description}}</li>{{end}}{{end}}</ul></section>
-<section class="panel"><h2>Preferences</h2><ul class="settings-page-list">{{range .SettingsPages}}{{if eq .Section "Preferences"}}<li><a data-nav href="{{.Path}}">{{.Name}}</a> — {{.Description}}</li>{{end}}{{end}}</ul></section>
+{{range .SettingsGroups}}<section class="panel"><h2>{{.Name}}</h2><ul class="settings-page-list">{{range .Pages}}<li><a data-nav href="{{.Path}}">{{.Name}}</a> — {{.Description}}</li>{{end}}</ul></section>{{end}}

@@ -16,6 +16,7 @@ import {testIntegrityBrowser} from './test-integrity-browser.mjs';
 import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
 import {testStatusPopout} from './test-status-popout-browser.mjs';
 import {testAfterReplyNavigation} from './test-after-reply-navigation-browser.mjs';
+import {testKeyboardShortcutsBrowser} from './test-keyboard-shortcuts-browser.mjs';
 import {testQueryActionLinks} from './test-query-action-links-browser.mjs';
 import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testResourceCheckBrowser} from './test-resource-check-browser.mjs';
@@ -25,10 +26,12 @@ import {testQueryTrayBrowser} from './test-query-tray-browser.mjs';
 import {testShortcutEditorBrowser} from './test-shortcut-editor-browser.mjs';
 import {testBulkReadBrowser} from "./test-bulk-read-browser.mjs";
 import {testQueueRowActions} from './test-queue-row-actions-browser.mjs';
+import {testActivityLeaseBrowser} from './test-activity-lease-browser.mjs';
 
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
 import {testMarkdownTable} from './test-markdown-table-browser.mjs';
 import {testHumanAuthorBrowser} from './test-human-author-browser.mjs';
+import {testOwnerCommentEditBrowser} from './test-owner-comment-edit-browser.mjs';
 import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
 import {testStagedAttachmentsBrowser} from './test-staged-attachments-browser.mjs';
 import {testRuleEditorBrowser} from './test-rule-editor-browser.mjs';
@@ -104,7 +107,7 @@ async function submit(path, fields) {
   const selector = 'form[action="'+path+'"]';
   await waitDOM('Boolean(document.querySelector('+JSON.stringify(selector)+'))', 'form missing: '+path);
   await evaluate(`(() => {
-    const forms=[...document.querySelectorAll(${JSON.stringify(selector)})];const form=forms.find(f=>f.closest("dialog:modal"))||forms.find(f=>f.getClientRects().length>0)||forms.find(f=>!f.closest("[data-card-edit]"))||forms[0];if(form.matches("[data-reply]"))form.closest("details#reply")?.setAttribute("open","");
+    const forms=[...document.querySelectorAll(${JSON.stringify(selector)})];const form=forms.find(f=>f.closest("dialog:modal"))||forms.find(f=>f.getClientRects().length>0)||forms.find(f=>!f.closest("[data-card-edit]"))||forms[0];if(form.matches("[data-reply]"))form.closest("#reply")?.querySelector("[data-footer-tab=reply]")?.click();
     let submitter;
     for (const [name,value] of Object.entries(${JSON.stringify(fields)})) {
       const button=[...form.querySelectorAll('button[name]')].find(b=>b.name===name&&b.value===value);if(button){submitter=button;continue;}
@@ -295,6 +298,7 @@ try {
   await testLocalCommentPills({base,path,send,evaluate,waitDOM,submit});
   await testStatusPopout({base,path,send,evaluate,waitDOM,submit});
   await testAfterReplyNavigation({base,path,send,evaluate,waitDOM,submit});
+  await testKeyboardShortcutsBrowser({base,path,send,evaluate,waitDOM,submit});
   await testQueryActionLinks({base,path,send,evaluate,waitDOM,submit});
   await testCardReferenceBrowser({path,evaluate,waitDOM,submit});
   await testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit});
@@ -337,7 +341,7 @@ try {
   // A real rejected CSRF request, misleading 2xx/login-shaped response,
   // and lost acknowledgement after a real committed POST must not discard
   // the editor or duplicate a reply when its stable event is retried.
-  await evaluate(`(()=>{const f=document.querySelector('#reply form');
+  await evaluate(`(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=reply]').click();
     window.replyProofForm=f;window.replyProofCSRF=f.elements.csrf.value;
     window.replyProofEvent=f.elements.reply_event.value;
     f.elements.body.value='Reply receipt recovery proof';
@@ -368,10 +372,10 @@ try {
   await waitDOM("document.querySelector('[data-reply-error]')?.textContent.includes('Synthetic lost receipt after commit')",'committed lost-receipt failure not visible');
   assert.ok(await evaluate("window.replyProofForm===document.querySelector('#reply form')&&window.replyProofForm.elements.body.value==='Reply receipt recovery proof'&&window.replyProofForm.elements.reply_event.value===window.replyProofEvent"));
   await evaluate("document.querySelector('.card-tabs a[href*=reference]').click()");
-  await waitDOM("location.search.includes('tab=reference') && !document.querySelector('#reply form')",'saved attempted reply did not navigate without discard prompt');
+  await waitDOM("location.search.includes('tab=reference') && document.querySelector('#reply form')",'saved attempted reply did not navigate without discard prompt');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
-  await waitDOM("document.querySelector('#reply form')?.elements.body.value==='Reply receipt recovery proof' && document.querySelector('#reply form').elements.reply_event.value===window.replyProofEvent",'attempted receipt draft not restored on return');
-  await evaluate("window.replyProofForm=document.querySelector('#reply form');window.replyProofForm.requestSubmit();true");
+  await waitDOM("document.querySelector('[data-wall-frame=thread]') && document.querySelector('#reply form')?.elements.body.value==='Reply receipt recovery proof' && document.querySelector('#reply form').elements.reply_event.value===window.replyProofEvent",'attempted receipt draft not restored on return');
+  await evaluate("window.replyProofForm=document.querySelector('#reply form');document.querySelector('[data-footer-tab=reply]').click();window.replyProofForm.requestSubmit();true");
   await waitDOM("document.querySelector('#reply form')!==window.replyProofForm&&[...document.querySelectorAll('.thread > [id^=post-]')].filter(p=>p.textContent.includes('Reply receipt recovery proof')).length===1",'exact retry duplicated reply or failed to replace saved editor');
   console.log('Native reply draft survives rejection/ambiguous response/lost receipt; exact retry saves once');
   const completionFixture=await send('Runtime.evaluate',{expression:`(async()=>{
@@ -393,7 +397,7 @@ try {
   const schedulePath=scheduleFixture.result.value;
   await send('Page.navigate',{url:base+schedulePath});
   await waitDOM("document.querySelector('[data-reply-schedule-option]')?.disabled===false",'reply schedule option did not enhance');
-  await evaluate(`(()=>{const f=document.querySelector('#reply form');f.closest('details').open=true;
+  await evaluate(`(()=>{const f=document.querySelector('#reply form');f.closest('#reply').querySelector('[data-footer-tab=reply]').click();
     window.scheduleForm=f;window.scheduleEvent=f.elements.reply_event.value;
     f.elements.body.value='Check status at the confirmed wake time';
     f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
@@ -444,7 +448,7 @@ try {
   await send('Page.navigate',{url:base+completionPath});
   await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.state-pill.done')&&document.querySelector('#reply form')",'return from reply schedule fixture failed');
 
-  await evaluate(`(()=>{const f=document.querySelector('#reply form');window.longReplyForm=f;window.longReplyEvent=f.elements.reply_event.value;
+  await evaluate(`(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=reply]').click();window.longReplyForm=f;window.longReplyEvent=f.elements.reply_event.value;
     f.elements.body.value='漢'.repeat(40000);f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
     f.elements.post_labels.value='question, review';f.elements.reply_disposition.value='unchanged';f.requestSubmit();return true;})()`);
   await waitDOM("document.querySelector('[data-reply-error]')?.textContent.includes('UTF-8 bytes')",'long Unicode rejection missing byte-specific feedback');
@@ -552,7 +556,7 @@ try {
 
   // Paste and drop arbitrary files, then resolve the two unique references.
   await evaluate(`(() => {
-    const textarea=document.querySelector('#reply textarea');textarea.closest("details#reply").open=true;
+    const textarea=document.querySelector('#reply textarea');textarea.closest("#reply").querySelector("[data-footer-tab=reply]").click();
     textarea.value='Synthetic staged draft';textarea.focus();textarea.setSelectionRange(textarea.value.length,textarea.value.length);
     const transfer=new DataTransfer();transfer.items.add(new File(['first'],'report.txt',{type:'text/plain'}));
     textarea.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
@@ -563,7 +567,7 @@ try {
   await waitDOM("document.querySelector('#reply input[name=attachment]').files.length===2 && document.querySelector('#reply textarea').value.includes('attachment:report%20%282%29.txt')",'editor did not stage duplicate files uniquely');
   assert.equal(await evaluate("document.querySelector('#reply input[name=attachment]').files[1].name"),'report (2).txt');
   assert.ok(await evaluate("document.querySelector('[data-attachment-status]').textContent.includes('not uploaded')"));
-  await evaluate("document.querySelector('#reply form').requestSubmit()");
+  await evaluate("document.querySelector('[data-footer-tab=reply]').click();document.querySelector('#reply form').requestSubmit()");
   await waitDOM("document.querySelectorAll('.markdown-body a[href^=\"/attachments/\"]').length>=2 && document.body.textContent.includes('Synthetic staged draft')",'staged files did not become authorized attachment links');
   const downloaded=await send('Runtime.evaluate',{expression:`Promise.all(Array.from(document.querySelectorAll('.markdown-body a[href^="/attachments/"]')).map(a=>fetch(a.href).then(r=>r.text())))`,awaitPromise:true,returnByValue:true});
   assert.deepEqual(downloaded.result.value.sort(),['first','second']);
@@ -573,7 +577,7 @@ try {
     const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'),c=>c.charCodeAt(0));
     const form=document.querySelector('#reply form'),transfer=new DataTransfer();
     transfer.items.add(new File([bytes],'preview.png',{type:'image/png'}));
-    form.elements.attachment.files=transfer.files;form.elements.attachment.dispatchEvent(new Event('change',{bubbles:true}));form.elements.body.value='Synthetic image preview';form.requestSubmit();
+    form.closest('#reply').querySelector('[data-footer-tab=reply]').click();form.elements.attachment.files=transfer.files;form.elements.attachment.dispatchEvent(new Event('change',{bubbles:true}));form.elements.body.value='Synthetic image preview';form.requestSubmit();
   })()`);
   await waitDOM("document.querySelector('.post [data-wall-view-image]')", 'authorized attachment not equipped for viewer');
   await send('Page.addScriptToEvaluateOnNewDocument',{source:`{
@@ -682,7 +686,7 @@ try {
   const childPath=await evaluate('location.pathname');
   await waitDOM("document.querySelector('#reply textarea') && document.querySelector('a[data-parent-context]') && window.historyProofSockets?.some(s=>s.readyState===1)",'child context trigger/live socket not ready');
   await evaluate(`(() => {
-    const input=document.querySelector('#reply textarea');input.value='Child draft during parent preview';input.dispatchEvent(new Event('input',{bubbles:true}));
+    const input=document.querySelector('#reply textarea');document.querySelector('[data-footer-tab=reply]').click();input.value='Child draft during parent preview';input.dispatchEvent(new Event('input',{bubbles:true}));
     window.parentContextTrigger=document.querySelector('a[data-parent-context]');window.parentContextTrigger.click();
   })()`);
   await waitDOM("document.querySelector('#parent-context-dialog')?.matches(':modal') && document.querySelector('[data-context-post=\""+commentID+"\"]')",'read-only parent modal not rendered');
@@ -699,7 +703,7 @@ try {
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await waitDOM("!document.querySelector('#parent-context-dialog') && document.activeElement===window.parentContextTrigger",'parent context close did not restore focus');
   assert.equal(await evaluate("document.querySelector('#reply textarea').value"),'Child draft during parent preview');
-  await evaluate("document.querySelector('#reply form').requestSubmit()");
+  await evaluate("document.querySelector('[data-footer-tab=reply]').click();document.querySelector('#reply form').requestSubmit()");
   await waitDOM("document.querySelector('.thread').textContent.includes('Child draft during parent preview') && document.querySelector('#reply textarea').value===''",'child reply after preview was lost');
   await send('Page.navigate',{url:base+childPath+'/parent-context'});
   await waitDOM("document.querySelector('main[data-wall]')?.id==='wall-parent-context' && document.querySelector('[data-context-post=\""+commentID+"\"]')",'standalone parent context fallback missing');
@@ -754,15 +758,15 @@ try {
   await evaluate("const f=document.querySelector('.wall-editor-dialog:modal form');f.elements.featured.checked=false;f.requestSubmit()");
   await waitDOM("!document.querySelector('.wall-editor-dialog:modal')&&!document.querySelector('[data-wall-frame=featured-references] a[href=\"https://example.test/synthetic/invoice\"]')&&document.querySelector('[data-wall-frame=references] a[href=\"https://example.test/synthetic/invoice\"]')",'demoting featured link removed or retained wrong data');
   await evaluate("document.querySelector('.card-tabs a[href*=\"tab=relationships\"]').click()");
-  await waitDOM("document.querySelector('[data-wall-frame=relationships]') && document.body.textContent.includes('Synthetic fallback fork') && !document.querySelector('#reply')",'relationships tab did not show visible fork without discussion clutter');
+  await waitDOM("document.querySelector('[data-wall-frame=relationships]') && document.body.textContent.includes('Synthetic fallback fork') && !document.querySelector('[data-wall-frame=thread]') && document.querySelector('#reply[data-footer-mode=options] [data-footer-reply-panel]').hidden",'relationships tab did not show visible fork without discussion clutter');
 
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
-  await waitDOM("document.querySelector('#reply')",'return to parent discussion failed');
+  await waitDOM("document.querySelector('[data-wall-frame=thread]') && document.querySelector('#reply')",'return to parent discussion failed');
   console.log('Native fork dialog, focus, error, live update, backlink and fallback passed');
 
   await waitDOM("document.querySelector('.card-tabs [aria-current=page]').textContent==='Comments' && !document.querySelector('[data-wall-frame=rules]') && !document.querySelector('[data-wall-frame=external]')",'secondary panels crowd discussion');
   await evaluate("document.querySelector('.card-tabs a[href*=\"tab=rules\"]').click()");
-  await waitDOM("new URL(location.href).searchParams.get('tab')==='rules' && document.querySelector('[data-wall-frame=rules]') && !document.querySelector('#reply')",'rules tab did not replace discussion view');
+  await waitDOM("new URL(location.href).searchParams.get('tab')==='rules' && document.querySelector('[data-wall-frame=rules]') && !document.querySelector('[data-wall-frame=thread]') && document.querySelector('#reply[data-footer-mode=options] [data-footer-reply-panel]').hidden",'rules tab did not replace discussion view');
   await waitDOM("window.wallFragments.some(v=>v.path.includes('tab=rules'))",'previous rules subscription frame did not arrive');
   await evaluate("document.querySelector('.card-tabs a[href*=\"tab=external\"]').click()");
   await waitDOM("new URL(location.href).searchParams.get('tab')==='external' && document.querySelector('[data-wall-frame=external]')",'external tab did not render');
@@ -1037,15 +1041,15 @@ try {
   const actualOrigin=JSON.parse(Buffer.from(captured,'base64url').toString('utf8'));
   for(const field of ['q','p','i','k'])assert.equal(actualOrigin[field],expectedOrigin[field],`draft fixture lost captured origin (${field})`);
   assert.ok(actualOrigin.t>0,'origin opening timestamp not recorded');
-  const draftEvent=await evaluate(`(()=>{const f=document.querySelector('#reply form'),t=f.elements.body;t.value='Unsent card B draft';t.dispatchEvent(new Event('input',{bubbles:true}));f.elements.post_labels.value='review, proof';f.elements.post_labels.dispatchEvent(new Event('input',{bubbles:true}));t.setSelectionRange(t.value.length,t.value.length);const d=new DataTransfer();d.items.add(new File(['draft bytes'],'saved-draft.txt',{type:'text/plain'}));t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));return f.elements.reply_event.value})()`);
-  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Next in')).click()");
+  const draftEvent=await evaluate(`(()=>{const f=document.querySelector('#reply form'),t=f.elements.body;document.querySelector('[data-footer-tab=reply]').click();t.value='Unsent card B draft';t.dispatchEvent(new Event('input',{bubbles:true}));f.elements.post_labels.value='review, proof';f.elements.post_labels.dispatchEvent(new Event('input',{bubbles:true}));t.setSelectionRange(t.value.length,t.value.length);const d=new DataTransfer();d.items.add(new File(['draft bytes'],'saved-draft.txt',{type:'text/plain'}));t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));return f.elements.reply_event.value})()`);
+  await evaluate("(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=options]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
   try{
     await waitDOM("document.querySelector('h1').textContent==='Origin fixture C' && document.querySelector('#reply form').elements.body.value==='' && !new URL(location.href).searchParams.has('origin')",'per-card draft crossed into another card');
   }catch(error){
     console.error('Synthetic draft navigation state',await evaluate(`JSON.stringify({title:document.querySelector('h1')?.textContent,origin:document.querySelector('main[data-wall]')?.dataset.origin,hasDraft:Boolean(document.querySelector('#reply form')?.elements.body.value),queryOriginInURL:new URL(location.href).searchParams.has('origin'),updates:document.querySelector('#updates')?.textContent})`));
     throw error;
   }
-  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Previous in')).click()");
+  await evaluate("(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=options]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='previous';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
   await waitDOM("document.querySelector('h1').textContent==='Origin fixture B' && document.querySelector('#reply form').elements.body.value.includes('Unsent card B draft') && document.querySelector('#reply form').elements.attachment.files[0]?.name==='saved-draft.txt' && document.querySelector('#reply form').elements.post_labels.value==='review, proof'",'SPA reply draft/labels/files were lost');
   assert.notEqual(await evaluate("document.querySelector('#reply form').elements.reply_event.value"),draftEvent,'unsent draft reused stale event');
   // File contents must stay in memory, never browser storage. Force a
@@ -1055,7 +1059,7 @@ try {
   await send('Page.reload');
   await waitDOM("document.querySelector('#reply form')?.dataset.replyDraftMissing==='true' && document.querySelector('[data-reply-draft-status]')?.textContent.includes('saved-draft.txt') && document.querySelector('#reply form').elements.attachment.files.length===0",'lost file warning not restored');
   expectedReloadWarning=false;
-  await evaluate("document.querySelector('#reply form').requestSubmit()");
+  await evaluate("document.querySelector('[data-footer-tab=reply]').click();document.querySelector('#reply form').requestSubmit()");
   await waitDOM("document.querySelector('[data-reply-draft-status]').textContent.includes('Select the same saved files')",'missing-file draft permitted submission');
   await evaluate(`(()=>{const t=document.querySelector('#reply textarea'),d=new DataTransfer();d.items.add(new File(['draft bytes'],'saved-draft.txt',{type:'text/plain'}));t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));})()`);
   await waitDOM("document.querySelector('#reply form').elements.attachment.files.length===1 && document.querySelector('#reply textarea').value.split('attachment:saved-draft.txt').length===2 && !document.querySelector('#reply form').dataset.replyDraftMissing",'file reselection duplicated references or remained missing');
@@ -1080,9 +1084,9 @@ try {
   assert.equal(await evaluate("history.state.wallOrigin"),captured,'status mutation lost stable origin');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
   await waitDOM("document.querySelector('[aria-label=\"Originating queue\"]') && history.state.wallOrigin==="+JSON.stringify(captured),'tab lost originating context');
-  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Next in')).click()");
+  await evaluate("(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=options]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
   await waitDOM("document.querySelector('h1').textContent==='Origin fixture C'",'next did not follow original sorted query after state move');
-  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Previous in')).click()");
+  await evaluate("(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=options]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='previous';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
   await waitDOM("document.querySelector('h1').textContent==='Origin fixture A'",'previous did not skip moved card');
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Back to')).click()");
   await waitDOM("location.pathname==='/' && document.querySelector('input[name=q]').value==="+JSON.stringify(originQuery)+" && !document.body.textContent.includes('Origin fixture B')",'back did not return fresh original queue');
@@ -1188,7 +1192,7 @@ try {
   await waitDOM("!document.querySelector('#global-capture-dialog')",'collection compose cancel failed');
   await evaluate("Array.from(document.querySelectorAll('.queue td:first-child a')).find(a=>a.textContent==='Collection fixture A').click()");
   await waitDOM("document.querySelector('h1').textContent==='Collection fixture A' && document.querySelector('[aria-label=\"Originating queue\"]')",'collection origin missing');
-  await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Next in')).click()");
+  await evaluate("(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=options]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
   await waitDOM("document.querySelector('h1').textContent==='Collection fixture B'",'collection next did not stay within exact label');
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Back to')).click()");
   await waitDOM("location.pathname==="+JSON.stringify(collectionURL)+" && document.querySelector('input[name=q]').value==="+JSON.stringify(collQuery),'collection back lost query');
@@ -1238,6 +1242,19 @@ try {
   await testIntegrityBrowser({base,send,evaluate,waitDOM,submit});
   await send('Page.navigate',{url:base+'/settings'});
   await waitDOM("document.querySelector('h1')?.textContent==='Settings'&&document.querySelector('a[href=\"/settings/integrity\"]')",'settings site map missing audit');
+  const menuCatalogue=await evaluate("[...document.querySelectorAll('.settings-menu-shortcuts a')].map(a=>[a.getAttribute('href'),a.textContent.trim()])");
+  const hubCatalogue=await evaluate("[...document.querySelectorAll('main .settings-page-list a')].map(a=>[a.getAttribute('href'),a.textContent.trim()])");
+  assert.deepEqual(menuCatalogue,hubCatalogue,'menu and Settings hub catalogue drift');
+  assert.ok(menuCatalogue.some(([path,label])=>path==='/settings/integrity'&&label==='Integrity & diagnostics')&&['Queue filters','Group filters','Schedule shortcuts','Time zone'].every(name=>menuCatalogue.some(([,label])=>label===name)),'missing preference or canonical diagnostics entry');
+  await send('Emulation.setDeviceMetricsOverride',{width:380,height:540,deviceScaleFactor:1,mobile:false});
+  await evaluate("document.querySelector('.account-menu>summary').focus()");
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  await waitDOM("document.querySelector('.account-menu').open&&document.activeElement===document.querySelector('.account-menu>summary')",'keyboard Settings menu did not open');
+  assert.ok(await evaluate("(()=>{const r=document.querySelector('.account-options').getBoundingClientRect();return r.left>=0&&r.right<=document.documentElement.clientWidth+1&&r.bottom<=innerHeight+1})()"),'Settings menu outside narrow viewport');
+  await evaluate("document.querySelector('.settings-menu-shortcuts a[href=\"/settings/queue\"]').focus()");
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('.account-menu').open&&document.activeElement===document.querySelector('.account-menu>summary')",'keyboard Settings menu did not close or restore focus');
+  await send('Emulation.clearDeviceMetricsOverride');
   await evaluate("document.querySelector('main a[href=\"/settings/integrity\"]').click()");
   await waitDOM("location.pathname==='/settings/integrity'&&document.querySelector('[aria-label=\"Settings breadcrumb\"]')&&document.querySelector('h1')?.textContent==='Integrity & diagnostics'&&document.querySelector('[data-integrity-category=\"all\"][aria-current=page]')",'canonical integrity route or breadcrumb missing');
   await evaluate("document.querySelector('[data-integrity-category=\"database\"]').click()");
@@ -1256,9 +1273,10 @@ try {
   // queue. Enter the global Queue explicitly before testing its settings.
   await send('Page.navigate',{url:base+'/'});
   await waitDOM("document.readyState==='complete' && location.pathname==='/' && document.querySelector('.queue-nav [aria-current=page]').dataset.filterName==='Inbox' && new URL(document.querySelector('.account-options a[data-queue-return-link]').href).pathname==='/'",'explicit global Queue navigation failed');
+  assert.ok(await evaluate("document.querySelector('.configure-queue')?.textContent.trim()==='Queue filters'&&new URL(document.querySelector('.configure-queue').href).pathname==='/settings/queue'"),'global contextual filter settings link incorrect');
   await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/settings\"]').click()");
   await waitDOM("document.readyState==='complete' && location.pathname==='/settings' && document.querySelector('a[href=\"/settings/queue\"]')",'settings navigation failed');
-  await evaluate("document.querySelector('a[href=\"/settings/queue\"]').click()");
+  await evaluate("document.querySelector('main a[href=\"/settings/queue\"]').click()");
   await waitDOM("document.readyState==='complete' && location.pathname==='/settings/queue' && document.querySelector('form.queue-shortcuts')",'dedicated queue settings missing');
   assert.ok(await evaluate("document.querySelector('[aria-label=\"Settings breadcrumb\"] a[href=\"/settings\"]')"),'queue settings breadcrumb missing');
 
@@ -1504,6 +1522,8 @@ try {
   console.log('Native actual prerequisite blocker summary and canonical link passed');
   await testBulkReadBrowser({base,send,evaluate,waitDOM,mcpCall});
   await testQueueRowActions({base,send,evaluate,waitDOM,mcpCall});
+  await testActivityLeaseBrowser({base,send,evaluate,waitDOM,mcpCall});
+  await testOwnerCommentEditBrowser({base,send,evaluate,waitDOM,submit,mcpCall});
 
 
 

@@ -65,6 +65,21 @@ func TestOwnerRuleCreateLostReceipt(t *testing.T) {
 	if first.Code != 204 || firstID == "" || first.Header().Get("X-Wall-Rule-Event") != form.Get("rule_event") {
 		t.Fatal(first.Code, first.Header(), first.Body.String())
 	}
+	// A rule created before invalidation existed hashed the same typed
+	// request without the optional field. Preserve that receipt identity.
+	c, targetCondition, action, err := parseRuleDSL(form.Get("rule_text"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := Relation{SourceID: source.ID, TargetID: target.ID, Condition: c, TargetCondition: targetCondition, Action: action}
+	legacyDigest, err := mutationDigest(form.Get("rule_event"), legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var savedDigest string
+	if err := s.db.QueryRow("SELECT digest FROM mutation_receipts WHERE actor=? AND card_id=? AND operation='relation_create' AND event_id=?", owner.ID, source.ID, form.Get("rule_event")).Scan(&savedDigest); err != nil || savedDigest != legacyDigest {
+		t.Fatalf("plain rule no longer retains legacy receipt digest: %v", err)
+	}
 	// The server committed but the response was lost. The exact same request
 	// is safe to replay even though a fresh transport connection is used.
 	replay := request(form, "https://wall.example.test", cookie, true)

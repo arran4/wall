@@ -98,10 +98,15 @@ export async function testRuleEditorBrowser({base,send,evaluate,waitDOM,submit})
  await waitDOM("document.querySelector('.card-pills .state-pill.inbox')",'nested closure did not promote target');
  const failureTarget=await create('Rule fixture failure target','blocked');
  const failureSource=await create('Rule fixture failure source','inbox');
- await openRules(failureSource);await openNew();await choose('Rule fixture failure target','Rule fixture failure target');await preset('Promote on failure → owner inbox');await save();
+ await openRules(failureSource);await openNew();await choose('Rule fixture failure target','Rule fixture failure target');await preset('Promote on failure → owner inbox');
+ await evaluate("(()=>{const s=document.querySelector('.wall-editor-dialog [data-rule-invalidation]');s.value='Target.NoLongerMatches()';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
+ await waitDOM("document.querySelector('.wall-editor-dialog [data-rule-preview]').textContent.includes('Target condition no longer met')",'invalidation preview missing');
+ assert.match(await evaluate(modal+'.elements.rule_text.value'),/invalidate\n - Target.NoLongerMatches\(\)/);
+ await save();
  await waitDOM("!document.querySelector('.wall-editor-dialog') && document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-] strong')?.textContent.includes('Promote on failure')",'failure rule not rendered');
  await status(failureSource,'failed');
  await send('Page.navigate',{url:base+failureTarget});
  await waitDOM("document.querySelector('.card-pills .state-pill.inbox')",'failure did not promote target');
+ await openRules(failureTarget);await waitDOM("document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-]')?.textContent.includes('Invalidated')&&document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-]')?.textContent.includes('Last: applied')",'applied rule history/invalidation missing');
  console.log('Native scoped card search, Cancel, inline invalid rule, preset, nested replacement, closure and failure promotions passed');
 }

@@ -4,9 +4,10 @@
 <h1 data-wall-frame="title">{{.Card.Title}}</h1>
 {{template "copy-card-link.gohtml" .}}
 </div>
-<p class="card-description" data-wall-frame="description">{{if .Card.Description}}{{.Card.Description}}{{end}}</p>
+<p class="card-description" data-wall-frame="description">{{if .Card.Description}}{{.Card.Description}}{{else}}<a class="meta" data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=reference" .Card.ID))}}">+ Add short description</a>{{end}}</p>
 <div class="card-pills" aria-label="Card state" data-wall-frame="pills">
 {{template "status-pill.gohtml" .}}
+{{template "activity-lease.gohtml" .}}
 {{if .Card.OwnerAttention}}<a data-wall-frame="owner-notice" class="pill" data-nav href="{{cardOriginLink (.OriginURL .Card.OwnerAttentionPostURL)}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL .Card.OwnerAttentionPostURL)}}">Unread notice</a>{{end}}
 <span data-wall-frame="skipped-actions" {{if not .Card.SkippedActions}}hidden{{end}}>{{if .Card.SkippedActions}}<a data-nav class="pill" href="{{.QueuePredicateURL "postoutcome" "skipped" false}}">Skipped actions: {{.Card.SkippedActions}}</a>{{end}}</span>
 {{if eq .Card.Status "scheduled"}}<span class="meta" data-wall-frame="wake-display">{{template "schedule-description" .}}</span>{{end}}
@@ -31,7 +32,7 @@
 {{range .FeaturedCardLinks}}<a class="pill featured-reference" href="{{.URL}}" title="{{.URL}}" target="_blank" rel="noopener noreferrer">{{referenceTypeLabel .Relationship}}: {{referenceDisplayLabel .}} ↗</a>{{end}}
 {{if .FeaturedReferenceOverflow}}<a class="pill" data-nav href="{{.OriginURL (printf "/cards/%s?tab=links" .Card.ID)}}">+{{.FeaturedReferenceOverflow}} featured</a>{{end}}
 </div>
-<p class="meta card-updated" data-wall-frame="card-updated">{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated $.Timezone}}</p>
+<p class="meta card-updated" data-wall-frame="card-updated">{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated $.Timezone}}{{if .Card.Activity}} · Last confirmed agent activity {{time .Card.Activity.ConfirmedMS $.Timezone}}{{end}}</p>
 <datalist id="card-label-options">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 <datalist id="card-tag-options">{{range .AccessTagCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>
 {{template "pill-catalogs.gohtml" .}}</section>

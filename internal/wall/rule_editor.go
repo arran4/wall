@@ -197,7 +197,8 @@ func (a *App) previewRule(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	c, t, act, e := parseRuleDSL(r.FormValue("rule_text"))
+	var invalidation RelationInvalidation
+	c, t, act, e := parseRuleDSL(r.FormValue("rule_text"), &invalidation)
 	if e != nil {
 		a.browserError(w, r, http.StatusBadRequest, e.Error())
 		return
@@ -205,7 +206,8 @@ func (a *App) previewRule(w http.ResponseWriter, r *http.Request, s Session) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(struct {
-		Prototype string `json:"prototype"`
-		Rule      string `json:"rule"`
-	}{rulePrototype(c, t, act), formatRuleDSL(c, t, act)})
+		Prototype    string `json:"prototype"`
+		Rule         string `json:"rule"`
+		Invalidation string `json:"invalidation"`
+	}{rulePrototype(c, t, act), formatRuleDSL(c, t, act, &invalidation), invalidation.Summary()})
 }

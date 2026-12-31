@@ -9,7 +9,7 @@ const queueNavSkeletons = new WeakMap();
 const key = node => node.dataset.wallFrame || node.id;
 // Fresh server-generated event tokens alone are not a changed view. Keep
 // an unsent or ambiguously committed form's original token across WSS.
-const signatureOf=node=>node.outerHTML.replace(/<input type="hidden" name="(reply_event|rule_event)" value="[a-f0-9]{32}">/g,'<input type="hidden" name="$1" value="">');
+const signatureOf=node=>node.outerHTML.replace(/<input type="hidden" name="(reply_event|option_event|rule_event)" value="[a-f0-9]{32}">/g,'<input type="hidden" name="$1" value="">');
 
 function keyedChildren(parent) {
  const nodes = Array.from(parent.children), records = new Map();
@@ -136,11 +136,11 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
    }
   }
   if(!inspect&&chosen===node && prior?.tagName==="ARTICLE" && prior.hasAttribute?.("data-owner-attention") && node.tagName==="DETAILS")node.open=true;
-  if(!inspect&&id==="reply"&&chosen===node&&prior?.tagName==="DETAILS"&&node.tagName==="DETAILS"&&!force.has("reply")){
-   node.open=prior.open||node.open;
+  if(!inspect&&id==="reply"&&chosen===node&&(prior?.hasAttribute("data-disposition-tabs")&&node.hasAttribute("data-disposition-tabs")||prior?.tagName==="DETAILS"&&node.tagName==="DETAILS")&&!force.has("reply")){
+   if(node.tagName==="DETAILS")node.open=prior.open||node.open;else node.dataset.footerMode=prior.dataset.footerMode||node.dataset.footerMode;
    const active=prior.ownerDocument?.activeElement;
    if(active&&prior.contains(active)){
-    const focused=active.tagName==="SUMMARY"?node.querySelector(":scope > summary"):active.name?node.querySelector("form[data-reply]")?.elements.namedItem(active.name):null;
+    const focused=active.dataset.footerTab?node.querySelector('[data-footer-tab="'+active.dataset.footerTab+'"]'):active.name?node.querySelector("form[data-reply]")?.elements.namedItem(active.name):null;
     if(focused)restoreReplyFocus=()=>{focused.focus({preventScroll:true});if(typeof active.selectionStart==="number"&&focused.setSelectionRange)focused.setSelectionRange(active.selectionStart,active.selectionEnd)};
    }
   }

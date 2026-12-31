@@ -111,24 +111,41 @@ func (a *App) validOAuthRedirect(raw string) bool {
 	b, e := url.Parse(a.cfg.BaseURL)
 	return e == nil && b.Scheme == "http" && (b.Hostname() == "localhost" || b.Hostname() == "127.0.0.1" || b.Hostname() == "::1") && u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1") && u.Port() != "" && u.Path != ""
 }
+
+type oauthRegistration struct {
+	Name       string   `json:"client_name"`
+	Redirects  []string `json:"redirect_uris"`
+	AuthMethod string   `json:"token_endpoint_auth_method"`
+	Grants     []string `json:"grant_types"`
+	Responses  []string `json:"response_types"`
+	Scope      string   `json:"scope"`
+}
+
 func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
-	var c struct {
-		Name       string   `json:"client_name"`
-		Redirects  []string `json:"redirect_uris"`
-		AuthMethod string   `json:"token_endpoint_auth_method"`
-		Grants     []string `json:"grant_types"`
-		Responses  []string `json:"response_types"`
-		Scope      string   `json:"scope"`
+	var c oauthRegistration
+	var submitted oauthRegistration
+	reject := func(status int, code, detail string) {
+		a.logRegistrationRejection(w, submitted, status, code, detail)
+		oauthJSON(w, status, map[string]string{"error": code})
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	d := json.NewDecoder(r.Body)
 	if e := d.Decode(&c); e != nil || d.Decode(new(any)) != io.EOF {
-		oauthError(w, 400, "invalid_client_metadata")
+		reject(400, "invalid_client_metadata", "malformed_json")
 		return
 	}
+	submitted = c
 	c.Name = strings.TrimSpace(c.Name)
-	if len(c.Name) > 65 || len(c.Redirects) == 0 || len(c.Redirects) > 8 || (c.AuthMethod != "" && c.AuthMethod != "none" && c.AuthMethod != "client_secret_post" && c.AuthMethod != "client_secret_basic") {
-		oauthError(w, 400, "invalid_client_metadata")
+	if len(c.Name) > 65 {
+		reject(400, "invalid_client_metadata", "client_name_too_long")
+		return
+	}
+	if len(c.Redirects) == 0 || len(c.Redirects) > 8 {
+		reject(400, "invalid_client_metadata", "redirect_count")
+		return
+	}
+	if registrationAuthMethod(c.AuthMethod) == "unsupported" {
+		reject(400, "invalid_client_metadata", "auth_method")
 		return
 	}
 	provider := oauthRedirectProvider(c.Redirects[0])
@@ -149,26 +166,30 @@ func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, u := range c.Redirects {
 		if !a.validOAuthRedirect(u) || oauthRedirectProvider(u) != provider {
-			slog.Warn("OAuth request rejected", "request_id", w.Header().Get("X-Request-ID"), "reason", "invalid_redirect_uri", "status", 400)
+			reason := "mixed_callback_families"
+			if !a.validOAuthRedirect(u) {
+				reason = "callback_not_allowed"
+			}
+			a.logRegistrationRejection(w, submitted, 400, "invalid_redirect_uri", reason)
 			oauthJSON(w, 400, map[string]string{"error": "invalid_redirect_uri", "error_description": "Register only a supported callback family: ChatGPT connector callbacks, Gemini Google redirect callbacks, or the exact Muse callback " + museCallback + ". HTTP loopback callbacks are allowed only on loopback HTTP Wall installations. Do not mix callback families."})
 			return
 		}
 	}
 	for _, g := range c.Grants {
 		if g != "authorization_code" && g != "refresh_token" {
-			oauthError(w, 400, "invalid_client_metadata")
+			reject(400, "invalid_client_metadata", "grant_type")
 			return
 		}
 	}
 	for _, v := range c.Responses {
 		if v != "code" {
-			oauthError(w, 400, "invalid_client_metadata")
+			reject(400, "invalid_client_metadata", "response_type")
 			return
 		}
 	}
 	if c.Scope != "" {
 		if _, e := validScope(c.Scope); e != nil {
-			oauthError(w, 400, "invalid_scope")
+			reject(400, "invalid_scope", "scope")
 			return
 		}
 	}
@@ -177,7 +198,7 @@ func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
 		var e error
 		secret, e = randomID(32)
 		if e != nil {
-			oauthError(w, 500, "server_error")
+			reject(500, "server_error", "secret_generation")
 			return
 		}
 		secretHash = hash(secret)
@@ -185,9 +206,9 @@ func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
 	id, e := a.store.oauthRegister(c.Name, c.Redirects, provider, c.AuthMethod, secretHash)
 	if e != nil {
 		if errors.Is(e, ErrConflict) {
-			oauthError(w, 429, "temporarily_unavailable")
+			reject(429, "temporarily_unavailable", "registration_rate_limit")
 		} else {
-			oauthError(w, 500, "server_error")
+			reject(500, "server_error", "storage")
 		}
 		return
 	}

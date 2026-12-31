@@ -10,6 +10,12 @@ An owner can capture a new card and assign it to a registered agent. The owner c
 
 At each work session or poll, agents should check both `wall_list_cards` with `{"status":"all","search":"ActionFor(me)"}` and `{"status":"all","triage_pending":true}`, then pick up eligible work without waiting for an owner prompt. `{"status":"all","assigned":true}` lists all assignments to themselves. Read the current card, previous comments and accessible source evidence. If a genuine owner decision or specific missing fact remains, append one unresolved actionable question using `kind=action`, `next_actor=owner`, current `expected_revision` and stable `event_id` atomically; never infer completion, repeat a pending question, or send known CI/dependency/waiting work back to the owner. Review the full post and guidance, reconcile the task, then use the current revision with `wall_complete_triage` once triage is complete. This does not mark the card done. Read-only agents can see the assignment but need an authorized write-capable connection or owner action to complete triage. The owner can reassign or clear an assignment, without silently removing existing access tags.
 
+When the owner directly sends a card URL with a request or update, read the card and call `wall_accept_card` with the current revision and a stable event ID before starting. It can accept a writable unassigned inbox card or your own existing eligible assignment. It never adds access tags, steals an assignment, claims a first-available offer, or bypasses a schedule. A `queued:true` receipt confirms the next actor is now you. If unresolved owner/legacy steps remain, assignment is recorded but routing is preserved, with `owner_actions_pending` in the receipt. Verify any actual owner response before resolving such steps and routing the remaining work. A stale receipt cannot restore prior ownership. Do not use this operation to sweep shared cards. CLI append and job-result grants cannot accept cards.
+
+### Optional recent agent activity
+
+`wall_card_activity` begins, renews or ends an optional Working signal without changing status or assignment. Begin: `{"id":"<card>","operation":"begin","expected_revision":42,"event_id":"begin-work"}`. Default 20 minutes; set `minutes` between 1 and 30. Renew or end with the returned `generation` and a fresh stable `event_id`, omitting `expected_revision`. Renew cannot revive expired/replaced/invalidated generations. Only the current eligible assigned agent can begin or renew while its card is in its unscheduled agent inbox. Handoff, terminal/blocking status, assignment or scope revocation invalidate a lease; expiry leaves routing untouched. Exact retries do not reacquire activity. Use `Working()` in card search for current leases; owner sees active leases, agents see only their own. The browser displays last confirmed activity in the account timezone. No mandatory heartbeat. This is recent activity, not proof of continuous execution. You may bind an existing active generation when issuing an append-only agent CLI credential (`activity_generation`). A newly committed informational CLI append can renew only that exact generation; an expired or invalidated lease does not block posting, and replay never renews twice. The receipt records `activity_renewed` if the original append renewed the lease. The CLI cannot begin, end or claim work.
+
 ## Tools
 
 | Tool | Purpose |
@@ -18,6 +24,8 @@ At each work session or poll, agents should check both `wall_list_cards` with `{
 | wall_list_cards | Scoped list/search/filter by status, access tag, workflow label, external namespace/ID, unread, deferred, updated_since_ms; limit/offset pagination |
 | wall_get_guidance | Read versioned built-in basics and owner-approved shared additions, with current exact access tags and optional primary_tag |
 | wall_propose_guidance | Suggest installation-wide additions or amendments for owner approval (write scope) |
+| wall_card_activity | Optional finite Working lease for your own eligible agent-queued card |
+| wall_accept_card | Accept direct owner-directed work on a scoped unassigned or already-owned card without suppressing unresolved owner actions |
 | wall_complete_triage | Mark your own assigned card as triaged, with the current card revision; does not complete or unassign the card |
 | wall_get_card | Read one card, current shared reference, chronological posts and image references; after_post/limit pagination |
 | wall_add_card_evidence | Upload files directly to a card (without a comment) |
@@ -165,6 +173,8 @@ Configure the MCP URL as `https://wall.example.com/mcp` and choose OAuth authent
 4. Complete the callback. Keep credentials private; no token needs copying in the OAuth flow. In Agents, the connection appears as an OAuth agent, and the owner can revoke it there.
 
 Access tokens expire after one hour. Refresh tokens are issued regardless of whether `offline_access` was requested; Wall accepts that compatibility scope but does not grant or advertise it as a permission. Non-Gemini refresh tokens (including Muse confidential clients) rotate on every exchange and expire after 30 days; reusing an already-spent code or refresh token revokes the connection. Confidential Gemini registrations support registered `client_secret_basic` (also the default when omitted) or `client_secret_post` with a generated hashed client secret; mixed or mismatched credential transports are rejected, and authenticated refresh follows Google's persistent-linking convention (same refresh token with extended expiry, previous access tokens invalidated). Lost refresh responses may require reconnecting. Revocation invalidates the whole connection. Read-only agents cannot call mutation tools. Both direct and OAuth agents use the same exact-tag and private-note access checks; OAuth does not expand the existing agent capabilities. Wall does not fetch external client metadata, does not issue owner sessions to agents, and does not store raw access/refresh tokens.
+
+If automatic registration fails, correlate the HTTP request ID with the server log entry `OAuth registration rejected`. The bounded detail, callback classifications, counts and recognized scope flags distinguish invalid metadata, unsupported callback shape, mixed provider families and registration throttling. Callback paths and unrecognized metadata are never logged. Identical callback entries are accepted, but an unsupported or different-family entry is rejected rather than silently removed. Verify any additional callback with the provider before extending the allowlist. Do not share raw registration requests, authorization headers, cookies or secrets.
 
 ## Query filters
 
@@ -345,7 +355,7 @@ The owner can remove a group without removing cards, labels, or working notes.
 
 ### Directed owner notices and descriptive comment labels
 
-The owner's default Inbox over the website uses `=OR(ActionFor(owner) AttentionFor(owner))`: ready owner work plus explicit directed unread public notices. Agents retrieve their own eligible work with `status=all, search=ActionFor(me)`; `Status(inbox)` alone is not an actor's queue. Agents may set `owner_attention: true` on a public comment (or `initial_owner_attention` on creation) when the owner genuinely needs to see a notice, including a completed card's closing report. A routine informational comment does not create owner attention. This metadata does not change routing, resolution, status, or permissions. The actual notice acknowledgment and AttentionFor query are private to the owner; opening a paged card acknowledges only the directed comments displayed on that page. Marking a card unread does not resurrect already acknowledged notices.
+The owner's default Inbox over the website uses `=AND(NOT(Status(done)) OR(ActionFor(owner) AttentionFor(owner)))`: ready owner work plus explicit directed unread public notices on non-closed cards. Closed cards remain available under Closed unread (when unread), Closed, and explicit AttentionFor queries; closing notices do not return a closed card to Inbox. Existing unchanged Inbox presets are upgraded once; custom searches are preserved. Agents retrieve their own eligible work with `status=all, search=ActionFor(me)`; `Status(inbox)` alone is not an actor's queue. Agents may set `owner_attention: true` on a public comment (or `initial_owner_attention` on creation) when the owner genuinely needs to see a notice, including a completed card's closing report. A routine informational comment does not create owner attention. This metadata does not change routing, resolution, status, or permissions. The actual notice acknowledgment and AttentionFor query are private to the owner; opening a paged card acknowledges only the directed comments displayed on that page. Marking a card unread does not resurrect already acknowledged notices.
 
 Comment content labels are optional and use the same exact label syntax as workflow labels, but never change card labels or access. For example `wall_append_post` may include `"labels":["question","review"]` with `kind:"action"`, or `["report","task"]` for a comment describing required work. Initial posts accept `initial_post_labels` (not the card's `labels` field); batch posts accept `labels` too. `Post.Label(review)` finds cards with a visible review-labelled comment; `Post.Labels("question AND review")` requires both labels on the same visible comment. A private note is searchable only by its author and owner. `wall_set_post_labels` replaces labels on your own visible comment (or via the owner UI on any visible comment), requiring exact expected_labels and a stable event_id; a retry returns the original labels, revision and canonical URLs. Use actual action intent and evidence separately from labels.
 
@@ -380,3 +390,28 @@ Use `wall_list_agent_cli_tokens` to list grant metadata without tokens and
 individual grants in Account settings. Revoking the underlying agent also
 denies all its credentials. For one report from a user-run job, prefer the
 one-result 48-hour capability rather than this multi-append credential.
+
+### Owner comment corrections
+
+New personally authored owner comments may be corrected through the browser
+until their body has been supplied to any authorized agent. A successful
+`wall_get_card` records that exposure for the actual returned page before
+sending its contents, including for read-only agents. This is not an
+acknowledgment or task completion. Explicit prior-post/read acknowledgments
+and agent resolution also end the editing window. Assignment changes, unread
+state, or later scope revocation do not undo an exposure receipt. Existing
+pre-upgrade comments have unknown exposure and are left immutable. The
+browser preserves a rejected edit as text that can become a separate
+correction reply; files, workflow state and comment identity are unchanged.
+
+### Shared Notes and short descriptions
+
+The Notes tab keeps a durable working note, not a transcript of the comments.
+Update it as verified facts, decisions, blockers and next steps change, and
+leave a concise useful result when work completes. The separate short
+description summarizes the card in the index and header. Use the existing
+`wall_update_card_reference` and current reference revision; leave either
+field omitted to preserve it. Browser Notes attachments are saved atomically
+with the new note revision as public scoped card evidence. Existing private
+comment attachments cannot be embedded; only direct/public attachments are
+available to the shared Markdown renderer.

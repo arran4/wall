@@ -171,6 +171,9 @@ func TestDeclarativePrerequisitesSDK(t *testing.T) {
 	// this generated member, not a separately authored generic rule.
 	th = get(target)
 	member := th.Prerequisites[0].Members[0]
+	if _, invalidErr := s.ReplaceRelation(owner, member.ID, target.ID, formatRuleDSL(Condition{Status: "done"}, Condition{Status: "blocked"}, dec.OnSuccess, &RelationInvalidation{AfterApplied: true}), th.Card.Revision); invalidErr == nil {
+		t.Fatal("group member accepted invalidation")
+	}
 	if _, e = s.ReplaceRelation(owner, member.ID, target.ID, formatRuleDSL(Condition{Status: "done", All: []string{"qualified"}}, Condition{Status: "blocked"}, dec.OnSuccess), th.Card.Revision); e != nil {
 		t.Fatal(e)
 	}

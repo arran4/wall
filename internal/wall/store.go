@@ -158,6 +158,7 @@ type Card struct {
 	OpenActions           int             `json:"open_actions,omitempty"`
 	OpenLegacyComments    int             `json:"open_legacy_comments,omitempty"`
 	Assignment            *CardAssignment `json:"assignment,omitempty"`
+	Activity              *CardActivity   `json:"activity,omitempty"`
 	PreferredAgent        string          `json:"-"`
 	ClaimPending          bool            `json:"claim_pending,omitempty"`
 	CanClaim              bool            `json:"can_claim,omitempty"`
@@ -165,6 +166,11 @@ type Card struct {
 	OwnerAttentionPostURL string          `json:"-"`
 }
 type Post struct {
+	BodyRevision            int64           `json:"-"`
+	EditedAt                int64           `json:"edited_ms,omitempty"`
+	AgentSeenAt             int64           `json:"-"`
+	OwnerEditable           bool            `json:"-"`
+	OwnAuthored             bool            `json:"-"`
 	MetadataEvents          []MetadataEvent `json:"metadata_events,omitempty"`
 	AcknowledgedThroughPost *int64          `json:"acknowledged_through_post,omitempty"`
 	IntendedActor           string          `json:"intended_actor,omitempty"`
@@ -213,6 +219,7 @@ type ImageRef struct {
 	URL  string `json:"url"`
 }
 type Thread struct {
+	ExposureChanged bool                `json:"-"`
 	MetadataHistory MetadataHistory     `json:"metadata_history"`
 	Prerequisites   []PrerequisiteGroup `json:"prerequisites"`
 	Reference       CardReference       `json:"reference"`
@@ -374,7 +381,10 @@ type cardQueryer interface {
 }
 
 func (s *Store) enrich(p Principal, c *Card) error {
-	return enrichCard(s.db, p, c)
+	if e := enrichCard(s.db, p, c); e != nil {
+		return e
+	}
+	return enrichActivity(s.db, p, c, s.stamp())
 }
 
 func enrichCard(q cardQueryer, p Principal, c *Card) error {
@@ -624,11 +634,7 @@ func (s *Store) Get(p Principal, id string, after int64, limit int, metadataBefo
 	if limit > 200 || after < 0 {
 		return out, ErrInvalid
 	}
-	rows, e := s.db.Query("SELECT "+visiblePostColumns+" FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
-	if e != nil {
-		return out, e
-	}
-	out.Posts, out.NextAfter, e = scanVisiblePosts(rows, p, limit)
+	out.Posts, out.NextAfter, out.ExposureChanged, e = s.scanExposedPosts(p, id, limit, "SELECT "+visiblePostColumns+" FROM posts WHERE card_id=? AND id>? AND (? OR private=0 OR actor=?) ORDER BY id LIMIT ?", id, after, p.Owner, p.ID, limit+1)
 	if e != nil {
 		return out, e
 	}
@@ -695,6 +701,11 @@ func (s *Store) decorateVisiblePosts(scope foldScope, posts []Post) error {
 		if len(post.Labels) == 0 {
 			post.Labels = nil
 		}
+		if post.Actor == "owner" {
+			if e = s.db.QueryRow("SELECT COALESCE((SELECT body_revision FROM owner_comment_edits WHERE post_id=?),0),COALESCE((SELECT edited_ms FROM owner_comment_edits WHERE post_id=?),0),COALESCE((SELECT agent_seen_ms FROM owner_comment_edits WHERE post_id=?),0)", post.ID, post.ID, post.ID).Scan(&post.BodyRevision, &post.EditedAt, &post.AgentSeenAt); e != nil {
+				return e
+			}
+		}
 		if post.FollowUpPostID != 0 {
 			post.FollowUpPostURL = postURL(scope.cardID, post.FollowUpPostID)
 		}
@@ -707,6 +718,14 @@ func (s *Store) decorateVisiblePosts(scope foldScope, posts []Post) error {
 		if e = s.db.QueryRow("SELECT COALESCE((SELECT id FROM job_upload_grants WHERE post_id=?),''),COALESCE((SELECT job_id FROM job_upload_grants WHERE post_id=?),'')", post.ID, post.ID).Scan(&post.JobUploadID, &post.ScriptJobID); e != nil {
 			return e
 		}
+		// Browser owners are tenant-local principals: the installation routes
+		// each account to its own Store. Compare the recorded actor to the
+		// scoped viewer, never a display name or an agent access tag.
+		// Delegated/CLI evidence keeps its own provenance instead of "You".
+		post.OwnAuthored = scope.principal.Owner && post.Actor == scope.principal.ID &&
+			!post.Private && post.Kind != CommentSummary && !post.ViaCLI &&
+			post.AgentCLIGrantID == "" && post.JobUploadID == ""
+		post.OwnerEditable = scope.principal.Owner && post.Actor == "owner" && !post.Private && post.Kind != "summary" && !post.ViaCLI && post.JobUploadID == "" && post.BodyRevision > 0 && post.AgentSeenAt == 0
 		if post.DisplayAuthor, e = canonicalAgentLabel(s.db, post.Actor, post.Author); e != nil {
 			return e
 		}

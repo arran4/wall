@@ -140,7 +140,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Annotations: readToolHints(), Description: "List scoped cards; filter by status, unified search (including Post.Label(exact-label), Post.Labels(\"question AND review\") matching one visible comment, ReadState(new|unread|read), New()/Unread() (all unread), Status(skipped), PostOutcome(completed|superseded|skipped), ActionFor(me|owner|assigned_agent|none), Claimable() for eligible unclaimed offers (claim atomically before work), AssignedTo(stable-agent-id), Updated.before/after and Created.before/after (strict absolute RFC3339 timestamp boundaries, explicit zone, millisecond precision), and a final OrderBy(field, asc|desc) in =formulas), link_query (Link.Host, Link.Scheme, Link.Path, Link.Type, Link.Featured(true|false) with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset. At each session/poll, use status=all and search=ActionFor(me) for your own actionable inbox and triage_pending=true for assigned capture work; pick up eligible work without an owner prompt. The owner website Inbox separately includes explicitly directed unread notices. Status(inbox) alone describes lifecycle, not assignment."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Annotations: readToolHints(), Description: "List scoped cards; filter by status, unified search (including Post.Label(exact-label), Post.Labels(\"question AND review\") matching one visible comment, ReadState(new|unread|read), New()/Unread() (all unread), Status(skipped), PostOutcome(completed|superseded|skipped), ActionFor(me|owner|assigned_agent|none), Claimable() for eligible unclaimed offers (claim atomically before work), Working() for current finite agent activity (not assignment), AssignedTo(stable-agent-id), Updated.before/after and Created.before/after (strict absolute RFC3339 timestamp boundaries, explicit zone, millisecond precision), and a final OrderBy(field, asc|desc) in =formulas), link_query (Link.Host, Link.Scheme, Link.Path, Link.Type, Link.Featured(true|false) with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset. At each session/poll, use status=all and search=ActionFor(me) for your own actionable inbox and triage_pending=true for assigned capture work; pick up eligible work without an owner prompt. The owner website Inbox separately includes explicitly directed unread notices. Status(inbox) alone describes lifecycle, not assignment."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
 		x, e := a.store.List(p, v)
 		for i := range x.Cards {
 			x.Cards[i].URL = a.cardCanonicalURL(x.Cards[i].ID)
@@ -152,6 +152,23 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		if e == nil {
 			x.Card.URL = a.cardCanonicalURL(x.Card.ID)
 			a.changed(x.Card.ID)
+		}
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_accept_card", Annotations: mutableToolHints(true), Description: "Accept work explicitly directed to you by the owner using a card URL, before starting it. Supply the exact current card id, expected_revision and stable event_id. Claim a writable legacy unassigned inbox card or keep your existing eligible assignment; never expands grants, steals other assignments, claims a first-available offer, or bypasses a schedule. Queues you immediately if no unresolved owner or unknown legacy steps remain; otherwise retains existing routing and reports owner_actions_pending. Do not treat acceptance as resolution of those steps. A stale replay cannot restore prior ownership. Use only when the owner actually directed this card to you, not to sweep arbitrary shared cards."}, func(_ context.Context, _ *mcp.CallToolRequest, v DirectAcceptInput) (*mcp.CallToolResult, DirectAcceptReceipt, error) {
+		x, e := a.store.AcceptCard(p, v)
+		if e == nil {
+			x.Card.URL = a.cardCanonicalURL(x.Card.ID)
+			if !x.Replayed {
+				a.changed(x.Card.ID)
+			}
+		}
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_card_activity", Annotations: mutableToolHints(true), Description: "Optional finite Working signal for your own currently eligible and agent-queued card. Operation begin requires current expected_revision and stable event_id, returns a generation. Renew/end require that exact generation and a fresh event_id; expiry or handoff cannot be renewed. Default 20 minutes, range 1–30, server clock. End/expiry do not close, route, or request owner attention. This records recent confirmation, not continuous execution; skip it for external waiting or if unable to report activity. Read-only and append-only CLI credentials cannot start a lease."}, func(_ context.Context, _ *mcp.CallToolRequest, v ActivityInput) (*mcp.CallToolResult, ActivityReceipt, error) {
+		x, e := a.store.Activity(p, v)
+		if e == nil && !x.Replayed {
+			a.changed(x.CardID)
 		}
 		return nil, x, safeError(e)
 	})
@@ -238,7 +255,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_relations", Annotations: readToolHints(), Description: "List active directional conditions/actions where both linked cards are in your exact current scope. Includes canonical rule_text using if/then bullets and your own rule outcomes. Owners and authorized agents configure rules; source false-to-true transitions can update scoped target metadata."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, RelationList, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_relations", Annotations: readToolHints(), Description: "List active directional conditions/actions where both linked cards are in your exact current scope. Includes canonical rule_text using if/then bullets, optional invalidate clauses, and your own rule outcomes and invalidation history. Owners and authorized agents configure rules; source false-to-true transitions can update scoped target metadata."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, RelationList, error) {
 		x, e := a.store.ListRelations(p, v.ID)
 		if e == nil {
 			for i := range x.Relations {
@@ -249,16 +266,17 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_validate_relation_rule", Annotations: readToolHints(), Description: "Validate and format proposed linked-card rule text without writing. Use if bullets Source: and Target: with exact label/Status()/Label() Boolean queries; then bullets Target.SetStatus(...), Target.SetNextActor(owner|assigned_agent|none), Target.AddLabel(...), Target.RemoveLabel(...), or Target.StatusReason(\"reason\"). For an agent evaluation after a prerequisite, use Source: Status(done), Target: Status(blocked), then Target.SetStatus(inbox) and Target.SetNextActor(assigned_agent). Status(skipped) is a distinct owner-authorized waiver; explicitly accept it only when the next task genuinely may proceed without successful execution. Authorized agents may create scoped rules. No external actions."}, func(_ context.Context, _ *mcp.CallToolRequest, v ruleTextArgs) (*mcp.CallToolResult, ruleTextArgs, error) {
-		c, t, a, e := parseRuleDSL(v.RuleText)
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_validate_relation_rule", Annotations: readToolHints(), Description: "Validate and format proposed linked-card rule text without writing. Use if bullets Source: and Target: with exact label/Status()/Label() Boolean queries; then bullets Target.SetStatus(...), Target.SetNextActor(owner|assigned_agent|none), Target.AddLabel(...), Target.RemoveLabel(...), or Target.StatusReason(\"reason\"). For an agent evaluation after a prerequisite, use Source: Status(done), Target: Status(blocked), then Target.SetStatus(inbox) and Target.SetNextActor(assigned_agent). Status(skipped) is a distinct owner-authorized waiver; explicitly accept it only when the next task genuinely may proceed without successful execution. Optional invalidate section supports AfterApplied(), Source.NoLongerMatches(), Target.NoLongerMatches() or Source:/Target: query newly matching; any clause suffices. Existing rules recur by default. Individual group members cannot invalidate. Authorized agents may create scoped rules. No external actions."}, func(_ context.Context, _ *mcp.CallToolRequest, v ruleTextArgs) (*mcp.CallToolResult, ruleTextArgs, error) {
+		var invalidation RelationInvalidation
+		c, t, a, e := parseRuleDSL(v.RuleText, &invalidation)
 		var out ruleTextArgs
 		if e != nil {
 			return nil, out, e
 		}
-		out.RuleText = formatRuleDSL(c, t, a)
+		out.RuleText = formatRuleDSL(c, t, a, &invalidation)
 		return nil, out, nil
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_create_relation_rule", Annotations: additiveToolHints(true), Description: "Create a scoped linked-card rule using the validated if/then DSL. Requires a stable event_id, source_id, target_id, source_revision and target_revision. Current write grant must cover both cards at creation and execution; routing the target requires your own eligible assignment. Runs only when source newly meets conditions. Set target blocked first; adding a rule never replays earlier transitions. Read back the rule and target status. No owner approval is needed within your current allowed scope; no scope extension."}, func(_ context.Context, _ *mcp.CallToolRequest, v AgentRelationInput) (*mcp.CallToolResult, Relation, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_create_relation_rule", Annotations: additiveToolHints(true), Description: "Create a scoped linked-card rule using the validated if/then DSL. Requires a stable event_id, source_id, target_id, source_revision and target_revision. Current write grant must cover both cards at creation and execution; routing the target requires your own eligible assignment. Runs only when source newly meets conditions. Optional invalidate section permanently retires a rule on explicit endpoint transition or successful application. Set target blocked first; adding a rule never replays earlier transitions. Read back the rule and target status. No owner approval is needed within your current allowed scope; no scope extension."}, func(_ context.Context, _ *mcp.CallToolRequest, v AgentRelationInput) (*mcp.CallToolResult, Relation, error) {
 		x, e := a.store.CreateAgentRelation(p, v)
 		if e == nil {
 			x.SourceCardURL = a.cardCanonicalURL(x.SourceID)
@@ -305,10 +323,13 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		x, e := a.addCardEvidenceMCP(ctx, p, v)
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Annotations: readToolHints(), Description: "Get scoped card description, current shared reference and reference revision, discussion, canonical prerequisite groups and member rule IDs/current outcomes/URLs (do not count these separately from granular rules), typed references, visible posts and attachment metadata (browser attachments are authenticated HTTP downloads, not MCP bytes); paginate with after_post and limit. Historical metadata deltas are linked to visible comments or listed separately; paginate standalone changes with metadata_before_revision. Historical access-tag deltas are owner-only."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Annotations: readToolHints(), Description: "Get scoped card description, current shared reference and reference revision, discussion, canonical prerequisite groups and member rule IDs/current outcomes/URLs (do not count these separately from granular rules), typed references, visible posts and attachment metadata (browser attachments are authenticated HTTP downloads, not MCP bytes); paginate with after_post and limit. Returned owner comment bodies are durably recorded as agent-seen before delivery, permanently ending the owner editing window; read cursors remain separate. Historical metadata deltas are linked to visible comments or listed separately; paginate standalone changes with metadata_before_revision. Historical access-tag deltas are owner-only."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
 		x, e := a.store.Get(p, v.ID, v.After, v.Limit, v.MetadataBefore)
 		if e != nil {
 			return nil, x, safeError(e)
+		}
+		if x.ExposureChanged {
+			a.changed(x.Card.ID)
 		}
 		x.Card.URL = a.cardCanonicalURL(x.Card.ID)
 		for i := range x.Prerequisites {
@@ -596,7 +617,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_issue_agent_cli_token", "wall_issue_job_upload", "wall_revoke_job_upload", "wall_add_card_evidence", "wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_claim_card", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_set_post_labels", "wall_fork_card")
+		srv.RemoveTools("wall_issue_agent_cli_token", "wall_issue_job_upload", "wall_revoke_job_upload", "wall_add_card_evidence", "wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_claim_card", "wall_accept_card", "wall_card_activity", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_set_post_labels", "wall_fork_card")
 	}
 	return srv
 }

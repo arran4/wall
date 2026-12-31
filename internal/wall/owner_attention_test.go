@@ -112,7 +112,12 @@ func TestOwnerAttentionIsIndependentOfRoutingAndRead(t *testing.T) {
 	call("wall_append_post", map[string]any{"id": c.ID, "kind": "information", "body": "Closing report owner needs to see", "event_id": "directed", "owner_attention": false}, true)
 	call("wall_append_post", map[string]any{"id": c.ID, "kind": "information", "body": "Private", "event_id": "private", "owner_attention": true, "agent_note": true}, true)
 	call("wall_list_cards", map[string]any{"status": "all", "search": "AttentionFor(owner)"}, true)
-	check(inbox, other.ID, c.ID)
+	check(inbox, other.ID)
+	closedUnread, e := queueViewSearch("completed-unread", "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	check(closedUnread, c.ID)
 	check("ActionFor(owner)", other.ID)
 	check("AttentionFor(owner)", c.ID)
 	ownerView, e := s.Get(owner, c.ID, 0, 100)
@@ -161,8 +166,18 @@ func TestOwnerAttentionIsIndependentOfRoutingAndRead(t *testing.T) {
 	r.AddCookie(&http.Cookie{Name: "wall_session", Value: ownerToken})
 	w := httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, r)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Closing notice") || !strings.Contains(w.Body.String(), "Directed unread owner notice") {
+	if w.Code != 200 || strings.Contains(w.Body.String(), "Closing notice") || !strings.Contains(w.Body.String(), "Owner action") {
 		t.Fatal(w.Code, w.Body.String())
+	}
+	// The same closed notice remains visible by its dedicated preset and explicit attention query.
+	for _, q := range []string{closedUnread, "AttentionFor(owner)"} {
+		request := httptest.NewRequest("GET", base+queueSearchURL(q), nil)
+		request.AddCookie(&http.Cookie{Name: "wall_session", Value: ownerToken})
+		response := httptest.NewRecorder()
+		app.Handler().ServeHTTP(response, request)
+		if response.Code != 200 || !strings.Contains(response.Body.String(), "Closing notice") || !strings.Contains(response.Body.String(), "Directed unread owner notice") {
+			t.Fatal(response.Code, response.Body.String())
+		}
 	}
 	// Evidence, reference and relationship tabs render the card header but not
 	// the actual notice. They must not send an acknowledgment for hidden posts.
@@ -181,6 +196,17 @@ func TestOwnerAttentionIsIndependentOfRoutingAndRead(t *testing.T) {
 	}
 	check("AttentionFor(owner)", c.ID)
 
+	// A directed notice on a still-open, agent-routed card belongs in Inbox.
+	open, e := s.PutWithInitialPostKind(p, Put{Title: "Open notice", Namespace: "project:notice", ExternalID: "open", Tags: []string{"project:notice"}, NextActor: NextAssignedAgent}, "Agent working", CommentInformation)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.AppendEventWithMetadata(p, open.ID, "Directed open notice", false, nil, "open-notice", PostMetadata{Kind: CommentInformation, OwnerAttention: true}); e != nil {
+		t.Fatal(e)
+	}
+	check(inbox, other.ID, open.ID)
+	check(closedUnread, c.ID)
+	check("AttentionFor(owner)", open.ID, c.ID)
 }
 
 func TestOwnerAttentionDeepLinkDoesNotAcknowledgeUnrenderedPage(t *testing.T) {

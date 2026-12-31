@@ -1,5 +1,6 @@
 // Proof with a genuinely authorized OAuth agent, not an inferred access tag.
 import assert from 'node:assert/strict';
+import {testOwnPostBrowser} from './test-own-post-browser.mjs';
 
 export async function testHumanAuthorBrowser({base,path,send,evaluate,waitDOM,submit,post}) {
   const root = '#post-'+post.id;
@@ -53,4 +54,5 @@ export async function testHumanAuthorBrowser({base,path,send,evaluate,waitDOM,su
   assert.ok(await evaluate(`(()=>{const a=document.querySelector(${fallbackRoot}+' aside');return a.scrollWidth<=a.clientWidth+1&&a.querySelector('.agent-display-name').textContent===${JSON.stringify(fallback.display_author)}&&a.querySelector('.agent-identity code').textContent===${JSON.stringify(fallback.actor)}})()`),'fallback display overflows or stable ID lost');
   await send('Emulation.clearDeviceMetricsOverride');
   console.log('Native human OAuth author, folded history, stable ID copy, display-only rename and narrow fallback width passed');
+  await testOwnPostBrowser({base,path,send,evaluate,waitDOM,submit});
 }

@@ -248,7 +248,7 @@ func TestCardActionMenuDirectAgentHandoff(t *testing.T) {
 	if e != nil || th.Card.Status != "inbox" || th.Card.NextActor != NextAssignedAgent || th.Card.Assignment.AgentID != p.ID || th.Card.OpenActions != 1 {
 		t.Fatal(th, e)
 	}
-	if strings.Contains(request("GET", "", nil).Body.String(), "Send to agent queue") {
+	if strings.Contains(request("GET", "", nil).Body.String(), `data-open-routing="route_agent"`) {
 		t.Fatal("already queued card has redundant direct action")
 	}
 	if w = request("POST", "/update", v); w.Code != 409 {
@@ -260,7 +260,7 @@ func TestCardActionMenuDirectAgentHandoff(t *testing.T) {
 	if w = request("POST", "/update", v); w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if strings.Contains(request("GET", "", nil).Body.String(), "Send to agent queue") {
+	if strings.Contains(request("GET", "", nil).Body.String(), `data-open-routing="route_agent"`) {
 		t.Fatal("blocked card offered direct queue action")
 	}
 }

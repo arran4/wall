@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {splitRuleText,joinRuleText,matchingRuleTemplate} from './templates/rule-editor.mjs';
+import {splitRuleText,joinRuleText,matchingRuleTemplate,ruleInvalidationParts,withRuleInvalidation} from './templates/rule-editor.mjs';
 test('group framing preserves nested source and target expressions, conjunction and quoted actions',()=>{
  const source='(Status(done) OR Status(failed)) AND Label("review")\nNOT Label("hold")';
  const target='Status(blocked) AND NOT Label("hold")';
@@ -21,3 +21,11 @@ test('template selection is exact by DSL and direction; custom expressions remai
  assert.equal(matchingRuleTemplate(options,text.replace('Status(done)','Status(done) OR Status(failed)'),'incoming'),null);
  assert.equal(matchingRuleTemplate(options,text,'unknown'),null);
 });
+
+ test('optional invalidation is separate from template text and preserves custom DSL',()=>{
+ const base='if\n - Source: Status(done)\n - Target: Status(blocked)\nthen\n - Target.SetStatus(inbox)';
+ const modified=withRuleInvalidation(base,'Target.NoLongerMatches()');
+ assert.equal(ruleInvalidationParts(modified).base,base);assert.equal(ruleInvalidationParts(modified).choice,'Target.NoLongerMatches()');
+ const custom=base+'\ninvalidate\n - Source: Status(failed) OR Label("hold")\n - Target.NoLongerMatches()';
+ assert.equal(ruleInvalidationParts(custom).choice,'custom');assert.equal(withRuleInvalidation(custom,'custom'),custom);assert.equal(withRuleInvalidation(custom,''),base);
+ });

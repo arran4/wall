@@ -20,7 +20,8 @@ func TestUserRuleReferenceExamplesParse(t *testing.T) {
 		if !ok {
 			t.Fatal("unclosed rule example")
 		}
-		if _, _, _, err := parseRuleDSL(rule); err != nil {
+		var invalidation RelationInvalidation
+		if _, _, _, err := parseRuleDSL(rule, &invalidation); err != nil {
 			t.Fatalf("documented example invalid: %v\n%s", err, rule)
 		}
 	}

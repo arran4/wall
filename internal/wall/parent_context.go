@@ -63,11 +63,7 @@ func (s *Store) ParentContext(p Principal, childID string, before int64, limit i
 		q += " AND id<?"
 		args = append(args, before)
 	}
-	rows, e := s.db.Query(q+" ORDER BY id DESC LIMIT ?", append(args, limit+1)...)
-	if e != nil {
-		return ParentContext{}, e
-	}
-	out.Posts, out.Before, e = scanVisiblePosts(rows, p, limit)
+	out.Posts, out.Before, _, e = s.scanExposedPosts(p, parentID, limit, q+" ORDER BY id DESC LIMIT ?", append(args, limit+1)...)
 	if e != nil {
 		return ParentContext{}, e
 	}

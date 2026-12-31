@@ -24,6 +24,23 @@ export function matchingRuleTemplate(options,text,direction=""){
  return options.find(o=>o.text.trim()===text.trim()&&o.direction===direction)||null;
 }
 
+// Preserve the exact base text and advanced custom clauses; selecting a simple
+// invalidation deliberately replaces only that optional section.
+export function ruleInvalidationParts(text){
+ const m=/^\s*invalidate\s*$/im.exec(text);
+ if(!m)return {base:text.trimEnd(),tail:"",choice:""};
+ const base=text.slice(0,m.index).trimEnd(),tail=text.slice(m.index).trim();
+ const lines=tail.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ const known=["AfterApplied()","Source.NoLongerMatches()","Target.NoLongerMatches()"];
+ const choice=lines.length===2&&lines[1].startsWith("- ")?known.find(x=>x.toLowerCase()===lines[1].slice(2).trim().toLowerCase()):null;
+ return {base,tail,choice:choice||"custom"};
+}
+export function withRuleInvalidation(text,choice){
+ const parts=ruleInvalidationParts(text);
+ if(choice==="custom")return text;
+ return parts.base+(choice?"\ninvalidate\n - "+choice:"");
+}
+
 export function markRuleError(form,message,focus=false){
  const raw=form.elements.rule_text;
  raw.removeAttribute("aria-invalid");
@@ -72,7 +89,8 @@ export function openRuleEditor(form){
   listen(tab,"click",()=>activate(name));
   listen(tab,"keydown",e=>{let i=tabs.indexOf(tab);if(e.key==="ArrowRight")i=(i+1)%tabs.length;else if(e.key==="ArrowLeft")i=(i+tabs.length-1)%tabs.length;else if(e.key==="Home")i=0;else if(e.key==="End")i=tabs.length-1;else return;e.preventDefault();activate(tabs[i].dataset.ruleTab,true)});
  }
- const other=form.elements.other,picker=form.querySelector("[data-rule-card-picker]");
+ const other=form.elements.other,picker=form.querySelector("[data-rule-card-picker]"),invalidation=form.querySelector("[data-rule-invalidation]");
+ if(invalidation&&form.hasAttribute("data-rule-grouped")){invalidation.disabled=true;form.querySelector("[data-rule-invalidation-note]").textContent="Individual members of an all-required prerequisite group cannot automatically invalidate."}
  const describe=()=>{
   const item=options.find(o=>o.key===preset.value);
   const entered=other?.value.trim(),otherName=selectedOther&&selectedOther.id===entered?selectedOther.title:entered?"Other card (reference entered)":"Choose another card";
@@ -85,7 +103,7 @@ export function openRuleEditor(form){
   templatePanel.querySelector("[data-rule-action]").textContent=item?.action||"See exact DSL.";
   templatePanel.querySelector("[data-rule-agent-required]").hidden=!item?.agentRequired;
  };
- const sync=()=>{preset.value=matchingRuleTemplate(options,raw.value,direction?.value||"")?.key||"";describe()};
+ const sync=()=>{const parts=ruleInvalidationParts(raw.value);preset.value=matchingRuleTemplate(options,parts.base,direction?.value||"")?.key||"";if(invalidation)invalidation.value=parts.choice;describe()};
  const schedulePreview=()=>{
   clearTimeout(previewTimer);previewRequest?.abort();preview.textContent="";const value=raw.value;
   previewTimer=setTimeout(async()=>{
@@ -94,10 +112,11 @@ export function openRuleEditor(form){
     const response=await fetch(endpoint+"preview",{method:"POST",credentials:"same-origin",signal:controller.signal,body:new URLSearchParams({csrf:form.elements.csrf.value,rule_text:value})});
     if(response.redirected)throw Error("Sign in again to preview the rule.");
     if(!response.ok){const doc=new DOMParser().parseFromString(await response.text(),"text/html");throw Error(doc.querySelector("[data-wall-error]")?.textContent.trim()||"Invalid rule")}
-    const v=await response.json();if(previewRequest===controller&&!controller.signal.aborted&&raw.value===value&&!life.signal.aborted){preview.textContent="Preview: "+v.prototype;markRuleError(form,"")}
+    const v=await response.json();if(previewRequest===controller&&!controller.signal.aborted&&raw.value===value&&!life.signal.aborted){preview.textContent="Preview: "+v.prototype+(v.invalidation&&v.invalidation!=="Never automatically"?" · Invalidates when: "+v.invalidation:"");markRuleError(form,"")}
    }catch(e){if(!controller.signal.aborted&&!life.signal.aborted&&raw.value===value){preview.textContent="Preview: "+e.message;markRuleError(form,e.message)}}
   },250);
  };
+ if(invalidation)listen(invalidation,"change",()=>{if(invalidation.value==="custom"){activate("advanced");raw.focus();return}raw.value=withRuleInvalidation(raw.value,invalidation.value);raw.dispatchEvent(new Event("input",{bubbles:true}))});
  listen(raw,"input",()=>{sync();schedulePreview()});listen(raw,"invalid",()=>activate("advanced"));
  if(direction)listen(direction,"change",sync);
  if(other)listen(other,"input",describe);
@@ -106,7 +125,7 @@ export function openRuleEditor(form){
   if(!item){describe();activate("advanced");return}
   // Only explicit selection replaces the rule; switching tabs or direction
   // alone never regenerates text or clears custom expressions.
-  raw.value=item.text;
+  const existing=ruleInvalidationParts(raw.value).tail;raw.value=item.text+(existing?"\n"+existing:"");
   if(direction){direction.value=item.direction;direction.dispatchEvent(new Event("change",{bubbles:true}))}
   raw.dispatchEvent(new Event("input",{bubbles:true}));
  });

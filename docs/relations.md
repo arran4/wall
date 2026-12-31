@@ -146,3 +146,19 @@ Use the existing card create/update or batch operation with a typed `prerequisit
 The compiler stores ordinary linked edges with a shared group identity and action. It checks every endpoint's grant/revision and graph cycle before committing. All members must satisfy their current conditions. A skipped card is not successful completion unless the declaration explicitly permits that waiver for that member. Already-satisfied prerequisites do not introduce a spurious blocked interval. The target is released to the declared actor, never marked done by the group.
 
 The discussion readback contains group ID, member rule IDs, canonical URLs, current status, matched conditions and release/override history indicators. Member rules in the granular view are the same edges. An owner may customize a member's condition in the rule editor; shared action changes require a group replacement. Use `operation:"replace"` with `group_id`, complete membership and current revisions, or `operation:"clear"` to remove that group only. Clearing leaves the current workflow status alone; choose a route explicitly. Omission preserves rules. For creation, use the stable external identity and event ID (batch uses its item receipt). Manual state/assignment changes invalidate pending release, and source reopening after release shows review evidence without undoing the dependent's independent work. A standard reference URL is not a dependency.
+
+## Optional automatic invalidation
+
+Linked-card rules are recurring by default. To permanently retire a rule on a real transition, add an optional `invalidate` section after `then`:
+
+```wall-rule
+if
+ - Source: Status(done)
+ - Target: Status(blocked)
+then
+ - Target.SetStatus(inbox)
+invalidate
+ - Target.NoLongerMatches()
+```
+
+The target's own successful transition from blocked to Inbox applies the action and then invalidates the rule in the same transaction. Other explicit clauses are `AfterApplied()` (only a changed, successful action), `Source.NoLongerMatches()`, and `Source: query` or `Target: query` (newly matches). Any clause can invalidate; within a query use existing Boolean operators. Guard-loss clauses require a nonempty corresponding guard. An already-false guard or already-true alternate query at creation is not an event. Revoked or out-of-scope rules cannot mutate or invalidate. Group members cannot independently invalidate because this would compromise all-required prerequisites. The original rule and run history remain, with an invalidation timestamp, reason and triggering revision; later conditions never re-enable it.

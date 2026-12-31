@@ -61,7 +61,8 @@ func conditionAtom(p *queryParser[conditionPredicate], t queryToken) (conditionP
 
 // One condition line belongs to exactly one endpoint. Source and target
 // expressions must remain separable so only source transitions trigger rules.
-func parseRuleDSL(text string) (Condition, Condition, RelationAction, error) {
+func parseRuleDSL(text string, policy ...*RelationInvalidation) (Condition, Condition, RelationAction, error) {
+	var invalidation RelationInvalidation
 	var source, target Condition
 	var action RelationAction
 	fail := func(i int, message string) (Condition, Condition, RelationAction, error) {
@@ -88,10 +89,20 @@ func parseRuleDSL(text string) (Condition, Condition, RelationAction, error) {
 			section = 2
 			continue
 		}
+		if strings.EqualFold(line, "invalidate") && section == 2 && len(policy) == 1 {
+			section = 3
+			continue
+		}
 		if !strings.HasPrefix(line, "- ") || section == 0 {
-			return fail(i+1, "expected if, then or a bullet beginning '- '")
+			return fail(i+1, "expected if, then, optional invalidate or a bullet beginning '- '")
 		}
 		bullet := strings.TrimSpace(line[2:])
+		if section == 3 {
+			if e := invalidation.parseBullet(bullet); e != nil {
+				return fail(i+1, "invalid invalidation clause")
+			}
+			continue
+		}
 		if section == 1 {
 			endpoint, query, ok := strings.Cut(bullet, ":")
 			query = strings.TrimSpace(query)
@@ -115,7 +126,7 @@ func parseRuleDSL(text string) (Condition, Condition, RelationAction, error) {
 			return fail(i+1, strings.TrimPrefix(e.Error(), ErrInvalid.Error()+": "))
 		}
 	}
-	if section != 2 || source.empty() {
+	if section < 2 || source.empty() {
 		return fail(len(lines), "if requires at least one Source condition and a then section")
 	}
 	if e := source.validate(); e != nil {
@@ -126,6 +137,17 @@ func parseRuleDSL(text string) (Condition, Condition, RelationAction, error) {
 	}
 	if e := action.validate(); e != nil {
 		return fail(len(lines), "invalid, empty or conflicting actions")
+	}
+	if section == 3 {
+		if invalidation.empty() {
+			return fail(len(lines), "invalidate needs a clause")
+		}
+		if e := invalidation.validate(source, target); e != nil {
+			return fail(len(lines), e.Error())
+		}
+	}
+	if len(policy) == 1 {
+		*policy[0] = invalidation
 	}
 	return source, target, action, nil
 }
@@ -192,7 +214,7 @@ func (c Condition) expressions() []string {
 	}
 	return out
 }
-func formatRuleDSL(source, target Condition, action RelationAction) string {
+func formatRuleDSL(source, target Condition, action RelationAction, policy ...*RelationInvalidation) string {
 	out := []string{"if"}
 	for _, q := range source.expressions() {
 		out = append(out, " - Source: "+q)
@@ -202,6 +224,12 @@ func formatRuleDSL(source, target Condition, action RelationAction) string {
 	}
 	out = append(out, "then")
 	out = append(out, formatTargetActions(action)...)
+	if len(policy) == 1 && !policy[0].empty() {
+		out = append(out, "invalidate")
+		for _, b := range policy[0].bullets() {
+			out = append(out, " - "+b)
+		}
+	}
 	return strings.Join(out, "\n")
 }
 
