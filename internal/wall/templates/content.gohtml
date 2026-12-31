@@ -32,7 +32,7 @@
 {{else if eq .CardTab "relationships"}}{{template "relationships.gohtml" .}}
 {{else if eq .CardTab "rules"}}{{template "relations.gohtml" .}}
 {{else if eq .CardTab "external"}}{{template "resources.gohtml" .}}
-{{else}}<section class="thread" data-wall-frame="thread">{{range .Posts}}{{template "discussion-post.gohtml" (postView . $.Card.ID $.CSRF $.OriginToken $.DiscussionAfter $.Timezone)}}{{else}}<p data-wall-frame="thread-empty">No comments yet. Add a comment below.</p>{{end}}</section>{{if .NextAfter}}<a data-wall-frame="pagination" data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}">Next posts →</a>{{end}}
+{{else}}{{template "metadata-history.gohtml" .}}<section class="thread" data-wall-frame="thread">{{range .Posts}}{{template "discussion-post.gohtml" (postView . $.Card.ID $.CSRF $.OriginToken $.DiscussionAfter $.Timezone)}}{{else}}<p data-wall-frame="thread-empty">No comments yet. Add a comment below.</p>{{end}}</section>{{if .NextAfter}}<a data-wall-frame="pagination" data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}">Next posts →</a>{{end}}
 
 {{template "reply.gohtml" .}}
 

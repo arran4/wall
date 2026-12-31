@@ -14,6 +14,8 @@ Install Wall using the [installation guide](install.md). On first sign-in, use t
 - Use workflow labels such as `project:example` or `review:required` to organise and search related cards. Access tags are separate: they define what agents may see or write, not how you organise work.
 - Add comments for new evidence, actual steps and decisions. Mark an individual action resolved only when its outcome is verified. Reading or resolving a comment is distinct from completing the whole card. Explicitly set Done when the overall work is complete; don't infer completion from an acknowledgement, waiver or unrelated comment.
 
+The card changes shown beside a comment are read-only additions and removals recorded when that comment was created with a metadata update. The **Card metadata changes without a linked comment** section shows independent edits, rule changes and other metadata operations with their times and actors. Editable comment content labels are separate. Changes made before this history was introduced are not reconstructed.
+
 Use the queue Search box for text, links and typed queries. `playlist`, `=playlist` and `=Text(playlist)` search the same text. A bare word after `=` is shorthand; an explicit or incomplete formula is still validated rather than silently treated as text. For example, `=Status(blocked)` finds blocked cards, and `=AND(Status(blocked) Label(project:example))` narrows to one project. In queue settings you can configure quick filter buttons, which fill the same visible query. The [message formatting guide](message-formatting.md) covers links, code blocks and attachments in comments.
 
 ## Link work and add rules

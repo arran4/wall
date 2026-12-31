@@ -182,6 +182,24 @@ type CardLink struct {
 	Featured     int64
 }
 
+type CardMetadataDelta struct {
+	CardID    string
+	Revision  int64
+	Kind      string
+	Operation string
+	Value     string
+}
+
+type CardMetadataEvent struct {
+	CardID    string
+	Revision  int64
+	PostID    sql.NullInt64
+	Actor     string
+	Author    string
+	Source    string
+	CreatedMs int64
+}
+
 type CardReferenceRevision struct {
 	CardID      string
 	Revision    int64

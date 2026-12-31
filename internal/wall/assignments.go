@@ -257,6 +257,11 @@ func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment
 			return c, e
 		}
 	}
+	if !complete && assignment != nil && !contains(c.Tags, assignment.Tag) {
+		if e = recordCardMetadata(tx, p, id, revision+1, 0, s.stamp(), "assignment", nil, []string{assignment.Tag}, nil, nil); e != nil {
+			return c, e
+		}
+	}
 	if e = recordChange(tx, id, "card_updated", 0, "", ""); e != nil {
 		return c, e
 	}

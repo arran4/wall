@@ -23,9 +23,10 @@ type identityResult struct {
 	BaseURL     string   `json:"base_url"`
 }
 type getArgs struct {
-	ID    string `json:"id"`
-	After int64  `json:"after_post,omitempty"`
-	Limit int    `json:"limit,omitempty"`
+	MetadataBefore int64  `json:"metadata_before_revision,omitempty"`
+	ID             string `json:"id"`
+	After          int64  `json:"after_post,omitempty"`
+	Limit          int    `json:"limit,omitempty"`
 }
 type postArgs struct {
 	Labels                []string `json:"labels,omitempty"`
@@ -295,8 +296,8 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		x, e := a.addCardEvidenceMCP(ctx, p, v)
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Annotations: readToolHints(), Description: "Get scoped card description, current shared reference and reference revision, discussion, canonical prerequisite groups and member rule IDs/current outcomes/URLs (do not count these separately from granular rules), typed references, visible posts and attachment metadata (browser attachments are authenticated HTTP downloads, not MCP bytes); paginate with after_post and limit."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
-		x, e := a.store.Get(p, v.ID, v.After, v.Limit)
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_card", Annotations: readToolHints(), Description: "Get scoped card description, current shared reference and reference revision, discussion, canonical prerequisite groups and member rule IDs/current outcomes/URLs (do not count these separately from granular rules), typed references, visible posts and attachment metadata (browser attachments are authenticated HTTP downloads, not MCP bytes); paginate with after_post and limit. Historical metadata deltas are linked to visible comments or listed separately; paginate standalone changes with metadata_before_revision. Historical access-tag deltas are owner-only."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, Thread, error) {
+		x, e := a.store.Get(p, v.ID, v.After, v.Limit, v.MetadataBefore)
 		if e != nil {
 			return nil, x, safeError(e)
 		}

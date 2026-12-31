@@ -677,6 +677,11 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 			}
 		}
 	}
+	if labelsChanged {
+		if e = recordCardMetadata(tx, auth.Actor, next.ID, next.Revision, 0, next.Updated, auth.Source, nil, nil, target.Labels, labels); e != nil {
+			return target, false, e
+		}
+	}
 	if e = recordStatusTransition(tx, target, next, action.StatusReason, auth, s.stamp()); e != nil {
 		return target, false, e
 	}

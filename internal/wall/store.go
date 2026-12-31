@@ -162,18 +162,19 @@ type Card struct {
 	OwnerAttentionPostURL string          `json:"-"`
 }
 type Post struct {
-	AcknowledgedThroughPost *int64   `json:"acknowledged_through_post,omitempty"`
-	IntendedActor           string   `json:"intended_actor,omitempty"`
-	OwnerAttention          bool     `json:"owner_attention,omitempty"`
-	ViaCLI                  bool     `json:"via_cli,omitempty"`
-	AttentionPending        bool     `json:"-"`
-	Labels                  []string `json:"labels,omitempty"`
-	CardRevision            int64    `json:"card_revision,omitempty"`
-	ScheduleTimerID         string   `json:"schedule_timer_id,omitempty"`
-	CardStatus              string   `json:"card_status,omitempty"`
-	NextActor               string   `json:"next_actor,omitempty"`
-	CardURL                 string   `json:"card_url,omitempty"`
-	PostURL                 string   `json:"post_url,omitempty"`
+	MetadataEvents          []MetadataEvent `json:"metadata_events,omitempty"`
+	AcknowledgedThroughPost *int64          `json:"acknowledged_through_post,omitempty"`
+	IntendedActor           string          `json:"intended_actor,omitempty"`
+	OwnerAttention          bool            `json:"owner_attention,omitempty"`
+	ViaCLI                  bool            `json:"via_cli,omitempty"`
+	AttentionPending        bool            `json:"-"`
+	Labels                  []string        `json:"labels,omitempty"`
+	CardRevision            int64           `json:"card_revision,omitempty"`
+	ScheduleTimerID         string          `json:"schedule_timer_id,omitempty"`
+	CardStatus              string          `json:"card_status,omitempty"`
+	NextActor               string          `json:"next_actor,omitempty"`
+	CardURL                 string          `json:"card_url,omitempty"`
+	PostURL                 string          `json:"post_url,omitempty"`
 
 	ID                    int64           `json:"id"`
 	Actor                 string          `json:"actor"`
@@ -206,16 +207,17 @@ type ImageRef struct {
 	URL  string `json:"url"`
 }
 type Thread struct {
-	Prerequisites  []PrerequisiteGroup `json:"prerequisites"`
-	Reference      CardReference       `json:"reference"`
-	ReadThrough    int64               `json:"-"`
-	Links          []CardLink          `json:"links"`
-	Card           Card                `json:"card"`
-	Posts          []Post              `json:"posts"`
-	NextAfter      int64               `json:"next_after,omitempty"`
-	Parent         *ForkLink           `json:"parent,omitempty"`
-	Children       []ForkLink          `json:"children"`
-	AttentionPosts []int64             `json:"-"`
+	MetadataHistory MetadataHistory     `json:"metadata_history"`
+	Prerequisites   []PrerequisiteGroup `json:"prerequisites"`
+	Reference       CardReference       `json:"reference"`
+	ReadThrough     int64               `json:"-"`
+	Links           []CardLink          `json:"links"`
+	Card            Card                `json:"card"`
+	Posts           []Post              `json:"posts"`
+	NextAfter       int64               `json:"next_after,omitempty"`
+	Parent          *ForkLink           `json:"parent,omitempty"`
+	Children        []ForkLink          `json:"children"`
+	AttentionPosts  []int64             `json:"-"`
 }
 type Filter struct {
 	Status        string `json:"status,omitempty"`
@@ -560,7 +562,7 @@ func (s *Store) listLocked(p Principal, f Filter) (Page, error) {
 	}
 	return out, nil
 }
-func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, error) {
+func (s *Store) Get(p Principal, id string, after int64, limit int, metadataBefore ...int64) (Thread, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Thread
@@ -572,6 +574,14 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		return out, e
 	}
 	out.Card = c
+	var before int64
+	if len(metadataBefore) > 0 {
+		before = metadataBefore[0]
+	}
+	out.MetadataHistory, e = s.metadataHistory(p, id, 0, before)
+	if e != nil {
+		return out, e
+	}
 	out.Prerequisites, e = prerequisiteGroups(s.db, p, id)
 	if e != nil {
 		return out, e
@@ -657,9 +667,15 @@ func (s *Store) decorateVisiblePosts(scope foldScope, posts []Post) error {
 	if e := s.projectPostFolds(scope, posts); e != nil {
 		return e
 	}
-	var e error
 	for i := range posts {
 		post := &posts[i]
+		history, e := s.metadataHistory(scope.principal, scope.cardID, post.ID, 0)
+		if e != nil {
+			return e
+		}
+		if len(history.Events) > 0 {
+			post.MetadataEvents = history.Events
+		}
 		post.Labels, e = s.queries.ListPostLabels(context.Background(), post.ID)
 		if e != nil {
 			return e
@@ -923,6 +939,7 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 			return c, e
 		}
 	}
+	var metadataPost int64
 	if body != "" || len(files) > 0 || len(v.browserCaptureStages) > 0 {
 		if e = s.validatePostText(body); e != nil {
 			return c, e
@@ -946,6 +963,7 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 		if e != nil {
 			return c, e
 		}
+		metadataPost = post
 		if e = putPostLabels(s.queries.WithTx(tx), post, meta.Labels); e != nil {
 			return c, e
 		}
@@ -978,6 +996,9 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 				return c, e
 			}
 		}
+	}
+	if e = recordCardMetadata(tx, p, id, 1, metadataPost, now, "create", nil, ts, nil, labels); e != nil {
+		return c, e
 	}
 	c, e = getCard(tx, p, id)
 	if e == nil {
@@ -1296,6 +1317,13 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		}
 	}
 	if changed {
+		metadataTags := previousTags
+		if tagsChanged {
+			metadataTags = ts
+		}
+		if e = recordCardMetadata(tx, p, c.ID, c.Revision, 0, c.Updated, "update", previousTags, metadataTags, before.Labels, labels); e != nil {
+			return c, e
+		}
 		if e = recordStatusTransition(tx, before, c, v.StatusReason, auth, s.stamp()); e != nil {
 			return c, e
 		}
