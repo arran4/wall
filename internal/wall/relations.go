@@ -28,18 +28,23 @@ type RelationAction struct {
 }
 
 type Relation struct {
-	SourceCardURL   string         `json:"source_card_url,omitempty"`
-	TargetCardURL   string         `json:"target_card_url,omitempty"`
-	Grouped         bool           `json:"grouped,omitempty"`
-	GroupID         string         `json:"group_id,omitempty"`
-	ID              int64          `json:"id,omitempty"`
-	CreatorID       string         `json:"creator_id,omitempty"`
-	SourceID        string         `json:"source_id"`
-	TargetID        string         `json:"target_id"`
-	Condition       Condition      `json:"condition"`
-	TargetCondition Condition      `json:"target_condition"`
-	Action          RelationAction `json:"action"`
-	Enabled         bool           `json:"enabled"`
+	SourceCardURL       string                `json:"source_card_url,omitempty"`
+	TargetCardURL       string                `json:"target_card_url,omitempty"`
+	Grouped             bool                  `json:"grouped,omitempty"`
+	GroupID             string                `json:"group_id,omitempty"`
+	ID                  int64                 `json:"id,omitempty"`
+	CreatorID           string                `json:"creator_id,omitempty"`
+	SourceID            string                `json:"source_id"`
+	TargetID            string                `json:"target_id"`
+	Condition           Condition             `json:"condition"`
+	TargetCondition     Condition             `json:"target_condition"`
+	Action              RelationAction        `json:"action"`
+	Enabled             bool                  `json:"enabled"`
+	Invalidation        *RelationInvalidation `json:"invalidation,omitempty"`
+	InvalidatedAt       int64                 `json:"invalidated_at_ms,omitempty"`
+	InvalidatedReason   string                `json:"invalidated_reason,omitempty"`
+	InvalidatedCardID   string                `json:"invalidated_card_id,omitempty"`
+	InvalidatedRevision int64                 `json:"invalidated_revision,omitempty"`
 }
 
 type ConditionChip struct {
@@ -212,15 +217,22 @@ func relationCard(q cardQueryer, p Principal, id string) (Card, error) {
 	return c, e
 }
 
-const relationCols = "id,source_id,target_id,condition_json,CASE WHEN enabled=1 AND group_id IS NOT NULL THEN '{\"status\":\"blocked\"}' ELSE target_condition_json END,CASE WHEN enabled=1 AND group_id IS NOT NULL THEN (SELECT action_json FROM relation_groups WHERE relation_groups.id=card_relations.group_id) ELSE action_json END,enabled,COALESCE(creator,''),COALESCE(group_id,'')"
+const relationCols = "id,source_id,target_id,condition_json,CASE WHEN enabled=1 AND group_id IS NOT NULL THEN '{\"status\":\"blocked\"}' ELSE target_condition_json END,CASE WHEN enabled=1 AND group_id IS NOT NULL THEN (SELECT action_json FROM relation_groups WHERE relation_groups.id=card_relations.group_id) ELSE action_json END,enabled,COALESCE(creator,''),COALESCE(group_id,''),invalidation_json,COALESCE(invalidated_at,0),COALESCE(invalidated_reason,''),COALESCE(invalidated_card_id,''),COALESCE(invalidated_revision,0)"
 
 func scanRelation(r scanner) (Relation, error) {
 	var v Relation
-	var c, t, a string
-	if e := r.Scan(&v.ID, &v.SourceID, &v.TargetID, &c, &t, &a, &v.Enabled, &v.CreatorID, &v.GroupID); e != nil {
+	var c, t, a, i string
+	if e := r.Scan(&v.ID, &v.SourceID, &v.TargetID, &c, &t, &a, &v.Enabled, &v.CreatorID, &v.GroupID, &i, &v.InvalidatedAt, &v.InvalidatedReason, &v.InvalidatedCardID, &v.InvalidatedRevision); e != nil {
 		return v, e
 	}
 	v.Grouped = v.GroupID != ""
+	var invalidation RelationInvalidation
+	if e := json.Unmarshal([]byte(i), &invalidation); e != nil {
+		return v, e
+	}
+	if !invalidation.empty() {
+		v.Invalidation = &invalidation
+	}
 	for _, x := range []struct {
 		raw string
 		dst any
@@ -274,7 +286,8 @@ func (s *Store) ReplaceRelation(p Principal, id int64, cardID, text string, revi
 	if !p.Owner {
 		return Relation{}, ErrScope
 	}
-	c, t, a, e := parseRuleDSL(text)
+	var invalidation RelationInvalidation
+	c, t, a, e := parseRuleDSL(text, &invalidation)
 	if e != nil {
 		return Relation{}, e
 	}
@@ -293,12 +306,15 @@ func (s *Store) ReplaceRelation(p Principal, id int64, cardID, text string, revi
 		return Relation{}, e
 	}
 	if previous.GroupID != "" {
+		if !invalidation.empty() {
+			return Relation{}, fmt.Errorf("%w: individual prerequisite group members cannot invalidate", ErrInvalid)
+		}
 		return s.replaceGroupMember(tx, p, previous, c, t, a, revision)
 	}
 	if _, e = tx.Exec("UPDATE card_relations SET enabled=0 WHERE id=?", id); e != nil {
 		return Relation{}, e
 	}
-	v, e := insertRelation(tx, p, Relation{SourceID: previous.SourceID, TargetID: previous.TargetID, Condition: c, TargetCondition: t, Action: a})
+	v, e := insertRelation(tx, p, Relation{SourceID: previous.SourceID, TargetID: previous.TargetID, Condition: c, TargetCondition: t, Action: a, Invalidation: &invalidation})
 	if e != nil {
 		return Relation{}, e
 	}
@@ -314,6 +330,15 @@ func insertRelation(tx *sql.Tx, p Principal, v Relation) (Relation, error) {
 	}
 	if e := v.TargetCondition.validate(); e != nil {
 		return Relation{}, e
+	}
+	if e := v.Invalidation.validate(v.Condition, v.TargetCondition); e != nil {
+		return Relation{}, e
+	}
+	if v.Invalidation.empty() {
+		v.Invalidation = nil
+	}
+	if v.GroupID != "" && v.Invalidation != nil {
+		return Relation{}, ErrInvalid
 	}
 	if e := v.Action.validate(); e != nil {
 		return Relation{}, e
@@ -358,11 +383,16 @@ func insertRelation(tx *sql.Tx, p Principal, v Relation) (Relation, error) {
 	c, _ := json.Marshal(v.Condition)
 	t, _ := json.Marshal(v.TargetCondition)
 	a, _ := json.Marshal(v.Action)
+	invalidation := "{}"
+	if v.Invalidation != nil {
+		b, _ := json.Marshal(v.Invalidation)
+		invalidation = string(b)
+	}
 	v.CreatorID = ""
 	if !p.Owner {
 		v.CreatorID = p.ID
 	}
-	res, e := tx.Exec("INSERT INTO card_relations(source_id,target_id,condition_json,target_condition_json,action_json,creator) VALUES(?,?,?,?,?,NULLIF(?,''))", v.SourceID, v.TargetID, string(c), string(t), string(a), v.CreatorID)
+	res, e := tx.Exec("INSERT INTO card_relations(source_id,target_id,condition_json,target_condition_json,action_json,creator,invalidation_json) VALUES(?,?,?,?,?,NULLIF(?,''),?)", v.SourceID, v.TargetID, string(c), string(t), string(a), v.CreatorID, invalidation)
 	if e != nil {
 		return Relation{}, e
 	}
@@ -433,10 +463,10 @@ func (s *Store) ListRelations(p Principal, cardID string) (RelationList, error) 
 		if e != nil {
 			return out, e
 		}
-		if !p.Owner && !r.Enabled {
+		if !p.Owner && !r.Enabled && (r.CreatorID != p.ID || r.InvalidatedAt == 0) {
 			continue
 		}
-		v := RelationView{Relation: r, TargetRevision: target.Revision, SourceTitle: source.Title, TargetTitle: target.Title, SourceStatus: source.Status, TargetStatus: target.Status, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target), RuleText: formatRuleDSL(r.Condition, r.TargetCondition, r.Action)}
+		v := RelationView{Relation: r, TargetRevision: target.Revision, SourceTitle: source.Title, TargetTitle: target.Title, SourceStatus: source.Status, TargetStatus: target.Status, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target), RuleText: formatRuleDSL(r.Condition, r.TargetCondition, r.Action, r.Invalidation)}
 		if !p.Owner && r.GroupID != "" {
 			if !slices.ContainsFunc(visibleGroups, func(g PrerequisiteGroup) bool { return g.ID == r.GroupID }) {
 				v.GroupID = ""
@@ -484,11 +514,24 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 	attempts := 0
 	var visit func(cardTransition, []Principal) error
 	visit = func(event cardTransition, restrictions []Principal) error {
+		if e := s.invalidateOnTransition(tx, event, restrictions); e != nil {
+			return e
+		}
 		rules, e := readRelations(tx, "source_id=? AND enabled=1", event.after.ID)
 		if e != nil {
 			return e
 		}
 		for _, r := range rules {
+			// A preceding cascade may have invalidated a rule from this snapshot.
+			if r.Invalidation != nil {
+				var active bool
+				if e = tx.QueryRow("SELECT enabled FROM card_relations WHERE id=?", r.ID).Scan(&active); e != nil {
+					return e
+				}
+				if !active {
+					continue
+				}
+			}
 			if r.Condition.matches(event.before) == r.Condition.matches(event.after) || r.GroupID == "" && !r.Condition.matches(event.after) {
 				continue
 			}
@@ -501,6 +544,7 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 				return e
 			}
 			outcome := "target_condition_not_met"
+			var cascade *cardTransition
 			// A rule creator and every agent earlier in the cascade constrain
 			// later actions. An owner-triggered transition cannot launder the
 			// creator's scope into an owner-authored downstream rule.
@@ -525,9 +569,7 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 				}
 				outcome = result
 				if changed {
-					if e = visit(cardTransition{target, next}, nextRestrictions); e != nil {
-						return e
-					}
+					cascade = &cardTransition{target, next}
 					target = next
 				}
 			} else if outcome != "scope_denied" && r.TargetCondition.matches(target) {
@@ -541,9 +583,7 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 				} else if e != nil {
 					return e
 				} else if changed {
-					if e = visit(cardTransition{target, next}, nextRestrictions); e != nil {
-						return e
-					}
+					cascade = &cardTransition{target, next}
 					target = next
 					outcome = "applied"
 				} else {
@@ -552,6 +592,16 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 			}
 			if _, e = tx.Exec("INSERT INTO relation_runs(rule_id,source_revision,target_revision,outcome,created) VALUES(?,?,?,?,?)", r.ID, event.after.Revision, target.Revision, outcome, s.stamp()); e != nil {
 				return e
+			}
+			if outcome == "applied" && r.Invalidation != nil && r.Invalidation.AfterApplied {
+				if e = s.invalidateRelation(tx, r, target, "after_applied"); e != nil {
+					return e
+				}
+			}
+			if cascade != nil {
+				if e = visit(*cascade, nextRestrictions); e != nil {
+					return e
+				}
 			}
 		}
 		return nil

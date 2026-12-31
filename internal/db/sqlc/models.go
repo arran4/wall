@@ -202,6 +202,11 @@ type CardRelation struct {
 	Enabled             int64
 	Creator             sql.NullString
 	GroupID             sql.NullString
+	InvalidationJson    string
+	InvalidatedAt       sql.NullInt64
+	InvalidatedReason   sql.NullString
+	InvalidatedCardID   sql.NullString
+	InvalidatedRevision sql.NullInt64
 }
 
 type CardStatusHistory struct {

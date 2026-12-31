@@ -228,7 +228,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_relations", Annotations: readToolHints(), Description: "List active directional conditions/actions where both linked cards are in your exact current scope. Includes canonical rule_text using if/then bullets and your own rule outcomes. Owners and authorized agents configure rules; source false-to-true transitions can update scoped target metadata."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, RelationList, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_relations", Annotations: readToolHints(), Description: "List active directional conditions/actions where both linked cards are in your exact current scope. Includes canonical rule_text using if/then bullets, optional invalidate clauses, and your own rule outcomes and invalidation history. Owners and authorized agents configure rules; source false-to-true transitions can update scoped target metadata."}, func(_ context.Context, _ *mcp.CallToolRequest, v getArgs) (*mcp.CallToolResult, RelationList, error) {
 		x, e := a.store.ListRelations(p, v.ID)
 		if e == nil {
 			for i := range x.Relations {
@@ -239,16 +239,17 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_validate_relation_rule", Annotations: readToolHints(), Description: "Validate and format proposed linked-card rule text without writing. Use if bullets Source: and Target: with exact label/Status()/Label() Boolean queries; then bullets Target.SetStatus(...), Target.SetNextActor(owner|assigned_agent|none), Target.AddLabel(...), Target.RemoveLabel(...), or Target.StatusReason(\"reason\"). For an agent evaluation after a prerequisite, use Source: Status(done), Target: Status(blocked), then Target.SetStatus(inbox) and Target.SetNextActor(assigned_agent). Status(skipped) is a distinct owner-authorized waiver; explicitly accept it only when the next task genuinely may proceed without successful execution. Authorized agents may create scoped rules. No external actions."}, func(_ context.Context, _ *mcp.CallToolRequest, v ruleTextArgs) (*mcp.CallToolResult, ruleTextArgs, error) {
-		c, t, a, e := parseRuleDSL(v.RuleText)
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_validate_relation_rule", Annotations: readToolHints(), Description: "Validate and format proposed linked-card rule text without writing. Use if bullets Source: and Target: with exact label/Status()/Label() Boolean queries; then bullets Target.SetStatus(...), Target.SetNextActor(owner|assigned_agent|none), Target.AddLabel(...), Target.RemoveLabel(...), or Target.StatusReason(\"reason\"). For an agent evaluation after a prerequisite, use Source: Status(done), Target: Status(blocked), then Target.SetStatus(inbox) and Target.SetNextActor(assigned_agent). Status(skipped) is a distinct owner-authorized waiver; explicitly accept it only when the next task genuinely may proceed without successful execution. Optional invalidate section supports AfterApplied(), Source.NoLongerMatches(), Target.NoLongerMatches() or Source:/Target: query newly matching; any clause suffices. Existing rules recur by default. Individual group members cannot invalidate. Authorized agents may create scoped rules. No external actions."}, func(_ context.Context, _ *mcp.CallToolRequest, v ruleTextArgs) (*mcp.CallToolResult, ruleTextArgs, error) {
+		var invalidation RelationInvalidation
+		c, t, a, e := parseRuleDSL(v.RuleText, &invalidation)
 		var out ruleTextArgs
 		if e != nil {
 			return nil, out, e
 		}
-		out.RuleText = formatRuleDSL(c, t, a)
+		out.RuleText = formatRuleDSL(c, t, a, &invalidation)
 		return nil, out, nil
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_create_relation_rule", Annotations: additiveToolHints(true), Description: "Create a scoped linked-card rule using the validated if/then DSL. Requires a stable event_id, source_id, target_id, source_revision and target_revision. Current write grant must cover both cards at creation and execution; routing the target requires your own eligible assignment. Runs only when source newly meets conditions. Set target blocked first; adding a rule never replays earlier transitions. Read back the rule and target status. No owner approval is needed within your current allowed scope; no scope extension."}, func(_ context.Context, _ *mcp.CallToolRequest, v AgentRelationInput) (*mcp.CallToolResult, Relation, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_create_relation_rule", Annotations: additiveToolHints(true), Description: "Create a scoped linked-card rule using the validated if/then DSL. Requires a stable event_id, source_id, target_id, source_revision and target_revision. Current write grant must cover both cards at creation and execution; routing the target requires your own eligible assignment. Runs only when source newly meets conditions. Optional invalidate section permanently retires a rule on explicit endpoint transition or successful application. Set target blocked first; adding a rule never replays earlier transitions. Read back the rule and target status. No owner approval is needed within your current allowed scope; no scope extension."}, func(_ context.Context, _ *mcp.CallToolRequest, v AgentRelationInput) (*mcp.CallToolResult, Relation, error) {
 		x, e := a.store.CreateAgentRelation(p, v)
 		if e == nil {
 			x.SourceCardURL = a.cardCanonicalURL(x.SourceID)
