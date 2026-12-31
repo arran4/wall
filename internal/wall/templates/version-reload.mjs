@@ -34,7 +34,14 @@ export function installVersionReload({version,protectedState,doc=document,reques
   button.addEventListener("click",()=>{
    if(reloading)return;
    if(protectedState()&&!globalThis.confirm("Reload now? Unsent edits, including drafts on other cards, may be lost. Save or copy them before proceeding."))return;
-   reloading=true;clearInterval(timer);reload();
+   reloading=true;clearInterval(timer);timer=null;reload();
+   // The existing beforeunload warning may still be cancelled (e.g. a
+   // staged file). If this old document survives, release the manual
+   // attempt latch and resume waiting; never strand the Retry button.
+   setTimeout(()=>{
+    reloading=false;
+    if(pendingVersion&&!timer)timer=setInterval(tryReload,500);
+   },1000);
   });
   notice.append(text," ",button);doc.querySelector("#updates").after(notice);
  }

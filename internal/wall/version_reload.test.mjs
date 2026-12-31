@@ -36,3 +36,25 @@ test("mismatched protected page waits until safe",async()=>{
  controller.tryReload();assert.equal(reloads,0);
  editing=false;assert.equal(controller.tryReload(),true);assert.equal(reloads,1);
 });
+
+test("a cancelled manual reload can be attempted again without losing the pending notice",async t=>{
+ t.mock.timers.enable({apis:["setTimeout","setInterval"]});
+ const doc=cleanDoc();let notice,click,reloads=0,editing=true;
+ const node=()=>({setAttribute(){},addEventListener(type,fn){if(type==="click")click=fn},append(){}});
+ doc.getElementById=()=>notice;doc.createElement=node;doc.querySelector=()=>({after(n){notice=n}});
+ const original=globalThis.confirm;globalThis.confirm=()=>true;
+ try{
+  const controller=installVersionReload({version:"old",protectedState:()=>editing,doc,request:async()=>({ok:true,headers:{get:()=>"new"}}),reload:()=>reloads++});
+  await controller.check();
+  assert.equal(controller.pending(),true);
+  click();assert.equal(reloads,1);
+  click();assert.equal(reloads,1,"double click should not request another reload");
+  // The fake reload leaves this document alive, modeling cancellation of
+  // the native beforeunload warning, and the draft remains protected.
+  t.mock.timers.tick(1000);
+  assert.equal(reloads,1);
+  click();assert.equal(reloads,2,"cancelled reload must allow another attempt");
+  t.mock.timers.tick(1000);
+  editing=false;assert.equal(controller.tryReload(),true);assert.equal(reloads,3);
+ }finally{globalThis.confirm=original;t.mock.timers.reset()}
+});
