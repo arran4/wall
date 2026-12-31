@@ -119,6 +119,11 @@ type Card struct {
 	NextActor  string
 }
 
+type CardAgentPreference struct {
+	CardID         string
+	PreferredAgent string
+}
+
 type CardAssignment struct {
 	CardID  string
 	AgentID string

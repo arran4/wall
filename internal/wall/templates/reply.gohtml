@@ -22,7 +22,7 @@
 <option value="" {{if eq .SelectedReplyAgent ""}}selected{{else}}hidden{{end}}>Original assigned agent (legacy reply)</option>
 {{if not .ReplyAgentAvailable}}{{if .SelectedReplyAgent}}<option value="{{.SelectedReplyAgent}}" selected disabled>Previous choice unavailable; review and choose another</option>{{end}}{{end}}
 {{if gt (len .ReplyAgentChoices) 1}}<option value="first_available" {{if eq .SelectedReplyAgent "first_available"}}selected{{end}}>First available</option>{{end}}
-{{range .ReplyAgentChoices}}<option value="{{.AgentID}}" {{if eq $.SelectedReplyAgent .AgentID}}selected{{end}}>{{.Name}} — {{.Tag}}</option>{{end}}
+{{range .ReplyAgentChoices}}<option value="{{.AgentID}}" {{if eq $.SelectedReplyAgent .AgentID}}selected{{end}}>{{$.AgentChoiceLabel .}}</option>{{end}}
 </select><p class="meta" id="reply-agent-help">First available offers this card to existing eligible writers; only the first successful claim becomes the assignee. Named choice sends to that agent. Reply only does not choose or change an assignee.</p></label>
 {{if .ScheduleSettings}}
 <div data-reply-schedule {{if ne .SelectedReplyDisposition "schedule"}}hidden{{end}}>

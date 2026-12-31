@@ -406,6 +406,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
 	m.HandleFunc("POST /cards/{id}/pill", a.action(a.editPill))
 	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
+	m.HandleFunc("POST /cards/{id}/agent-preference", a.action(a.editAgentPreference))
+	m.HandleFunc("POST /cards/{id}/send", a.action(a.sendCardTo))
 	m.HandleFunc("POST /cards/{id}/claim/cancel", a.action(a.cancelAgentClaim))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
@@ -1058,6 +1060,55 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	revision, e := strconv.ParseInt(r.PostForm.Get("expected_revision"), 10, 64)
 	if e != nil || revision < 1 {
 		a.browserFail(w, r, fmt.Errorf("%w: missing revision; reload the card", ErrConflict))
+		return
+	}
+	// Contextual Move to routes are explicit owner actions, not lifecycle
+	// status aliases. They share the same transaction as reply-and-send.
+	switch selected := r.PostForm.Get("status"); selected {
+	case "route_owner", "route_none", "route_agent":
+		if len(r.PostForm["status"]) != 1 || len(r.PostForm["send_agent"]) > 1 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		dest, agent := NextOwner, ""
+		if selected == "route_none" {
+			dest = NextNone
+		}
+		if selected == "route_agent" {
+			dest, agent = "agent", r.PostForm.Get("send_agent")
+		}
+		id := r.PathValue("id")
+		if e = a.store.sendCard(id, revision, dest, agent); e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+		a.changed(id)
+		http.Redirect(w, r, cardActionDestination(r, id), http.StatusSeeOther)
+		return
+	}
+	if r.PostForm.Get("status") == "blocked" && strings.TrimSpace(r.PostForm.Get("blocker_source")) != "" {
+		if len(r.PostForm["blocker_source"]) != 1 || len(r.PostForm["blocker_return_actor"]) != 1 || strings.TrimSpace(r.PostForm.Get("status_reason")) != "" {
+			a.browserFail(w, r, fmt.Errorf("%w: choose a linked prerequisite or a manual reason", ErrInvalid))
+			return
+		}
+		id := r.PathValue("id")
+		sourceID := relationCardID(r.PostForm.Get("blocker_source"), a.cfg.BaseURL)
+		if sourceID == "" || sourceID == id {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		source, err := a.store.Get(owner, sourceID, 0, 1)
+		if err != nil {
+			a.browserFail(w, r, err)
+			return
+		}
+		decl := &PrerequisiteDeclaration{Operation: "create", All: []PrerequisiteSource{{ID: sourceID, ExpectedRevision: source.Card.Revision}}, OnSuccess: RelationAction{Status: "inbox", NextActor: r.PostForm.Get("blocker_return_actor")}}
+		if _, err = a.store.Update(owner, Update{ID: id, ExpectedRevision: &revision, Prerequisites: decl}); err != nil {
+			a.browserFail(w, r, err)
+			return
+		}
+		a.changed(id)
+		http.Redirect(w, r, cardActionDestination(r, id), http.StatusSeeOther)
 		return
 	}
 	v := Update{ID: r.PathValue("id"), ExpectedRevision: &revision}

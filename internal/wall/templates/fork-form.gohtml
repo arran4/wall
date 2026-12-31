@@ -2,7 +2,8 @@
 <input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
 <input type="hidden" name="post_id" value="{{.ForkPostID}}">
 <label>New card title<input name="title" maxlength="200" required value="{{.ForkTitle}}" autofocus></label>
+<p class="meta" data-fork-context>Creates a separate card; the original remains linked as context. Existing comments and completion state are not copied.</p>
 <p class="meta" data-fork-private {{if not .ForkPrivate}}hidden{{end}}>This private-note fork starts untagged (owner-only).</p>
 <p role="alert" data-fork-error data-wall-error {{if not .Error}}hidden{{end}}>{{.Error}}</p>
-<div class="fork-buttons"><button type="submit">Fork into a new card</button>{{if eq .View "fork"}}<a href="{{cardOriginLink (.ForkCancelURL)}}" data-wall-origin="{{cardOriginLinkToken (.ForkCancelURL)}}">Cancel</a>{{else}}<button type="button" data-fork-cancel>Cancel</button>{{end}}</div>
+<div class="fork-buttons"><button type="submit" data-fork-submit>{{if .ForkPostID}}Fork into a new card{{else}}Duplicate card{{end}}</button>{{if eq .View "fork"}}<a href="{{cardOriginLink (.ForkCancelURL)}}" data-wall-origin="{{cardOriginLinkToken (.ForkCancelURL)}}">Cancel</a>{{else}}<button type="button" data-fork-cancel>Cancel</button>{{end}}</div>
 </form>

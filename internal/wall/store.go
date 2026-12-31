@@ -158,6 +158,7 @@ type Card struct {
 	OpenActions           int             `json:"open_actions,omitempty"`
 	OpenLegacyComments    int             `json:"open_legacy_comments,omitempty"`
 	Assignment            *CardAssignment `json:"assignment,omitempty"`
+	PreferredAgent        string          `json:"-"`
 	ClaimPending          bool            `json:"claim_pending,omitempty"`
 	CanClaim              bool            `json:"can_claim,omitempty"`
 	OwnerAttention        bool            `json:"owner_attention,omitempty"`
@@ -423,6 +424,9 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 		return e
 	}
 	if e = enrichAssignment(q, p, c); e != nil {
+		return e
+	}
+	if e = enrichAgentPreference(q, p, c); e != nil {
 		return e
 	}
 	if e = enrichClaimOffer(q, p, c); e != nil {

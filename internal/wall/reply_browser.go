@@ -40,6 +40,9 @@ func (d pageData) SelectedReplyAgent() string {
 	if d.ReplyAgent != "" || d.ReplyRetryURL != "" {
 		return d.ReplyAgent
 	}
+	if d.Card.PreferredAgent != "" {
+		return d.Card.PreferredAgent
+	}
 	choices := d.ReplyAgentChoices()
 	if len(choices) > 1 {
 		return firstAvailableAgent

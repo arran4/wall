@@ -77,8 +77,8 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
  const handoffFirst=await evaluate('location.pathname');
  await evaluate("document.querySelector('.footer-menu>summary').click();document.querySelector('.footer-menu button[value=agent-next]').click()");
  await waitDOM("document.querySelector('h1')?.textContent==='Handoff fixture B'&&document.querySelector('button.footer-primary[value=agent-next]')",'agent handoff next or remembered primary failed');
- assert.ok(await evaluate("document.querySelector('[data-wall-frame=next-actor-display]').textContent.includes('owner')"),'next card was routed too');
- const handed=await send('Runtime.evaluate',{expression:`fetch(${JSON.stringify(handoffFirst)}).then(r=>r.text()).then(h=>new DOMParser().parseFromString(h,'text/html').querySelector('[data-wall-frame=next-actor-display]').textContent)`,awaitPromise:true,returnByValue:true});assert.match(handed.result.value,/assigned_agent/);
+ assert.ok(await evaluate("document.querySelector('[data-wall-frame=next-actor-display]').dataset.nextActor==='owner'"),'next card was routed too');
+ const handed=await send('Runtime.evaluate',{expression:`fetch(${JSON.stringify(handoffFirst)}).then(r=>r.text()).then(h=>new DOMParser().parseFromString(h,'text/html').querySelector('[data-wall-frame=next-actor-display]').dataset.nextActor)`,awaitPromise:true,returnByValue:true});assert.match(handed.result.value,/assigned_agent/);
  await evaluate("document.querySelector('.footer-menu>summary').click();document.querySelector('.footer-menu button[value=agent-back]').click()");
  await waitDOM("location.pathname==='/'&&document.querySelector('.queue')&&!document.querySelector('.queue').textContent.includes('Handoff fixture A')&&!document.querySelector('.queue').textContent.includes('Handoff fixture B')",'agent handoff back failed');
  await send('Page.navigate',{url:base+handoffFirst});

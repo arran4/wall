@@ -9,9 +9,6 @@
 {{template "status-pill.gohtml" .}}
 {{if .Card.OwnerAttention}}<a data-wall-frame="owner-notice" class="pill" data-nav href="{{cardOriginLink (.OriginURL .Card.OwnerAttentionPostURL)}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL .Card.OwnerAttentionPostURL)}}">Unread notice</a>{{end}}
 <span data-wall-frame="skipped-actions" {{if not .Card.SkippedActions}}hidden{{end}}>{{if .Card.SkippedActions}}<a data-nav class="pill" href="{{.QueuePredicateURL "postoutcome" "skipped" false}}">Skipped actions: {{.Card.SkippedActions}}</a>{{end}}</span>
-{{if not (terminalStatus .Card.Status)}}<span class="meta" data-wall-frame="next-actor-display">Next: {{if .Card.ClaimPending}}First available agent{{else}}{{.Card.NextActor}}{{end}}</span>{{end}}
-{{if .Card.ClaimPending}}<span class="pill" data-wall-frame="claim-offer-display" title="First available agent offer">Awaiting agent claim</span>{{end}}
-{{if .Card.Assignment}}<span class="meta" data-wall-frame="assignment-display">{{if .Card.Assignment.Pending}}Triage:{{else}}Assigned:{{end}} {{.Card.Assignment.AgentName}}{{if not .Card.Assignment.Reachable}} (unavailable){{end}}</span>{{end}}
 {{if eq .Card.Status "scheduled"}}<span class="meta" data-wall-frame="wake-display">{{template "schedule-description" .}}</span>{{end}}
 {{template "read-state.gohtml" .}}
 <details class="card-menu" data-dialog-editor data-wall-frame="labels-editor">

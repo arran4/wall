@@ -36,5 +36,5 @@
 
 {{template "reply.gohtml" .}}
 
-{{end}}{{template "origin-navigation.gohtml" .}}<dialog id="fork-dialog" aria-labelledby="fork-heading"><h2 id="fork-heading">Fork card</h2>{{template "fork-form.gohtml" .}}</dialog>
+{{end}}{{template "origin-navigation.gohtml" .}}<dialog id="fork-dialog" aria-labelledby="fork-heading"><h2 id="fork-heading">Duplicate card</h2>{{template "fork-form.gohtml" .}}</dialog>
 {{else}}{{template "queue-controls.gohtml" .}}{{template "queue-table.gohtml" .}}<datalist id="queue-label-catalog">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>{{template "pill-catalogs.gohtml" .}}{{template "capture.gohtml" .}}{{end}}</main>
