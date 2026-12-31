@@ -6,16 +6,20 @@ import (
 )
 
 func (a *App) resourceCreate(w http.ResponseWriter, r *http.Request, s Session) {
-	minutes := 0
-	if r.FormValue("check_minutes") != "" {
-		var e error
-		minutes, e = strconv.Atoi(r.FormValue("check_minutes"))
-		if e != nil {
-			a.browserFail(w, r, ErrInvalid)
-			return
-		}
+	v, e := readResourceSchedule(r)
+	if e != nil {
+		a.browserError(w, r, http.StatusBadRequest, "Choose a valid check interval (5–10080 minutes) or five-field cron with an IANA time zone.")
+		return
 	}
-	v := Resource{CardID: r.PathValue("id"), Provider: r.FormValue("provider"), Origin: r.FormValue("origin"), Repository: r.FormValue("repository"), Kind: r.FormValue("kind"), Identifier: r.FormValue("identifier"), ParentID: r.FormValue("parent_id"), ExpectedCommit: r.FormValue("expected_commit"), ExpectedBranch: r.FormValue("expected_branch"), CheckMinutes: minutes}
+	v.CardID = r.PathValue("id")
+	v.Provider = r.FormValue("provider")
+	v.Origin = r.FormValue("origin")
+	v.Repository = r.FormValue("repository")
+	v.Kind = r.FormValue("kind")
+	v.Identifier = r.FormValue("identifier")
+	v.ParentID = r.FormValue("parent_id")
+	v.ExpectedCommit = r.FormValue("expected_commit")
+	v.ExpectedBranch = r.FormValue("expected_branch")
 	if _, e := a.store.CreateResource(owner, v); e != nil {
 		a.browserFail(w, r, e)
 		return
@@ -170,6 +174,29 @@ func (a *App) resourcePause(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	if e = a.store.PauseResource(owner, v.ID, rev, r.FormValue("paused") == "1"); e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.resourceRedirect(w, r)
+}
+
+func (a *App) resourceSchedule(w http.ResponseWriter, r *http.Request, s Session) {
+	v, e := a.resourceRoute(r)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	rev, e := formRevision(r, "expected_revision")
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	choice, e := readResourceSchedule(r)
+	if e != nil {
+		a.browserError(w, r, http.StatusBadRequest, "Choose a valid check interval (5–10080 minutes) or five-field cron with an IANA time zone.")
+		return
+	}
+	if e = a.store.SetResourceSchedule(owner, v.ID, rev, choice); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}

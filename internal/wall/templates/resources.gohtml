@@ -4,7 +4,10 @@
 {{range .Resources}}
 <details open><summary>{{.Provider}} {{.Kind}} · {{.Repository}} / {{.Identifier}} {{if .Paused}}· Checks paused{{else if .Due}}· Check due{{end}}</summary>
 <p><a href="{{.URL}}" target="_blank" rel="noopener noreferrer">Open provider record ↗</a>{{if .ExpectedCommit}} · Commit <code>{{.ExpectedCommit}}</code>{{end}}{{if .ExpectedBranch}} · Branch <code>{{.ExpectedBranch}}</code>{{end}}</p>
-<p class="meta">Check interval {{.CheckMinutes}} minutes · {{if .Pending}}Pending owner verification{{else}}Owner-confirmed evidence{{end}}{{if .Due}} · Refresh due{{end}}</p>
+<p class="meta">{{.CheckLabel}} · {{if .Paused}}Checks paused{{else if .DueMS}}Due hint {{time .DueMS $.Timezone}}{{else}}Initial check due{{end}} · {{if .Pending}}Pending owner verification{{else}}Owner-confirmed evidence{{end}}{{if .Due}} · Refresh due{{end}}</p>
+<details data-dialog-editor><summary>Change check schedule</summary>
+<form method="post" action="/cards/{{$.Card.ID}}/resources/{{.ID}}/schedule"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="expected_revision" value="{{.Revision}}">
+{{template "resource-check-fields" (.ScheduleFields $.Timezone)}}<button>Save check schedule</button></form></details>
 {{if .Verified}}<p>Last verified: <strong>{{.Verified.State}}</strong> · Checked {{time .Verified.CheckedMS $.Timezone}} · Confirmed {{time .Confirmation.ConfirmedMS $.Timezone}} · <a href="{{.Verified.EvidenceURL}}" target="_blank" rel="noopener noreferrer">Evidence</a> · {{.Confirmation.Outcome}}</p>{{else}}<p>No verified state yet.</p>{{end}}
 {{if .Latest}}<p>Most recent report: {{if .Latest.Blocker}}<strong>{{.Latest.Blocker}}</strong>{{else}}<strong>{{.Latest.State}}</strong>{{end}} · {{.Latest.Classification}} · {{time .Latest.CheckedMS $.Timezone}}{{if .Latest.ProviderUpdatedMS}} · Provider updated {{time .Latest.ProviderUpdatedMS $.Timezone}}{{end}}{{if .Latest.CommitSHA}} · Commit <code>{{.Latest.CommitSHA}}</code>{{end}}{{if .Latest.Branch}} · Branch <code>{{.Latest.Branch}}</code>{{end}}{{if .Latest.EvidenceURL}} · <a href="{{.Latest.EvidenceURL}}" target="_blank" rel="noopener noreferrer">Evidence</a>{{end}}</p>
 {{if .Pending}}{{if not .Latest.Blocker}}<form method="post" action="/cards/{{$.Card.ID}}/resources/{{.ID}}/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="expected_revision" value="{{.Revision}}"><input type="hidden" name="expected_card_revision" value="{{$.Card.Revision}}"><input type="hidden" name="observation_id" value="{{.Latest.ID}}"><label><input type="checkbox" name="confirm" value="1" required> I independently checked the provider and confirm this report</label><button>Confirm and apply matching action</button></form>{{end}}{{end}}
@@ -38,4 +41,28 @@ then
 <label>Provider<select name="provider"><option value="github">GitHub</option><option value="gitlab">GitLab</option></select></label>
 <label>Origin (GitHub defaults to github.com; GitLab requires HTTPS origin)<input name="origin" placeholder="https://gitlab.example.com"></label><label>Repository or project path<input name="repository" required placeholder="namespace/project"></label>
 <label>Resource type<select name="kind"><option>issue</option><option value="pull">GitHub pull request</option><option value="merge_request">GitLab merge request</option><option>release</option><option>tag</option><option value="workflow">GitHub workflow run</option><option value="pipeline">GitLab pipeline</option><option>job</option></select></label>
-<label>Provider ID or release/tag name<input name="identifier" required></label><label>Parent run ID (GitHub job only)<input name="parent_id"></label><label>Expected commit SHA (optional)<input name="expected_commit"></label><label>Expected branch (optional)<input name="expected_branch"></label><label>Check interval minutes<input name="check_minutes" type="number" value="60" min="5" max="10080"></label><button>Add resource</button></form></details></section>
+<label>Provider ID or release/tag name<input name="identifier" required></label><label>Parent run ID (GitHub job only)<input name="parent_id"></label><label>Expected commit SHA (optional)<input name="expected_commit"></label><label>Expected branch (optional)<input name="expected_branch"></label>{{template "resource-check-fields" .NewResourceScheduleFields}}<button>Add resource</button></form></details></section>
+
+{{define "resource-check-fields"}}
+<div data-resource-schedule>
+<label>Check schedule<select name="schedule_mode"><option value="interval"{{if eq .Mode "interval"}} selected{{end}}>Approximate interval</option><option value="cron"{{if eq .Mode "cron"}} selected{{end}}>Advanced cron schedule</option></select></label>
+<div data-resource-interval>
+<label>Check about every<select name="check_preset">
+<option value="5"{{if eq .Preset "5"}} selected{{end}}>5 minutes</option>
+<option value="15"{{if eq .Preset "15"}} selected{{end}}>15 minutes</option>
+<option value="30"{{if eq .Preset "30"}} selected{{end}}>30 minutes</option>
+<option value="60"{{if eq .Preset "60"}} selected{{end}}>Hour</option>
+<option value="120"{{if eq .Preset "120"}} selected{{end}}>2 hours</option>
+<option value="240"{{if eq .Preset "240"}} selected{{end}}>4 hours</option>
+<option value="720"{{if eq .Preset "720"}} selected{{end}}>12 hours</option>
+<option value="1440"{{if eq .Preset "1440"}} selected{{end}}>Day</option>
+<option value="10080"{{if eq .Preset "10080"}} selected{{end}}>Week</option>
+<option value="custom"{{if eq .Preset "custom"}} selected{{end}}>Custom interval</option>
+</select></label>
+<label data-resource-custom>Custom interval (minutes)<input inputmode="numeric" name="custom_check_minutes" maxlength="5" value="{{.Minutes}}"></label>
+</div>
+<div data-resource-cron><label>Cron expression<input name="schedule_cron" value="{{.Cron}}" maxlength="120" spellcheck="false" autocomplete="off" placeholder="0 9 * * 1-5"></label>
+<label>Schedule time zone<input name="schedule_zone" value="{{.Zone}}" maxlength="128" spellcheck="false" placeholder="Australia/Melbourne"></label>
+<p class="meta">Five fields: minute, hour, day of month, month, weekday (0–6; Sunday is 0). Example: <code>0 9 * * 1-5</code> means weekdays at 9am local time. No seconds or commands.</p></div>
+<p class="meta">This is a due hint for an agent, not an exact execution promise. A missed schedule remains due until a report is recorded; multiple missed occurrences do not create duplicate checks.</p>
+</div>{{end}}

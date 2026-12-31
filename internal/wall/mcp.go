@@ -210,7 +210,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_due_resource_checks", Annotations: readToolHints(), Description: "Find scoped external records due for an independent provider check. Check the actual provider; no URL is fetched by Wall. Report evidence or a blocker using wall_observe_resource."}, func(_ context.Context, _ *mcp.CallToolRequest, v ResourceFilter) (*mcp.CallToolResult, ResourcesPage, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_due_resource_checks", Annotations: readToolHints(), Description: "Find scoped external records due for an independent provider check. Approximate interval or timezone-aware cron schedules produce due hints, not exact executions; missed occurrences coalesce. Check the actual provider; no URL is fetched by Wall. Report evidence or a blocker using wall_observe_resource."}, func(_ context.Context, _ *mcp.CallToolRequest, v ResourceFilter) (*mcp.CallToolResult, ResourcesPage, error) {
 		v.DueOnly = true
 		x, e := a.store.ListResources(p, v)
 		if e == nil {

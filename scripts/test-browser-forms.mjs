@@ -8,6 +8,7 @@ import {testLocalCommentPills} from './test-local-comment-pills-browser.mjs';
 import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
 import {testStatusPopout} from './test-status-popout-browser.mjs';
 import {testTimedBrowser} from './test-timed-browser.mjs';
+import {testResourceCheckBrowser} from './test-resource-check-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 import {testGroupBrowser} from './test-group-browser.mjs';
 import {testQueryTrayBrowser} from './test-query-tray-browser.mjs';
@@ -256,6 +257,7 @@ try {
   await evaluate("(()=>{const f=document.querySelector('.wall-editor-dialog form');f.elements.title.value='Synthetic browser discussion';f.requestSubmit();return true})()");
   await waitDOM("document.querySelector('h1').textContent==='Synthetic browser discussion'&&!document.querySelector('.wall-editor-dialog')",'Edit fixture restore failed');
   console.log('Native card edit in Actions, keyboard modal, focus and save passed');
+  await testResourceCheckBrowser({base,path,send,evaluate,waitDOM,submit});
   await testTimedBrowser({base,path,send,evaluate,waitDOM,submit});
   // Force a cold navigation module on the handoff queue. Its clean anchors
   // intentionally lose the origin if clicked before the SPA handler exists.

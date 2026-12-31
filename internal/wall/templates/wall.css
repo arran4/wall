@@ -137,3 +137,10 @@ main[data-card-sticky] :is([id^="post-"],[id^="rule-"],#reply){scroll-margin-top
 .featured-reference-list {display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin:.25rem 0;}
 .featured-reference-list[hidden] {display:none;}
 .featured-reference {min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+
+/* Relevant controls only; all inputs remain available as a progressive fallback. */
+@supports selector(:has(*)){
+[data-resource-schedule]:has(select[name=schedule_mode] option[value=interval]:checked) [data-resource-cron],
+[data-resource-schedule]:has(select[name=schedule_mode] option[value=cron]:checked) [data-resource-interval],
+[data-resource-interval]:not(:has(select[name=check_preset] option[value=custom]:checked)) [data-resource-custom]{display:none}
+}
