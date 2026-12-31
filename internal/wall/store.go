@@ -166,6 +166,7 @@ type Post struct {
 	IntendedActor           string   `json:"intended_actor,omitempty"`
 	OwnerAttention          bool     `json:"owner_attention,omitempty"`
 	ViaCLI                  bool     `json:"via_cli,omitempty"`
+	AgentCLIGrantID         string   `json:"agent_cli_grant_id,omitempty"`
 	JobUploadID             string   `json:"job_upload_id,omitempty"`
 	ScriptJobID             string   `json:"script_job_id,omitempty"`
 	AttentionPending        bool     `json:"-"`
@@ -671,6 +672,9 @@ func (s *Store) decorateVisiblePosts(scope foldScope, posts []Post) error {
 		}
 		if post.FollowUpPostID != 0 {
 			post.FollowUpPostURL = postURL(scope.cardID, post.FollowUpPostID)
+		}
+		if e = s.db.QueryRow("SELECT COALESCE((SELECT grant_id FROM agent_cli_posts WHERE post_id=?),'')", post.ID).Scan(&post.AgentCLIGrantID); e != nil {
+			return e
 		}
 		if e = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM owner_cli_posts WHERE post_id=?)", post.ID).Scan(&post.ViaCLI); e != nil {
 			return e

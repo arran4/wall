@@ -199,3 +199,25 @@ func (b *tenantBoundary) selectJobUpload(r *http.Request) (*App, error) {
 	}
 	return match, nil
 }
+
+func (b *tenantBoundary) selectAgentCLI(r *http.Request) (*App, error) {
+	if agentCLIBearer(r) == "" {
+		return nil, ErrScope
+	}
+	var match *App
+	for app := range b.handlers {
+		if !app.oauthEnabled() {
+			continue
+		}
+		if _, _, e := app.agentCLIAuth(r); e == nil {
+			if match != nil {
+				return nil, ErrConflict
+			}
+			match = app
+		}
+	}
+	if match == nil {
+		return nil, ErrScope
+	}
+	return match, nil
+}

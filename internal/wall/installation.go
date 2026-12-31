@@ -208,6 +208,13 @@ func (i *Installation) Handler() http.Handler {
 			i.mu.Unlock()
 		}
 		switch {
+		case strings.HasPrefix(path, "/api/v1/agent-cli/"):
+			app, e := b.selectAgentCLI(r)
+			if e != nil {
+				invalidAgentCLI(w)
+				return
+			}
+			b.handlers[app].ServeHTTP(w, r)
 		case strings.HasPrefix(path, "/api/v1/job-results/"):
 			app, e := b.selectJobUpload(r)
 			if e != nil {

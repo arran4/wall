@@ -92,6 +92,7 @@ type ruleTextArgs struct {
 
 func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "Wall", Title: "Wall", Version: a.cfg.Version, WebsiteURL: a.cfg.BaseURL, Icons: []mcp.Icon{{Source: a.cfg.BaseURL + "/assets/favicon.svg", MIMEType: "image/svg+xml", Sizes: []string{"any"}}}}, nil)
+	a.registerAgentCLITools(srv, p)
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_identity", Annotations: readToolHints(), Description: "Return current agent identity, exact allowed scope tags, optional primary_tag (owner preference or sole grant), and base URL. Use primary_tag for new own cards; keep explicit namespace for stable retries."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, identityResult, error) {
 		a.store.mu.Lock()
 		defer a.store.mu.Unlock()
@@ -586,7 +587,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_issue_job_upload", "wall_revoke_job_upload", "wall_add_card_evidence", "wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_set_post_labels", "wall_fork_card")
+		srv.RemoveTools("wall_issue_agent_cli_token", "wall_issue_job_upload", "wall_revoke_job_upload", "wall_add_card_evidence", "wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_set_post_labels", "wall_fork_card")
 	}
 	return srv
 }

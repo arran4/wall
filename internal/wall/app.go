@@ -78,6 +78,7 @@ type pageData struct {
 	LoginUsername                                                     string
 	CLIGrants                                                         []cliGrant
 	JobUploadGrants                                                   []JobUploadGrant
+	AgentCLIGrants                                                    []AgentCLIGrant
 	CLIAccessAvailable                                                bool
 	PasskeyAvailable                                                  bool
 	Passkeys                                                          []passkeyInfo
@@ -329,6 +330,7 @@ func (a *App) Handler() http.Handler {
 	a.oauthRoutes(m)
 	a.cliRoutes(m)
 	a.jobUploadRoutes(m)
+	a.agentCLIRoutes(m)
 	if a.installation != nil {
 		m.HandleFunc("GET /invitations", a.view(a.installation.invitesPage))
 		m.HandleFunc("POST /invitations", a.action(a.installation.createInvite))
@@ -481,6 +483,7 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 		if d.CLIAccessAvailable {
 			d.CLIGrants, _ = a.store.listCLI()
 			d.JobUploadGrants, _ = a.store.listJobUploads(owner, "")
+			d.AgentCLIGrants, _ = a.store.listOwnAccountAgentCLI(a.issuerURL(), a.agentCLIAudience())
 		}
 	}
 	d.Version = a.cfg.Version

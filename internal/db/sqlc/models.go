@@ -70,6 +70,30 @@ type Agent struct {
 	Revision  int64
 }
 
+type AgentCliGrant struct {
+	ID        string
+	Actor     string
+	CardID    string
+	IssuedMs  int64
+	ExpiresMs int64
+	RevokedMs sql.NullInt64
+}
+
+type AgentCliPost struct {
+	PostID  int64
+	GrantID string
+	Actor   string
+	CardID  string
+	EventID string
+	Digest  string
+	Receipt string
+}
+
+type AgentCliSigningKey struct {
+	Singleton int64
+	Secret    string
+}
+
 type AgentPrimaryTag struct {
 	AgentID string
 	Tag     string
