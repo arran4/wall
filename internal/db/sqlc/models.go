@@ -468,6 +468,10 @@ type ResourceLink struct {
 	CheckMinutes   int64
 	Revision       int64
 	Paused         int64
+	ScheduleMode   string
+	ScheduleCron   string
+	ScheduleZone   string
+	NextDueMs      int64
 }
 
 type ResourceMapping struct {
