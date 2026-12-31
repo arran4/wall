@@ -8,6 +8,7 @@ import {testLocalCommentPills} from './test-local-comment-pills-browser.mjs';
 import {testIntegrityBrowser} from './test-integrity-browser.mjs';
 import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
 import {testStatusPopout} from './test-status-popout-browser.mjs';
+import {testAfterReplyNavigation} from './test-after-reply-navigation-browser.mjs';
 import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 import {testGroupBrowser} from './test-group-browser.mjs';
@@ -273,6 +274,7 @@ try {
   await testRelationshipCount({base,path,send,evaluate,waitDOM,submit});
   await testLocalCommentPills({base,path,send,evaluate,waitDOM,submit});
   await testStatusPopout({base,path,send,evaluate,waitDOM,submit});
+  await testAfterReplyNavigation({base,path,send,evaluate,waitDOM,submit});
   await testCardReferenceBrowser({path,evaluate,waitDOM,submit});
   await testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit});
   await evaluate("document.querySelector('.card-pills .state-pill').click()");

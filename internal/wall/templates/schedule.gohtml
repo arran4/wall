@@ -7,6 +7,7 @@
 {{define "schedule-fields"}}
 {{if .Card.Schedule}}<p class="meta">Return to {{.Card.Schedule.ReturnStatus}} · {{.Card.Schedule.ReturnActor}}{{if .Card.Schedule.Issue}} · {{.Card.Schedule.Issue}}{{end}}</p>{{end}}
 {{if .ScheduleSettings}}<form method="post" action="/cards/{{.Card.ID}}/schedule/preview" data-schedule-preview>
+<input type="hidden" name="schedule_navigation" value="stay"><p data-schedule-next-notice class="meta" hidden>After successful schedule, move to the next card in this search.</p>
 <input type="hidden" name="preference_version" value="{{.ScheduleSettings.Version}}">
 {{template "card-revision.gohtml" .}}{{if .QueueView}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
 <label>Wake time ({{.ScheduleSettings.Zone}})<select name="due_preset"><option value="custom">Custom date and time</option>{{range $i,$p:=.ScheduleSettings.Shortcuts}}<option value="{{$i}}">{{$p.Name}} · {{$p.Description}}</option>{{end}}</select></label>

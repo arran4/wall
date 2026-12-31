@@ -4,6 +4,7 @@ import {isCurrentSearch,isSearchFragment,searchFields,searchQuery,restoreStartup
 import {installShortcutEditor} from "./shortcut-editor.mjs";
 import {installBulkRead} from "./bulk-read.mjs";
 import {createSessionDrafts} from "./session-drafts.mjs";
+import {replySubmitLabel} from "./reply-navigation.mjs";
 import {splitCardOrigin,originHistory,historyOrigin,fragmentHeaders,queueReturnDestination} from "./queue-origin.mjs";
 import {installCardCopy} from "./card-copy.mjs";
 import { installImageViewer } from "./image-viewer.mjs";
@@ -247,6 +248,12 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(form.elements.attachment?.files.length)form.querySelector("[data-capture-files]")?.setAttribute("open","");
  }
  function captureReasons(root=document){for(const form of root.querySelectorAll('form[action="/cards"]'))captureReason(form)}
+ function setScheduleNavigation(menu,mode){
+  const f=menu?.querySelector("[data-route-schedule] form[data-schedule-preview]");
+  if(!f?.elements.schedule_navigation)return;
+  f.elements.schedule_navigation.value=mode;
+  const notice=f.querySelector("[data-schedule-next-notice]");if(notice)notice.hidden=mode!=="next";
+ }
  function statusReason(form){
   const status=form.elements.status.value,reason=form.elements.status_reason,menu=form.closest("[data-status-editor]");
   const required=["abandoned","failed","skipped"].includes(status)||(status==="done"&&form.dataset.closeReasonRequired==="true");
@@ -288,7 +295,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  document.addEventListener("input",e=>{if(["status_reason","blocker_source"].includes(e.target.name)){const f=e.target.closest("[data-status-form]");if(f)statusReason(f)}});
  document.addEventListener("change",e=>{
   const form=e.target.closest("[data-status-form]");
-  if(form){clearStatusError(form);statusReason(form)}
+  if(form){if(e.target.name==="status")setScheduleNavigation(form.closest("[data-status-editor]"),"stay");clearStatusError(form);statusReason(form)}
  });
  document.addEventListener("invalid",e=>{
   const form=e.target.closest("[data-status-form]");
@@ -554,13 +561,13 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   const panel=f.querySelector("[data-reply-schedule]");
   const active=disposition==="schedule";
   const button=f.querySelector("[data-reply-submit]");
-  if(!active){const label=disposition==="queue_agent"?"Reply & send to agent":disposition==="complete"?"Reply & close card":"Reply (keep current queue)";if(button.textContent!==label)button.textContent=label}
+  if(!active){const label=replySubmitLabel(disposition,f.elements.reply_navigation?.value);if(button.textContent!==label)button.textContent=label}
   if(!panel)return;
   panel.hidden=!active;
   const confirmed=Boolean(f.elements.reply_schedule_token.value);
   panel.querySelector("[data-reply-schedule-choose]").hidden=confirmed;
   panel.querySelector("[data-reply-schedule-confirm]").hidden=!confirmed;
-  if(active){const label=confirmed?"Post reply and schedule":"Preview exact wake time";if(button.textContent!==label)button.textContent=label;}
+  if(active){const label=replySubmitLabel(disposition,f.elements.reply_navigation?.value,confirmed);if(button.textContent!==label)button.textContent=label;}
  }
  // A newly swapped reply frame has native controls disabled until enhanced.
  const enableReplySchedules=()=>{for(const f of document.querySelectorAll("form[data-reply]"))prepareReplySchedule(f)};
@@ -568,7 +575,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  enableReplySchedules();
  document.addEventListener("change",e=>{
   const f=e.target.closest("form[data-reply]");
-  if(f&&["reply_disposition","reply_agent"].includes(e.target.name))prepareReplySchedule(f);
+  if(f&&["reply_disposition","reply_agent","reply_navigation"].includes(e.target.name))prepareReplySchedule(f);
  });
  document.addEventListener("click",e=>{
   const edit=e.target.closest("[data-reply-schedule-edit]");if(!edit)return;
@@ -747,17 +754,18 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
     if(f.matches("form[data-reply]")){drafts.clearReply(f);dirtyForms.delete(f)}
     if(editor&&editor.content.contains(f))closeEditor(false);
     if(globalCapture?.form===f)closeCapture(false);
-    dirtyForms.delete(f);dirty=dirtyForms.size>0;navigate(url,splitCardOrigin(url,location.href).url!==location.href,true,false,f.closest("#reply")?["reply"]:[],f.elements.origin?.value||f.elements.compose_context?.value);
+    dirtyForms.delete(f);dirty=dirtyForms.size>0;const sameCard=new URL(url,location.href).pathname===location.pathname;navigate(url,splitCardOrigin(url,location.href).url!==location.href,true,!sameCard&&f.matches("[data-reply]"),sameCard&&f.closest("#reply")?["reply"]:[],f.elements.origin?.value||f.elements.compose_context?.value);
    }catch(e){if(capture){delete f.dataset.captureSubmitting;captureFormError(f,e.message)}else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}
    return;
   }
   e.preventDefault();if(f.dataset.replySubmitting==="true"||f.dataset.statusSubmitting==="true"||f.dataset.captureSubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;const statusForm=f.matches("[data-status-form]"),keepReply=Boolean((statusForm||f.matches("[data-routing-preference]")||f.closest("[data-route-schedule]"))&&[...dirtyForms].some(other=>other.matches("form[data-reply]")));const footer=f.matches('form[data-footer-action]'),footerNav=footer?f.closest('.footer-actions'):null;if(footerNav?.dataset.submitting)return;if((footer?footerHasDraft(f):f.closest(".card-header,.card-actions-menu,.queue-label-editor,form[data-close-next]")&&(!preserveReply()||otherDirty(f)))&&!confirm("Discard other unsaved edits and continue?"))return;if(footerNav)footerNav.dataset.submitting="true";if(statusForm){clearStatusError(f);f.dataset.statusSubmitting="true";dirtyForms.add(f)}dirty=true;
+  const scheduleSave=Boolean(f.elements.schedule_token&&f.closest("[data-schedule-confirm]"));if(scheduleSave){f.dataset.statusSubmitting="true";dirtyForms.add(f)}
   const isCapture=f.matches('form[action="/cards"]'),captureSubmit=isCapture?f.querySelector(".capture-actions button:not([data-capture-cancel])"):null;
   let captureSaved=false;
   try{const reply=f.matches("[data-reply]");if(reply){f.dataset.replySubmitting="true";dirtyForms.add(f);drafts.saveReply(f,true)}
     const body=new FormData(f,e.submitter);
     if(isCapture){f.dataset.captureSubmitting="true";dirtyForms.add(f);f.querySelector("[data-capture-inline-error]")?.setAttribute("hidden","");globalCapture?.dialog.querySelector("[data-capture-error]")?.setAttribute("hidden","");if(captureSubmit)captureSubmit.disabled=true}
-    const r=await fetch(f.getAttribute("action"),{method:"POST",body,credentials:"same-origin",headers:reply?{"X-Wall-Reply":"1"}:{}});
+    const r=await fetch(f.getAttribute("action"),{method:"POST",body,credentials:"same-origin",headers:reply?{"X-Wall-Reply":"1"}:scheduleSave?{"X-Wall-Schedule":"1"}:{}});
     if(!r.ok)throw Error(await responseError(r));
     if(statusForm&&(!r.redirected||new URL(r.url).pathname==="/login"))throw Error("Status not confirmed. Sign in or reload before retrying.");
     let dest=r.url;
@@ -772,12 +780,14 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
       if(r.status!==204||!r.headers.get("X-Wall-Reply-Location")||!r.headers.get("X-Wall-Reply-Post"))throw Error("No save receipt received. Draft retained. Check the card or retry the same submission.");
       dest=new URL(r.headers.get("X-Wall-Reply-Location"),location.href).href;drafts.clearReply(f);dirtyForms.delete(f);
     }
-    const frame=f.closest("[id^=post-]")||f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);if(statusForm)f.closest("[data-status-editor]").open=false;dirtyForms.delete(f);dirty=dirtyForms.size>0;await navigate(dest,splitCardOrigin(dest,location.href).url!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[],f.elements.origin?.value||f.elements.compose_context?.value,keepReply?["reply"]:[]);if(statusForm)main()?.querySelector("[data-status-editor] > summary")?.focus({preventScroll:true})}catch(e){if(isCapture)captureFormError(f,e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else if(statusForm)statusError(f,e.message,f.elements.status.value==="route_agent"?f.elements.send_agent:f.elements.status.value==="blocked"&&f.elements.blocker_source?.value?f.elements.blocker_source:f.elements.status);else if(f.closest("[data-schedule-confirm]")){f.closest("[data-schedule-confirm]").querySelector("[data-schedule-confirm-error]").textContent=e.message}else note(e.message)}finally{delete f.dataset.replySubmitting;delete f.dataset.statusSubmitting;if(!captureSaved){delete f.dataset.captureSubmitting;if(captureSubmit)captureSubmit.disabled=false};if(footerNav)delete footerNav.dataset.submitting}
+    if(scheduleSave){if(r.status!==204||!r.headers.get("X-Wall-Schedule-Location")||!r.headers.get("X-Wall-Schedule-Timer"))throw Error("No timer save receipt received. Stay here and retry the same confirmed preview.");dest=new URL(r.headers.get("X-Wall-Schedule-Location"),location.href).href;}
+    const sameCard=new URL(dest,location.href).pathname===location.pathname;
+    const frame=f.closest("[id^=post-]")||f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);if(statusForm)f.closest("[data-status-editor]").open=false;dirtyForms.delete(f);dirty=dirtyForms.size>0;await navigate(dest,splitCardOrigin(dest,location.href).url!==location.href,true,!sameCard&&(reply||scheduleSave),sameCard&&frame?[frame.dataset.wallFrame||frame.id]:[],f.elements.origin?.value||f.elements.compose_context?.value,sameCard&&keepReply?["reply"]:[]);if(statusForm)main()?.querySelector("[data-status-editor] > summary")?.focus({preventScroll:true})}catch(e){if(isCapture)captureFormError(f,e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else if(statusForm)statusError(f,e.message,f.elements.status.value==="route_agent"?f.elements.send_agent:f.elements.status.value==="blocked"&&f.elements.blocker_source?.value?f.elements.blocker_source:f.elements.status);else if(f.closest("[data-schedule-confirm]")){f.closest("[data-schedule-confirm]").querySelector("[data-schedule-confirm-error]").textContent=e.message}else note(e.message)}finally{delete f.dataset.replySubmitting;delete f.dataset.statusSubmitting;if(!captureSaved){delete f.dataset.captureSubmitting;if(captureSubmit)captureSubmit.disabled=false};if(footerNav)delete footerNav.dataset.submitting}
  });
  function closeCardMenu(menu){
   if(!menu||menu.querySelector("[data-comment-submitting=true],[data-status-submitting=true]"))return;
   if(editor?.details===menu){closeEditor();return}
-  const localSchedule=menu.querySelector("[data-route-schedule]");if(localSchedule){localSchedule.querySelector("[data-schedule-confirm]")?.remove();const preview=localSchedule.querySelector("[data-schedule-preview]");if(preview)preview.hidden=false;}
+  const localSchedule=menu.querySelector("[data-route-schedule]");if(localSchedule){localSchedule.querySelector("[data-schedule-confirm]")?.remove();const preview=localSchedule.querySelector("[data-schedule-preview]");if(preview)preview.hidden=false;setScheduleNavigation(menu,"stay");}
   for(const f of menu.querySelectorAll("form")){f.reset();dirtyForms.delete(f);if(f.matches("[data-status-form]")){clearStatusError(f);statusReason(f)}}
   for(const alert of menu.querySelectorAll("[data-comment-error]")){alert.hidden=true;alert.textContent=""}
   dirty=dirtyForms.size>0;menu.open=false;menu.querySelector("summary").focus();
@@ -786,12 +796,12 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  document.addEventListener("click",e=>{const button=e.target.closest("[data-close-card-menu]");if(button){e.preventDefault();closeCardMenu(button.closest("details.card-menu"))}});
  document.addEventListener("click",e=>{
   const trigger=e.target.closest("[data-open-routing]");if(!trigger)return;
-  e.preventDefault();trigger.closest(".card-actions-menu").open=false;
+  e.preventDefault();trigger.closest(".card-actions-menu,.footer-menu")?.removeAttribute("open");
   queueMicrotask(()=>{
    const menu=main()?.querySelector(".card-header [data-status-editor]"),form=menu?.querySelector("[data-status-form]");
    if(!menu||!form)return;menu.open=true;
    if(trigger.dataset.openRouting==="preference"){const pref=menu.querySelector(".routing-preference");if(pref){pref.open=true;pref.querySelector("select")?.focus({preventScroll:true})}}
-   else {form.elements.status.value=trigger.dataset.openRouting;statusReason(form);form.elements.status.focus({preventScroll:true})}
+   else {form.elements.status.value=trigger.dataset.openRouting;statusReason(form);if(trigger.dataset.openRouting==="route_schedule"){const local=menu.querySelector("[data-route-schedule]");local?.querySelector("[data-schedule-confirm]")?.remove();const preview=local?.querySelector("[data-schedule-preview]");if(preview)preview.hidden=false;setScheduleNavigation(menu,trigger.hasAttribute("data-snooze-next")?"next":"stay")}form.elements.status.focus({preventScroll:true})}
   });
  });
  document.addEventListener("keydown",e=>{

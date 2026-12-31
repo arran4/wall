@@ -9,6 +9,7 @@
 <form method="post" action="/cards/{{.Card.ID}}/footer-action" data-async data-footer-action>{{template "card-revision.gohtml" .}}
 <button name="footer_action" value="next">Next &amp; remember (no card changes)</button>
 {{range .FooterChoices}}<button name="footer_action" value="{{.Value}}"{{if .Reason}} disabled title="{{.Reason}}"{{end}}>{{.Label}}</button>{{if .Reason}}<small>{{.Reason}}</small>{{end}}{{end}}
+{{if and .ScheduleSettings (not (terminalStatus .Card.Status)) (ne .Card.Status "hold")}}<button type="button" data-open-routing="route_schedule" data-snooze-next>Snooze &amp; next</button>{{end}}
 {{if .Card.Assignment}}<small>Agent actions use {{.Card.Assignment.AgentName}}.</small>{{end}}
 {{if not .OriginNext}}<small>With no next card, next actions return to {{.OriginName}}.</small>{{end}}
 </form></div></details>

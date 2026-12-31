@@ -159,7 +159,7 @@ func (a *App) replyFail(w http.ResponseWriter, r *http.Request, s Session, after
 	if len(files) > 0 {
 		notice = "For privacy, browsers cannot restore selected files after a full page navigation. Select the same files again before retrying."
 	}
-	data := pageData{View: "error", Title: http.StatusText(status), Error: message, ErrorStatus: status, CSRF: s.CSRF, Card: thread.Card, AssignmentChoices: choices, DiscussionAfter: after, ReplyEventID: event, ReplyExpectedRevision: revision, ReplyBody: r.FormValue("body"), ReplyLabels: r.FormValue("post_labels"), ReplyKind: r.FormValue("post_kind"), ReplyDisposition: r.FormValue("reply_disposition"), ReplyAgent: r.FormValue("reply_agent"), ReplyFileNotice: notice, ReplyRetryURL: discussionPageURL(id, after, "reply")}
+	data := pageData{View: "error", Title: http.StatusText(status), Error: message, ErrorStatus: status, CSRF: s.CSRF, Card: thread.Card, AssignmentChoices: choices, DiscussionAfter: after, ReplyEventID: event, ReplyExpectedRevision: revision, ReplyBody: r.FormValue("body"), ReplyLabels: r.FormValue("post_labels"), ReplyKind: r.FormValue("post_kind"), ReplyDisposition: r.FormValue("reply_disposition"), ReplyAgent: r.FormValue("reply_agent"), ReplyNavigation: r.FormValue("reply_navigation"), ReplyFileNotice: notice, ReplyRetryURL: discussionPageURL(id, after, "reply")}
 	if token := r.FormValue("reply_schedule_token"); token != "" {
 		if c, e := verifySchedule(a.store.db, token); e == nil && c.CardID == id && c.Revision == revision {
 			data.ReplySchedule = &c
@@ -167,7 +167,7 @@ func (a *App) replyFail(w http.ResponseWriter, r *http.Request, s Session, after
 		}
 	}
 	if token := r.PostForm.Get("origin"); token != "" {
-		if _, e := parseQueueOrigin(token); e == nil {
+		if o, e := parseQueueOrigin(token); e == nil && o.ID == id {
 			data.OriginToken = token
 			data.ReplyRetryURL = originURL(data.ReplyRetryURL, token)
 		}

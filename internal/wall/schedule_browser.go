@@ -43,6 +43,7 @@ type scheduleConfirmation struct {
 	DueMS                      int64
 	PreferenceVersion          string
 	Status, Actor, Zone, Label string
+	Navigation                 string `json:"navigation,omitempty"`
 	Token, Origin, ReturnTo    string `json:"-"`
 }
 
@@ -176,7 +177,17 @@ func (a *App) previewSchedule(w http.ResponseWriter, r *http.Request, s Session)
 		a.browserFail(w, r, e)
 		return
 	}
-	c := scheduleConfirmation{CardID: id, Revision: revision, DueMS: due, PreferenceVersion: prefs.Version, Zone: prefs.Zone.String(), Status: status, Actor: actor, Label: label, Origin: r.PostForm.Get("origin"), ReturnTo: r.PostForm.Get("return_to")}
+	nav := r.PostForm.Get("schedule_navigation")
+	if len(r.PostForm["schedule_navigation"]) > 1 || (nav != "" && nav != navStay && nav != navNext) {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	if nav == navNext {
+		if origin, err := parseQueueOrigin(r.PostForm.Get("origin")); err != nil || origin.ID != id {
+			nav = navStay
+		}
+	}
+	c := scheduleConfirmation{Navigation: nav, CardID: id, Revision: revision, DueMS: due, PreferenceVersion: prefs.Version, Zone: prefs.Zone.String(), Status: status, Actor: actor, Label: label, Origin: r.PostForm.Get("origin"), ReturnTo: r.PostForm.Get("return_to")}
 	c.Token, e = signSchedule(a.store.db, c)
 	if e != nil {
 		a.browserFail(w, r, e)
@@ -219,7 +230,19 @@ func (a *App) scheduleFromBrowser(w http.ResponseWriter, r *http.Request, s Sess
 		return
 	}
 	a.changed(result.Card.ID)
-	http.Redirect(w, r, cardActionDestination(r, c.CardID), 303)
+	dest := cardActionDestination(r, c.CardID)
+	actual := navStay
+	if c.Navigation == navNext {
+		dest, actual = a.postCommitDestination(c.CardID, r.PostForm.Get("origin"), navNext, "/cards/"+c.CardID)
+	}
+	if r.Header.Get("X-Wall-Schedule") == "1" {
+		w.Header().Set("X-Wall-Schedule-Location", dest)
+		w.Header().Set("X-Wall-Schedule-Timer", result.TimerID)
+		w.Header().Set("X-Wall-Schedule-Navigation", actual)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, cardOriginLink(dest), http.StatusSeeOther)
 }
 
 func (a *App) cancelScheduleFromBrowser(w http.ResponseWriter, r *http.Request, s Session) {

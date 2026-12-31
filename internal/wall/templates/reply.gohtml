@@ -12,11 +12,17 @@
 <datalist id="post-label-catalog">{{range .PostLabelCatalog}}<option value="{{.}}"></option>{{end}}</datalist>
 <label>Comment labels (optional)<input name="post_labels" data-chip-editor="workflow" list="post-label-catalog" value="{{.ReplyLabels}}" placeholder="question, review, report"></label>
 <details class="reply-advanced"><summary>Advanced reply settings</summary><label>Comment role<select name="post_kind"><option value="information" {{if eq .ReplyKind "information"}}selected{{end}}>Information / progress</option><option value="action" {{if eq .ReplyKind "action"}}selected{{end}}>Actionable step</option><option value="legacy" {{if eq .ReplyKind "legacy"}}selected{{end}}>Unclassified (manual)</option></select></label><p class="meta">Choose a role only if the reply is a new task or needs explicit classification. Labels are independent.</p></details>
-<label>After reply<select name="reply_disposition">
+<label>Card disposition<select name="reply_disposition">
 <option value="queue_agent" {{if eq .SelectedReplyDisposition "queue_agent"}}selected{{end}} {{if .ReplySendReason}}disabled{{end}}>Reply &amp; send to agent queue — leaves owner Inbox{{if .ReplySendReason}} ({{.ReplySendReason}}){{end}}</option>
 <option value="complete" {{if eq .SelectedReplyDisposition "complete"}}selected{{end}} {{if .ReplyCompleteReason}}disabled{{end}}>Reply &amp; close card — leaves actionable Inbox{{if .ReplyCompleteReason}} ({{.ReplyCompleteReason}}){{end}}</option>
 <option value="unchanged" {{if eq .SelectedReplyDisposition "unchanged"}}selected{{end}}>Reply only — keep current queue and status</option>
 {{if .ScheduleSettings}}<option value="schedule" {{if eq .SelectedReplyDisposition "schedule"}}selected{{end}} {{if not .ReplyScheduleToken}}disabled{{end}} data-reply-schedule-option {{if .ReplyScheduleReason}}data-unavailable="true"{{end}}>Reply &amp; snooze — schedule return{{if .ReplyScheduleReason}} ({{.ReplyScheduleReason}}){{end}}</option>{{end}}
+</select></label>
+<label>After reply<select name="reply_navigation">
+<option value="stay" {{if eq .SelectedReplyNavigation "stay"}}selected{{end}}>Stay here</option>
+<option value="previous" {{if eq .SelectedReplyNavigation "previous"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Previous in current search</option>
+<option value="next" {{if eq .SelectedReplyNavigation "next"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Next in current search</option>
+<option value="back" {{if eq .SelectedReplyNavigation "back"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Back to search</option>
 </select></label>
 <label data-reply-agent-picker>Send to<select name="reply_agent" aria-describedby="reply-agent-help">
 <option value="" {{if eq .SelectedReplyAgent ""}}selected{{else}}hidden{{end}}>Original assigned agent (legacy reply)</option>

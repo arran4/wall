@@ -3,7 +3,7 @@ import {stagedReplyFiles,restoreReplyFiles} from "./attachment-editor.mjs";
 
 // Only editable reply values. Never persist auth/CSRF, a form action, or a
 // revision/event for a draft that has not actually been submitted.
-const fields=["body","post_labels","post_kind","reply_disposition","reply_agent","reply_schedule_token","preference_version","due_preset","due_local","return_status","return_actor"];
+const fields=["body","post_labels","post_kind","reply_disposition","reply_navigation","reply_agent","reply_schedule_token","preference_version","due_preset","due_local","return_status","return_actor"];
 const limit=524288;
 function takeFields(form){
  const out={};

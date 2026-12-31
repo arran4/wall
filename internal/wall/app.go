@@ -139,6 +139,7 @@ type pageData struct {
 	AttentionPostIDs                                                  string
 	ReplyEventID, ReplyBody, ReplyKind, ReplyDisposition, ReplyLabels string
 	ReplyAgent                                                        string
+	ReplyNavigation                                                   string
 	RuleCreateEventID                                                 string
 	ReplySchedule                                                     *scheduleConfirmation
 	ReplyScheduleToken                                                string
@@ -1206,7 +1207,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			meta.ReplyAgent = r.FormValue("reply_agent")
 		}
 		revision, err := strconv.ParseInt(r.FormValue("reply_revision"), 10, 64)
-		if err != nil || revision < 1 || meta.ReplyDisposition == "" || r.FormValue("reply_event") == "" {
+		if err != nil || revision < 1 || meta.ReplyDisposition == "" || r.FormValue("reply_event") == "" || !validReplyNavigation(r) {
 			a.replyFail(w, r, s, after, ErrInvalid, files)
 			return
 		}
@@ -1236,13 +1237,9 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			return
 		}
 		a.changed(id)
-		dest := discussionPageURL(id, after, "reply")
+		dest, navigation := a.postCommitDestination(id, r.PostForm.Get("origin"), r.PostForm.Get("reply_navigation"), discussionPageURL(id, after, "reply"))
 		if r.Header.Get("X-Wall-Reply") == "1" {
-			if token := r.PostForm.Get("origin"); token != "" {
-				if _, err := parseQueueOrigin(token); err == nil {
-					dest = originURL(dest, token)
-				}
-			}
+			w.Header().Set("X-Wall-Reply-Navigation", navigation)
 			w.Header().Set("X-Wall-Reply-Location", dest)
 			w.Header().Set("X-Wall-Reply-Post", strconv.FormatInt(post.ID, 10))
 			w.Header().Set("X-Wall-Reply-Status", post.CardStatus)
@@ -1251,7 +1248,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		http.Redirect(w, r, dest, http.StatusSeeOther)
+		http.Redirect(w, r, cardOriginLink(dest), http.StatusSeeOther)
 		return
 	}
 
