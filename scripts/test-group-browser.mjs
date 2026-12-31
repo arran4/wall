@@ -52,6 +52,7 @@ export async function testGroupBrowser({base,send,evaluate,waitDOM,withHeldNavig
   await send('Page.navigate',{url:base+fixture});
   const groupPath=JSON.stringify(fixture);
   await waitDOM("location.pathname==="+groupPath+" && document.readyState==='complete' && window.wallFragments?.some(f=>f.path===location.pathname+location.search) && document.querySelector('[data-filter-name=\"Group open only\"]')",'saved-group queue missing');
+  assert.ok(await evaluate("document.querySelector('.configure-queue')?.textContent.trim()==='Group filters'&&new URL(document.querySelector('.configure-queue').href).pathname==='/settings/groups'&&new URL(document.querySelector('.configure-queue').href).searchParams.get('group')===location.pathname"),'group contextual filter settings link lost group');
   const rows="Array.from(document.querySelectorAll('.queue-card-title > a[data-nav]')).map(a=>a.textContent)";
   assert.deepEqual(await evaluate(rows),['Saved group A','Saved group B']);
   await evaluate("window.scopedSearch=document.querySelector('input[name=q]');scopedSearch.value='Saved group B';scopedSearch.dispatchEvent(new Event('input',{bubbles:true}))");

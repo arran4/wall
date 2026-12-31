@@ -663,6 +663,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  document.addEventListener("toggle",e=>{if(e.target.matches?.('.footer-menu[open]'))for(const other of e.target.closest('.footer-actions').querySelectorAll('.footer-menu[open]'))if(other!==e.target)other.open=false},true);
  document.addEventListener("keydown",e=>{const menu=e.target.closest('.footer-menu[open]');if(e.key==='Escape'&&menu){e.preventDefault();menu.open=false;menu.querySelector('summary').focus()}});
  document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav],a[data-wall-origin]");if(e.defaultPrevented||!a||a.matches("[data-supersede-load]")||(a.target&&a.target!=="_self")||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(!canLeave())return;const menu=a.closest("details.account-menu");if(menu)menu.open=false;if(editor)closeEditor();navigate(a.href,true,true,true,[],a.dataset.wallOrigin)});
+ document.addEventListener("keydown",e=>{const menu=e.target.closest("details.account-menu");if(!menu)return;const summary=menu.querySelector(":scope > summary");if(e.key==="Escape"&&menu.open){e.preventDefault();menu.open=false;summary.focus();return}if(e.target===summary&&["Enter"," "].includes(e.key)&&!e.repeat){e.preventDefault();menu.open=!menu.open;summary.focus()}});
  function prepareReplySchedule(f){
   if(f.dataset.uploading==="true"||f.dataset.replySubmitting==="true")return;
   const option=f.querySelector("[data-reply-schedule-option]");

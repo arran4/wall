@@ -20,20 +20,19 @@ const (
 
 type settingsPage struct {
 	View, Path, Legacy, Name, Description, Section string
-	Shortcut                                       bool
 }
 
 var settingsPages = []settingsPage{
-	{"settings", settingsHomePath, "", "Settings", "", "", false},
-	{"account", settingsAccountPath, "/account", "Account", "Credentials, authentication and recovery.", "Account and access", true},
-	{"agents", settingsAgentsPath, "/agents", "Agents", "Registered agents, grants and assignment eligibility.", "Account and access", true},
-	{"guidance", settingsGuidancePath, "/guidance", "Agent guidance", "Default and owner-approved guidance.", "Account and access", true},
-	{"tags", settingsTagsPath, "/tags", "Tags & labels", "Access tags and workflow label catalogue.", "Account and access", true},
-	{"queue-settings", settingsQueuePath, "", "Queue filters", "Configure global quick-fill filter buttons.", "Preferences", false},
-	{"queue-settings", settingsGroupsPath, "", "Group filters", "Configure independent group quick-fill filter buttons.", "Preferences", false},
-	{"schedule-settings", settingsScheduleShortcutsPath, "", "Schedule shortcuts", "Configure exact wake-time shortcuts.", "Preferences", false},
-	{"timezone-settings", settingsTimezonePath, "", "Time zone", "Display and schedule dates in your time zone.", "Preferences", false},
-	{"integrity-audit", settingsIntegrityPath, settingsSchedulesPath, "Integrity & diagnostics", "Review schedules, assignments, references and database consistency.", "Preferences", false},
+	{"settings", settingsHomePath, "", "Settings", "", ""},
+	{"account", settingsAccountPath, "/account", "Account", "Credentials, authentication and recovery.", "Account and access"},
+	{"agents", settingsAgentsPath, "/agents", "Agents", "Registered agents, grants and assignment eligibility.", "Account and access"},
+	{"guidance", settingsGuidancePath, "/guidance", "Agent guidance", "Default and owner-approved guidance.", "Account and access"},
+	{"tags", settingsTagsPath, "/tags", "Tags & labels", "Access tags and workflow label catalogue.", "Account and access"},
+	{"queue-settings", settingsQueuePath, "", "Queue filters", "Configure global quick-fill filter buttons.", "Preferences"},
+	{"queue-settings", settingsGroupsPath, "", "Group filters", "Configure independent group quick-fill filter buttons.", "Preferences"},
+	{"schedule-settings", settingsScheduleShortcutsPath, "", "Schedule shortcuts", "Configure exact wake-time shortcuts.", "Preferences"},
+	{"timezone-settings", settingsTimezonePath, "", "Time zone", "Display and schedule dates in your time zone.", "Preferences"},
+	{"integrity-audit", settingsIntegrityPath, settingsSchedulesPath, "Integrity & diagnostics", "Review schedules, assignments, references and database consistency.", "Preferences"},
 }
 
 func settingForPath(path string) (settingsPage, bool) {
@@ -44,7 +43,45 @@ func settingForPath(path string) (settingsPage, bool) {
 	}
 	return settingsPage{}, false
 }
-func (p pageData) SettingsPages() []settingsPage { return settingsPages }
+
+type settingsGroup struct {
+	Name  string
+	Pages []settingsPage
+}
+
+// The authenticated hub and account menu consume this same catalogue. All
+// settings routes with a section are included, including newly added pages.
+// Settings itself is the parent link, not another group child.
+func (p pageData) SettingsGroups() []settingsGroup {
+	if p.CSRF == "" {
+		return nil
+	}
+	var groups []settingsGroup
+	for _, page := range settingsPages {
+		if page.Section == "" {
+			continue
+		}
+		index := -1
+		for i, g := range groups {
+			if g.Name == page.Section {
+				index = i
+				break
+			}
+		}
+		if index < 0 {
+			groups = append(groups, settingsGroup{Name: page.Section})
+			index = len(groups) - 1
+		}
+		groups[index].Pages = append(groups[index].Pages, page)
+	}
+	return groups
+}
+func (p pageData) ShortcutSettingsName() string {
+	if page, ok := settingForPath(p.QueueSettingsPath()); ok {
+		return page.Name
+	}
+	return "Filters"
+}
 func (p pageData) CurrentSettingsPage() *settingsPage {
 	view := p.View
 	if view == "queue-settings" {

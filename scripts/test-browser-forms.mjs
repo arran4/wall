@@ -1237,6 +1237,19 @@ try {
   await testIntegrityBrowser({base,send,evaluate,waitDOM,submit});
   await send('Page.navigate',{url:base+'/settings'});
   await waitDOM("document.querySelector('h1')?.textContent==='Settings'&&document.querySelector('a[href=\"/settings/integrity\"]')",'settings site map missing audit');
+  const menuCatalogue=await evaluate("[...document.querySelectorAll('.settings-menu-shortcuts a')].map(a=>[a.getAttribute('href'),a.textContent.trim()])");
+  const hubCatalogue=await evaluate("[...document.querySelectorAll('main .settings-page-list a')].map(a=>[a.getAttribute('href'),a.textContent.trim()])");
+  assert.deepEqual(menuCatalogue,hubCatalogue,'menu and Settings hub catalogue drift');
+  assert.ok(menuCatalogue.some(([path,label])=>path==='/settings/integrity'&&label==='Integrity & diagnostics')&&['Queue filters','Group filters','Schedule shortcuts','Time zone'].every(name=>menuCatalogue.some(([,label])=>label===name)),'missing preference or canonical diagnostics entry');
+  await send('Emulation.setDeviceMetricsOverride',{width:380,height:540,deviceScaleFactor:1,mobile:false});
+  await evaluate("document.querySelector('.account-menu>summary').focus()");
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  await waitDOM("document.querySelector('.account-menu').open&&document.activeElement===document.querySelector('.account-menu>summary')",'keyboard Settings menu did not open');
+  assert.ok(await evaluate("(()=>{const r=document.querySelector('.account-options').getBoundingClientRect();return r.left>=0&&r.right<=document.documentElement.clientWidth+1&&r.bottom<=innerHeight+1})()"),'Settings menu outside narrow viewport');
+  await evaluate("document.querySelector('.settings-menu-shortcuts a[href=\"/settings/queue\"]').focus()");
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('.account-menu').open&&document.activeElement===document.querySelector('.account-menu>summary')",'keyboard Settings menu did not close or restore focus');
+  await send('Emulation.clearDeviceMetricsOverride');
   await evaluate("document.querySelector('main a[href=\"/settings/integrity\"]').click()");
   await waitDOM("location.pathname==='/settings/integrity'&&document.querySelector('[aria-label=\"Settings breadcrumb\"]')&&document.querySelector('h1')?.textContent==='Integrity & diagnostics'&&document.querySelector('[data-integrity-category=\"all\"][aria-current=page]')",'canonical integrity route or breadcrumb missing');
   await evaluate("document.querySelector('[data-integrity-category=\"database\"]').click()");
@@ -1255,9 +1268,10 @@ try {
   // queue. Enter the global Queue explicitly before testing its settings.
   await send('Page.navigate',{url:base+'/'});
   await waitDOM("document.readyState==='complete' && location.pathname==='/' && document.querySelector('.queue-nav [aria-current=page]').dataset.filterName==='Inbox' && new URL(document.querySelector('.account-options a[data-queue-return-link]').href).pathname==='/'",'explicit global Queue navigation failed');
+  assert.ok(await evaluate("document.querySelector('.configure-queue')?.textContent.trim()==='Queue filters'&&new URL(document.querySelector('.configure-queue').href).pathname==='/settings/queue'"),'global contextual filter settings link incorrect');
   await evaluate("document.querySelector('.account-menu').open=true;document.querySelector('.account-options a[href=\"/settings\"]').click()");
   await waitDOM("document.readyState==='complete' && location.pathname==='/settings' && document.querySelector('a[href=\"/settings/queue\"]')",'settings navigation failed');
-  await evaluate("document.querySelector('a[href=\"/settings/queue\"]').click()");
+  await evaluate("document.querySelector('main a[href=\"/settings/queue\"]').click()");
   await waitDOM("document.readyState==='complete' && location.pathname==='/settings/queue' && document.querySelector('form.queue-shortcuts')",'dedicated queue settings missing');
   assert.ok(await evaluate("document.querySelector('[aria-label=\"Settings breadcrumb\"] a[href=\"/settings\"]')"),'queue settings breadcrumb missing');
 
