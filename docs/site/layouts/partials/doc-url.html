@@ -1,0 +1,6 @@
+{{- $url := . -}}
+{{- if not (or (findRE "^[a-zA-Z][a-zA-Z0-9+.-]*:" $url) (hasPrefix $url "//")) -}}
+  {{- $url = strings.TrimPrefix "docs/" $url -}}
+  {{- $url = replaceRE "\\.md(#|$)" ".html$1" $url -}}
+{{- end -}}
+{{- return $url -}}

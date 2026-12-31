@@ -167,7 +167,7 @@ not SQL fixture rows or copied production data.
 wall-cli scenario list
 wall-cli scenario show demonstration
 wall-cli scenario validate demonstration
-wall-cli scenario serve demonstration --listen localhost:8081
+wall-cli scenario serve --listen localhost:8081 demonstration
 ```
 
 Open the printed local URL. The process prints a path to private
@@ -185,7 +185,7 @@ free loopback port.
 For persistent **new** demo state, explicitly name a non-existing directory:
 
 ```sh
-wall-cli scenario apply demonstration --data-dir ./demo-state
+wall-cli scenario apply --data-dir ./demo-state demonstration
 wall-cli serve --data-dir ./demo-state --listen localhost:8081 --base-url http://localhost:8081
 ```
 

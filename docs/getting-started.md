@@ -40,3 +40,10 @@ The [linked card rule reference](relations.md) contains copyable examples, condi
 Open **Agents** and follow the connection instructions. The agent should receive only the exact access tags and write permissions needed for its work. Agent assignment identifies the responsible person or agent; it does not broaden access. Review scopes and revoke grants when no longer needed.
 
 See [MCP integration](mcp.md) for supported tools and authentication.
+
+## Next steps
+
+- Learn how to keep your own Inbox actionable and organise cross-agent work in [Workflows and best practices](workflows.md).
+- Connect ChatGPT/Dot, Gemini or another compatible client using [Working with AI assistants](agents.md).
+- Explore a disposable synthetic example in [Explore and demonstrate Wall safely](demonstration.md).
+- See [Message formatting](message-formatting.md), [External resource actions](resources.md), and the detailed [CLI](cli.md) and [MCP](mcp.md) references as needed.

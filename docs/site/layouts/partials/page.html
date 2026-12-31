@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>$title$ | Wall documentation</title>
+  <title>{{ .Title }} | Wall documentation</title>
   <style>
     :root { color-scheme: light dark; --paper: #f5f4ec; --ink: #212b2b; --panel: #e7e9e1; --accent: #285c60; }
     @media (prefers-color-scheme: dark) { :root { --paper: #151b1c; --ink: #e4e7de; --panel: #263234; --accent: #a2d7d0; } }
@@ -21,6 +21,7 @@
     h1 { font-size: clamp(1.8rem, 5vw, 2.5rem); margin-top: .3em; }
     pre { background: var(--panel); padding: .8rem; border-left: 3px solid var(--accent); overflow: auto; overflow-wrap: normal; }
     code { font-family: ui-monospace, monospace; }
+    article img, main img { display: block; max-width: 100%; height: auto; margin: 1.2rem auto; border: 1px solid var(--accent); }
     table { border-collapse: collapse; display: block; max-width: 100%; overflow: auto; }
     td, th { border: 1px solid var(--accent); padding: .45rem .7rem; text-align: left; }
     footer { border-top: 1px solid var(--accent); padding: 1rem; text-align: center; }
@@ -34,6 +35,9 @@
     <a class="brand" href="index.html">Wall</a>
     <nav aria-label="Documentation">
       <a href="getting-started.html">Getting started</a>
+      <a href="workflows.html">Workflows</a>
+      <a href="agents.html">Working with agents</a>
+      <a href="demonstration.html">Demonstration</a>
       <a href="install.html">Installation</a>
       <a href="message-formatting.html">Formatting</a>
       <a href="mcp.html">MCP</a>
@@ -41,10 +45,12 @@
       <a href="relations.html">Linked card rules</a>
       <a href="resources.html">External resources</a>
       <a href="reconciliation.html">Reconciliation</a>
+      <a href="site-map.html">Navigation</a>
+      <a href="database.html">Database</a>
       <a href="releases.html">Releases</a>
     </nav>
   </div></header>
-  <main id="main-content">$body$</main>
+  <main id="main-content">{{ .Content }}</main>
   <footer><a href="https://github.com/arran4/wall">Source</a> · <a href="https://github.com/arran4/wall/issues">Issues</a></footer>
 </body>
 </html>

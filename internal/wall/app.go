@@ -316,7 +316,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("X-Wall-Version", a.cfg.Version)
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "queue-origin.mjs", "session-drafts.mjs", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "rule-editor.mjs", "passkey.mjs", "shortcut-editor.mjs", "bulk-read.mjs", "live-search.mjs", "version-reload.mjs", "schedule-fields.mjs", "activity-lease.mjs", "live-connection.mjs", "reply-navigation.mjs", "keyboard-shortcuts.mjs"} {
+	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "queue-origin.mjs", "session-drafts.mjs", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "user-help.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "rule-editor.mjs", "passkey.mjs", "shortcut-editor.mjs", "bulk-read.mjs", "live-search.mjs", "version-reload.mjs", "schedule-fields.mjs", "activity-lease.mjs", "live-connection.mjs", "reply-navigation.mjs", "keyboard-shortcuts.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -344,7 +344,8 @@ func (a *App) Handler() http.Handler {
 		m.HandleFunc("POST /invite", a.installation.enroll)
 	}
 	m.HandleFunc("GET /help", a.userHelp)
-	m.HandleFunc("GET /help/rules", a.userHelp)
+	m.HandleFunc("GET /help/{topic}", a.userHelp)
+	m.HandleFunc("GET /help/images/{name}", a.userHelpImage)
 	m.HandleFunc("GET /login", a.loginPage)
 	m.HandleFunc("POST /login", a.login)
 	m.HandleFunc("POST /login/passkey/begin", a.passkeyLoginBegin)
