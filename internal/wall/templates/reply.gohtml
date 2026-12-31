@@ -27,10 +27,12 @@
 </select></label>
 <div data-lock-controls hidden><span data-lock-label>No locked default</span><button type="button" data-lock-current>Lock selected</button><button type="button" data-unlock hidden>Unlock</button><button type="button" data-use-lock hidden>Use lock now</button></div>
 </div></details>
-<label>Then<select name="reply_navigation">
+<label>Then<select name="reply_navigation" title="Previous/next use the captured sort position. Top/bottom recheck live results after the action; if this card is still at that end, it stays selected.">
 <option value="stay" {{if eq .SelectedReplyNavigation "stay"}}selected{{end}}>Stay here</option>
-<option value="previous" {{if eq .SelectedReplyNavigation "previous"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Previous in current search{{if not .OriginPrev}} (no previous match){{end}}</option>
-<option value="next" {{if eq .SelectedReplyNavigation "next"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Next in current search{{if not .OriginNext}} (returns to search){{end}}</option>
+<option value="previous" {{if eq .SelectedReplyNavigation "previous"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Previous in current search (captured position){{if not .OriginPrev}} (no previous match){{end}}</option>
+<option value="next" {{if eq .SelectedReplyNavigation "next"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Next in current search (captured position){{if not .OriginNext}} (returns to search){{end}}</option>
+<option value="top" {{if eq .SelectedReplyNavigation "top"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Top of search (live)</option>
+<option value="bottom" {{if eq .SelectedReplyNavigation "bottom"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Bottom of search (live)</option>
 <option value="back" {{if eq .SelectedReplyNavigation "back"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Back to search</option>
 </select></label>
 <label data-reply-agent-picker>Send to<select name="reply_agent" aria-describedby="reply-agent-help">

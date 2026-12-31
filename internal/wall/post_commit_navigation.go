@@ -6,10 +6,12 @@ const navStay = "stay"
 const navPrev = "previous"
 const navNext = "next"
 const navBack = "back"
+const navTop = "top"
+const navBottom = "bottom"
 
 func validPostCommitNavigation(raw string) bool {
 	switch raw {
-	case "", navStay, navPrev, navNext, navBack:
+	case "", navStay, navPrev, navNext, navBack, navTop, navBottom:
 		return true
 	default:
 		return false
@@ -36,6 +38,17 @@ func (a *App) postCommitDestination(id, token, direction, stay string) (string, 
 	switch direction {
 	case navBack:
 		return o.BackURL(), navBack
+	case navTop, navBottom:
+		card, err := a.store.extremeQueueCard(owner, o, direction == navBottom)
+		if err == nil {
+			if card.ID == "" {
+				return o.BackURL(), navBack
+			}
+			if card.ID == id {
+				return originURL(stay, o.forCard(card).token()), navStay
+			}
+			return originCardURL(card, o), direction
+		}
 	case navPrev, navNext:
 		card, e := a.store.adjacentQueueCard(owner, o, direction == navPrev)
 		if e == nil && card.ID != "" && card.ID != id {
