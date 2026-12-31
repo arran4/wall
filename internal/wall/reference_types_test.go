@@ -129,7 +129,7 @@ func TestReferenceUISeparatesLegacyLinksAndTypes(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	w = req("GET", base+"?tab=evidence", nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), legacy) || !strings.Contains(w.Body.String(), "Spreadsheet") || !strings.Contains(w.Body.String(), `value="repository"`) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Find attachments") || strings.Contains(w.Body.String(), `data-wall-frame="evidence-references"`) || strings.Contains(w.Body.String(), "Add evidence link") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
