@@ -8,6 +8,7 @@ trap 'rm -rf -- "$scratch"' EXIT HUP INT TERM
 mkdir -p "$scratch/internal/wallclient"
 cp "$root/go.mod" "$root/go.sum" "$scratch/"
 cp "$root"/internal/wallclient/*.go "$scratch/internal/wallclient/"
+cp -R "$root/skills" "$scratch/skills"
 go run github.com/arran4/go-subcommand/cmd/gosubc@v0.0.38 generate \
   --dir "$scratch" --path internal/wallclient --separate-dispatch \
   --dispatcher-package dispatch --project-provenance=false --timestamp=false \

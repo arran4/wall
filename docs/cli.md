@@ -77,3 +77,17 @@ in a log supplied as a file.
 This first client intentionally supports only owner append and credential
 management. General card read/search and resumable large uploads can be
 delivered separately with explicit operation scopes.
+
+## Bundled agent skill
+
+Discover, export or install the canonical [Wall skill](https://github.com/arran4/wall/blob/main/skills/wall/SKILL.md) offline without credentials or a running server:
+
+```sh
+wall-cli skill
+wall-cli skill export
+wall-cli skill export --output ./exported-skills
+wall-cli skill install --scope project --agent common
+wall-cli skill install --scope user --agent codex
+```
+
+Supported scopes are `project` (default) and `user`. Agent targets are `common` (default), `gemini`, `antigravity`, `codex` and `claude`. The default creates `.agents/skills/wall/SKILL.md` in the current project. Export with `--output` creates `<output>/wall/SKILL.md`. Install/export directory commands are create-only and refuse existing destinations or symlink parents; they never overwrite custom instructions. Without `--output` the export prints the exact embedded Markdown to stdout; help and default export never modify files. Release archives ship `skills/wall/SKILL.md`, and Gentoo also installs a copy at `/usr/share/wall/skills/wall/SKILL.md`. The skill covers authentication boundaries, the current append-only owner CLI, scoped agent MCP, receipt/idempotency checks and safe job reruns. It is not itself a grant or credential.
