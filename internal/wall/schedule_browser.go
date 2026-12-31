@@ -219,7 +219,7 @@ func (a *App) scheduleFromBrowser(w http.ResponseWriter, r *http.Request, s Sess
 		return
 	}
 	a.changed(result.Card.ID)
-	http.Redirect(w, r, cardActionDestination(r, c.CardID), 303)
+	browserCardMutationResponse(w, r, result.Card)
 }
 
 func (a *App) scheduleAuditPage(w http.ResponseWriter, r *http.Request, s Session) {
@@ -262,5 +262,5 @@ func (a *App) cancelScheduleFromBrowser(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	a.changed(c.ID)
-	http.Redirect(w, r, cardActionDestination(r, id), 303)
+	browserCardMutationResponse(w, r, c)
 }

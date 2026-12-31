@@ -1124,7 +1124,7 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		http.Redirect(w, r, a.footerDestination(*closeOrigin, footerCloseNext), http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, cardActionDestination(r, c.ID), 303)
+	browserCardMutationResponse(w, r, c)
 }
 func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")

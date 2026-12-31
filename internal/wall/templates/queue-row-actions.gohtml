@@ -1,0 +1,18 @@
+<details class="card-menu queue-row-menu" data-dialog-editor data-queue-row-menu="{{.Card.ID}}">
+<summary aria-label="Actions for {{.Card.Title}}" title="Card actions">⋯</summary>
+<div class="card-popover queue-row-popover">
+<p role="alert" data-queue-action-error hidden></p>
+{{if .QueueRowScheduleReason}}<p class="meta">Snooze unavailable: {{.QueueRowScheduleReason}}</p>
+{{else}}<details class="queue-row-schedule"><summary>{{if eq .Card.Status "scheduled"}}Manage schedule{{else}}Snooze / Schedule{{end}}</summary>{{template "schedule-fields" .}}</details>{{end}}
+<form method="post" action="/cards/{{.Card.ID}}/update" data-async>
+{{template "card-revision.gohtml" .}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">
+<button name="next_actor" value="assigned_agent" {{if .QueueRowAgentReason}}disabled title="{{.QueueRowAgentReason}}"{{end}}>Send to assigned agent</button>{{if .QueueRowAgentReason}}<small>{{.QueueRowAgentReason}}</small>{{end}}
+</form>
+<form method="post" action="/cards/{{.Card.ID}}/update" data-async>
+{{template "card-revision.gohtml" .}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">
+{{if terminalStatus .Card.Status}}<button name="status" value="inbox">Reopen to Inbox</button>{{else if eq .Card.Status "hold"}}<input type="hidden" name="next_actor" value="owner"><button name="status" value="inbox">Resume to Inbox</button>{{else}}<button name="status" value="done" {{if .QueueRowCloseReason}}disabled title="{{.QueueRowCloseReason}}"{{end}}>Close card</button>{{if .QueueRowCloseReason}}<small>{{.QueueRowCloseReason}}</small>{{end}}{{end}}
+</form>
+{{template "copy-card-link.gohtml" .}}
+<button type="button" data-close-card-menu>Close menu</button>
+</div>
+</details>

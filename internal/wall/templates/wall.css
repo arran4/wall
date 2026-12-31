@@ -137,3 +137,17 @@ main[data-card-sticky] :is([id^="post-"],[id^="rule-"],#reply){scroll-margin-top
 .featured-reference-list {display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin:.25rem 0;}
 .featured-reference-list[hidden] {display:none;}
 .featured-reference {min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+
+/* A constant narrow row affordance; shared modal overflow is outside the
+   scrolling table. In native-details fallback the controls remain usable. */
+.queue th.queue-row-actions,.queue td.queue-row-actions{display:table-cell;width:1%;padding:5px;vertical-align:top;text-align:center}
+.queue-row-menu>summary{list-style:none;border:1px solid var(--border);border-radius:4px;padding:3px 9px;font-size:18px;background:#fff;color:var(--ink);line-height:1.2}
+.queue-row-menu>summary::-webkit-details-marker{display:none}
+.queue-row-menu>summary:focus-visible{outline:2px solid #173c61;outline-offset:2px}
+.queue-row-menu>.queue-row-popover{position:static;text-align:left}
+.queue-row-popover>form{margin:8px 0}
+.queue-row-popover>form>small{display:block;margin-top:4px}
+.queue-row-popover>form>button{width:100%;text-align:left}
+.queue-row-popover>.queue-row-schedule>summary{padding:7px;border:1px solid var(--border);border-radius:3px}
+.queue-row-popover>[data-close-card-menu]{margin-top:8px;display:block}
+.queue-row-popover [data-queue-action-error]{color:#922}

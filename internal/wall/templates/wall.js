@@ -126,7 +126,8 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   const {details,summary,dialog,content,ruleCleanup}=editor;editor=null;ruleCleanup?.();
   const schedule=content.querySelector("[data-schedule-preview]");if(schedule){content.querySelector("[data-schedule-confirm]")?.remove();schedule.hidden=false;const err=schedule.querySelector("[data-schedule-error]");if(err)err.textContent="";}
   if(reset)for(const f of content.querySelectorAll("form")){f.reset();dirtyForms.delete(f)}
-  if(details.hasAttribute("data-comment-menu"))for(const section of content.querySelectorAll("details"))section.open=false;
+  if(details.hasAttribute("data-comment-menu")||details.hasAttribute("data-queue-row-menu"))for(const section of content.querySelectorAll("details"))section.open=false;
+  if(details.hasAttribute("data-queue-row-menu")){const error=content.querySelector("[data-queue-action-error]");if(error){error.hidden=true;error.textContent=""}}
   for(const picker of content.querySelectorAll("[data-supersede-picker]")){picker.querySelector("[data-supersede-result]").replaceChildren();picker.querySelector("p").hidden=false;picker.querySelector("[data-supersede-error]").hidden=true;}
   dialog.close();for(const node of [...content.childNodes])details.insertBefore(node,dialog);
   dialog.remove();details.open=false;dirty=dirtyForms.size>0;summary.focus();
@@ -136,7 +137,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(!summary||editor||forkOpen()||typeof HTMLDialogElement==="undefined"||!HTMLDialogElement.prototype.showModal)return;
   e.preventDefault();
   const details=summary.parentElement,dialog=document.createElement("dialog"),heading=document.createElement("h2"),content=document.createElement("div"),cancel=document.createElement("button");
-  dialog.className="wall-editor-dialog";dialog.setAttribute("aria-labelledby","wall-editor-title");heading.id="wall-editor-title";heading.textContent=summary.textContent.trim();
+  dialog.className="wall-editor-dialog";dialog.setAttribute("aria-labelledby","wall-editor-title");heading.id="wall-editor-title";heading.textContent=summary.hasAttribute("aria-label")&&details.hasAttribute("data-queue-row-menu")?summary.getAttribute("aria-label"):summary.textContent.trim();
   if(details.hasAttribute("data-comment-menu")){const post=details.closest(".post")?.closest("[id^=post-]");if(post)heading.textContent+=" · #"+post.id.slice(5)}
   cancel.type="button";cancel.className="dialog-close";cancel.textContent="Close";
   details.open=true;for(const node of [...details.childNodes])if(node!==summary)content.append(node);
@@ -691,6 +692,9 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    finally{delete f.dataset.ruleSubmitting;if(active)active.submitting=false;buttons.forEach(b=>b.disabled=false)}
    return;
   }
+  if(f.matches("form[data-async]")&&editor?.details.hasAttribute("data-queue-row-menu")&&editor.content.contains(f)){
+   e.preventDefault();await submitQueueRowAction(f,e.submitter);return;
+  }
   if(f.matches("form[data-search]")){e.preventDefault();if(liveQueueForm(f)){queueSearch(f,true);return}drafts.clearSearch(route());const u=new URL(f.action);const data=new FormData(f,e.submitter);if(f.matches("[data-query-compose]")){data.delete("field");data.delete("value");data.delete("add")}u.search=new URLSearchParams(data);navigate(u.href,true,true);return}
   const actionURL=new URL(f.action,location.href);
   const contextual=f.method.toLowerCase()==="post"&&actionURL.origin===location.origin&&/^\/cards\/[a-f0-9]{32}(?:\/.*)?$/.test(actionURL.pathname)&&Boolean(f.elements.origin?.value);
@@ -738,6 +742,73 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
     }
     const frame=f.closest("[id^=post-]")||f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);if(statusForm)f.closest("[data-status-editor]").open=false;dirtyForms.delete(f);dirty=dirtyForms.size>0;await navigate(dest,splitCardOrigin(dest,location.href).url!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[],f.elements.origin?.value||f.elements.compose_context?.value,keepReply?["reply"]:[]);if(statusForm)main()?.querySelector("[data-status-editor] > summary")?.focus({preventScroll:true})}catch(e){if(isCapture)captureFormError(f,e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else if(statusForm)statusError(f,e.message);else if(f.closest("[data-schedule-confirm]")){f.closest("[data-schedule-confirm]").querySelector("[data-schedule-confirm-error]").textContent=e.message}else note(e.message)}finally{delete f.dataset.replySubmitting;delete f.dataset.statusSubmitting;if(!captureSaved){delete f.dataset.captureSubmitting;if(captureSubmit)captureSubmit.disabled=false};if(footerNav)delete footerNav.dataset.submitting}
  });
+ // A row action is an explicit, revision-guarded mutation. Keep the open
+ // editor (including the reviewed absolute wake time) until its receipt.
+ // Use the current subscription, never navigate to a card or re-run all
+ // queue controls. If WSS is offline/delayed, fetch the same queue fragment.
+ async function submitQueueRowAction(f,submitter){
+  const active=editor;if(!active||active.submitting)return;
+  const row=active.details.closest("tr[data-queue-revision]"),id=active.details.dataset.queueRowMenu;
+  const revision=Number(row?.dataset.queueRevision),here=route(),g=generation;
+  const alert=active.content.querySelector("[data-queue-action-error]");
+  if(!row||!Number.isSafeInteger(revision)||revision<1)return;
+  alert.hidden=true;alert.textContent="";
+  if([...dirtyForms].some(other=>other.isConnected&&!active.content.contains(other))){
+   alert.textContent="Finish the other edit first; this action has not been submitted.";alert.hidden=false;return;
+  }
+  const buttons=[...active.content.querySelectorAll("button")].map(b=>[b,b.disabled]);
+  const body=new FormData(f,submitter);
+  active.submitting=true;dirty=true;dirtyForms.add(f);buttons.forEach(([b])=>b.disabled=true);
+  let committed=false;
+  function observed(root,rev){
+   const queue=root?.querySelector("section[data-wall-frame=queue]");
+   if(!queue)return false;
+   const current=queue.querySelector('tr[data-wall-frame="row-'+id+'"]');
+   return !current||Number(current.dataset.queueRevision)>=rev;
+  }
+  try{
+   const r=await fetch(f.action,{method:"POST",body,credentials:"same-origin",headers:{"X-Wall-Queue-Action":"1"}});
+   if(new URL(r.url,location.href).pathname==="/login")throw Error("Session expired. Sign in separately before retrying.");
+   if(!r.ok)throw Error(await responseError(r));
+   const nextRevision=Number(r.headers.get("X-Wall-Queue-Revision"));
+   if(r.status!==204||r.headers.get("X-Wall-Queue-Card")!==id||!Number.isSafeInteger(nextRevision)||nextRevision<=revision)throw Error("No action receipt received. Check the queue before retrying.");
+   committed=true;
+   const nextRow=row.nextElementSibling,prevRow=row.previousElementSibling;
+   const fallback=nextRow?.dataset.wallFrame||prevRow?.dataset.wallFrame;
+   for(const saved of [...dirtyForms])if(active.content.contains(saved))dirtyForms.delete(saved);
+   buttons.forEach(([b,disabled])=>b.disabled=disabled);
+   active.submitting=false;closeEditor(false);
+   // WSS events received during the dialog are held as pending. Only
+   // apply a snapshot which reflects the committed revision/filter change.
+   const incoming=pending?.generation===g&&pending.path===here?new DOMParser().parseFromString(pending.html,"text/html").querySelector("main[data-wall]"):null;
+   if(observed(incoming,nextRevision))replace(pending.html,true);
+   if(!observed(main(),nextRevision))await new Promise(resolve=>setTimeout(resolve,600));
+   if(generation!==g||route()!==here)return;
+   if(!observed(main(),nextRevision)){
+    const fragment=await fetch(here,{headers:{"X-Wall-Fragment":"1"},credentials:"same-origin"});
+    if(!fragment.ok||fragment.redirected)throw Error("Action saved. Reload the queue to see the result.");
+    const html=await fragment.text();
+    if(generation!==g||route()!==here)return;
+    if(!observed(main(),nextRevision)){
+     if(dirty||editor){note("Action saved. Finish the current edit before refreshing the queue.");return}
+     if(!observed(new DOMParser().parseFromString(html,"text/html").querySelector("main[data-wall]"),nextRevision)||!replace(html,true))throw Error("Action saved. Reload the queue to see the result.");
+    }
+   }
+   if(!row.isConnected&&generation===g&&route()===here&&!editor&&!dirty){
+    const focused=document.activeElement;
+    if(!focused||focused===document.body){
+     const target=fallback&&main()?.querySelector('tr[data-wall-frame="'+fallback+'"] [data-queue-row-menu] > summary');
+     (main()?.querySelector('tr[data-wall-frame="row-'+id+'"] [data-queue-row-menu]>summary')||target||main()?.querySelector("[data-queue-row-menu]>summary")||searchForm()?.querySelector("input"))?.focus({preventScroll:true});
+    }
+   }
+  }catch(error){
+   if(committed){note(error.message);return}
+   alert.textContent=error.message;alert.hidden=false;
+   const confirmAlert=f.closest("[data-schedule-confirm]")?.querySelector("[data-schedule-confirm-error]");
+   if(confirmAlert)confirmAlert.textContent=error.message;
+   note(error.message);
+  }finally{active.submitting=false;buttons.forEach(([b,disabled])=>b.disabled=disabled)}
+ }
  function closeCardMenu(menu){
   if(!menu||menu.querySelector("[data-comment-submitting=true],[data-status-submitting=true]"))return;
   if(editor?.details===menu){closeEditor();return}
