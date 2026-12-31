@@ -1372,7 +1372,7 @@ try {
   await waitDOM(`${pilotLink}?.querySelector('[data-filter-count]') && window.wallFragments?.some(f=>f.path===location.pathname+location.search)`,'named filter count/live subscription missing');
   const baseline=await pilotCounts();
   await evaluate(`window.countFilterLink=${pilotLink};window.countFilterLink.focus();document.querySelector('.queue-nav details.queue-label').open=true`);
-  const counted=await mcpCall('wall_upsert_card',{title:'Queue count new fixture',namespace:'pilot:browser',external_id:'queue-count-116',tags:['pilot:browser'],labels:['project:long-alpha-label','project:long-beta-label','project:long-gamma-label','project:long-delta-label','project:long-epsilon-label','project:long-zeta-label'],initial_post:'New work from agent',initial_kind:'information',next_actor:'owner'});
+  const counted=await mcpCall('wall_upsert_card',{title:'Queue count new fixture',namespace:'pilot:browser',external_id:'queue-count-116',link:'https://example.test/synthetic-source',tags:['pilot:browser'],labels:['project:long-alpha-label','project:long-beta-label','project:long-gamma-label','project:long-delta-label','project:long-epsilon-label','project:long-zeta-label'],initial_post:'New work from agent',initial_kind:'information',next_actor:'owner'});
   assert.ok(counted.id);
   await mcpCall('wall_update_card_reference',{id:counted.id,expected_revision:0,event_id:'queue-count-reference-116',description:'Actual card description for queue row'});
   const row=`document.querySelector('[data-wall-frame=row-${counted.id}]')`;
@@ -1380,6 +1380,11 @@ try {
   await waitFor(async()=>JSON.stringify(await pilotCounts())===JSON.stringify(baseline.map(v=>v+1)),'new and unread count did not increase');
   assert.ok(await evaluate(`window.countFilterLink===${pilotLink} && document.activeElement===window.countFilterLink && document.querySelector('.queue-nav details.queue-label').open`),'count-only WSS replaced focused filter or closed chooser');
   assert.ok(await evaluate(`${row}.cells.length===2 && ${row}.cells[0].contains(${row}.querySelector('.queue-pills')) && ${row}.cells[0].contains(${row}.querySelector('.queue-card-title')) && Array.from(document.querySelectorAll('.queue tbody tr')).some(r=>r!==${row}&&!r.querySelector('.queue-card-description'))`),'queue title/description/chips layout invalid');
+  const queueCopyProof=await evaluate(`(()=>{const r=${row},source=r.querySelector('.queue-source-reference'),copy=r.querySelector('[data-copy-card-link]'),title=r.querySelector('.queue-card-title > a[data-nav]');window.rowCopyWidth=copy.getBoundingClientRect().width;window.rowCopyURL='';window.rowCopyLocation=location.href;Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.rowCopyURL=value}});copy.click();return {source:source?.href,sourceName:source?.getAttribute('aria-label'),notNav:!source?.hasAttribute('data-nav'),target:source?.target,titlePath:new URL(title.href).pathname,icon:Boolean(copy.querySelector('svg.card-copy-icon')),copyName:copy.title}})()`);
+  assert.deepEqual(queueCopyProof,{source:'https://example.test/synthetic-source',sourceName:'Open source reference',notNav:true,target:'_blank',titlePath:'/cards/'+counted.id,icon:true,copyName:'Copy canonical card URL'});
+  await waitDOM(`${row}.querySelector('[data-copy-card-link]')?.dataset.copyState==='copied'`,'compact row copy feedback missing');
+  assert.equal(await evaluate('window.rowCopyURL'),base+'/cards/'+counted.id);
+  assert.ok(await evaluate(`location.href===window.rowCopyLocation&&${row}.querySelector('[data-copy-card-link]').getBoundingClientRect().width===window.rowCopyWidth&&window.rowCopyWidth<=36`),'copy changed layout or was not compact');
   await send('Emulation.setDeviceMetricsOverride',{width:380,height:800,deviceScaleFactor:1,mobile:false});
   await waitDOM(`${row}.querySelector('.queue-pills').getBoundingClientRect().width>0 && new Set(Array.from(${row}.querySelector('.queue-pills').children,p=>p.getBoundingClientRect().top)).size>1`,'queue chips did not wrap in compact layout');
   await send('Emulation.clearDeviceMetricsOverride');
