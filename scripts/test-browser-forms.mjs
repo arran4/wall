@@ -181,6 +181,7 @@ try {
     return true;
   })()`);
   await waitDOM("location.pathname.startsWith('/cards/') && document.querySelector('h1').textContent==='Initial capture file' && document.querySelector('.markdown-body a[href^=\"/attachments/\"]') && Array.from(document.querySelectorAll('.workflow-pill')).some(e=>e.textContent==='needs-triage')",'capture attachment or label missing');
+  assert.ok(await evaluate("(()=>{const g=document.querySelector('.card-pills .workflow-label-group');return g?.getAttribute('role')==='group'&&g.getAttribute('aria-label')==='Workflow labels'&&g.querySelector('[data-wall-frame=labels-editor]>summary')?.textContent==='Labels +'&&g.querySelector('[data-wall-frame=pill-workflow-needs-triage]>summary')?.textContent==='needs-triage'&&!g.querySelector('.access-pill,.state-pill,.unread-pill,[data-wall-frame=next-actor-display]')})()"),'card workflow labels not grouped independently');
   const capturePath=await evaluate("location.pathname");
   // The chip editor moves into the existing modal and resets on cancel.
   await waitDOM("document.querySelector('.card-header input[data-chip-editor] ~ *') || document.querySelector('.card-header .chip-editor')",'card chip editor missing');
@@ -1387,6 +1388,7 @@ try {
   assert.ok(await evaluate(`location.href===window.rowCopyLocation&&${row}.querySelector('[data-copy-card-link]').getBoundingClientRect().width===window.rowCopyWidth&&window.rowCopyWidth<=36`),'copy changed layout or was not compact');
   await send('Emulation.setDeviceMetricsOverride',{width:380,height:800,deviceScaleFactor:1,mobile:false});
   await waitDOM(`${row}.querySelector('.queue-pills').getBoundingClientRect().width>0 && new Set(Array.from(${row}.querySelector('.queue-pills').children,p=>p.getBoundingClientRect().top)).size>1`,'queue chips did not wrap in compact layout');
+  assert.ok(await evaluate(`(()=>{const g=${row}.querySelector('.workflow-label-group'),p=[...g.querySelectorAll('[data-wall-frame^=pill-workflow-] > summary')],r=g.getBoundingClientRect();return g.getAttribute('role')==='group'&&g.querySelector('.queue-label-editor')&&p.length===6&&new Set(p.map(e=>e.getBoundingClientRect().top)).size>1&&p.every(e=>{const b=e.getBoundingClientRect();return b.left>=r.left-1&&b.right<=r.right+1})&&!g.querySelector('.access-pill,.state-pill,.unread-pill')})()`),'queue workflow group did not wrap or contains non-label state');
   await send('Emulation.clearDeviceMetricsOverride');
   await evaluate(`${row}.querySelector('.queue-card-title a[data-nav]').click()`);
   await waitDOM("document.querySelector('h1')?.textContent==='Queue count new fixture' && !document.querySelector('.card-pills .unread-pill')",'opening counted card did not acknowledge its unread state');

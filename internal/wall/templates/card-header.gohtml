@@ -13,8 +13,9 @@
 {{if .Card.Assignment}}<span class="meta" data-wall-frame="assignment-display">{{if .Card.Assignment.Pending}}Triage:{{else}}Assigned:{{end}} {{.Card.Assignment.AgentName}}{{if not .Card.Assignment.Reachable}} (unavailable){{end}}</span>{{end}}
 {{if eq .Card.Status "scheduled"}}<span class="meta" data-wall-frame="wake-display">{{template "schedule-description" .}}</span>{{end}}
 {{template "read-state.gohtml" .}}
+<div class="workflow-label-group" role="group" aria-label="Workflow labels" data-wall-frame="workflow-label-group">
 <details class="card-menu" data-dialog-editor data-wall-frame="labels-editor">
-<summary class="pill">Labels +</summary>
+<summary class="pill workflow-pill">Labels +</summary>
 <div class="card-popover">
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
 {{template "card-revision.gohtml" .}}
@@ -25,6 +26,7 @@
 </div></details>
 
 {{range .Card.Labels}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . false)}}{{end}}
+</div>
 
 <div class="access-group" role="group" aria-label="Access grants" data-wall-frame="access-group">
 <details class="card-menu" data-dialog-editor data-wall-frame="access-editor">

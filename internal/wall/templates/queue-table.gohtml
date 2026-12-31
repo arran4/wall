@@ -6,7 +6,9 @@
 {{if .Assignment}}{{template "assignment.gohtml" ($.WithCard .)}}{{end}}
 {{if .OwnerAttention}}<a class="pill" data-nav href="{{cardOriginLink ($.QueueNoticeURL .)}}" data-wall-origin="{{cardOriginLinkToken ($.QueueNoticeURL .)}}" title="Directed unread owner notice">Notice</a>{{end}}{{template "read-state.gohtml" ($.WithCard .)}}
 {{template "schedule.gohtml" ($.WithCard .)}}
+<div class="workflow-label-group" role="group" aria-label="Workflow labels" data-wall-frame="workflow-label-group">
 {{template "queue-label-editor.gohtml" (queueLabelEditor $ .)}}
 {{range .Labels}}{{template "individual-pill.gohtml" (pillEditor $ $card . false)}}{{end}}
+</div>
 {{range .Tags}}{{if not (isDeferTag .)}}{{template "individual-pill.gohtml" (pillEditor $ $card . true)}}{{end}}{{end}}
 </div>{{template "blocker-summary.gohtml" ($.WithCard .)}}</td><td class="queue-updated">{{time .Updated $.Timezone}}</td></tr>{{else}}<tr data-wall-frame="queue-empty"><td colspan="2">No cards in this view.</td></tr>{{end}}</tbody></table></section>{{if .NextOffset}}<p data-wall-frame="queue-pagination"><a data-nav href="{{.QueueNextURL}}">Next page →</a></p>{{end}}

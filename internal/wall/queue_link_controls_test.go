@@ -20,7 +20,7 @@ func TestQueueSourceAndCopyControlsAreDistinct(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	card, err := s.Put(owner, Put{Title: "Synthetic source card", Status: "inbox", Link: "https://example.test/source"})
+	card, err := s.Put(owner, Put{Title: "Synthetic source card", Status: "inbox", Labels: []string{"review"}, Link: "https://example.test/source"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,6 +40,9 @@ func TestQueueSourceAndCopyControlsAreDistinct(t *testing.T) {
 			t.Fatalf("missing %q (status %d)", want, w.Code)
 		}
 	}
+	if !strings.Contains(html, `class="workflow-label-group" role="group" aria-label="Workflow labels"`) || !strings.Contains(html, `data-wall-frame="pill-workflow-review"`) {
+		t.Fatal("missing grouped queue label editor")
+	}
 	if strings.Contains(html, `href="https://example.test/source" target="_blank" rel="noopener noreferrer">↗`) {
 		t.Fatal("ambiguous new-window arrow remains")
 	}
@@ -51,7 +54,9 @@ func TestQueueSourceAndCopyControlsAreDistinct(t *testing.T) {
 	html = w.Body.String()
 	if w.Code != 200 || strings.Count(html, `data-copy-card-link="/cards/`+card.ID+`"`) != 2 ||
 		!strings.Contains(html, `<h1 data-wall-frame="title">Synthetic source card</h1>`) ||
-		!strings.Contains(html, `data-copy-default-label="Copy card link" aria-label="Copy card link"`) {
+		!strings.Contains(html, `data-copy-default-label="Copy card link" aria-label="Copy card link"`) ||
+		!strings.Contains(html, `class="workflow-label-group" role="group" aria-label="Workflow labels"`) ||
+		!strings.Contains(html, `data-wall-frame="pill-workflow-review"`) {
 		t.Fatalf("missing distinct title and menu controls (status %d)", w.Code)
 	}
 }
