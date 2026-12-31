@@ -466,12 +466,20 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    const button=document.createElement("button");button.type="button";button.textContent="Apply update";button.dataset.applyLiveUpdate="";
    button.addEventListener("click",()=>{
     if(!validPending(pending))return;
-    if(uploading()){note("Wait for the attachment upload to finish.");schedulePending();return}
-    if(editor||forkOpen()||main()?.querySelector("[data-local-menu][open]")){note("Close the affected editor before applying updates.");schedulePending();return}
+    const next=new DOMParser().parseFromString(pending.html,"text/html").querySelector("main[data-wall]");
+    if(!next)return;
+    prepareLiveFooter(main(),next);
+    const impact=liveFragmentImpact(main(),next),affected=node=>node&&protectedFragmentImpact(impact,[node],null);
+    if((uploading()&&[...dirtyForms].some(affected))||[...liveSubmitting].some(affected)){note("Wait for the affected submission to finish.");schedulePending();return}
+    if(affected(editor?.details)||(forkOpen()&&affected(forkDialog()))||[...main().querySelectorAll("[data-local-menu][open]")].some(affected)){note("Close the affected editor before applying updates.");schedulePending();return}
     const selection=document.getSelection();
-    if(selection&&!selection.isCollapsed&&!confirm("Apply update and clear the current selection?"))return;
-    const discardOther=otherDirty();if(!canLeave())return;
-    if(validPending(pending))replace(pending.html,!discardOther);
+    if(protectedFragmentImpact(impact,[],selection)&&!confirm("Apply update and clear the current selection?"))return;
+    if(affected(dirtyReply())&&!preserveReply()){
+     if(!confirm("The affected reply draft could not be saved. Discard it?"))return;
+     drafts.clearReply(replyForm(),true);dirtyForms.delete(replyForm());
+    }
+    if([...dirtyForms].some(f=>f.isConnected&&!f.matches("form[data-reply],form[data-search]")&&affected(f))&&!confirm("Discard affected unsaved edits and apply update?"))return;
+    if(validPending(pending)&&replace(pending.html,true)){pending=null;clearLiveNotice()}
    });
    status().append(button);
   }
@@ -485,12 +493,13 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   // The footer may be demoted for safety before the actual patch: inspect the
   // same incoming DOM that will be patched, never the reader-modified snapshot.
   prepareLiveFooter(main(),next);
+  if(sameServerFragment(main(),next)){pending=null;clearLiveNotice();return}
   const local=localProtection(),impact=liveFragmentImpact(main(),next);
   if(protectedFragmentImpact(impact,local.nodes,local.selection)){offer(event);return}
   // A generic submit may be between request and response without a tracked
   // edit. Wait silently only if this fragment would detach its active form.
   if(protectedFragmentImpact(impact,[...liveSubmitting].filter(f=>f.isConnected),null)){pending=event;clearLiveNotice();schedulePending();return}
-  replace(event.html,true);
+  if(replace(event.html,true)){pending=null;clearLiveNotice()}
  }
  async function responseError(r){const doc=new DOMParser().parseFromString(await r.text(),"text/html");return doc.querySelector("[data-wall-error]")?.textContent.trim()||"Request failed ("+r.status+")"}
  async function navigate(url,push=true,force=false,opened=true,forceFrames=[],tokenHint=undefined,preserveFrames=[],hydrateOrigin=false){
