@@ -32,6 +32,11 @@ description: >
   Respect the receipt: `queued:true` means agent-owned work; unresolved owner
   steps retain their routing until independently verified. The append-only CLI
   does not grant this routing authority.
+- Optional `wall_card_activity` begin/renew/end reports recent confirmation,
+  not continuous execution. Begin only on your own unscheduled agent-queued
+  card; renew/end using the exact generation. It expires into the same queue,
+  with no automatic owner action or completion. Avoid Working for CI/external
+  blockers. Existing append-only CLI credentials cannot start a lease.
 
 ## Authentication and attribution
 

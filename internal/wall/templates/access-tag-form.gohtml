@@ -3,7 +3,7 @@
 <section class="sharing-row" data-sharing-row="{{.Tag}}" tabindex="-1">
 <h3>{{.Tag}}</h3>
 {{if .Agents}}<ul>{{range .Agents}}<li><strong>{{.Name}}</strong> · <code title="{{.ID}}">{{.ID}}</code> · {{if .Write}}read/write{{else}}read-only{{end}} · {{if .Retains}}retains access via another grant{{else}}loses access if this grant is removed{{end}}</li>{{end}}</ul>{{else}}<p class="meta">Unassociated exact tag; no active agent connection currently uses it.</p>{{end}}
-<div class="queue-label-options"><a data-nav href="{{$.QueueTagURL .Tag false false}}">Include in query</a><a data-nav href="{{$.QueueTagURL .Tag false true}}">Exclude from query</a></div>
+<div class="queue-label-options query-link-actions" role="group" aria-label="Query filters"><a data-nav href="{{$.QueueTagURL .Tag false false}}">Include in query</a><a data-nav href="{{$.QueueTagURL .Tag false true}}">Exclude from query</a></div>
 <form method="post" action="/cards/{{$.Card.ID}}/sharing" data-async data-sharing-form>
 {{template "card-revision.gohtml" $}}{{if $.QueueView}}<input type="hidden" name="return_to" value="{{$.QueueCurrentURL}}">{{end}}
 <input type="hidden" name="tag" value="{{.Tag}}"><input type="hidden" name="snapshot" value="{{.Snapshot}}">

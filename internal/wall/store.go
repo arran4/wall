@@ -158,6 +158,7 @@ type Card struct {
 	OpenActions           int             `json:"open_actions,omitempty"`
 	OpenLegacyComments    int             `json:"open_legacy_comments,omitempty"`
 	Assignment            *CardAssignment `json:"assignment,omitempty"`
+	Activity              *CardActivity   `json:"activity,omitempty"`
 	PreferredAgent        string          `json:"-"`
 	ClaimPending          bool            `json:"claim_pending,omitempty"`
 	CanClaim              bool            `json:"can_claim,omitempty"`
@@ -374,7 +375,10 @@ type cardQueryer interface {
 }
 
 func (s *Store) enrich(p Principal, c *Card) error {
-	return enrichCard(s.db, p, c)
+	if e := enrichCard(s.db, p, c); e != nil {
+		return e
+	}
+	return enrichActivity(s.db, p, c, s.stamp())
 }
 
 func enrichCard(q cardQueryer, p Principal, c *Card) error {
@@ -1529,7 +1533,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 			return out, ErrInvalid
 		}
 		if *meta.ExpectedRevision != card.Revision {
-			return out, ErrConflict
+			return out, errReplyStale
 		}
 		if e = validateReplyDisposition(tx, p, card, meta); e != nil {
 			return out, e

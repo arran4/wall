@@ -12,6 +12,10 @@ At each work session or poll, agents should check both `wall_list_cards` with `{
 
 When the owner directly sends a card URL with a request or update, read the card and call `wall_accept_card` with the current revision and a stable event ID before starting. It can accept a writable unassigned inbox card or your own existing eligible assignment. It never adds access tags, steals an assignment, claims a first-available offer, or bypasses a schedule. A `queued:true` receipt confirms the next actor is now you. If unresolved owner/legacy steps remain, assignment is recorded but routing is preserved, with `owner_actions_pending` in the receipt. Verify any actual owner response before resolving such steps and routing the remaining work. A stale receipt cannot restore prior ownership. Do not use this operation to sweep shared cards. CLI append and job-result grants cannot accept cards.
 
+### Optional recent agent activity
+
+`wall_card_activity` begins, renews or ends an optional Working signal without changing status or assignment. Begin: `{"id":"<card>","operation":"begin","expected_revision":42,"event_id":"begin-work"}`. Default 20 minutes; set `minutes` between 1 and 30. Renew or end with the returned `generation` and a fresh stable `event_id`, omitting `expected_revision`. Renew cannot revive expired/replaced/invalidated generations. Only the current eligible assigned agent can begin or renew while its card is in its unscheduled agent inbox. Handoff, terminal/blocking status, assignment or scope revocation invalidate a lease; expiry leaves routing untouched. Exact retries do not reacquire activity. Use `Working()` in card search for current leases; owner sees active leases, agents see only their own. The browser displays last confirmed activity in the account timezone. No mandatory heartbeat. This is recent activity, not proof of continuous execution. You may bind an existing active generation when issuing an append-only agent CLI credential (`activity_generation`). A newly committed informational CLI append can renew only that exact generation; an expired or invalidated lease does not block posting, and replay never renews twice. The receipt records `activity_renewed` if the original append renewed the lease. The CLI cannot begin, end or claim work.
+
 ## Tools
 
 | Tool | Purpose |
@@ -20,6 +24,7 @@ When the owner directly sends a card URL with a request or update, read the card
 | wall_list_cards | Scoped list/search/filter by status, access tag, workflow label, external namespace/ID, unread, deferred, updated_since_ms; limit/offset pagination |
 | wall_get_guidance | Read versioned built-in basics and owner-approved shared additions, with current exact access tags and optional primary_tag |
 | wall_propose_guidance | Suggest installation-wide additions or amendments for owner approval (write scope) |
+| wall_card_activity | Optional finite Working lease for your own eligible agent-queued card |
 | wall_accept_card | Accept direct owner-directed work on a scoped unassigned or already-owned card without suppressing unresolved owner actions |
 | wall_complete_triage | Mark your own assigned card as triaged, with the current card revision; does not complete or unassign the card |
 | wall_get_card | Read one card, current shared reference, chronological posts and image references; after_post/limit pagination |

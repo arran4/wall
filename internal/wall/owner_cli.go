@@ -153,11 +153,12 @@ func (s *Store) revokeCLISelf(token string) error {
 }
 
 type cliAppendResult struct {
-	ID          int64           `json:"id"`
-	CardURL     string          `json:"card_url,omitempty"`
-	PostURL     string          `json:"post_url,omitempty"`
-	Attachments []AttachmentRef `json:"attachments,omitempty"`
-	Replayed    bool            `json:"replayed"`
+	ID              int64           `json:"id"`
+	CardURL         string          `json:"card_url,omitempty"`
+	PostURL         string          `json:"post_url,omitempty"`
+	Attachments     []AttachmentRef `json:"attachments,omitempty"`
+	Replayed        bool            `json:"replayed"`
+	ActivityRenewed bool            `json:"activity_renewed,omitempty"`
 }
 
 // CLI credentials can only append informational owner comments with optional

@@ -19,18 +19,20 @@ const agentCLIAudience = "/api/v1/agent-cli"
 // This is a Wall-specific signed bearer envelope, not a general JWT. Its
 // fixed HMAC algorithm and audience are not negotiable by callers.
 type AgentCLIClaims struct {
-	ID       string `json:"jti"`
-	Actor    string `json:"sub"`
-	CardID   string `json:"card_id"`
-	Issuer   string `json:"iss"`
-	Audience string `json:"aud"`
-	Scope    string `json:"scope"`
-	Issued   int64  `json:"issued_ms"`
-	Expires  int64  `json:"expires_ms"`
+	ID                 string `json:"jti"`
+	Actor              string `json:"sub"`
+	CardID             string `json:"card_id"`
+	Issuer             string `json:"iss"`
+	Audience           string `json:"aud"`
+	Scope              string `json:"scope"`
+	Issued             int64  `json:"issued_ms"`
+	Expires            int64  `json:"expires_ms"`
+	ActivityGeneration string `json:"activity_generation,omitempty"`
 }
 type AgentCLIInput struct {
-	CardID          string `json:"card_id"`
-	LifetimeMinutes int    `json:"lifetime_minutes,omitempty"`
+	CardID             string `json:"card_id"`
+	LifetimeMinutes    int    `json:"lifetime_minutes,omitempty"`
+	ActivityGeneration string `json:"activity_generation,omitempty"`
 }
 type AgentCLIGrant struct {
 	AgentCLIClaims
@@ -104,6 +106,18 @@ func (s *Store) issueAgentCLI(p Principal, issuer, audience string, input AgentC
 	if _, err = getCard(tx, p, input.CardID); err != nil {
 		return out, err
 	}
+	if input.ActivityGeneration != "" {
+		if !tenantKeyPattern.MatchString(input.ActivityGeneration) {
+			return out, ErrInvalid
+		}
+		ok, e := activityAppendEligible(tx, p, input.CardID, input.ActivityGeneration, s.stamp())
+		if e != nil {
+			return out, e
+		}
+		if !ok {
+			return out, ErrConflict
+		}
+	}
 	var key string
 	err = tx.QueryRow("SELECT secret FROM agent_cli_signing_key WHERE singleton=1").Scan(&key)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -121,7 +135,7 @@ func (s *Store) issueAgentCLI(p Principal, issuer, audience string, input AgentC
 		return out, err
 	}
 	now := s.stamp()
-	out.AgentCLIClaims = AgentCLIClaims{ID: id, Actor: p.ID, CardID: input.CardID, Issuer: issuer, Audience: audience, Scope: agentCLIScope, Issued: now, Expires: now + int64(minutes)*time.Minute.Milliseconds()}
+	out.AgentCLIClaims = AgentCLIClaims{ID: id, Actor: p.ID, CardID: input.CardID, Issuer: issuer, Audience: audience, Scope: agentCLIScope, Issued: now, Expires: now + int64(minutes)*time.Minute.Milliseconds(), ActivityGeneration: input.ActivityGeneration}
 	out.ExpiresUTC = time.UnixMilli(out.Expires).UTC().Format(time.RFC3339Nano)
 	out.Token, err = signedAgentCLI(key, out.AgentCLIClaims)
 	if err != nil {
@@ -253,6 +267,12 @@ func (s *Store) appendAgentCLI(token, issuer, audience, card, body, event string
 		return out, err
 	}
 	out = cliAppendResult{ID: post.ID, Attachments: post.Attachments}
+	if c.ActivityGeneration != "" {
+		out.ActivityRenewed, err = renewActivityOnAppend(tx, p, card, c.ActivityGeneration, s.stamp())
+		if err != nil {
+			return out, err
+		}
+	}
 	encoded, err := json.Marshal(out)
 	if err != nil {
 		return out, err

@@ -39,7 +39,7 @@ then
 <details data-dialog-editor><summary>Add external resource</summary>
 <form method="post" action="/cards/{{.Card.ID}}/resources"><input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
 <label>Provider<select name="provider"><option value="github">GitHub</option><option value="gitlab">GitLab</option></select></label>
-<label>Origin (GitHub defaults to github.com; GitLab requires HTTPS origin)<input name="origin" placeholder="https://gitlab.example.com"></label><label>Repository or project path<input name="repository" required placeholder="namespace/project"></label>
+<label>Origin (GitHub defaults to github.com; GitLab requires HTTPS origin)<input name="provider_origin" placeholder="https://gitlab.example.com"></label><label>Repository or project path<input name="repository" required placeholder="namespace/project"></label>
 <label>Resource type<select name="kind"><option>issue</option><option value="pull">GitHub pull request</option><option value="merge_request">GitLab merge request</option><option>release</option><option>tag</option><option value="workflow">GitHub workflow run</option><option value="pipeline">GitLab pipeline</option><option>job</option></select></label>
 <label>Provider ID or release/tag name<input name="identifier" required></label><label>Parent run ID (GitHub job only)<input name="parent_id"></label><label>Expected commit SHA (optional)<input name="expected_commit"></label><label>Expected branch (optional)<input name="expected_branch"></label>{{template "resource-check-fields" .NewResourceScheduleFields}}<button>Add resource</button></form></details></section>
 

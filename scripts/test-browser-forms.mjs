@@ -5,6 +5,7 @@ import {testSharingBrowser} from './test-sharing-browser.mjs';
 import {testCardEditBrowser} from './test-card-edit-browser.mjs';
 import {testCardLayout} from './test-card-layout-browser.mjs';
 import {testVersionReloadBrowser} from './test-version-reload-browser.mjs';
+import {testReplyRecoveryBrowser} from './test-reply-recovery-browser.mjs';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
 import {testNavigationContextBrowser} from './test-navigation-context-browser.mjs';
 
@@ -24,6 +25,7 @@ import {testQueryTrayBrowser} from './test-query-tray-browser.mjs';
 import {testShortcutEditorBrowser} from './test-shortcut-editor-browser.mjs';
 import {testBulkReadBrowser} from "./test-bulk-read-browser.mjs";
 import {testQueueRowActions} from './test-queue-row-actions-browser.mjs';
+import {testActivityLeaseBrowser} from './test-activity-lease-browser.mjs';
 
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
 import {testMarkdownTable} from './test-markdown-table-browser.mjs';
@@ -1503,6 +1505,7 @@ try {
   console.log('Native actual prerequisite blocker summary and canonical link passed');
   await testBulkReadBrowser({base,send,evaluate,waitDOM,mcpCall});
   await testQueueRowActions({base,send,evaluate,waitDOM,mcpCall});
+  await testActivityLeaseBrowser({base,send,evaluate,waitDOM,mcpCall});
 
 
 
@@ -1630,6 +1633,7 @@ try {
   await testCardLayout({base,send,evaluate,waitDOM,submit});
   await testCardEditBrowser({base,send,evaluate,waitDOM,submit});
   await testSharingBrowser({base,send,evaluate,waitDOM,submit});
+  await testReplyRecoveryBrowser({base,send,evaluate,waitDOM,submit});
   await testVersionReloadBrowser({base,send,evaluate,waitDOM,submit});
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {

@@ -13,7 +13,30 @@ func (a *App) resourceCreate(w http.ResponseWriter, r *http.Request, s Session) 
 	}
 	v.CardID = r.PathValue("id")
 	v.Provider = r.FormValue("provider")
-	v.Origin = r.FormValue("origin")
+	// The navigation token and provider origin are different data.
+	if values, ok := r.PostForm["provider_origin"]; ok {
+		if len(values) != 1 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		v.Origin = values[0]
+	} else {
+		// Older rendered forms used the same name. Skip only a validated
+		// navigation token for this card; preserve an explicit provider URL.
+		for _, raw := range r.PostForm["origin"] {
+			if raw == "" {
+				continue
+			}
+			if o, err := parseQueueOrigin(raw); err == nil && o.ID == v.CardID {
+				continue
+			}
+			if v.Origin != "" {
+				a.browserFail(w, r, ErrInvalid)
+				return
+			}
+			v.Origin = raw
+		}
+	}
 	v.Repository = r.FormValue("repository")
 	v.Kind = r.FormValue("kind")
 	v.Identifier = r.FormValue("identifier")

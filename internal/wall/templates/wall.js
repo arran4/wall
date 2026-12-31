@@ -15,10 +15,12 @@ import { patchDiscussion, patchQueue, patchCatalogue, sameServerFragment, rememb
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
 import {installScheduleFields} from "./schedule-fields.mjs";
 
+import {installActivityExpiry} from "./activity-lease.mjs";
 import {createLiveConnection} from "./live-connection.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
  if(!status()||location.pathname==="/oauth/consent")return;
+ installActivityExpiry();
  const tab=typeof history.state?.wallTab==="string"&&/^[a-f0-9]{32}$/.test(history.state.wallTab)?history.state.wallTab:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
  history.replaceState({...history.state,wallTab:tab},"");
  const drafts=createSessionDrafts(main,tab,t=>status().textContent=t);
@@ -260,6 +262,33 @@ import {createLiveConnection} from "./live-connection.mjs";
    f.elements.csrf.value=fresh.elements.csrf.value;
    replyError(f,"Security token refreshed. Your original draft, revision and event ID are unchanged; retry after reviewing the card.");
   }catch(err){replyError(f,err.message)}finally{button.disabled=false}
+ });
+ document.addEventListener("click",async e=>{
+  const button=e.target.closest("[data-reply-rebase]");if(!button)return;
+  const f=button.closest("form[data-reply]");
+  if(!f||f.dataset.replySubmitting==="true"||f.dataset.uploading==="true")return;
+  if(otherDirty(f)){replyError(f,"Finish or discard the other unfinished edit before reviewing this reply.");return}
+  const here=route(),g=generation,scope=main()?.dataset.draftScope,id=main()?.dataset.card;
+  const token=f.elements.reply_event.value,revision=f.elements.reply_revision.value;
+  f.dataset.replySubmitting="true";liveSubmitting.add(f);button.disabled=true;
+  try{
+   const fields=new URLSearchParams({csrf:f.elements.csrf.value,reply_event:token,reply_revision:revision});
+   const checked=await fetch("/cards/"+id+"/reply-recovery",{method:"POST",body:fields,credentials:"same-origin",headers:{"X-Wall-Reply":"1"}});
+   if(checked.status!==204||checked.headers.get("X-Wall-Reply-Recovery")!=="stale_uncommitted")throw Error(await responseError(checked));
+   const r=await fetch(here,{headers:fragmentHeaders(main()?.dataset.origin||""),credentials:"same-origin"});
+   if(!r.ok||r.redirected)throw Error("Could not load the latest card. Your original draft is retained.");
+   const html=await r.text(),doc=new DOMParser().parseFromString(html,"text/html"),next=doc.querySelector("main[data-wall]"),fresh=next?.querySelector("form[data-reply]");
+   if(!f.isConnected||g!==generation||here!==route()||scope!==next?.dataset.draftScope||id!==next?.dataset.card||!fresh||fresh.elements.reply_event.value===token||BigInt(fresh.elements.reply_revision.value)<=BigInt(revision)||otherDirty(f))throw Error("The view changed. Your original draft is retained.");
+   if(!drafts.prepareReplyAgain(f))throw Error("Could not preserve the reply draft. Your original draft is retained.");
+   // Normal replacement restores the draft from the same tab's memory,
+   // including staged File objects; never submit or select a route here.
+   ++generation;pending=null;
+   if(!replace(html,false))throw Error("Could not open the latest card.");
+   const current=replyForm();current.closest("details#reply").open=true;
+   const alert=current.querySelector("[data-reply-draft-status]");alert.hidden=false;alert.textContent="Previous attempt was not saved. Review the latest card and choose the reply disposition again. Nothing was submitted. "+alert.textContent;
+   current.elements.body.focus({preventScroll:true});syncOrigin();subscription();
+  }catch(error){if(f.isConnected)replyError(f,error.message)}
+  finally{liveSubmitting.delete(f);delete f.dataset.replySubmitting;button.disabled=false}
  });
  function captureReason(form){
   if(!form?.matches('form[action="/cards"]'))return;

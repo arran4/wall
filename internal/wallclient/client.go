@@ -160,11 +160,12 @@ func (c *Client) Revoke(ctx context.Context) error {
 }
 
 type PostResult struct {
-	ID          int64  `json:"id"`
-	CardURL     string `json:"card_url"`
-	PostURL     string `json:"post_url"`
-	Replayed    bool   `json:"replayed"`
-	Attachments []struct {
+	ID              int64  `json:"id"`
+	CardURL         string `json:"card_url"`
+	PostURL         string `json:"post_url"`
+	Replayed        bool   `json:"replayed"`
+	ActivityRenewed bool   `json:"activity_renewed,omitempty"`
+	Attachments     []struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 		Size int64  `json:"size_bytes"`

@@ -1,12 +1,73 @@
 package wall
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"strconv"
 )
+
+var errReplyStale = fmt.Errorf("%w: reply revision changed", ErrConflict)
+
+// The original attempt cannot subsequently commit if its revision is older
+// than the current revision. Check the receipt under the same serialization
+// lock as append. A receipt with ANY digest blocks starting a new event.
+func (s *Store) canRecoverReply(id, event string, revision int64) (string, error) {
+	if revision < 1 || event == "" {
+		return "", ErrInvalid
+	}
+	if _, e := mutationDigest(event, nil); e != nil {
+		return "", e
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	card, e := getCard(s.db, owner, id)
+	if e != nil {
+		return "", e
+	}
+	var exists int
+	e = s.db.QueryRow("SELECT 1 FROM mutation_receipts WHERE actor=? AND card_id=? AND operation='append' AND event_id=?", owner.ID, id, event).Scan(&exists)
+	if e == nil {
+		return "receipt_exists", ErrConflict
+	}
+	if !errors.Is(e, sql.ErrNoRows) {
+		return "", e
+	}
+	if revision >= card.Revision {
+		return "not_stale", ErrConflict
+	}
+	return "stale_uncommitted", nil
+}
+
+// Recovery does not submit, reserve or acknowledge anything. The browser must
+// ask again with fresh revision and event, after presenting the latest card.
+func (a *App) recoverReply(w http.ResponseWriter, r *http.Request, _ Session) {
+	revision, e := strconv.ParseInt(r.PostForm.Get("reply_revision"), 10, 64)
+	if e != nil {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	reason, e := a.store.canRecoverReply(r.PathValue("id"), r.PostForm.Get("reply_event"), revision)
+	if reason != "" {
+		w.Header().Set("X-Wall-Reply-Recovery", reason)
+		slog.Info("reply recovery checked", "reason", reason)
+	}
+	if e != nil {
+		switch reason {
+		case "receipt_exists":
+			a.browserError(w, r, 409, "This attempt has a saved receipt. Review the current card; retry the original submission to recover the receipt. A new reply was not prepared.")
+		case "not_stale":
+			a.browserError(w, r, 409, "The original attempt is not stale. Retry the same submission to obtain its receipt; preparing another event could duplicate it.")
+		default:
+			a.browserFail(w, r, e)
+		}
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
 
 func (d pageData) ReplyQueueReason() string {
 	if d.Card.Status != "inbox" {
@@ -117,6 +178,19 @@ func (d pageData) SelectedReplyDisposition() string {
 func (a *App) replyFail(w http.ResponseWriter, r *http.Request, s Session, after int64, err error, files []*multipart.FileHeader) {
 	status := errorStatus(err)
 	message := browserErrorMessage(status)
+	if status == http.StatusConflict {
+		reason := "disposition_conflict"
+		switch {
+		case errors.Is(err, errReplyStale):
+			reason = "revision_changed"
+			message = "The card changed before this reply saved. Your draft is retained. Load the latest card and prepare a new draft after confirming the original attempt was not saved."
+		case errors.Is(err, errMutationEventConflict):
+			reason = "event_input_conflict"
+			message = "This reply event already has a receipt for different input. Review the saved reply; do not submit another event blindly."
+		}
+		w.Header().Set("X-Wall-Reply-Conflict", reason)
+		slog.Info("reply rejected", "reason", reason)
+	}
 	if errors.Is(err, ErrOpenActions) {
 		status = http.StatusConflict
 		message = "Resolve the remaining actionable comments before completing this card."
