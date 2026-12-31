@@ -3,7 +3,7 @@
 <a data-nav href="{{.OriginBack}}">Back to {{.OriginName}}</a>
 {{template "origin-context-editor.gohtml" .}}
 <div class="footer-split" data-footer-direction="next"><div data-footer-primary-slot>
-{{if eq $primary.Value "next"}}{{if .OriginNext}}<a data-nav class="footer-primary" href="{{cardOriginLink (.OriginNext)}}" data-wall-origin="{{cardOriginLinkToken (.OriginNext)}}">Next in {{.OriginName}}</a>{{else}}<span class="meta footer-primary">No next eligible card</span>{{end}}{{else}}<form method="post" action="/cards/{{.Card.ID}}/footer-action" data-async data-footer-action>{{template "card-revision.gohtml" .}}<button class="footer-primary" name="footer_action" value="{{$primary.Value}}">{{$primary.Label}}</button></form>{{end}}</div>
+{{if eq $primary.Value "next"}}{{if .OriginNext}}<a data-nav class="footer-primary" href="{{cardOriginLink (.OriginNext)}}" data-wall-origin="{{cardOriginLinkToken (.OriginNext)}}">Next in {{.OriginName}}</a>{{else}}<span class="footer-primary" aria-disabled="true">No next eligible card</span>{{end}}{{else}}<form method="post" action="/cards/{{.Card.ID}}/footer-action" data-async data-footer-action>{{template "card-revision.gohtml" .}}<button class="footer-primary" name="footer_action" value="{{$primary.Value}}">{{$primary.Label}}</button></form>{{end}}</div>
 <details class="footer-menu"><summary aria-label="More next queue actions" title="More next queue actions">▾</summary><div class="footer-options">
 <a data-nav href="{{cardOriginLink (.FooterNextURL)}}" data-wall-origin="{{cardOriginLinkToken (.FooterNextURL)}}">{{if .OriginNext}}Next in {{.OriginName}}{{else}}Back to {{.OriginName}}{{end}} (no card changes)</a>
 <form method="post" action="/cards/{{.Card.ID}}/footer-action" data-async data-footer-action>{{template "card-revision.gohtml" .}}
@@ -14,10 +14,10 @@
 {{if .Card.Assignment}}<small>Agent actions use {{.Card.Assignment.AgentName}}.</small>{{end}}
 {{if not .OriginNext}}<small>With no next card, next actions return to {{.OriginName}}.</small>{{end}}
 </form></div></details>
-<template data-footer-safe-direction>{{if .OriginNext}}<a data-nav class="footer-primary" href="{{cardOriginLink (.OriginNext)}}" data-wall-origin="{{cardOriginLinkToken (.OriginNext)}}">Next in {{.OriginName}}</a>{{else}}<span class="meta footer-primary">No next eligible card</span>{{end}}</template>
+<template data-footer-safe-direction>{{if .OriginNext}}<a data-nav class="footer-primary" href="{{cardOriginLink (.OriginNext)}}" data-wall-origin="{{cardOriginLinkToken (.OriginNext)}}">Next in {{.OriginName}}</a>{{else}}<span class="footer-primary" aria-disabled="true">No next eligible card</span>{{end}}</template>
 </div>
 <details class="footer-previous-panel" data-footer-previous-panel><summary>Previous actions</summary><p class="meta">Previous finds the preceding eligible card in this search, including cards you have not visited. Browser Back returns to visited pages.</p><div class="footer-split" data-footer-direction="previous"><div data-footer-primary-slot>
-{{if eq $previous.Value "previous"}}{{if .OriginPrev}}<a data-nav class="footer-primary" href="{{cardOriginLink (.OriginPrev)}}" data-wall-origin="{{cardOriginLinkToken (.OriginPrev)}}">Previous in {{.OriginName}}</a>{{else}}<span class="meta footer-primary">No previous eligible card</span>{{end}}{{else}}<form method="post" action="/cards/{{.Card.ID}}/footer-action" data-async data-footer-action>{{template "card-revision.gohtml" .}}<button class="footer-primary" name="footer_action" value="{{$previous.Value}}">{{$previous.Label}}</button></form>{{end}}</div>
+{{if eq $previous.Value "previous"}}{{if .OriginPrev}}<a data-nav class="footer-primary" href="{{cardOriginLink (.OriginPrev)}}" data-wall-origin="{{cardOriginLinkToken (.OriginPrev)}}">Previous in {{.OriginName}}</a>{{else}}<span class="footer-primary" aria-disabled="true">No previous eligible card</span>{{end}}{{else}}<form method="post" action="/cards/{{.Card.ID}}/footer-action" data-async data-footer-action>{{template "card-revision.gohtml" .}}<button class="footer-primary" name="footer_action" value="{{$previous.Value}}">{{$previous.Label}}</button></form>{{end}}</div>
 <details class="footer-menu"><summary aria-label="More previous queue actions" title="More previous queue actions">▾</summary><div class="footer-options">
 <a data-nav href="{{cardOriginLink (.FooterPreviousURL)}}" data-wall-origin="{{cardOriginLinkToken (.FooterPreviousURL)}}">{{if .OriginPrev}}Previous in {{.OriginName}}{{else}}Back to {{.OriginName}}{{end}} (no card changes)</a>
 <form method="post" action="/cards/{{.Card.ID}}/footer-action" data-async data-footer-action>{{template "card-revision.gohtml" .}}
@@ -27,7 +27,7 @@
 {{if .Card.Assignment}}<small>Agent actions use {{.Card.Assignment.AgentName}}.</small>{{end}}
 {{if not .OriginPrev}}<small>With no previous card, previous actions return to {{.OriginName}}.</small>{{end}}
 </form></div></details>
-<template data-footer-safe-direction>{{if .OriginPrev}}<a data-nav class="footer-primary" href="{{cardOriginLink (.OriginPrev)}}" data-wall-origin="{{cardOriginLinkToken (.OriginPrev)}}">Previous in {{.OriginName}}</a>{{else}}<span class="meta footer-primary">No previous eligible card</span>{{end}}</template>
+<template data-footer-safe-direction>{{if .OriginPrev}}<a data-nav class="footer-primary" href="{{cardOriginLink (.OriginPrev)}}" data-wall-origin="{{cardOriginLinkToken (.OriginPrev)}}">Previous in {{.OriginName}}</a>{{else}}<span class="footer-primary" aria-disabled="true">No previous eligible card</span>{{end}}</template>
 </div>
 </details>
 {{if $primary.Reason}}<small class="footer-reason" role="status">{{$primary.Reason}} Navigation only.</small>{{else if and (not .OriginNext) (or (eq $primary.Value "close-next") (eq $primary.Value "agent-next"))}}<small class="footer-reason">No next eligible card: this action returns to {{.OriginName}}.</small>{{end}}{{if and (not .OriginPrev) (or (eq $previous.Value "close-previous") (eq $previous.Value "agent-previous"))}}<small class="footer-reason">No previous eligible card: this action returns to {{.OriginName}}.</small>{{end}}</nav>
