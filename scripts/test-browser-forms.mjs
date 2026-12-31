@@ -394,22 +394,22 @@ try {
   const oldPostID=await evaluate("document.querySelector('.thread > [id^=post-]').id");
   const openReplacement=async()=>{
     await evaluate(`(()=>{const post=document.getElementById(${JSON.stringify(oldPostID)});if(post.matches('details'))post.open=true;post.querySelector('[data-comment-menu]>summary').click();return true})()`);
-    await waitDOM("document.querySelector('.wall-editor-dialog:modal [data-supersede-picker]')",'replacement action not in dialog');
-    await evaluate("document.querySelector('.wall-editor-dialog [data-supersede-picker]>summary').click()");
-    await waitDOM("document.querySelector('.wall-editor-dialog [data-replacement-content]')",'replacement choices missing');
+    await waitDOM("document.querySelector('[data-comment-menu][open] [data-supersede-picker]')",'replacement action not in popup');
+    await evaluate("document.querySelector('[data-comment-menu][open] [data-supersede-picker]>summary').click()");
+    await waitDOM("document.querySelector('[data-comment-menu][open] [data-replacement-content]')",'replacement choices missing');
   };
   await openReplacement();
-  assert.ok(await evaluate("document.querySelector('.wall-editor-dialog [data-replacement-content]').textContent.includes('No newer open actionable comments')&&!document.querySelector('.wall-editor-dialog input[name=follow_up_post_id]')"),'empty replacement allowed raw ID');
+  assert.ok(await evaluate("document.querySelector('[data-comment-menu][open] [data-replacement-content]').textContent.includes('No newer open actionable comments')&&!document.querySelector('[data-comment-menu][open] input[name=follow_up_post_id]')"),'empty replacement allowed raw ID');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await waitDOM("!document.querySelector('.wall-editor-dialog')",'replacement close failed');
+  await waitDOM("!document.querySelector('[data-comment-menu][open]')",'replacement close failed');
   await submit(replacePath+'/posts',{body:'An informational note, not a replacement',reply_disposition:'unchanged',post_kind:'information'});
   await waitDOM("document.body.textContent.includes('An informational note, not a replacement')",'information fixture missing');
   await submit(replacePath+'/posts',{body:'Corrected actionable command, use this one',reply_disposition:'unchanged',post_kind:'action'});
   await waitDOM("document.body.textContent.includes('Corrected actionable command, use this one')",'newer replacement action missing');
   await openReplacement();
-  assert.ok(await evaluate("(()=>{const options=[...document.querySelector('.wall-editor-dialog select[name=follow_up_post_id]').options];return options.length===2&&options[1].textContent.includes('Corrected actionable command')&&!options[1].textContent.includes('informational note')})()"),'replacement picker includes non-action or unreadable IDs');
-  await evaluate("(()=>{const f=document.querySelector('.wall-editor-dialog [data-replacement-form]');f.elements.follow_up_post_id.selectedIndex=1;f.elements.follow_up_post_id.dispatchEvent(new Event('change',{bubbles:true}));f.elements.resolution_evidence.value='Corrected command explicitly replaces the unsuccessful attempt';f.requestSubmit();return true})()");
-  await waitDOM(`!document.querySelector('.wall-editor-dialog')&&document.getElementById(${JSON.stringify(oldPostID)})?.textContent.includes('Superseded')&&document.querySelector('.state-pill.inbox')`,'supersede failed or closed card despite replacement');
+  assert.ok(await evaluate("(()=>{const options=[...document.querySelector('[data-comment-menu][open] select[name=follow_up_post_id]').options];return options.length===2&&options[1].textContent.includes('Corrected actionable command')&&!options[1].textContent.includes('informational note')})()"),'replacement picker includes non-action or unreadable IDs');
+  await evaluate("(()=>{const f=document.querySelector('[data-comment-menu][open] [data-replacement-form]');f.elements.follow_up_post_id.selectedIndex=1;f.elements.follow_up_post_id.dispatchEvent(new Event('change',{bubbles:true}));f.elements.resolution_evidence.value='Corrected command explicitly replaces the unsuccessful attempt';f.requestSubmit();return true})()");
+  await waitDOM(`!document.querySelector('[data-comment-menu][open]')&&document.getElementById(${JSON.stringify(oldPostID)})?.textContent.includes('Superseded')&&document.querySelector('.state-pill.inbox')`,'supersede failed or closed card despite replacement');
   const replacementPostID=await evaluate("Array.from(document.querySelectorAll('.thread > [id^=post-]')).find(p=>p.textContent.includes('Corrected actionable command, use this one')).id");
   await evaluate(`document.getElementById(${JSON.stringify(replacementPostID)}).querySelector('aside [data-comment-label-editor]>summary').click()`);
   await waitDOM("document.querySelector('[data-comment-label-editor][open] .chip-entry input')&&!document.querySelector('.wall-editor-dialog:modal')",'side label local chip editor missing');
@@ -590,29 +590,28 @@ try {
   await waitDOM("!document.querySelector('#wall-image-viewer').open && document.activeElement===window.viewerTrigger",'viewer Escape did not restore focus');
   console.log('Native image viewer, zoom, original/download and focus passed');
 
-  // Both ends of an expanded comment expose the same compact options.
-  // Only the selected menu becomes a modal, not the reply draft or other post.
+  // One local shared menu beside author, and a bottom trigger for long posts.
   const actionPost=await evaluate("Array.from(document.querySelectorAll('.thread .post')).find(p=>p.textContent.includes('Synthetic browser reply')).closest('[id^=post-]').id");
   const actionMenu='[id="'+actionPost+'"] [data-comment-menu]';
-  await evaluate(`(()=>{const post=document.getElementById(${JSON.stringify(actionPost)});if(post.matches("details"))post.open=true;return true})()`);
-  assert.ok(await evaluate(`(()=>{const menus=document.querySelectorAll(${JSON.stringify(actionMenu)});return menus.length===2&&!menus[0].open&&!menus[1].open&&JSON.stringify([...menus[0].querySelectorAll('form')].map(f=>[f.action,f.querySelector('button:last-child')?.textContent]))===JSON.stringify([...menus[1].querySelectorAll('form')].map(f=>[f.action,f.querySelector('button:last-child')?.textContent]))})()`),'comment menu options differ or are expanded by default');
-  // Native focus and layout at a narrow viewport. No full-width forms until requested.
+  await evaluate(`(()=>{const post=document.getElementById(${JSON.stringify(actionPost)});if(post.matches("details"))post.open=true;post.querySelector(".post-body").style.minHeight="550px";return true})()`);
+  await waitDOM(`document.querySelector(${JSON.stringify('[id="'+actionPost+'"] [data-comment-menu-bottom]')})?.hidden===false`,'long comment bottom trigger unavailable');
+  assert.ok(await evaluate(`(()=>{const menus=document.querySelectorAll(${JSON.stringify(actionMenu)});return menus.length===1&&!menus[0].open&&menus[0].closest('aside')&&menus[0].querySelector('[data-comment-copy]')&&menus[0].querySelector('[data-comment-menu-editor=label]')})()`),'comment menu must be a single metadata inventory');
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:780,deviceScaleFactor:1,mobile:false});
-  await evaluate(`(()=>{const menus=document.querySelectorAll(${JSON.stringify(actionMenu)});const parent=menus[1].closest('.post').closest('[id^=post-]');if(parent.matches('details'))parent.open=true;window.commentActionTrigger=menus[1].querySelector('summary');window.commentActionTrigger.scrollIntoView({block:'center'});window.commentActionTrigger.focus();return true})()`);
+  await evaluate(`(()=>{const menu=document.querySelector(${JSON.stringify(actionMenu)});const parent=menu.closest('.post');window.commentActionTrigger=parent.querySelector("[data-comment-menu-bottom]");window.commentActionTrigger.scrollIntoView({block:'center'});window.commentActionTrigger.focus();return true})()`);
   await waitDOM('document.activeElement===window.commentActionTrigger','bottom comment trigger not focused');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
-  await waitDOM("document.querySelector('.wall-editor-dialog:modal .comment-action-options')",'bottom action keyboard modal missing');
-  assert.ok(await evaluate("document.querySelector('.wall-editor-dialog').getBoundingClientRect().width<=innerWidth&&document.querySelectorAll('.wall-editor-dialog').length===1"));
+  await waitDOM("document.querySelector('[data-comment-menu][open] .comment-action-options')&&!document.querySelector('.wall-editor-dialog:modal')",'bottom action keyboard popup missing');
+  assert.ok(await evaluate("(()=>{const r=document.querySelector('[data-comment-menu][open] .comment-action-options').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1})()"),'popup outside narrow viewport');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await waitDOM("!document.querySelector('.wall-editor-dialog')&&document.activeElement===window.commentActionTrigger",'comment modal Escape did not restore bottom trigger');
+  await waitDOM("!document.querySelector('[data-comment-menu][open]')&&document.activeElement===window.commentActionTrigger",'comment popup Escape did not restore bottom trigger');
   await send('Emulation.clearDeviceMetricsOverride');
-  assert.ok(await evaluate("(()=>{const ids=[...document.querySelectorAll('[id]')].map(n=>n.id);return ids.length===new Set(ids).size})()"),'duplicate DOM IDs in repeated comment controls');
-  await evaluate(`(()=>{const menus=document.querySelectorAll(${JSON.stringify(actionMenu)});window.commentTopTrigger=menus[0].querySelector('summary');window.commentTopTrigger.click();return true})()`);
-  await waitDOM("document.querySelector('.wall-editor-dialog:modal .comment-action-options')",'top comment actions missing');
+  assert.ok(await evaluate("(()=>{const ids=[...document.querySelectorAll('[id]')].map(n=>n.id);return ids.length===new Set(ids).size})()"),'duplicate DOM IDs in shared comment controls');
+  await evaluate(`(()=>{window.commentTopTrigger=document.querySelector(${JSON.stringify(actionMenu)}).querySelector('summary');window.commentTopTrigger.click();return true})()`);
+  await waitDOM("document.querySelector('[data-comment-menu][open] .comment-action-options')&&!document.querySelector('.wall-editor-dialog:modal')",'top comment actions popup missing');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await waitDOM("!document.querySelector('.wall-editor-dialog')&&document.activeElement===window.commentTopTrigger",'comment modal Escape did not restore top trigger');
+  await waitDOM("!document.querySelector('[data-comment-menu][open]')&&document.activeElement===window.commentTopTrigger",'comment popup Escape did not restore top trigger');
   await evaluate(`(()=>{const post=document.getElementById(${JSON.stringify(actionPost)});window.labelSideTrigger=post.querySelector('aside [data-comment-label-editor]>summary');window.labelSideTrigger.click();return true})()`);
   await waitDOM("document.querySelector('[data-comment-label-editor][open] input[name=post_labels]')",'side metadata label editor missing');
   await evaluate(`(()=>{const dialog=document.querySelector('[data-comment-label-editor][open]');const input=dialog.querySelector('input[name=post_labels]');input.value='action-menu-draft';input.dispatchEvent(new Event('input',{bubbles:true}));const reply=document.querySelector('#reply form');void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Synthetic live comment during action menu'})});return true})()`);
@@ -624,7 +623,7 @@ try {
   // The comment fork uses a single dialog, including after live fragments.
   const commentID = await evaluate("Array.from(document.querySelectorAll('.thread .post')).find(p=>p.textContent.includes('Synthetic browser reply')).querySelector('a[data-fork-trigger][data-post-id]').dataset.postId");
   const commentFork = 'a[data-fork-trigger][data-post-id="'+commentID+'"]';
-  const openCommentFork=async()=>{await evaluate("(()=>{const trigger=document.querySelector('"+commentFork+"');const post=trigger.closest('.post').closest('[id^=post-]');if(post.matches('details'))post.open=true;window.forkMenuTrigger=trigger.closest('[data-comment-menu]').querySelector('summary');window.forkMenuTrigger.click();return true})()");await waitDOM("document.querySelector('.wall-editor-dialog:modal a[data-fork-trigger]')",'comment actions modal missing');await evaluate("document.querySelector('.wall-editor-dialog a[data-fork-trigger]').click()")};
+  const openCommentFork=async()=>{await evaluate("(()=>{const trigger=document.querySelector('"+commentFork+"');const post=trigger.closest('.post').closest('[id^=post-]');if(post.matches('details'))post.open=true;window.forkMenuTrigger=trigger.closest('[data-comment-menu]').querySelector('summary');window.forkMenuTrigger.click();return true})()");await waitDOM("document.querySelector('[data-comment-menu][open] a[data-fork-trigger]')",'comment actions popup missing');await evaluate("document.querySelector('[data-comment-menu][open] a[data-fork-trigger]').click()")};
   await openCommentFork();
   await waitDOM("document.querySelector('#fork-dialog').matches(':modal') && document.activeElement.name==='title'", 'fork dialog not modal or focused');
   assert.equal(await evaluate("document.querySelector('#fork-dialog form').elements.post_id.value"), commentID);

@@ -1,10 +1,13 @@
 {{with .Post}}
-<details class="comment-actions card-menu" data-dialog-editor data-comment-menu><summary class="pill">Comment actions</summary><div class="comment-action-options">
+<details class="comment-actions card-menu" data-local-menu data-local-comment-menu data-comment-menu><summary class="comment-menu-trigger" aria-label="Comment actions for #{{.ID}}" aria-controls="comment-actions-{{.ID}}" title="Comment actions">⋯</summary><div class="comment-action-options" id="comment-actions-{{.ID}}">
+<a href="{{postURL $.CardID .ID}}" data-comment-copy>Copy comment link</a>
+<button class="comment-menu-delegate" type="button" data-comment-menu-editor="label" hidden>Edit comment labels</button>
+{{if ne .Kind "summary"}}<button class="comment-menu-delegate" type="button" data-comment-menu-editor="role" hidden>Change comment role</button>{{end}}
 <a href="#reply" data-comment-reply>Reply on this card</a>
 {{if or (eq .Kind "legacy") (eq .Kind "action")}}
 <form method="post" data-comment-action action="/cards/{{$.CardID}}/posts/{{.ID}}/done"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="discussion_after" value="{{$.DiscussionAfter}}"><input type="hidden" name="done" value="{{if .Done}}0{{else}}1{{end}}"><button>{{if .Done}}Reopen comment{{else}}Mark comment done{{end}}</button></form>
 {{if and (not .Done) (not .Private)}}<details><summary>Skip optional step</summary><form method="post" data-comment-action action="/cards/{{$.CardID}}/posts/{{.ID}}/done"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}<input type="hidden" name="discussion_after" value="{{$.DiscussionAfter}}"><input type="hidden" name="done" value="1"><input type="hidden" name="resolution_outcome" value="skipped"><label>Reason for skipping<input name="resolution_evidence" maxlength="2000" required></label><button>Skip step (not completed)</button></form></details><details data-supersede-picker><summary>Supersede with replacement</summary><p><a data-supersede-load href="{{cardOriginLink ($.OriginURL (printf "/cards/%s/posts/%d/replacement?discussion_after=%d" $.CardID .ID $.DiscussionAfter))}}" data-wall-origin="{{cardOriginLinkToken ($.OriginURL (printf "/cards/%s/posts/%d/replacement?discussion_after=%d" $.CardID .ID $.DiscussionAfter))}}">Choose newer action</a></p><div data-supersede-result></div><p role="alert" data-supersede-error hidden></p></details>{{end}}
 {{end}}
 <a href="{{cardOriginLink ($.OriginURL (printf "/cards/%s/fork?post_id=%d" $.CardID .ID))}}" data-wall-origin="{{cardOriginLinkToken ($.OriginURL (printf "/cards/%s/fork?post_id=%d" $.CardID .ID))}}" data-fork-trigger data-post-id="{{.ID}}" {{if .Private}}data-private{{end}}>Fork from comment</a>
-</div></details>
+<p data-comment-error role="alert" hidden></p><button type="button" data-close-card-menu>Close menu</button></div></details>
 {{end}}
