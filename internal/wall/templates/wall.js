@@ -809,7 +809,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  document.addEventListener("click",e=>{const edit=e.target.closest("[data-schedule-edit]");if(edit&&editor?.content.contains(edit)){e.preventDefault();edit.closest("[data-schedule-confirm]").remove();const form=editor.content.querySelector("[data-schedule-preview]");form.hidden=false;form.querySelector("select").focus()}});
  document.addEventListener("click",e=>{const button=e.target.closest("[data-close-card-menu]");if(button){e.preventDefault();closeCardMenu(button.closest("details.card-menu"))}});
  document.addEventListener("keydown",e=>{
-  const summary=e.target.closest("[data-local-menu] > summary");
+  const summary=e.target.closest("[data-local-menu] > summary,[data-comment-menu-bottom]");
   if(!summary||!["Enter"," "].includes(e.key)||e.repeat)return;
   e.preventDefault();summary.click();
  });
