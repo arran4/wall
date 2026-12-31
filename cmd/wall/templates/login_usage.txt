@@ -8,4 +8,7 @@ Flags:
     {{formatFlagRow 19 0 "--hostname string" "" "Wall HTTPS origin (or loopback development origin)"}}
     {{formatFlagRow 19 0 "--with-token" "" "Read the token from stdin instead of a hidden terminal prompt"}}
     {{formatFlagRow 19 0 "--replace" "" "Explicitly replace a local credential for the same account (does not revoke the old token)"}}
+    {{formatFlagRow 19 0 "--web" "" "Authorize in the browser"}}
+    {{formatFlagRow 19 0 "--no-browser" "" "Print the browser URL without opening it"}}
+    {{formatFlagRow 19 0 "--tenant string" "" "Explicit tenant ID for web login (empty for first account)"}}
     {{formatFlagRow 19 0 "-h, --help" "" "Print this help message"}}

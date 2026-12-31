@@ -118,7 +118,7 @@ func (b *tenantBoundary) serveProtocol(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(path, "/t/") {
 		key, rest, _ = strings.Cut(strings.TrimPrefix(path, "/t/"), "/")
 		rest = "/" + rest
-		if rest != "/mcp" && rest != "/login" && !passkeyLoginRoute(rest) && !strings.HasPrefix(rest, "/oauth/") {
+		if rest != "/cli-login" && !strings.HasPrefix(rest, "/api/v1/cli/device/") && rest != "/mcp" && rest != "/login" && !passkeyLoginRoute(rest) && !strings.HasPrefix(rest, "/oauth/") {
 			http.NotFound(w, r)
 			return
 		}

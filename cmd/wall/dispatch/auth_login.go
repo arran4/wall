@@ -22,6 +22,9 @@ type AuthLogin struct {
 	hostname    string
 	withToken   bool
 	replace     bool
+	web         bool
+	noBrowser   bool
+	tenant      string
 	SubCommands map[string]func() Cmd
 }
 
@@ -110,6 +113,39 @@ func (c *AuthLogin) Execute(args []string) (err error) {
 				} else {
 					c.replace = true
 				}
+
+			case "web":
+				if hasValue {
+					b, err := strconv.ParseBool(value)
+					if err != nil {
+						return c.usageError(cmd.UsageInvalidValue, name, err, "invalid boolean value for flag %s: %s", name, value)
+					}
+					c.web = b
+				} else {
+					c.web = true
+				}
+
+			case "noBrowser", "no-browser":
+				if hasValue {
+					b, err := strconv.ParseBool(value)
+					if err != nil {
+						return c.usageError(cmd.UsageInvalidValue, name, err, "invalid boolean value for flag %s: %s", name, value)
+					}
+					c.noBrowser = b
+				} else {
+					c.noBrowser = true
+				}
+
+			case "tenant":
+				if !hasValue {
+					if i+1 < len(args) {
+						value = args[i+1]
+						i++
+					} else {
+						return c.usageError(cmd.UsageMissingFlagValue, name, nil, "flag %s requires a value", name)
+					}
+				}
+				c.tenant = value
 			default:
 				return c.usageError(cmd.UsageUnknownFlag, name, nil, "unknown flag: --%s", name)
 			}
@@ -161,13 +197,13 @@ func (c *AuthLogin) Execute(args []string) (err error) {
 		return c.usageError(cmd.UsageInvalidArguments, "", nil, "expected at most 0 positional arguments, got %d", len(remainingArgs))
 	}
 	dispatcher, ok := c.RootCmd.dispatcher.(interface {
-		AuthLogin(string, bool, bool) error
+		AuthLogin(string, bool, bool, bool, bool, string) error
 	})
 	if !ok {
 		return &ErrDispatcherMethodNotImplemented{Command: "wall auth login", Method: "AuthLogin"}
 	}
 
-	actionErr := dispatcher.AuthLogin(c.hostname, c.withToken, c.replace)
+	actionErr := dispatcher.AuthLogin(c.hostname, c.withToken, c.replace, c.web, c.noBrowser, c.tenant)
 	if actionErr != nil {
 		var exitCode *cmd.ErrExitCode
 		if errors.As(actionErr, &exitCode) {
@@ -204,6 +240,12 @@ func (c *Auth) NewAuthLogin() *AuthLogin {
 	set.BoolVar(&v.withToken, "with-token", false, "Read the token from stdin instead of a hidden terminal prompt")
 
 	set.BoolVar(&v.replace, "replace", false, "Explicitly replace a local credential for the same account (does not revoke the old token)")
+
+	set.BoolVar(&v.web, "web", false, "Authorize in the browser")
+
+	set.BoolVar(&v.noBrowser, "no-browser", false, "Print the browser URL without opening it")
+
+	set.StringVar(&v.tenant, "tenant", "", "Explicit tenant ID for web login (empty for first account)")
 	set.Usage = v.Usage
 
 	v.SubCommands["help"] = func() Cmd {

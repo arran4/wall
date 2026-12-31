@@ -10,8 +10,8 @@ import (
 
 type clientCommands struct{}
 
-func (clientCommands) AuthLogin(host string, stdin, replace bool) error {
-	return wallclient.AuthLogin(host, stdin, replace)
+func (clientCommands) AuthLogin(host string, stdin, replace, web, noBrowser bool, tenant string) error {
+	return wallclient.AuthLogin(host, stdin, replace, web, noBrowser, tenant)
 }
 func (clientCommands) AuthStatus(host, account string) error {
 	return wallclient.AuthStatus(host, account)

@@ -45,6 +45,8 @@ credential ID used at creation; the browser displays "via CLI". A repeat
 does not change that provenance. Attachments and receipts commit with the
 comment. No reply can automatically close or reroute the card.
 
+Browser-mediated sign-in uses a one-time ten-minute device challenge. The CLI prints a short verification code and opens the Wall origin; no bearer token is passed through the browser URL or copied manually. Sign in through the normal browser login, enter the code you see in your own terminal, explicitly select card scope and expiry, and confirm your password and MFA when configured. The credential is issued only on the first successful exchange with the private CLI verifier. Ctrl-C cancels a pending challenge. If a network failure occurs after approval and the terminal cannot confirm receipt, check Account → Command line access and revoke any unwanted token before retrying.
+
 ## Commands
 
 The downloaded archive executable is `wall`. The Gentoo package installs the
@@ -59,6 +61,8 @@ one origin, use `--account`.
 
 ```sh
 wall-cli auth login --hostname https://wall.example.com
+wall-cli auth login --hostname https://wall.example.com --web --no-browser # headless browser URL
+# --tenant <tenant-id> selects a non-default account for web login
 wall-cli auth status --hostname https://wall.example.com
 wall-cli post add --body-file summary.md --attach result.log --event-id check-example-001 \
   https://wall.example.com/cards/0123456789abcdef0123456789abcdef

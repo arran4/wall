@@ -52,7 +52,7 @@ async function run(form,button,register){
    pendingFactors.delete(form);pending=null;button.textContent="Sign in with passkey";
   }
   if(!pending){
-   const data=register?{csrf:field(form,"csrf"),current:field(form,"current"),factor:field(form,"factor"),name:field(form,"name")}:{username:field(form,"username"),oauth:field(form,"oauth")};
+   const data=register?{csrf:field(form,"csrf"),current:field(form,"current"),factor:field(form,"factor"),name:field(form,"name")}:{username:field(form,"username"),oauth:field(form,"oauth"),next:field(form,"next")};
    if(!register&&!data.username)throw Error("Enter your username first.");
    const begin=await post(register?form.action:button.dataset.begin,data);
    const key=publicKey(begin.options,register);

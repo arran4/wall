@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+var cliDeviceLoginPath = regexp.MustCompile(`^(/t/[a-f0-9]{32})?/cli-login$`)
 var loginGroupPath = regexp.MustCompile(`^/groups/[a-f0-9]{32}$`)
 var loginCardPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}(/fork|/parent-context)?$`)
 var loginReplacementPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}/posts/[1-9][0-9]{0,18}/replacement$`)
@@ -39,6 +40,9 @@ func loginDestination(raw string) string {
 	case settingsGroupsPath:
 		keys = []string{"group"}
 	default:
+		if cliDeviceLoginPath.MatchString(u.Path) {
+			break
+		}
 		if _, ok := settingForPath(u.Path); ok {
 			break
 		}

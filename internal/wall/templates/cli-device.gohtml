@@ -1,0 +1,17 @@
+<section class="panel auth"><h1>Authorize Wall CLI</h1>
+<p>Account: <strong>{{.AccountName}}</strong></p>
+<p>Only authorize a login you initiated. Enter the code displayed in your own terminal. The credential can append owner comments and attachments only; it cannot read cards, modify their status or act as an agent.</p>
+{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
+<form method="post" action="{{.ProtocolPrefix}}/cli-login">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Terminal code<input name="code" required maxlength="12" autocomplete="off" spellcheck="false"></label>
+<label>Device name<input name="name" maxlength="65" placeholder="My desktop"></label>
+<fieldset><legend>Choose the cards this device may append to</legend>
+<label><input type="radio" name="scope" value="card"> Single card</label>
+<label>Card ID<input name="card_id" maxlength="32"></label>
+<label><input type="radio" name="scope" value="all"> All cards (including future cards)</label></fieldset>
+<label>Credential expiry<select name="days"><option>30</option><option>90</option><option>365</option></select> days</label>
+<label>Confirm current password<input name="current" type="password" autocomplete="current-password"></label>
+{{if .TOTPEnabled}}<label>Authenticator or unused recovery code<input name="factor" autocomplete="one-time-code"></label>{{end}}
+<button name="decision" value="approve">Authorize</button><button name="decision" value="deny">Deny</button>
+</form><p>Revoke a device at any time from Account settings.</p></section>

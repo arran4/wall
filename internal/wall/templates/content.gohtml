@@ -7,6 +7,8 @@
 {{else if eq .View "totp-recovery"}}{{template "settings-nav.gohtml" .}}{{template "totp-recovery.gohtml" .}}
 {{else if eq .View "invitations"}}{{template "settings-nav.gohtml" .}}{{template "invitations.gohtml" .}}
 {{else if eq .View "invite"}}{{template "invite.gohtml" .}}
+{{else if eq .View "cli-device"}}{{template "cli-device.gohtml" .}}
+{{else if eq .View "cli-device-complete"}}<section class="panel auth"><h1>CLI decision recorded</h1><p>Return to your terminal. You may close this page.</p></section>
 {{else if eq .View "oauth"}}{{template "oauth.gohtml" .}}
 {{else if eq .View "error"}}{{template "error.gohtml" .}}
 {{else if eq .View "guidance"}}{{template "settings-nav.gohtml" .}}{{template "guidance.gohtml" .}}

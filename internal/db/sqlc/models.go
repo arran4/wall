@@ -226,6 +226,16 @@ type ChangeScopeEpoch struct {
 	Epoch   int64
 }
 
+type CliDeviceLogin struct {
+	VerifierHash string
+	CodeHash     string
+	ExpiresMs    int64
+	Decision     string
+	Name         string
+	CardID       string
+	Days         int64
+}
+
 type CollectionNoteRevision struct {
 	Principal      string
 	Label          string

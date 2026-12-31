@@ -27,6 +27,7 @@ func (a *App) cliRoutes(m *http.ServeMux) {
 	if !a.oauthEnabled() {
 		return
 	}
+	a.cliDeviceRoutes(m)
 	m.HandleFunc("POST /account/cli-tokens", a.action(a.createCLIToken))
 	m.HandleFunc("POST /account/cli-tokens/revoke", a.action(a.revokeCLIToken))
 	m.HandleFunc("GET /api/v1/cli/identity", a.cliIdentity)

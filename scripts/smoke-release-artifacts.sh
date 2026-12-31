@@ -34,6 +34,7 @@ for _ in $(seq 1 40); do
       node ../scripts/test-browser-forms.mjs http://localhost:18089
     fi
     sh ../scripts/test-cli.sh "$scratch/amd/wall"
+    sh ../scripts/test-cli-web.sh "$scratch/amd/wall"
     exit 0
   fi
   sleep 0.5
