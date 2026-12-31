@@ -43,6 +43,14 @@ export async function testRuleEditorBrowser({base,send,evaluate,waitDOM,submit})
  await openNew();await choose('Rule fixture closed target','Rule fixture closed target');
  assert.equal(await evaluate(modal+'.elements.other.value'),target.slice(7));
  await preset('Unblock on closure → owner inbox');
+ assert.match(await evaluate(modal+'.elements.rule_text.value'),/AppliedCount\(\) >= 1/);
+ await evaluate("(()=>{const s=document.querySelector('.wall-editor-dialog [data-rule-invalidation]');s.value='count';s.dispatchEvent(new Event('change',{bubbles:true}));const n=document.querySelector('.wall-editor-dialog [data-rule-applied-count]');n.value='3';n.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
+ await waitDOM("document.querySelector('.wall-editor-dialog [data-rule-preview]').textContent.includes('After 3 successful applications')",'count expiry preview missing');
+ assert.match(await evaluate(modal+'.elements.rule_text.value'),/AppliedCount\(\) >= 3/);
+ await evaluate("(()=>{const s=document.querySelector('.wall-editor-dialog [data-rule-invalidation]');s.value='';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
+ await preset('Unblock on closure → owner inbox');
+ assert.doesNotMatch(await evaluate(modal+'.elements.rule_text.value'),/invalidate/);
+ await evaluate("(()=>{const s=document.querySelector('.wall-editor-dialog [data-rule-invalidation]');s.value='AfterApplied()';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
  assert.ok(await evaluate("document.querySelector('[data-rule-tab=template]').getAttribute('aria-selected')==='true'&&document.querySelector('[data-rule-panel=advanced]').hidden&&!document.querySelector('[data-rule-source]')"),'template-first view still exposed narrow raw fields');
  await evaluate("(()=>{const p=document.querySelector('[data-rule-preset]');p.value=[...p.options].find(o=>o.value.startsWith('incoming:')&&o.textContent==='Promote on failure → assigned agent').value;p.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
  assert.ok(await evaluate(modal+".elements.direction.value==='incoming'&&document.querySelector('[data-rule-flow]').textContent.startsWith('Rule fixture closed target')&&!document.querySelector('[data-rule-agent-required]').hidden"),'incoming failure template did not show actual direction or assignment requirement');
@@ -107,6 +115,6 @@ export async function testRuleEditorBrowser({base,send,evaluate,waitDOM,submit})
  await status(failureSource,'failed');
  await send('Page.navigate',{url:base+failureTarget});
  await waitDOM("document.querySelector('.card-pills .state-pill.inbox')",'failure did not promote target');
- await openRules(failureTarget);await waitDOM("document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-]')?.textContent.includes('Invalidated')&&document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-]')?.textContent.includes('Last: applied')",'applied rule history/invalidation missing');
+ await openRules(failureTarget);await waitDOM("document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-]')?.textContent.includes('Expired')&&document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-]')?.textContent.includes('Last: applied')&&document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-]')?.textContent.includes('Applied: 1')",'applied rule history/invalidation missing');
  console.log('Native scoped card search, Cancel, inline invalid rule, preset, nested replacement, closure and failure promotions passed');
 }

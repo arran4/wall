@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -11,6 +12,7 @@ import (
 // Each explicit clause is an alternative; Boolean operators within a query
 // retain their usual meaning. No historical state is replayed on creation.
 type RelationInvalidation struct {
+	AppliedLimit     int64    `json:"applied_limit,omitempty"`
 	AfterApplied     bool     `json:"after_applied,omitempty"`
 	SourceLosesGuard bool     `json:"source_loses_guard,omitempty"`
 	TargetLosesGuard bool     `json:"target_loses_guard,omitempty"`
@@ -19,11 +21,14 @@ type RelationInvalidation struct {
 }
 
 func (v *RelationInvalidation) empty() bool {
-	return v == nil || !v.AfterApplied && !v.SourceLosesGuard && !v.TargetLosesGuard && len(v.SourceWhen)+len(v.TargetWhen) == 0
+	return v == nil || v.AppliedLimit == 0 && !v.AfterApplied && !v.SourceLosesGuard && !v.TargetLosesGuard && len(v.SourceWhen)+len(v.TargetWhen) == 0
 }
 func (v *RelationInvalidation) validate(source, target Condition) error {
 	if v.empty() {
 		return nil
+	}
+	if v.AppliedLimit < 0 || v.AppliedLimit > 0 && v.AfterApplied {
+		return fmt.Errorf("%w: exactly one positive applied-count limit", ErrInvalid)
 	}
 	if v.SourceLosesGuard && source.empty() || v.TargetLosesGuard && target.empty() {
 		return fmt.Errorf("%w: guard-loss invalidation needs a nonempty endpoint condition", ErrInvalid)
@@ -48,7 +53,7 @@ func (v *RelationInvalidation) validate(source, target Condition) error {
 func (v *RelationInvalidation) parseBullet(b string) error {
 	switch strings.ToLower(b) {
 	case "afterapplied()":
-		if v.AfterApplied {
+		if v.AfterApplied || v.AppliedLimit != 0 {
 			return ErrInvalid
 		}
 		v.AfterApplied = true
@@ -64,6 +69,28 @@ func (v *RelationInvalidation) parseBullet(b string) error {
 			return ErrInvalid
 		}
 		v.TargetLosesGuard = true
+		return nil
+	}
+	// Only a positive inclusive upper bound is supported. It is evaluated
+	// after recording a genuinely applied action, never at rule creation.
+	if strings.HasPrefix(strings.ToLower(b), "appliedcount()") {
+		if v.AfterApplied || v.AppliedLimit != 0 {
+			return ErrInvalid
+		}
+		comparison := strings.TrimSpace(b[len("AppliedCount()"):])
+		n, ok := strings.CutPrefix(comparison, ">=")
+		if !ok {
+			return ErrInvalid
+		}
+		n = strings.TrimSpace(n)
+		if n == "" || strings.IndexFunc(n, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
+			return ErrInvalid
+		}
+		limit, e := strconv.ParseInt(n, 10, 64)
+		if e != nil || limit <= 0 {
+			return ErrInvalid
+		}
+		v.AppliedLimit = limit
 		return nil
 	}
 	endpoint, q, ok := strings.Cut(b, ":")
@@ -92,6 +119,9 @@ func (v *RelationInvalidation) bullets() []string {
 	if v.AfterApplied {
 		out = append(out, "AfterApplied()")
 	}
+	if v.AppliedLimit > 0 {
+		out = append(out, fmt.Sprintf("AppliedCount() >= %d", v.AppliedLimit))
+	}
 	if v.SourceLosesGuard {
 		out = append(out, "Source.NoLongerMatches()")
 	}
@@ -108,11 +138,13 @@ func (v *RelationInvalidation) bullets() []string {
 }
 func (v *RelationInvalidation) Summary() string {
 	if v.empty() {
-		return "Never automatically"
+		return "Repeats (no expiry)"
 	}
 	var out []string
-	if v.AfterApplied {
-		out = append(out, "After successful action")
+	if v.AfterApplied || v.AppliedLimit == 1 {
+		out = append(out, "Once (first successful application)")
+	} else if v.AppliedLimit > 1 {
+		out = append(out, fmt.Sprintf("After %d successful applications", v.AppliedLimit))
 	}
 	if v.SourceLosesGuard {
 		out = append(out, "Source condition no longer met")
@@ -160,6 +192,8 @@ func (r Relation) InvalidationReasonLabel() string {
 	switch r.InvalidatedReason {
 	case "after_applied":
 		return "Successful action applied"
+	case "applied_count_reached":
+		return "Applied count reached"
 	case "source_condition_lost":
 		return "Source condition no longer met"
 	case "target_condition_lost":

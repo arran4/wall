@@ -21,24 +21,35 @@ export function joinRuleText(source,target,actions){
 // Do not infer a template from a partial or semantically similar expression.
 // Only an exactly matching DSL (apart from surrounding whitespace) selects one.
 export function matchingRuleTemplate(options,text,direction=""){
- return options.find(o=>o.text.trim()===text.trim()&&o.direction===direction)||null;
+ return options.find(o=>ruleInvalidationParts(o.text).base.trim()===ruleInvalidationParts(text).base.trim()&&o.direction===direction)||null;
 }
 
 // Preserve the exact base text and advanced custom clauses; selecting a simple
 // invalidation deliberately replaces only that optional section.
 export function ruleInvalidationParts(text){
  const m=/^\s*invalidate\s*$/im.exec(text);
- if(!m)return {base:text.trimEnd(),tail:"",choice:""};
+ if(!m)return {base:text.trimEnd(),tail:"",choice:"",count:""};
  const base=text.slice(0,m.index).trimEnd(),tail=text.slice(m.index).trim();
  const lines=tail.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
  const known=["AfterApplied()","Source.NoLongerMatches()","Target.NoLongerMatches()"];
- const choice=lines.length===2&&lines[1].startsWith("- ")?known.find(x=>x.toLowerCase()===lines[1].slice(2).trim().toLowerCase()):null;
- return {base,tail,choice:choice||"custom"};
+ const bullet=lines.length===2&&lines[1].startsWith("- ")?lines[1].slice(2).trim():"";
+ const count=/^AppliedCount\(\)\s*>=\s*([1-9][0-9]*)$/i.exec(bullet)?.[1]||"";
+ const choice=count==="1"?"AfterApplied()":count?"count":known.find(x=>x.toLowerCase()===bullet.toLowerCase());
+ return {base,tail,choice:choice||"custom",count};
 }
-export function withRuleInvalidation(text,choice){
+export function withRuleInvalidation(text,choice,count="2"){
  const parts=ruleInvalidationParts(text);
  if(choice==="custom")return text;
- return parts.base+(choice?"\ninvalidate\n - "+choice:"");
+ const clause=choice==="AfterApplied()"?"AppliedCount() >= 1":choice==="count"?"AppliedCount() >= "+count.trim():choice;
+ return parts.base+(clause?"\ninvalidate\n - "+clause:"");
+}
+
+// Templates replace conditions/actions but not an explicitly selected lifetime.
+// The initial create textarea already contains the explicit one-shot clause,
+// and an existing recurring or grouped rule keeps its empty lifetime exactly.
+export function withRuleTemplate(current,template){
+ const lifetime=ruleInvalidationParts(current).tail;
+ return ruleInvalidationParts(template).base+(lifetime?"\n"+lifetime:"");
 }
 
 export function markRuleError(form,message,focus=false){
@@ -89,8 +100,8 @@ export function openRuleEditor(form){
   listen(tab,"click",()=>activate(name));
   listen(tab,"keydown",e=>{let i=tabs.indexOf(tab);if(e.key==="ArrowRight")i=(i+1)%tabs.length;else if(e.key==="ArrowLeft")i=(i+tabs.length-1)%tabs.length;else if(e.key==="Home")i=0;else if(e.key==="End")i=tabs.length-1;else return;e.preventDefault();activate(tabs[i].dataset.ruleTab,true)});
  }
- const other=form.elements.other,picker=form.querySelector("[data-rule-card-picker]"),invalidation=form.querySelector("[data-rule-invalidation]");
- if(invalidation&&form.hasAttribute("data-rule-grouped")){invalidation.disabled=true;form.querySelector("[data-rule-invalidation-note]").textContent="Individual members of an all-required prerequisite group cannot automatically invalidate."}
+ const other=form.elements.other,picker=form.querySelector("[data-rule-card-picker]"),invalidation=form.querySelector("[data-rule-invalidation]"),countInput=form.querySelector("[data-rule-applied-count]"),countLabel=countInput?.closest("label");
+ if(invalidation&&form.hasAttribute("data-rule-grouped")){invalidation.disabled=true;form.querySelector("[data-rule-invalidation-note]").textContent="Lifetime is managed by the all-required prerequisite group; members cannot expire independently."}
  const describe=()=>{
   const item=options.find(o=>o.key===preset.value);
   const entered=other?.value.trim(),otherName=selectedOther&&selectedOther.id===entered?selectedOther.title:entered?"Other card (reference entered)":"Choose another card";
@@ -103,7 +114,7 @@ export function openRuleEditor(form){
   templatePanel.querySelector("[data-rule-action]").textContent=item?.action||"See exact DSL.";
   templatePanel.querySelector("[data-rule-agent-required]").hidden=!item?.agentRequired;
  };
- const sync=()=>{const parts=ruleInvalidationParts(raw.value);preset.value=matchingRuleTemplate(options,parts.base,direction?.value||"")?.key||"";if(invalidation)invalidation.value=parts.choice;describe()};
+ const sync=()=>{const parts=ruleInvalidationParts(raw.value);preset.value=matchingRuleTemplate(options,parts.base,direction?.value||"")?.key||"";if(invalidation)invalidation.value=parts.choice;if(countInput){const customCount=parts.choice==="count";countLabel.hidden=!customCount;countInput.disabled=!customCount||invalidation.disabled;countInput.required=customCount&&!invalidation.disabled;if(customCount&&parts.count&&countInput.value!==parts.count)countInput.value=parts.count}describe()};
  const schedulePreview=()=>{
   clearTimeout(previewTimer);previewRequest?.abort();preview.textContent="";const value=raw.value;
   previewTimer=setTimeout(async()=>{
@@ -112,11 +123,12 @@ export function openRuleEditor(form){
     const response=await fetch(endpoint+"preview",{method:"POST",credentials:"same-origin",signal:controller.signal,body:new URLSearchParams({csrf:form.elements.csrf.value,rule_text:value})});
     if(response.redirected)throw Error("Sign in again to preview the rule.");
     if(!response.ok){const doc=new DOMParser().parseFromString(await response.text(),"text/html");throw Error(doc.querySelector("[data-wall-error]")?.textContent.trim()||"Invalid rule")}
-    const v=await response.json();if(previewRequest===controller&&!controller.signal.aborted&&raw.value===value&&!life.signal.aborted){preview.textContent="Preview: "+v.prototype+(v.invalidation&&v.invalidation!=="Never automatically"?" · Invalidates when: "+v.invalidation:"");markRuleError(form,"")}
+    const v=await response.json();if(previewRequest===controller&&!controller.signal.aborted&&raw.value===value&&!life.signal.aborted){preview.textContent="Preview: "+v.prototype+" · Lifetime: "+(form.hasAttribute("data-rule-grouped")?"Prerequisite group":v.invalidation);markRuleError(form,"")}
    }catch(e){if(!controller.signal.aborted&&!life.signal.aborted&&raw.value===value){preview.textContent="Preview: "+e.message;markRuleError(form,e.message)}}
   },250);
  };
- if(invalidation)listen(invalidation,"change",()=>{if(invalidation.value==="custom"){activate("advanced");raw.focus();return}raw.value=withRuleInvalidation(raw.value,invalidation.value);raw.dispatchEvent(new Event("input",{bubbles:true}))});
+ if(invalidation)listen(invalidation,"change",()=>{if(invalidation.value==="custom"){activate("advanced");raw.focus();return}raw.value=withRuleInvalidation(raw.value,invalidation.value,countInput?.value||"2");raw.dispatchEvent(new Event("input",{bubbles:true}))});
+ if(countInput)listen(countInput,"input",()=>{raw.value=withRuleInvalidation(raw.value,"count",countInput.value);schedulePreview()});
  listen(raw,"input",()=>{sync();schedulePreview()});listen(raw,"invalid",()=>activate("advanced"));
  if(direction)listen(direction,"change",sync);
  if(other)listen(other,"input",describe);
@@ -125,7 +137,7 @@ export function openRuleEditor(form){
   if(!item){describe();activate("advanced");return}
   // Only explicit selection replaces the rule; switching tabs or direction
   // alone never regenerates text or clears custom expressions.
-  const existing=ruleInvalidationParts(raw.value).tail;raw.value=item.text+(existing?"\n"+existing:"");
+  raw.value=withRuleTemplate(raw.value,item.text);
   if(direction){direction.value=item.direction;direction.dispatchEvent(new Event("change",{bubbles:true}))}
   raw.dispatchEvent(new Event("input",{bubbles:true}));
  });

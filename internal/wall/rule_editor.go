@@ -117,7 +117,7 @@ func (p pageData) RulePresets() []rulePreset {
 	} {
 		c := Condition{Status: v.source}
 		a := RelationAction{Status: "inbox", NextActor: v.actor}
-		out = append(out, rulePreset{Title: rulePrototype(c, blocked, a), Text: formatRuleDSL(c, blocked, a), Trigger: v.trigger, Guard: "Target is blocked.", Action: v.action, AgentRequired: v.actor == "assigned_agent"})
+		out = append(out, rulePreset{Title: rulePrototype(c, blocked, a), Text: formatRuleDSL(c, blocked, a, &RelationInvalidation{AppliedLimit: 1}), Trigger: v.trigger, Guard: "Target is blocked.", Action: v.action, AgentRequired: v.actor == "assigned_agent"})
 	}
 	for _, actor := range []string{"owner", "assigned_agent"} {
 		c := Condition{Queries: []string{"(Status(done) OR Status(failed))"}}
@@ -126,7 +126,7 @@ func (p pageData) RulePresets() []rulePreset {
 		if actor == "assigned_agent" {
 			action = "Move target to assigned agent queue to review the outcome."
 		}
-		out = append(out, rulePreset{Title: rulePrototype(c, blocked, a), Text: formatRuleDSL(c, blocked, a), Trigger: "Closes successfully or fails (review the actual outcome).", Guard: "Target is blocked.", Action: action, AgentRequired: actor == "assigned_agent"})
+		out = append(out, rulePreset{Title: rulePrototype(c, blocked, a), Text: formatRuleDSL(c, blocked, a, &RelationInvalidation{AppliedLimit: 1}), Trigger: "Closes successfully or fails (review the actual outcome).", Guard: "Target is blocked.", Action: action, AgentRequired: actor == "assigned_agent"})
 	}
 	for _, actor := range []string{"owner", "assigned_agent"} {
 		c, t := Condition{Status: "failed"}, Condition{Status: "inbox"}
@@ -135,7 +135,7 @@ func (p pageData) RulePresets() []rulePreset {
 		if actor == "assigned_agent" {
 			action = "Keep the target in Inbox and send it to its assigned agent for review."
 		}
-		out = append(out, rulePreset{Title: rulePrototype(c, t, a), Text: formatRuleDSL(c, t, a), Trigger: "Fails (not successful closure).", Guard: "Target is already in the Inbox lifecycle.", Action: action, AgentRequired: actor == "assigned_agent"})
+		out = append(out, rulePreset{Title: rulePrototype(c, t, a), Text: formatRuleDSL(c, t, a, &RelationInvalidation{AppliedLimit: 1}), Trigger: "Fails (not successful closure).", Guard: "Target is already in the Inbox lifecycle.", Action: action, AgentRequired: actor == "assigned_agent"})
 	}
 	return out
 }
