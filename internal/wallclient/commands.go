@@ -1,6 +1,7 @@
 package wallclient
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/term"
 )
@@ -31,14 +33,42 @@ func inputToken(reader io.Reader) (string, error) {
 //
 //	hostname: --hostname Wall HTTPS origin (or loopback development origin)
 //	withToken: --with-token Read the token from stdin instead of a hidden terminal prompt
+//	web: --web Authorize in the browser
+//	noBrowser: --no-browser Print the browser URL without opening it
+//	tenant: --tenant Explicit tenant ID for web login (empty for first account)
 //	replace: --replace Explicitly replace a local credential for the same account (does not revoke the old token)
-func AuthLogin(hostname string, withToken, replace bool) error {
+func AuthLogin(hostname string, withToken, replace, web, noBrowser bool, tenant string) error {
 	origin, e := Origin(hostname)
 	if e != nil {
 		return e
 	}
+	if withToken && (web || noBrowser || tenant != "") {
+		return errors.New("choose web or token login, not both")
+	}
+	if noBrowser || tenant != "" {
+		web = true
+	}
+	if !withToken && !web {
+		if !term.IsTerminal(int(os.Stdin.Fd())) {
+			return errors.New("choose --web or --with-token for non-interactive login")
+		}
+		fmt.Fprint(os.Stderr, "Authenticate with: [1] Web (default) [2] Token: ")
+		answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil {
+			return errors.New("could not read login choice")
+		}
+		switch strings.TrimSpace(answer) {
+		case "", "1":
+			web = true
+		case "2":
+		default:
+			return errors.New("unknown login choice")
+		}
+	}
 	var token string
-	if withToken {
+	if web {
+		token, e = webLogin(origin, tenant, noBrowser)
+	} else if withToken {
 		token, e = inputToken(os.Stdin)
 	} else {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
@@ -59,9 +89,24 @@ func AuthLogin(hostname string, withToken, replace bool) error {
 	if e != nil {
 		return e
 	}
+	saved := false
+	if web {
+		defer func() {
+			if !saved {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if client.Revoke(ctx) != nil {
+					fmt.Fprintln(os.Stderr, "Could not confirm revocation of the newly issued device token; revoke it in Wall Account settings.")
+				}
+			}
+		}()
+	}
 	id, e := client.Identity(context.Background())
 	if e != nil {
 		return e
+	}
+	if web && id.TenantID != tenant {
+		return errors.New("authenticated identity does not match browser login tenant")
 	}
 	dir, e := ConfigDir()
 	if e != nil {
@@ -84,6 +129,7 @@ func AuthLogin(hostname string, withToken, replace bool) error {
 	if e = Save(dir, cred); e != nil {
 		return e
 	}
+	saved = true
 	return json.NewEncoder(os.Stdout).Encode(id)
 }
 

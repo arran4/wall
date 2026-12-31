@@ -20,6 +20,10 @@ type Resource struct {
 	ExpectedCommit string `json:"expected_commit,omitempty"`
 	ExpectedBranch string `json:"expected_branch,omitempty"`
 	CheckMinutes   int    `json:"check_minutes"`
+	ScheduleMode   string `json:"schedule_mode"`
+	ScheduleCron   string `json:"schedule_cron,omitempty"`
+	ScheduleZone   string `json:"schedule_zone,omitempty"`
+	nextDueMS      int64
 	Revision       int64  `json:"revision"`
 	URL            string `json:"url"`
 	Paused         bool   `json:"paused"`
@@ -200,11 +204,8 @@ func (v *Resource) validate() error {
 		return ErrInvalid
 	}
 	v.ExpectedCommit = strings.ToLower(v.ExpectedCommit)
-	if v.CheckMinutes == 0 {
-		v.CheckMinutes = 60
-	}
-	if v.CheckMinutes < 5 || v.CheckMinutes > 10080 {
-		return ErrInvalid
+	if e := v.validateCheckSchedule(); e != nil {
+		return e
 	}
 	v.URL = v.canonicalURL()
 	return nil

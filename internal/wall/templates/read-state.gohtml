@@ -7,6 +7,8 @@
 {{if $row}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
 {{if .Card.Unread}}<input type="hidden" name="read_state" value="dismiss"><input type="hidden" name="through" value="{{index .QueueReadThrough .Card.ID}}"><button>Dismiss {{if eq .Card.ReadState "new"}}New{{else}}Unread{{end}}</button>{{else}}<input type="hidden" name="read_state" value="unread"><button>Mark unread</button>{{end}}</form>{{end}}
 {{ $name := "Read" }}{{if eq .Card.ReadState "new"}}{{$name = "New"}}{{else if eq .Card.ReadState "unread"}}{{$name = "Unread"}}{{end}}
+<div class="query-link-actions" role="group" aria-label="Query filters">
 <a data-nav href="{{.QueueReadStateURL .Card.ReadState false false}}">Add {{$name}} to query</a><a data-nav href="{{.QueueReadStateURL .Card.ReadState true false}}">Add NOT {{$name}} to query</a>{{if $row}}<a data-nav href="{{.QueueReadStateURL .Card.ReadState false true}}">Search all {{$name}}</a>{{end}}
+</div>
 
 </div></details>

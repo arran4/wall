@@ -70,6 +70,30 @@ type Agent struct {
 	Revision  int64
 }
 
+type AgentCliGrant struct {
+	ID        string
+	Actor     string
+	CardID    string
+	IssuedMs  int64
+	ExpiresMs int64
+	RevokedMs sql.NullInt64
+}
+
+type AgentCliPost struct {
+	PostID  int64
+	GrantID string
+	Actor   string
+	CardID  string
+	EventID string
+	Digest  string
+	Receipt string
+}
+
+type AgentCliSigningKey struct {
+	Singleton int64
+	Secret    string
+}
+
 type AgentPrimaryTag struct {
 	AgentID string
 	Tag     string
@@ -119,6 +143,11 @@ type Card struct {
 	NextActor  string
 }
 
+type CardAgentPreference struct {
+	CardID         string
+	PreferredAgent string
+}
+
 type CardAssignment struct {
 	CardID  string
 	AgentID string
@@ -141,6 +170,19 @@ type CardChange struct {
 	PostID        sql.NullInt64
 	VisibleActor  string
 	RelatedCardID sql.NullString
+}
+
+type CardClaimCandidate struct {
+	CardID  string
+	AgentID string
+}
+
+type CardClaimOffer struct {
+	CardID          string
+	OpenedRevision  int64
+	PreviousAgentID string
+	PreviousTag     string
+	PreviousPending int64
 }
 
 type CardFork struct {
@@ -180,6 +222,24 @@ type CardLink struct {
 	Label        string
 	Revision     int64
 	Featured     int64
+}
+
+type CardMetadataDelta struct {
+	CardID    string
+	Revision  int64
+	Kind      string
+	Operation string
+	Value     string
+}
+
+type CardMetadataEvent struct {
+	CardID    string
+	Revision  int64
+	PostID    sql.NullInt64
+	Actor     string
+	Author    string
+	Source    string
+	CreatedMs int64
 }
 
 type CardReferenceRevision struct {
@@ -226,6 +286,16 @@ type ChangeScopeEpoch struct {
 	Epoch   int64
 }
 
+type CliDeviceLogin struct {
+	VerifierHash string
+	CodeHash     string
+	ExpiresMs    int64
+	Decision     string
+	Name         string
+	CardID       string
+	Days         int64
+}
+
 type CollectionNoteRevision struct {
 	Principal      string
 	Label          string
@@ -269,6 +339,20 @@ type GuidanceRevision struct {
 	Shared  int64
 	Author  string
 	Created int64
+}
+
+type JobUploadGrant struct {
+	ID        string
+	Actor     string
+	CardID    string
+	JobID     string
+	TokenHash string
+	CreatedMs int64
+	ExpiresMs int64
+	RevokedMs sql.NullInt64
+	PostID    sql.NullInt64
+	Digest    sql.NullString
+	Receipt   sql.NullString
 }
 
 type MutationReceipt struct {
@@ -468,6 +552,10 @@ type ResourceLink struct {
 	CheckMinutes   int64
 	Revision       int64
 	Paused         int64
+	ScheduleMode   string
+	ScheduleCron   string
+	ScheduleZone   string
+	NextDueMs      int64
 }
 
 type ResourceMapping struct {

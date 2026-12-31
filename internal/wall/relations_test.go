@@ -245,7 +245,7 @@ func TestRelationOwnerFormAndMCPVisibility(t *testing.T) {
 	server.Start()
 	defer server.Close()
 	route := "/cards/" + source.ID + "/relations"
-	form := url.Values{"csrf": {session.CSRF}, "direction": {"outgoing"}, "other": {base + "/cards/" + target.ID}, "all": {"ready, checks:passed"}, "none": {"hold"}, "any": {"approved,merged"}, "target_status": {"blocked"}, "set_status": {"inbox"}}
+	form := url.Values{"csrf": {session.CSRF}, "rule_event": {strings.Repeat("b", 32)}, "direction": {"outgoing"}, "other": {base + "/cards/" + target.ID}, "all": {"ready, checks:passed"}, "none": {"hold"}, "any": {"approved,merged"}, "target_status": {"blocked"}, "set_status": {"inbox"}}
 	req := httptest.NewRequest(http.MethodPost, route, strings.NewReader(form.Encode()))
 	req.Header.Set("Origin", base)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

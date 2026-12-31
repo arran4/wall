@@ -8,11 +8,11 @@ import (
 	"strings"
 )
 
-const resourceColumns = "r.id,r.card_id,r.provider,r.origin,r.repository,r.kind,r.identifier,r.parent_id,r.expected_commit,r.expected_branch,r.check_minutes,r.revision,r.paused"
+const resourceColumns = "r.id,r.card_id,r.provider,r.origin,r.repository,r.kind,r.identifier,r.parent_id,r.expected_commit,r.expected_branch,r.check_minutes,r.revision,r.paused,r.schedule_mode,r.schedule_cron,r.schedule_zone,r.next_due_ms"
 
 func scanResource(row scanner) (Resource, error) {
 	var v Resource
-	e := row.Scan(&v.ID, &v.CardID, &v.Provider, &v.Origin, &v.Repository, &v.Kind, &v.Identifier, &v.ParentID, &v.ExpectedCommit, &v.ExpectedBranch, &v.CheckMinutes, &v.Revision, &v.Paused)
+	e := row.Scan(&v.ID, &v.CardID, &v.Provider, &v.Origin, &v.Repository, &v.Kind, &v.Identifier, &v.ParentID, &v.ExpectedCommit, &v.ExpectedBranch, &v.CheckMinutes, &v.Revision, &v.Paused, &v.ScheduleMode, &v.ScheduleCron, &v.ScheduleZone, &v.nextDueMS)
 	if e == nil {
 		v.URL = v.canonicalURL()
 	}
@@ -36,6 +36,9 @@ func (s *Store) CreateResource(p Principal, v Resource) (Resource, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, e := v.nextCheckAfter(s.stamp()); e != nil {
+		return Resource{}, e
+	}
 	if _, e := relationCard(s.db, p, v.CardID); e != nil {
 		return Resource{}, e
 	}
@@ -48,7 +51,7 @@ func (s *Store) CreateResource(p Principal, v Resource) (Resource, error) {
 		if e != nil {
 			return Resource{}, e
 		}
-		if old.ExpectedCommit != v.ExpectedCommit || old.ExpectedBranch != v.ExpectedBranch || old.CheckMinutes != v.CheckMinutes {
+		if old.ExpectedCommit != v.ExpectedCommit || old.ExpectedBranch != v.ExpectedBranch || !old.sameCheckSchedule(v) {
 			return Resource{}, ErrConflict
 		}
 		return old, nil
@@ -69,7 +72,7 @@ func (s *Store) CreateResource(p Principal, v Resource) (Resource, error) {
 	}
 	v.ID = id
 	v.Revision = 1
-	_, e = s.db.Exec("INSERT INTO resource_links(id,card_id,provider,origin,repository,kind,identifier,parent_id,expected_commit,expected_branch,check_minutes) VALUES(?,?,?,?,?,?,?,?,?,?,?)", v.ID, v.CardID, v.Provider, v.Origin, v.Repository, v.Kind, v.Identifier, v.ParentID, v.ExpectedCommit, v.ExpectedBranch, v.CheckMinutes)
+	_, e = s.db.Exec("INSERT INTO resource_links(id,card_id,provider,origin,repository,kind,identifier,parent_id,expected_commit,expected_branch,check_minutes,schedule_mode,schedule_cron,schedule_zone,next_due_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v.ID, v.CardID, v.Provider, v.Origin, v.Repository, v.Kind, v.Identifier, v.ParentID, v.ExpectedCommit, v.ExpectedBranch, v.CheckMinutes, v.ScheduleMode, v.ScheduleCron, v.ScheduleZone, int64(0))
 	return v, e
 }
 
@@ -147,7 +150,7 @@ func (s *Store) ListResources(p Principal, f ResourceFilter) (ResourcesPage, err
 		predicate += " AND r.card_id=?"
 		args = append(args, f.CardID)
 	}
-	dueExpr := "COALESCE((SELECT MAX(o.checked_ms)+r.check_minutes*60000 FROM resource_observations o WHERE o.resource_id=r.id),0)"
+	dueExpr := "r.next_due_ms"
 	if f.DueOnly {
 		predicate += " AND r.paused=0 AND " + dueExpr + "<=?"
 		args = append(args, s.stamp())
@@ -181,7 +184,7 @@ func (s *Store) ListResources(p Principal, f ResourceFilter) (ResourcesPage, err
 		if e != nil {
 			return out, e
 		}
-		item := ResourceView{Resource: v, CardTitle: card.Title, States: resourceStates(v.Provider, v.Kind), DueMS: 0}
+		item := ResourceView{Resource: v, CardTitle: card.Title, States: resourceStates(v.Provider, v.Kind), DueMS: v.nextDueMS}
 		item.Latest, e = latestObservation(s.db, v.ID)
 		if e != nil {
 			return out, e
@@ -189,9 +192,6 @@ func (s *Store) ListResources(p Principal, f ResourceFilter) (ResourcesPage, err
 		item.Verified, item.Confirmation, e = latestVerified(s.db, v.ID)
 		if e != nil {
 			return out, e
-		}
-		if item.Latest != nil {
-			item.DueMS = item.Latest.CheckedMS + int64(v.CheckMinutes)*60000
 		}
 		item.Due = !v.Paused && item.DueMS <= s.stamp()
 		item.Pending = item.Latest == nil || item.Verified == nil || item.Latest.ID != item.Verified.ID
@@ -285,6 +285,10 @@ func (s *Store) observeResource(p Principal, in ObserveResourceInput, cardID *st
 	if e != nil {
 		return out, e
 	}
+	nextDue, e := link.nextCheckAfter(in.CheckedMS)
+	if e != nil {
+		return out, e
+	}
 	out = ResourceObservation{ID: id, ResourceID: link.ID, Revision: link.Revision + 1, Actor: p.ID, State: in.State, Blocker: in.Blocker, EvidenceURL: in.EvidenceURL, CheckedMS: in.CheckedMS, ProviderUpdatedMS: in.ProviderUpdatedMS, CommitSHA: strings.ToLower(in.CommitSHA), Branch: in.Branch, Classification: "agent_reported"}
 	if p.Owner {
 		out.Classification = "owner_reported"
@@ -295,6 +299,9 @@ func (s *Store) observeResource(p Principal, in ObserveResourceInput, cardID *st
 	}
 	defer tx.Rollback()
 	if e = incrementResource(tx, link); e != nil {
+		return ResourceObservation{}, e
+	}
+	if _, e = tx.Exec("UPDATE resource_links SET next_due_ms=? WHERE id=?", nextDue, link.ID); e != nil {
 		return ResourceObservation{}, e
 	}
 	if _, e = tx.Exec("INSERT INTO resource_observations("+strings.ReplaceAll(observationColumns, "o.", "")+") VALUES(?,?,?,?,?,?,?,?,?,?,?)", out.ID, out.ResourceID, out.Revision, out.Actor, out.State, out.Blocker, out.EvidenceURL, out.CheckedMS, out.ProviderUpdatedMS, out.CommitSHA, out.Branch); e != nil {
@@ -539,6 +546,59 @@ func (s *Store) PauseResource(p Principal, id string, expected int64, paused boo
 		return nil
 	}
 	if _, e = tx.Exec("UPDATE resource_links SET paused=? WHERE id=?", paused, id); e != nil {
+		return e
+	}
+	if e = incrementResource(tx, link); e != nil {
+		return e
+	}
+	return tx.Commit()
+}
+
+// SetResourceSchedule changes only the owner's monitoring preferences. It
+// preserves observations, confirmation, mappings, pause and resource identity.
+func (s *Store) SetResourceSchedule(p Principal, id string, expected int64, v Resource) error {
+	if !p.Owner {
+		return ErrScope
+	}
+	if e := v.validateCheckSchedule(); e != nil {
+		return e
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, e := s.db.Begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	link, e := getResource(tx, p, id)
+	if e != nil {
+		return e
+	}
+	if link.Revision != expected {
+		return ErrConflict
+	}
+	if link.sameCheckSchedule(v) {
+		return nil
+	}
+	now := s.stamp()
+	due, e := v.nextCheckAfter(now)
+	if e != nil {
+		return e
+	}
+	latest, e := latestObservation(tx, id)
+	if e != nil {
+		return e
+	}
+	if latest == nil {
+		due = 0
+	} else if v.ScheduleMode == resourceInterval {
+		due, e = v.nextCheckAfter(latest.CheckedMS)
+		if e != nil {
+			return e
+		}
+	}
+	// Cron edits apply prospectively: do not replay dates from the old schedule.
+	if _, e = tx.Exec("UPDATE resource_links SET check_minutes=?,schedule_mode=?,schedule_cron=?,schedule_zone=?,next_due_ms=? WHERE id=?", v.CheckMinutes, v.ScheduleMode, v.ScheduleCron, v.ScheduleZone, due, id); e != nil {
 		return e
 	}
 	if e = incrementResource(tx, link); e != nil {

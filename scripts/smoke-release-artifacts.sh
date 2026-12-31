@@ -15,6 +15,9 @@ tar -xzf "${amd[0]}" -C "$scratch/amd"
 tar -xzf "${arm[0]}" -C "$scratch/arm"
 test -x "$scratch/amd/wall"
 test -x "$scratch/arm/wall"
+cmp ../skills/wall/SKILL.md "$scratch/amd/skills/wall/SKILL.md"
+cmp ../skills/wall/SKILL.md "$scratch/arm/skills/wall/SKILL.md"
+sh ../scripts/test-skill.sh "$scratch/amd/wall" "$scratch/amd/skills/wall/SKILL.md"
 file "$scratch/arm/wall" | grep -q 'ARM aarch64'
 expected="$(jq -er '.tag | strings | select(length>0)' metadata.json)"
 [[ "$("$scratch/amd/wall" version)" == "$expected" ]]
@@ -34,6 +37,8 @@ for _ in $(seq 1 40); do
       node ../scripts/test-browser-forms.mjs http://localhost:18089
     fi
     sh ../scripts/test-cli.sh "$scratch/amd/wall"
+    sh ../scripts/test-agent-cli.sh "$scratch/amd/wall"
+    sh ../scripts/test-cli-web.sh "$scratch/amd/wall"
     exit 0
   fi
   sleep 0.5

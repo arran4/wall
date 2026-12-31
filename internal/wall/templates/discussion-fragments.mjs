@@ -7,8 +7,9 @@ const disclosure = new WeakMap();
 const firstPresentation = new WeakSet();
 const queueNavSkeletons = new WeakMap();
 const key = node => node.dataset.wallFrame || node.id;
-// A fresh idempotency token alone is not a changed view. Actual reply submission forces the reply frame.
-const signatureOf=node=>node.outerHTML.replace(/<input type="hidden" name="reply_event" value="[a-f0-9]{32}">/g,'<input type="hidden" name="reply_event" value="">');
+// Fresh server-generated event tokens alone are not a changed view. Keep
+// an unsent or ambiguously committed form's original token across WSS.
+const signatureOf=node=>node.outerHTML.replace(/<input type="hidden" name="(reply_event|rule_event)" value="[a-f0-9]{32}">/g,'<input type="hidden" name="$1" value="">');
 
 function keyedChildren(parent) {
  const nodes = Array.from(parent.children), records = new Map();
@@ -29,7 +30,7 @@ function queueNavSkeleton(node){
 function rememberFrame(node){
  snapshots.set(node,signatureOf(node));
  if(node.dataset.wallFrame==="queue-nav")queueNavSkeletons.set(node,queueNavSkeleton(node));
- if(["header","heading","pills","access-group","card-evidence"].includes(node.dataset.wallFrame))
+ if(["header","heading","pills","access-group","workflow-label-group","card-evidence"].includes(node.dataset.wallFrame))
   for(const child of node.children)rememberFrame(child);
 }
 
@@ -39,7 +40,7 @@ function nestedFrame(id,current,next){
  if(!old||!fresh||!old.size||!fresh.size||[...old.values()].some(node=>!snapshots.has(node)))return null;
  const children=new Map();
  if(id==="header"||id==="pills"){
-  for(const childID of id==="header"?["heading","pills"]:["access-group"]){
+  for(const childID of id==="header"?["heading","pills"]:["access-group","workflow-label-group"]){
    const nested=nestedFrame(childID,old.get(childID),fresh.get(childID));
    if(nested)children.set(childID,nested);
   }
@@ -77,7 +78,7 @@ function refreshSearchDefault(current,fresh){
 
 // A new post is inserted into the existing thread. Unchanged nodes stay
 // attached in place, so native disclosure, focus, selection and timers survive.
-function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "", preserve = new Set(), preserveSearch=false) {
+function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anchor = "", preserve = new Set(), preserveSearch=false, inspect=null) {
  const desired = [], keep = new Set();
  let restoreReplyFocus=null;
  for (const [id, node] of fresh) {
@@ -89,8 +90,8 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
    desired.push(prior);keep.add(prior);continue;
   }
   if (child && prior && !force.has(id)) {
-   applyKeyed(child.current,child.next,child.old,child.fresh,force,child.children,anchor,preserve,preserveSearch);
-   syncFrameAttributes(prior,node);
+   applyKeyed(child.current,child.next,child.old,child.fresh,force,child.children,anchor,preserve,preserveSearch,inspect);
+   if(!inspect)syncFrameAttributes(prior,node);
    chosen = prior;
   } else if (id==="queue-search" && prior && !force.has(id) && prior.querySelector && node.querySelector) {
    if(snapshots.get(prior)===signature)chosen=prior;
@@ -101,28 +102,28 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
    // draft. Refresh suggestions independently while keeping the live input,
    // caret, operands and disclosure attached.
    if(oldInput&&nextInput&&oldCatalog&&nextCatalog&&oldForm.getAttribute("action")===nextForm.getAttribute("action")&&(preserveSearch||oldInput.defaultValue===nextInput.defaultValue)){
-    if(signatureOf(oldCatalog)!==signatureOf(nextCatalog))oldCatalog.replaceWith(nextCatalog);
-    if(preserveSearch){refreshSearchDefault(oldInput,nextInput);const heading=prior.querySelector("h1.sr-only"),newHeading=node.querySelector("h1.sr-only");if(heading&&newHeading)heading.textContent=newHeading.textContent;}
+    if(signatureOf(oldCatalog)!==signatureOf(nextCatalog)){if(inspect)inspect.changed.add(oldCatalog);else oldCatalog.replaceWith(nextCatalog)}
+    if(preserveSearch&&!inspect){refreshSearchDefault(oldInput,nextInput);const heading=prior.querySelector("h1.sr-only"),newHeading=node.querySelector("h1.sr-only");if(heading&&newHeading)heading.textContent=newHeading.textContent;}
     chosen=prior;
    }
   } else if (["catalog-search","evidence-search"].includes(id)&&prior&&!force.has(id)&&prior.dataset.liveSearchFields===node.dataset.liveSearchFields&&prior.getAttribute("action")===node.getAttribute("action")) {
    const fields=searchFields(prior);
    if(fields.every(name=>prior.elements[name]&&node.elements[name]&&(preserveSearch||prior.elements[name].defaultValue===node.elements[name].defaultValue))){
-    if(preserveSearch)for(const name of fields){const old=prior.elements[name],fresh=node.elements[name];if(old.type==="hidden")continue;refreshSearchDefault(old,fresh);}
+    if(preserveSearch&&!inspect)for(const name of fields){const old=prior.elements[name],fresh=node.elements[name];if(old.type==="hidden")continue;refreshSearchDefault(old,fresh);}
     chosen=prior;
    }
   } else if (id==="queue-nav" && prior && !force.has(id) && queueNavSkeletons.get(prior) && queueNavSkeletons.get(prior)===queueNavSkeleton(node)) {
    // Counts are the only changed server data in this toolbar. Keep anchor,
    // agent chooser, focus and disclosure state while updating numbers.
    const currentCounts=prior.querySelectorAll("[data-filter-count]"),nextCounts=node.querySelectorAll("[data-filter-count]");
-   if(currentCounts.length===nextCounts.length){currentCounts.forEach((count,i)=>{if(count.textContent!==nextCounts[i].textContent)count.textContent=nextCounts[i].textContent});chosen=prior;}
+   if(currentCounts.length===nextCounts.length){currentCounts.forEach((count,i)=>{if(count.textContent!==nextCounts[i].textContent){if(inspect)inspect.changed.add(count);else count.textContent=nextCounts[i].textContent}});chosen=prior;}
   } else if (prior && !force.has(id) && snapshots.get(prior) === signature) {
    chosen = prior;
   }
   // A changed folded comment has fresh server content but keeps the reader's
   // explicit disclosure state. Article ↔ details transitions still take the
   // server default when the comment becomes resolved or reopened.
-  if(chosen===node && prior && /^post-[0-9]+$/.test(id)) {
+  if(!inspect&&chosen===node && prior && /^post-[0-9]+$/.test(id)) {
    const firstView=firstPresentation.has(prior)||prior.hasAttribute?.("data-unseen-post");
    if(firstView)firstPresentation.add(node);
    if(prior.tagName==="DETAILS" && node.tagName==="DETAILS")node.open=prior.open;
@@ -134,8 +135,8 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
     if(anchor==="#"+id)node.open=true;
    }
   }
-  if(chosen===node && prior?.tagName==="ARTICLE" && prior.hasAttribute?.("data-owner-attention") && node.tagName==="DETAILS")node.open=true;
-  if(id==="reply"&&chosen===node&&prior?.tagName==="DETAILS"&&node.tagName==="DETAILS"&&!force.has("reply")){
+  if(!inspect&&chosen===node && prior?.tagName==="ARTICLE" && prior.hasAttribute?.("data-owner-attention") && node.tagName==="DETAILS")node.open=true;
+  if(!inspect&&id==="reply"&&chosen===node&&prior?.tagName==="DETAILS"&&node.tagName==="DETAILS"&&!force.has("reply")){
    node.open=prior.open||node.open;
    const active=prior.ownerDocument?.activeElement;
    if(active&&prior.contains(active)){
@@ -143,10 +144,23 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
     if(focused)restoreReplyFocus=()=>{focused.focus({preventScroll:true});if(typeof active.selectionStart==="number"&&focused.setSelectionRange)focused.setSelectionRange(active.selectionStart,active.selectionEnd)};
    }
   }
-  snapshots.set(chosen, signature);
-  if(chosen===node&&id==="queue-nav")queueNavSkeletons.set(node,queueNavSkeleton(node));
-  if(chosen===node&&["header","heading","pills","access-group","card-evidence"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
+  if(!inspect)snapshots.set(chosen, signature);
+  if(!inspect&&chosen===node&&id==="queue-nav")queueNavSkeletons.set(node,queueNavSkeleton(node));
+  if(!inspect&&chosen===node&&["header","heading","pills","access-group","workflow-label-group","card-evidence"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
   desired.push(chosen);keep.add(chosen);
+ }
+ // Inspect exactly the same selection and ordering plan without mutating DOM,
+ // client state, or server snapshots. Reordering can detach an existing node.
+ if(inspect){
+  const original=Array.from(parent.children), surviving=original.filter(node=>keep.has(node));
+  for(const node of original)if(!keep.has(node))inspect.changed.add(node);
+  desired.forEach((node,index)=>{
+   if(surviving[index]===node)return;
+   if(surviving.includes(node)){inspect.changed.add(node);surviving.splice(surviving.indexOf(node),1)}
+   else inspect.insertions.push({before:surviving[index-1],after:surviving[index]});
+   surviving.splice(index,0,node);
+  });
+  return;
  }
  // Remove obsolete nodes first: existing keyed nodes never need to detach
  // just because an earlier post changed its resolved state or disappeared.
@@ -158,7 +172,7 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
  restoreReplyFocus?.();
 }
 
-export function patchDiscussion(current,next,forceFrames = [],anchor = "",preserveFrames=[],preserveSearch=false) {
+export function patchDiscussion(current,next,forceFrames = [],anchor = "",preserveFrames=[],preserveSearch=false,inspect=null) {
  if (!current?.dataset.card || current.dataset.card!==next.dataset.card || current.id!==next.id) return false;
  const old=keyedChildren(current),fresh=keyedChildren(next);
  if (!old||!fresh) return false;
@@ -180,7 +194,8 @@ export function patchDiscussion(current,next,forceFrames = [],anchor = "",preser
  const evidence=nestedFrame("card-evidence",old.get("card-evidence"),fresh.get("card-evidence"));
  if(evidence)nested.set("card-evidence",evidence);
  if(preserveFrames.some(id=>!old.has(id)||!fresh.has(id)))return false;
- applyKeyed(current,next,old,fresh,new Set(forceFrames),nested,anchor,new Set(preserveFrames),preserveSearch);
+ applyKeyed(current,next,old,fresh,new Set(forceFrames),nested,anchor,new Set(preserveFrames),preserveSearch,inspect);
+ if(inspect)return true;
  // Origin hydration is a same-card refresh, not a new view. Copy its
  // authoritative routing metadata while retaining keyed reader interaction.
  for(const field of ["title","origin","composeUrl","queueReturn","queueScope","draftScope","timezoneAuto"]){
@@ -198,7 +213,7 @@ export function sameServerFragment(current,next){
 
 // Queue navigation/filters and unchanged rows remain live DOM objects. Only
 // changed rows, the pagination frame, or an explicitly changed form replace.
-export function patchQueue(current,next,forceFrames=[],preserveSearch=false){
+export function patchQueue(current,next,forceFrames=[],preserveSearch=false,inspect=null){
  if(!current||current.dataset.card||next.dataset.card||current.id!==next.id)return false;
  const old=keyedChildren(current),fresh=keyedChildren(next);
  if(!old||!fresh||!old.size||!fresh.size||[...old.values()].some(node=>!snapshots.has(node)))return false;
@@ -209,7 +224,8 @@ export function patchQueue(current,next,forceFrames=[],preserveSearch=false){
  const rows={id:"queue",current:a,next:b,old:keyedChildren(a),fresh:keyedChildren(b)};
  if(!rows.old||!rows.fresh||[...rows.old.values()].some(node=>!snapshots.has(node)))return false;
  const signature=signatureOf(next);
- applyKeyed(current,next,old,fresh,new Set(forceFrames),new Map([["queue",rows]]),"",new Set(),preserveSearch);
+ applyKeyed(current,next,old,fresh,new Set(forceFrames),new Map([["queue",rows]]),"",new Set(),preserveSearch,inspect);
+ if(inspect)return true;
  current.dataset.title=next.dataset.title;
  if(preserveSearch){for(const key of ["composeUrl","queueReturn"])if(next.dataset[key]!==undefined)current.dataset[key]=next.dataset[key]}
  snapshots.set(current,signature);
@@ -218,12 +234,29 @@ export function patchQueue(current,next,forceFrames=[],preserveSearch=false){
 
 // Catalogue cards have keyed result sections and an independent read-only form.
 // The group creation form is never replaced solely because a search changed.
-export function patchCatalogue(current,next,forceFrames=[],preserveSearch=false){
+export function patchCatalogue(current,next,forceFrames=[],preserveSearch=false,inspect=null){
  if(!current||current.id!==next.id||!["wall-groups","wall-projects"].includes(current.id))return false;
  const old=keyedChildren(current),fresh=keyedChildren(next);
  if(!old||!fresh||!old.has("catalog-search")||!fresh.has("catalog-search")||[...old.values()].some(node=>!snapshots.has(node)))return false;
  const signature=signatureOf(next);
- applyKeyed(current,next,old,fresh,new Set(forceFrames),new Map(),"",new Set(),preserveSearch);
+ applyKeyed(current,next,old,fresh,new Set(forceFrames),new Map(),"",new Set(),preserveSearch,inspect);
+ if(inspect)return true;
  current.dataset.title=next.dataset.title;
  snapshots.set(current,signature);return true;
+}
+
+// Return the real fragment mutation footprint. A fallback whole-view replacement
+// is a changed region too; never infer safety from an unrecognised frame.
+export function liveFragmentImpact(current,next){
+ const impact={changed:new Set(),insertions:[]};
+ if(!current||sameServerFragment(current,next))return impact;
+ if(!next||!(patchDiscussion(current,next,[],"",[],false,impact)||patchQueue(current,next,[],false,impact)||patchCatalogue(current,next,[],false,impact)))impact.changed.add(current);
+ return impact;
+}
+export function protectedFragmentImpact(impact,nodes,selection){
+ const ranges=[];
+ if(selection&&!selection.isCollapsed)for(let n=0;n<selection.rangeCount;n++)ranges.push(selection.getRangeAt(n));
+ const intersects=(range,node)=>{try{return Boolean(node&&range.intersectsNode(node))}catch{return false}};
+ return [...impact.changed].some(node=>nodes.some(protectedNode=>node===protectedNode||node.contains(protectedNode)||protectedNode.contains(node))||ranges.some(range=>intersects(range,node)))||
+  impact.insertions.some(({before,after})=>ranges.some(range=>intersects(range,before)&&intersects(range,after)));
 }

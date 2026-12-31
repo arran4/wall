@@ -55,3 +55,32 @@ rerun a new release over it. The indexed Gentoo receiver generates a reviewable
 overlay package update after publication. Install with your normal Gentoo
 package workflow after that recipe is merged. The package installs the same archive binary as `wall-cli` to avoid the
 existing util-linux `wall` utility. It supports the server and the [owner CLI](cli.md).
+
+## Pull request notes and release discussion
+
+The same publisher generates GitHub's PR-based release notes for the exact
+stable tag and its preceding stable ancestor. It also lists additional source
+PRs whose exact heads or verified merge commits are included in the release
+range, including PRs integrated through a PR forest. These are not claimed
+to have been merged individually. Direct commits and changes without PR
+metadata remain accessible through the complete change-range link.
+
+The publisher checks the discussion category before creating a tag. It uses
+GitHub's native release discussion option in the final draft-publication
+step, after the package index and image checks. The default category is
+`Announcements`; set the repository variable `WALL_RELEASE_DISCUSSION_CATEGORY`
+to another existing category if needed. Publication verifies the release's
+linked discussion URL. Existing releases are not republished on retry.
+
+For a read-only preview from a full checkout with GitHub CLI access:
+
+```sh
+GITHUB_REPOSITORY=arran4/wall bash scripts/release-notes.sh v0.0.8 v0.0.7
+```
+
+GitHub's generate-notes endpoint returns text without saving a release. For
+an older published release, review this preview and its current release
+metadata first. Only with explicit approval, edit the notes of the existing
+mutable release (not its tag or artifacts); GitHub's update-release API can
+also attach a discussion by category, and ignores that parameter if a
+linked discussion already exists. No old release is altered automatically.

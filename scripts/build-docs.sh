@@ -14,7 +14,7 @@ render README.md index.html Wall
 render docs/getting-started.md getting-started.html 'Getting started'
 render docs/install.md install.html Installation
 render docs/message-formatting.md message-formatting.html 'Message formatting'
-render docs/cli.md cli.html 'Owner command-line access'
+render docs/cli.md cli.html 'Command-line access'
 render docs/mcp.md mcp.html 'MCP integration'
 render docs/reconciliation.md reconciliation.html 'Source reconciliation'
 render docs/relations.md relations.html 'Linked card actions'

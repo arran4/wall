@@ -1,0 +1,19 @@
+<details class="card-menu" data-dialog-editor data-card-edit data-wall-frame="edit">
+<summary>Edit</summary>
+<div class="card-popover card-edit-sections">
+<form method="post" action="/cards/{{.Card.ID}}/update" data-async data-card-basic-edit>
+{{template "card-revision.gohtml" .}}
+<input type="hidden" name="reference_revision" value="{{.CardReference.Revision}}">
+<label>Title<input name="title" required maxlength="200" value="{{.Card.Title}}"></label>
+<label>Short description<input name="description" maxlength="500" value="{{.CardReference.Description}}"></label>
+<p class="meta">The shared working note is unchanged.</p>
+<button>Save details</button><button type="reset" data-close-card-menu>Cancel</button>
+</form>
+<p class="meta">Optional sections save separately; saving one does not apply edits from another. Save a section before editing another.</p>
+<details class="card-edit-section"><summary>External references ({{.LinksCount}})</summary>{{template "card-link-editors.gohtml" .}}</details>
+<details class="card-edit-section"><summary>Workflow labels ({{len .Card.Labels}})</summary>{{template "workflow-label-form.gohtml" .}}</details>
+<details class="card-edit-section"><summary>Access grants</summary><button type="button" data-sharing-trigger="{{.Card.ID}}">Manage access and sharing</button></details>
+<details class="card-edit-section"><summary>Assigned agent{{if .Card.Assignment}}: {{.Card.Assignment.AgentName}}{{end}}</summary>{{template "assignment-form.gohtml" .}}</details>
+<details class="card-edit-section" data-status-editor><summary>Status: {{cardStatusLabel .Card.Status}}</summary>{{template "status-form.gohtml" .}}</details>
+</div>
+</details>

@@ -18,13 +18,15 @@ export function installCardCopy(doc){
  doc.addEventListener("click",async e=>{
   const button=e.target.closest?.("button[data-copy-card-link]");if(!button)return;
   const url=canonicalCardURL(button.dataset.copyCardLink,location.origin);if(!url)return;
-  const status=button.parentElement.querySelector("[data-card-copy-status]");
+  const status=button.parentElement.querySelector("[data-card-copy-status]"), label=button.querySelector("[data-card-copy-label]");
+  const defaultLabel=button.dataset.copyDefaultLabel||"Copy link", defaultName=button.dataset.copyDefaultLabel||"Copy canonical card URL";
   const old=attempts.get(button);if(old?.timer)clearTimeout(old.timer);
   const attempt={};attempts.set(button,attempt);
   const result=await copyPostText({textContent:url},navigator.clipboard,source=>selectCardLink(doc,source.textContent,button));
   if(attempts.get(button)!==attempt)return;
-  const copied=result==="Copied.";button.textContent=copied?"Copied":result.includes("Text selected")?"Selected":"Copy link";
-  button.setAttribute("aria-label",copied?"Copied card URL":result);status.textContent=result;
-  attempt.timer=setTimeout(()=>{if(attempts.get(button)!==attempt)return;button.textContent="Copy link";button.setAttribute("aria-label","Copy canonical card URL");status.textContent="";attempts.delete(button)},60_000);
+  const copied=result==="Copied.",selected=result.includes("Text selected");label.textContent=copied?"Copied":selected?"Selected":defaultLabel;
+  button.dataset.copyState=copied?"copied":selected?"selected":"error";
+  button.setAttribute("aria-label",copied?"Copied card URL":selected?"Card URL selected":result);button.title=result;status.textContent=result;
+  attempt.timer=setTimeout(()=>{if(attempts.get(button)!==attempt)return;label.textContent=defaultLabel;delete button.dataset.copyState;button.setAttribute("aria-label",defaultName);button.title="Copy canonical card URL";status.textContent="";attempts.delete(button)},60_000);
  });
 }

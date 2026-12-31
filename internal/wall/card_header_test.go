@@ -236,11 +236,11 @@ func TestCardActionMenuDirectAgentHandoff(t *testing.T) {
 		return w
 	}
 	w := request("GET", "", nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Send to agent queue") || !strings.Contains(w.Body.String(), "Change assigned agent") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Send to agent queue") || !strings.Contains(w.Body.String(), "Change agent preference") {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	// Form uses exactly the existing guarded route update, never assignment.
-	v := url.Values{"csrf": {session.CSRF}, "expected_revision": {strconv.FormatInt(c.Revision, 10)}, "next_actor": {NextAssignedAgent}}
+	// Explicit shared routing choice uses the existing guarded claim transaction.
+	v := url.Values{"csrf": {session.CSRF}, "expected_revision": {strconv.FormatInt(c.Revision, 10)}, "status": {"route_agent"}, "send_agent": {p.ID}}
 	if w = request("POST", "/update", v); w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -255,7 +255,7 @@ func TestCardActionMenuDirectAgentHandoff(t *testing.T) {
 		t.Fatal("stale actor handoff", w.Code)
 	}
 	v.Set("expected_revision", strconv.FormatInt(th.Card.Revision, 10))
-	v.Del("next_actor")
+	v.Del("send_agent")
 	v.Set("status", "blocked")
 	if w = request("POST", "/update", v); w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())

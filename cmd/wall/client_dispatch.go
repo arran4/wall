@@ -10,8 +10,8 @@ import (
 
 type clientCommands struct{}
 
-func (clientCommands) AuthLogin(host string, stdin, replace bool) error {
-	return wallclient.AuthLogin(host, stdin, replace)
+func (clientCommands) AuthLogin(host string, stdin, replace, web, noBrowser bool, tenant string) error {
+	return wallclient.AuthLogin(host, stdin, replace, web, noBrowser, tenant)
 }
 func (clientCommands) AuthStatus(host, account string) error {
 	return wallclient.AuthStatus(host, account)
@@ -21,6 +21,11 @@ func (clientCommands) AuthLogout(host, account string, localOnly bool) error {
 }
 func (clientCommands) PostAdd(host, account, body string, files []string, event, card string) error {
 	return wallclient.PostAdd(host, account, body, files, event, card)
+}
+
+func (clientCommands) SkillExport(output string) error { return wallclient.SkillExport(output) }
+func (clientCommands) SkillInstall(scope, agent string) error {
+	return wallclient.SkillInstall(scope, agent)
 }
 
 func runClient(args []string) error {
@@ -34,4 +39,17 @@ func runClient(args []string) error {
 		return nil
 	}
 	return root.Execute(args)
+}
+
+func (clientCommands) AgentAuthLogin(host string, stdin, replace bool) error {
+	return wallclient.AgentAuthLogin(host, stdin, replace)
+}
+func (clientCommands) AgentAuthStatus(host, tenant, agent, card string) error {
+	return wallclient.AgentAuthStatus(host, tenant, agent, card)
+}
+func (clientCommands) AgentAuthLogout(host, tenant, agent, card string, localOnly bool) error {
+	return wallclient.AgentAuthLogout(host, tenant, agent, card, localOnly)
+}
+func (clientCommands) AgentPostAdd(host, tenant, agent, body string, files []string, event, card string) error {
+	return wallclient.AgentPostAdd(host, tenant, agent, body, files, event, card)
 }

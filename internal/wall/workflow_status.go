@@ -76,6 +76,20 @@ func validateWorkflowStatus(before, after, reason string, auth workflowStatusAut
 }
 
 func recordStatusTransition(tx *sql.Tx, before, after Card, reason string, auth workflowStatusAuthority, stamp int64) error {
+	if !auth.Actor.Owner && auth.Source == "manual" && terminalStatus(after.Status) {
+		if _, pending, err := getClaimOffer(tx, after.ID); err != nil {
+			return err
+		} else if pending {
+			return fmt.Errorf("%w: claim the offered work before closing it", ErrConflict)
+		}
+	}
+	// A deliberate owner/rule handoff or terminal transition ends any offer.
+	// Temporary blocked/scheduled work remains offered but not claimable.
+	if after.NextActor != NextNone || terminalStatus(after.Status) {
+		if e := clearClaimOffer(tx, after.ID); e != nil {
+			return e
+		}
+	}
 	if before.ID != "" && (before.Status != after.Status || before.NextActor != after.NextActor) {
 		if e := sqlc.New(tx).OverrideManagedGroup(context.Background(), sqlc.OverrideManagedGroupParams{TargetID: after.ID, OverriddenRevision: sql.NullInt64{Int64: after.Revision, Valid: true}, ID: auth.ManagedGroupID}); e != nil {
 			return e

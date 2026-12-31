@@ -1,11 +1,21 @@
 <div data-rule-structured hidden>
-<label>Common rule<select data-rule-preset><option value="">Choose a preset (or edit any rule)</option>{{range .RulePresets}}<option value="{{.Text}}">{{.Title}}</option>{{end}}</select></label>
-<div class="rule-condition-columns">
-<label>Source / when (one expression per line)<textarea data-rule-source rows="3" placeholder="Status(closed)"></textarea></label>
-<label>Target / only if (optional)<textarea data-rule-target rows="3" placeholder="Status(blocked) AND NOT Label(&quot;hold&quot;)"></textarea></label>
-<label>Actions (one per line)<textarea data-rule-actions rows="3" placeholder="Target.SetStatus(inbox)"></textarea></label>
+<div class="rule-editor-tabs" role="tablist" aria-label="Rule editor mode">
+<button type="button" role="tab" data-rule-tab="template" aria-selected="true">Templates</button>
+<button type="button" role="tab" data-rule-tab="advanced" aria-selected="false" tabindex="-1">Advanced DSL</button>
 </div>
+<section data-rule-panel="template" role="tabpanel">
+<label>Choose relationship template<select data-rule-preset><option value="">Custom rule (preserve current DSL)</option>{{range .RulePresets}}<option value="{{.Text}}" data-trigger="{{.Trigger}}" data-guard="{{.Guard}}" data-action="{{.Action}}" data-agent-required="{{.AgentRequired}}">{{.Title}}</option>{{end}}</select></label>
+<p class="meta">Selecting a template replaces the rule text. Switching tabs or changing direction in Advanced does not.</p>
+<p class="rule-flow" data-rule-flow></p>
+<dl class="rule-template-summary">
+<div><dt>When</dt><dd data-rule-trigger></dd></div>
+<div><dt>Only if</dt><dd data-rule-guard></dd></div>
+<div><dt>Then</dt><dd data-rule-action></dd></div>
+</dl>
+<p class="meta" data-rule-agent-required hidden>Agent routing requires an existing eligible assignment on the target. This rule does not choose an agent or grant access.</p>
+</section>
+<section data-rule-panel="advanced" role="tabpanel" hidden></section>
 <p data-rule-preview role="status" class="meta"></p>
 </div>
-<p class="meta">Every line on each side is required (AND). Within a line use infix AND, OR, NOT, parentheses (not prefix OR(...)), Status(...) and Label(...), for example <code>(Status(closed) OR Status(failed)) AND Label("review")</code>. Closed is successful completion of a card (the existing <code>Status(done)</code> alias also works); Done marks a comment action. Failed is unsuccessful; abandoned is deliberately stopped; hold awaits manual resumption. The source changing into a matching state triggers the rule; target conditions guard actions at that moment. Set target status or next actor (owner, assigned_agent, none), or add/remove workflow labels. Agent routing requires an eligible assignment. Access tags are not changed. Earlier events are never replayed.</p>
+<details class="rule-syntax-help"><summary>Rule syntax and limits</summary><p class="meta">Every source or target line is required (AND). Within a line use infix AND, OR, NOT and parentheses, for example <code>(Status(closed) OR Status(failed)) AND Label("review")</code>. Closed is successful completion (Status(done) is a compatible alias); failed is unsuccessful. Rules trigger on a new matching source transition, only if the target guard matches. Set target status or next actor (owner, assigned_agent, none), or add/remove workflow labels. Agent routing requires an eligible assignment. Access tags are not changed. Earlier events are not replayed. <a href="/help/rules" target="_blank" rel="noopener">Full rule reference</a>.</p></details>
 <p data-rule-error role="alert" hidden></p>

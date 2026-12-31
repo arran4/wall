@@ -120,6 +120,7 @@ A failed, skipped, abandoned or reopened source is not successful completion. Do
 ## Validation and troubleshooting
 
 - A line-numbered invalid-query error usually means a missing operator, bad parentheses, unsupported field, invalid status value or keyword used as an unquoted label. The editor accepts one endpoint per condition bullet.
+- If adding a rule loses its save confirmation, keep the editor open and retry the unchanged submission. Wall returns the original committed rule rather than creating another. If you changed the submission after a possible commit, review the current rules before starting a fresh one.
 - Invalid or conflicting actions are rejected before saving. Rule source and target must differ, and cycles are not permitted. Editing atomically disables the old rule and creates a replacement; prior history remains visible.
 - If the conditions are already met at creation, nothing happens. If the source later newly matches but the target guard is false, no action runs; changing the target later does not replay the earlier event.
 - A current write grant must cover both endpoints for agent-authored rules and initiating agent changes. Grants are checked again while running; a revoked/downgraded grant may yield a scope-denied outcome. The owner may configure rules across their own cards.

@@ -101,6 +101,10 @@ jobs:
           mode: install
       - name: Verify release-version fixtures
         run: bash scripts/test-release-version.sh
+      - name: Verify job upload shell fixture
+        run: sh scripts/test-job-upload.sh
+      - name: Verify PR release notes and discussion fixtures
+        run: bash scripts/test-release-notes.sh
       - name: Validate GoReleaser configuration
         uses: goreleaser/goreleaser-action@v7
         with:
@@ -296,6 +300,10 @@ jobs:
     permissions:
       contents: write
       packages: write
+      pull-requests: read
+      discussions: write
+    env:
+      RELEASE_DISCUSSION_CATEGORY: ${{ vars.WALL_RELEASE_DISCUSSION_CATEGORY || 'Announcements' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -314,6 +322,10 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Validate release discussion category before tag preparation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-discussion.sh check "$RELEASE_DISCUSSION_CATEGORY"
       - name: Verify exact ref and prepare immutable tag
         id: gate
         env:
@@ -323,11 +335,16 @@ jobs:
           set -euo pipefail
           tag="$(bash scripts/prepare-release.sh "$MODE" "$GITHUB_REF" "$GITHUB_SHA")"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Generate exact-tag PR release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.gate.outputs.tag }}
+        run: bash scripts/release-notes.sh "$TAG" > "$RUNNER_TEMP/wall-release-notes.md"
       - uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: '~> v2'
-          args: release --clean --draft
+          args: release --clean --draft --release-notes=${{ runner.temp }}/wall-release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GORELEASER_CURRENT_TAG: ${{ steps.gate.outputs.tag }}
@@ -347,7 +364,8 @@ jobs:
         run: |
           bash scripts/verify-package-draft.sh "$TAG" package-candidate
           docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY:$TAG"
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false \
+            --discussion-category "$RELEASE_DISCUSSION_CATEGORY"
       - name: Confirm indexed release is published
         env:
           GH_TOKEN: ${{ github.token }}
@@ -361,3 +379,4 @@ jobs:
               and ([.assets[].name] | index("pull-packager-index.json") != null)
               and ([.assets[].name] | index("wall-cli-bin-" + ($tag|ltrimstr("v")) + ".ebuild") != null)
               and ([.assets[].name | select(endswith(".tar.gz"))] | length == 2)' >/dev/null
+          bash scripts/release-discussion.sh verify "$TAG"

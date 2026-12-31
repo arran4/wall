@@ -251,8 +251,29 @@ func readRelations(q cardQueryer, where string, args ...any) ([]Relation, error)
 // CreateRelation is an explicit owner action. Existing eligibility does not
 // replay historical events: only a future false->true transition can fire.
 func (s *Store) CreateRelation(p Principal, v Relation) (Relation, error) {
+	return s.createOwnerRelation(p, v.SourceID, "", v)
+}
+
+// createRelationWithReceipt is the browser mutation service, independent of
+// transport. A committed request can be replayed without inserting a second
+// enabled rule. The event key is bound to the contextual card and operation.
+func (s *Store) createRelationWithReceipt(p Principal, cardID, eventID string, v Relation) (Relation, error) {
+	if eventID == "" {
+		return Relation{}, ErrInvalid
+	}
+	return s.createOwnerRelation(p, cardID, eventID, v)
+}
+
+func (s *Store) createOwnerRelation(p Principal, cardID, eventID string, v Relation) (Relation, error) {
 	if !p.Owner {
 		return Relation{}, ErrScope
+	}
+	if cardID != v.SourceID && cardID != v.TargetID {
+		return Relation{}, ErrInvalid
+	}
+	digest, e := mutationDigest(eventID, v)
+	if e != nil {
+		return Relation{}, e
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -261,8 +282,25 @@ func (s *Store) CreateRelation(p Principal, v Relation) (Relation, error) {
 		return Relation{}, e
 	}
 	defer tx.Rollback()
+	if eventID != "" {
+		// A receipt is not authorization. Check both endpoints in the
+		// current tenant before lookup, including on an exact retry.
+		if _, e = relationCard(tx, p, v.SourceID); e != nil {
+			return Relation{}, e
+		}
+		if _, e = relationCard(tx, p, v.TargetID); e != nil {
+			return Relation{}, e
+		}
+		var prior Relation
+		if found, err := lookupMutation(tx, p, cardID, "relation_create", eventID, digest, &prior); found || err != nil {
+			return prior, err
+		}
+	}
 	v, e = insertRelation(tx, p, v)
 	if e != nil {
+		return Relation{}, e
+	}
+	if e = recordMutation(tx, p, cardID, "relation_create", eventID, digest, v); e != nil {
 		return Relation{}, e
 	}
 	return v, tx.Commit()
@@ -637,6 +675,11 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 			if _, e = tx.Exec("INSERT INTO card_labels VALUES(?,?)", next.ID, l); e != nil {
 				return target, false, e
 			}
+		}
+	}
+	if labelsChanged {
+		if e = recordCardMetadata(tx, auth.Actor, next.ID, next.Revision, 0, next.Updated, auth.Source, nil, nil, target.Labels, labels); e != nil {
+			return target, false, e
 		}
 	}
 	if e = recordStatusTransition(tx, target, next, action.StatusReason, auth, s.stamp()); e != nil {

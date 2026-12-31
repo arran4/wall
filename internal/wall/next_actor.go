@@ -96,7 +96,7 @@ func actionForPredicate(p Principal, value string, now int64) (string, []any, er
 		return "", nil, ErrInvalid
 	}
 	if value == NextNone {
-		return "c.next_actor=?", []any{value}, nil
+		return "(c.next_actor=? AND NOT EXISTS(SELECT 1 FROM card_claim_offers f WHERE f.card_id=c.id))", []any{value}, nil
 	}
 	query := "(c.status='inbox' AND c.next_actor=?"
 	args := []any{value}

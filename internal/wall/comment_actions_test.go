@@ -15,7 +15,7 @@ import (
 	"golang.org/x/net/html"
 )
 
-func TestCommentActionMenusHaveIdenticalAllowedFormsAndUniqueIDs(t *testing.T) {
+func TestCommentActionMenuHasSingleAllowedFormSetAndUniqueIDs(t *testing.T) {
 	s, _ := newStore(t)
 	app, e := NewApp(s, Config{BaseURL: "http://localhost", BootstrapToken: "synthetic-menu-bootstrap-token"})
 	if e != nil {
@@ -30,6 +30,8 @@ func TestCommentActionMenusHaveIdenticalAllowedFormsAndUniqueIDs(t *testing.T) {
 	}{
 		{"open action", Post{Kind: CommentAction}, 2, true, true},
 		{"folded resolved", Post{Kind: CommentAction, Done: true, Folded: true}, 1, false, true},
+		{"skipped", Post{Kind: CommentAction, Done: true, ResolutionOutcome: "skipped"}, 1, false, true},
+		{"superseded", Post{Kind: CommentAction, Done: true, ResolutionOutcome: "superseded", FollowUpPostID: 43, FollowUpPostURL: "/cards/synthetic-card?after=42#post-43"}, 1, false, true},
 		{"private legacy", Post{Kind: CommentLegacy, Private: true}, 1, false, true},
 		{"information", Post{Kind: CommentInformation}, 0, false, true},
 		{"summary", Post{Kind: CommentSummary, Folded: true}, 0, false, false},
@@ -91,11 +93,34 @@ func TestCommentActionMenusHaveIdenticalAllowedFormsAndUniqueIDs(t *testing.T) {
 			if strings.Contains(out.String(), "data-comment-role-editor") != tc.classify || strings.Contains(out.String(), `name="expected_kind"`) != tc.classify || strings.Count(out.String(), `name="expected_kind"`) > 1 || strings.Contains(out.String(), `data-dialog-editor data-comment-label-editor`) {
 				t.Fatal("role and label controls must be distinct anchored disclosures", out.String())
 			}
+			expectedResolution := ""
+			if tc.post.Kind == CommentAction || tc.post.Kind == CommentLegacy {
+				expectedResolution = "Open"
+				if tc.post.Done {
+					expectedResolution = "Done"
+					if tc.post.ResolutionOutcome == "skipped" {
+						expectedResolution = "Skipped"
+					}
+					if tc.post.ResolutionOutcome == "superseded" {
+						expectedResolution = "Superseded"
+					}
+				}
+			}
+			if expectedResolution == "" {
+				if strings.Contains(out.String(), "data-comment-resolution") {
+					t.Fatal("non-action acquired artificial task state")
+				}
+			} else if !strings.Contains(out.String(), `data-comment-resolution`) || !strings.Contains(out.String(), ">"+expectedResolution+"</span>") {
+				t.Fatal("missing independent task resolution", out.String())
+			}
+			if tc.post.ResolutionOutcome == "superseded" && !strings.Contains(out.String(), "Replacement #43") {
+				t.Fatal("replacement link missing")
+			}
 			if tc.post.Private && strings.Contains(out.String(), `value="action"`) {
 				t.Fatal("private action option exposed")
 			}
-			if len(menus) != 2 {
-				t.Fatal("two menus required", len(menus))
+			if len(menus) != 1 || strings.Count(out.String(), "data-comment-menu-bottom") != 1 {
+				t.Fatal("one shared menu and one bottom trigger required", len(menus))
 			}
 			for _, menu := range menus {
 				var body bytes.Buffer
@@ -106,7 +131,7 @@ func TestCommentActionMenusHaveIdenticalAllowedFormsAndUniqueIDs(t *testing.T) {
 				if strings.Count(text, "data-comment-action") != tc.forms || strings.Count(text, `value="csrf-synthetic"`) != tc.forms || strings.Count(text, `name="discussion_after" value="5"`) != tc.forms {
 					t.Fatal("wrong scoped form count", text)
 				}
-				if strings.Contains(text, `value="skipped"`) != tc.skip || strings.Contains(text, `name="expected_kind"`) || !strings.Contains(text, "data-comment-reply") || !strings.Contains(text, "data-fork-trigger") {
+				if strings.Contains(text, `value="skipped"`) != tc.skip || strings.Contains(text, `name="expected_kind"`) || !strings.Contains(text, "data-comment-copy") || !strings.Contains(text, "data-local-menu") || strings.Contains(text, "data-dialog-editor") || !strings.Contains(text, "data-comment-reply") || !strings.Contains(text, "data-fork-trigger") {
 					t.Fatal("wrong available action", text)
 				}
 				if tc.post.Private && strings.Contains(text, `value="action"`) {

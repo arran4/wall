@@ -165,6 +165,10 @@ func (s *Store) prepareCapture(v Put, body string, assignment *CardAssignment, f
 func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment *CardAssignment, complete bool) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.setAssignmentLocked(p, id, revision, assignment, complete)
+}
+
+func (s *Store) setAssignmentLocked(p Principal, id string, revision int64, assignment *CardAssignment, complete bool) (Card, error) {
 	c, e := s.get(p, id)
 	if e != nil {
 		return c, e
@@ -237,6 +241,9 @@ func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment
 		if e = invalidateChangedScopes(tx, oldScope, after); e != nil {
 			return c, e
 		}
+		if e = clearClaimOffer(tx, id); e != nil {
+			return c, e
+		}
 		if _, e = tx.Exec("INSERT INTO card_assignments(card_id,agent_id,tag,pending) VALUES(?,?,?,1) ON CONFLICT(card_id) DO UPDATE SET agent_id=excluded.agent_id,tag=excluded.tag,pending=1", id, assignment.AgentID, assignment.Tag); e != nil {
 			return c, e
 		}
@@ -254,6 +261,11 @@ func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment
 	}
 	if !complete {
 		if _, e = tx.Exec("UPDATE relation_groups SET overridden_revision=? WHERE target_id=? AND active=1 AND released_revision IS NULL AND overridden_revision IS NULL", revision+1, id); e != nil {
+			return c, e
+		}
+	}
+	if !complete && assignment != nil && !contains(c.Tags, assignment.Tag) {
+		if e = recordCardMetadata(tx, p, id, revision+1, 0, s.stamp(), "assignment", nil, []string{assignment.Tag}, nil, nil); e != nil {
 			return c, e
 		}
 	}
