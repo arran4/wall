@@ -105,6 +105,8 @@ jobs:
         run: sh scripts/test-job-upload.sh
       - name: Verify PR release notes and discussion fixtures
         run: bash scripts/test-release-notes.sh
+      - name: Verify indexed package draft fixture
+        run: bash scripts/test-verify-package-draft.sh
       - name: Validate GoReleaser configuration
         uses: goreleaser/goreleaser-action@v7
         with:
@@ -381,5 +383,6 @@ jobs:
               and ([.assets[].name] | index("checksums.txt") != null)
               and ([.assets[].name] | index("pull-packager-index.json") != null)
               and ([.assets[].name] | index("wall-cli-bin-" + ($tag|ltrimstr("v")) + ".ebuild") != null)
+              and ([.assets[].name] | index("wall-cli-bin-" + ($tag|ltrimstr("v")) + ".ebuild.metadata.xml") != null)
               and ([.assets[].name | select(endswith(".tar.gz"))] | length == 2)' >/dev/null
           bash scripts/release-discussion.sh verify "$TAG"
