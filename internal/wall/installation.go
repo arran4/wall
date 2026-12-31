@@ -208,6 +208,14 @@ func (i *Installation) Handler() http.Handler {
 			i.mu.Unlock()
 		}
 		switch {
+		case strings.HasPrefix(path, "/api/v1/job-results/"):
+			app, e := b.selectJobUpload(r)
+			if e != nil {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="Wall job result"`)
+				cliAPIError(w, 401, "invalid_job_upload")
+				return
+			}
+			b.handlers[app].ServeHTTP(w, r)
 		case strings.HasPrefix(path, "/api/v1/cli/"):
 			app, e := b.selectCLI(r)
 			if e != nil {

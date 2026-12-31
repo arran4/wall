@@ -71,6 +71,10 @@ func cliAPIError(w http.ResponseWriter, status int, code string) {
 
 func cliAPIStoreError(w http.ResponseWriter, e error) {
 	switch {
+	case errors.Is(e, errAttachmentLimit):
+		cliAPIError(w, 413, "request_too_large")
+	case errors.Is(e, errAttachmentDisk):
+		cliAPIError(w, 507, "insufficient_storage")
 	case errors.Is(e, ErrScope):
 		cliAPIError(w, 403, "scope_denied")
 	case errors.Is(e, ErrNotFound):
@@ -125,6 +129,40 @@ func (a *App) cliPost(w http.ResponseWriter, r *http.Request) {
 		cliAPIError(w, 403, "scope_denied")
 		return
 	}
+	a.withResultMultipart(w, r, map[string]bool{"body": true, "event_id": true}, func(files []FileInput, limits AttachmentLimits) {
+		// Use only parsed multipart values; never pull token/event IDs out of URLs.
+		out, err := a.store.appendCLI(tok, card, firstCLIValue(r, "body"), firstCLIValue(r, "event_id"), files, limits)
+		if err != nil {
+			cliAPIStoreError(w, err)
+			return
+		}
+		out.CardURL = a.cfg.BaseURL + "/cards/" + card
+		out.PostURL = a.cfg.BaseURL + postURL(card, out.ID)
+		for i := range out.Attachments {
+			out.Attachments[i].URL = a.cfg.BaseURL + out.Attachments[i].URL
+		}
+		if !out.Replayed {
+			a.changed(card)
+		}
+		status := 201
+		if out.Replayed {
+			status = 200
+		}
+		oauthJSON(w, status, out)
+	})
+}
+
+func firstCLIValue(r *http.Request, name string) string {
+	vs := r.MultipartForm.Value[name]
+	if len(vs) == 1 {
+		return vs[0]
+	}
+	return ""
+}
+
+// Shared bounded multipart spool for owner CLI and one-job result uploads.
+// Each caller authenticates before streaming and rechecks at commit.
+func (a *App) withResultMultipart(w http.ResponseWriter, r *http.Request, allowed map[string]bool, commit func([]FileInput, AttachmentLimits)) {
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 		cliAPIError(w, 415, "multipart_required")
 		return
@@ -163,7 +201,7 @@ func (a *App) cliPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for name, vs := range r.MultipartForm.Value {
-		if (name != "body" && name != "event_id") || len(vs) != 1 {
+		if !allowed[name] || len(vs) != 1 {
 			cliAPIError(w, 400, "invalid_request")
 			return
 		}
@@ -199,31 +237,5 @@ func (a *App) cliPost(w http.ResponseWriter, r *http.Request) {
 		}
 		files = append(files, FileInput{Name: fh.Filename, Size: n, SHA256: hex.EncodeToString(h.Sum(nil)), Reader: f})
 	}
-	// Use only parsed multipart values; never pull token/event IDs out of URLs.
-	out, err := a.store.appendCLI(tok, card, firstCLIValue(r, "body"), firstCLIValue(r, "event_id"), files, limits)
-	if err != nil {
-		cliAPIStoreError(w, err)
-		return
-	}
-	out.CardURL = a.cfg.BaseURL + "/cards/" + card
-	out.PostURL = a.cfg.BaseURL + postURL(card, out.ID)
-	for i := range out.Attachments {
-		out.Attachments[i].URL = a.cfg.BaseURL + out.Attachments[i].URL
-	}
-	if !out.Replayed {
-		a.changed(card)
-	}
-	status := 201
-	if out.Replayed {
-		status = 200
-	}
-	oauthJSON(w, status, out)
-}
-
-func firstCLIValue(r *http.Request, name string) string {
-	vs := r.MultipartForm.Value[name]
-	if len(vs) == 1 {
-		return vs[0]
-	}
-	return ""
+	commit(files, limits)
 }

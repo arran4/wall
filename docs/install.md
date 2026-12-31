@@ -142,3 +142,5 @@ install `app-misc/wall-cli-bin` using your usual Portage workflow. It provides
 Use `wall-cli auth login`, `wall-cli auth status`, and `wall-cli post add`
 as described in [owner CLI](cli.md). The upstream release archives and
 container still use the executable name `wall`.
+
+For agent-prepared commands that need to return local output without storing an owner CLI token, see [one-job result upload capabilities](mcp.md#user-run-job-result-upload). The 48-hour upload grant is not a general login. The caller retains original result files and can retry the upload independently of rerunning the job.

@@ -173,3 +173,29 @@ func (b *tenantBoundary) selectCLI(r *http.Request) (*App, error) {
 	}
 	return match, nil
 }
+
+// A result capability belongs to one independent tenant. No other tenant or
+// credential kind is selected by a card/job ID or a browser session.
+func (b *tenantBoundary) selectJobUpload(r *http.Request) (*App, error) {
+	token := jobUploadBearer(r)
+	id := strings.TrimPrefix(r.URL.Path, "/api/v1/job-results/")
+	if token == "" || !tenantKeyPattern.MatchString(id) {
+		return nil, ErrScope
+	}
+	var match *App
+	for app := range b.handlers {
+		if !app.oauthEnabled() {
+			continue
+		}
+		if _, err := app.store.authenticateJobUpload(id, token); err == nil {
+			if match != nil {
+				return nil, ErrConflict
+			}
+			match = app
+		}
+	}
+	if match == nil {
+		return nil, ErrScope
+	}
+	return match, nil
+}

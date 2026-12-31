@@ -271,6 +271,20 @@ type GuidanceRevision struct {
 	Created int64
 }
 
+type JobUploadGrant struct {
+	ID        string
+	Actor     string
+	CardID    string
+	JobID     string
+	TokenHash string
+	CreatedMs int64
+	ExpiresMs int64
+	RevokedMs sql.NullInt64
+	PostID    sql.NullInt64
+	Digest    sql.NullString
+	Receipt   sql.NullString
+}
+
 type MutationReceipt struct {
 	Actor     string
 	CardID    string

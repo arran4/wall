@@ -77,6 +77,7 @@ type pageData struct {
 	LoginFactorRequired                                               bool
 	LoginUsername                                                     string
 	CLIGrants                                                         []cliGrant
+	JobUploadGrants                                                   []JobUploadGrant
 	CLIAccessAvailable                                                bool
 	PasskeyAvailable                                                  bool
 	Passkeys                                                          []passkeyInfo
@@ -327,6 +328,7 @@ func (a *App) Handler() http.Handler {
 	m.Handle("/mcp", a.mcpHandler())
 	a.oauthRoutes(m)
 	a.cliRoutes(m)
+	a.jobUploadRoutes(m)
 	if a.installation != nil {
 		m.HandleFunc("GET /invitations", a.view(a.installation.invitesPage))
 		m.HandleFunc("POST /invitations", a.action(a.installation.createInvite))
@@ -478,6 +480,7 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 		d.CLIAccessAvailable = a.oauthEnabled()
 		if d.CLIAccessAvailable {
 			d.CLIGrants, _ = a.store.listCLI()
+			d.JobUploadGrants, _ = a.store.listJobUploads(owner, "")
 		}
 	}
 	d.Version = a.cfg.Version

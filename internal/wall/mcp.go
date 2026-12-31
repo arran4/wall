@@ -370,6 +370,28 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, receipt, safeError(e)
 	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_issue_job_upload", Annotations: mutableToolHints(false), Description: "Issue a one-job, one-card result upload capability for exactly 48 hours. Requires your current card write scope, card_id and stable job_id (ASCII letters/digits/._:-, 1–120 characters). Secret is returned only once in the URL fragment; never log it or post it publicly. Scripts must check expires_ms against UTC time before sending the fragment as Authorization bearer to the URL before #. No owner login required. A single informational result with files may commit; exact replay returns the same receipt, not another post. If issuance response is lost, list then revoke and explicitly replace=true only for an unconsumed expired/revoked grant. Never close a job merely because a capability was issued."}, func(_ context.Context, _ *mcp.CallToolRequest, v JobUploadInput) (*mcp.CallToolResult, JobUploadGrant, error) {
+		if !a.oauthEnabled() {
+			return nil, JobUploadGrant{}, ErrScope
+		}
+		out, token, e := a.store.issueJobUpload(p, v)
+		if e == nil {
+			out.UploadURL = a.cfg.BaseURL + "/api/v1/job-results/" + out.ID + "#" + token
+		}
+		return nil, out, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_job_uploads", Annotations: readToolHints(), Description: "List own job upload grants on a scoped card, including absolute expiry, revocation and committed post ID. No secrets. Results are unverified script evidence, not task completion."}, func(_ context.Context, _ *mcp.CallToolRequest, v struct {
+		CardID string `json:"card_id"`
+	}) (*mcp.CallToolResult, struct {
+		Grants []JobUploadGrant `json:"grants"`
+	}, error) { out, e := a.store.listJobUploads(p, v.CardID); return nil, struct {
+		Grants []JobUploadGrant `json:"grants"`
+	}{out}, safeError(e) })
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_revoke_job_upload", Annotations: mutableToolHints(true), Description: "Revoke your own job upload grant by card_id and grant id. Already committed results and receipts remain; no new uploads/replays accepted after revocation."}, func(_ context.Context, _ *mcp.CallToolRequest, v JobUploadSelector) (*mcp.CallToolResult, struct {
+		Revoked bool `json:"revoked"`
+	}, error) { e := a.store.revokeJobUpload(p, Session{}, v); return nil, struct {
+		Revoked bool `json:"revoked"`
+	}{e == nil}, safeError(e) })
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Annotations: mutableToolHints(false), Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; configured attachment limits, default 256 MiB/file, optional count and aggregate quotas disabled; direct combined transfer cap 512 MiB, event_id required). Optional resumable upload_ids finalize atomically with this post. Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. Optional next_actor (owner, assigned_agent, none) and expected_revision explicitly route work only for your own eligible assignment; action posts record the intended recipient. The receipt includes canonical card_url and exact post_url. By default acknowledges prior visible comments; pass read_through_post from the last observed page to protect newer arrivals, or acknowledge_prior_posts=false when posting without reading. Acknowledgment changes only your read cursor. Optional labels describe the comment contents, never routing or access. Set owner_attention=true only for a public notice actually directed to the owner (including a closing report they need to see); this does not change task status or next actor and never exposes personal read acknowledgment. Set kind=action for actionable work, information for status/progress, summary for verified user activity (source_refs and event_id required). Information and summaries are never done; they fold by recency. Leave actions open until independently verified. done=true for an action requires resolution_evidence. Completing actions never closes a card or implicitly hands it off. Explicitly update status=done only when the overall objective is verified; the card transition can activate dependent rules. Omitting kind preserves legacy manual behavior. Use Markdown for body; see wall_get_guidance.max_post_bytes for the configured UTF-8 byte limit; attach oversized logs/files. images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
 		if len(v.Files) > 0 {
 			a.store.mu.Lock()
@@ -558,7 +580,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_add_card_evidence", "wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_set_post_labels", "wall_fork_card")
+		srv.RemoveTools("wall_issue_job_upload", "wall_revoke_job_upload", "wall_add_card_evidence", "wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_set_post_labels", "wall_fork_card")
 	}
 	return srv
 }

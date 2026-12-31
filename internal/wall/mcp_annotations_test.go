@@ -51,7 +51,7 @@ func TestMCPTermAndAuthorizationHints(t *testing.T) {
 	mutable := hints{false, true, false, true}
 	mutableStable := hints{false, true, true, true}
 	expected := map[string]hints{
-		"wall_identity": read, "wall_get_guidance": read, "wall_list_cards": read, "wall_list_changes": read,
+		"wall_identity": read, "wall_list_job_uploads": read, "wall_issue_job_upload": mutable, "wall_revoke_job_upload": mutableStable, "wall_get_guidance": read, "wall_list_cards": read, "wall_list_changes": read,
 		"wall_list_collections": read, "wall_list_groups": read, "wall_get_group": read, "wall_get_collection_note": read, "wall_update_collection_note": mutableStable,
 		"wall_list_card_reference_revisions": read, "wall_update_card_reference": mutableStable,
 		"wall_list_card_evidence": read, "wall_add_card_evidence": additive,

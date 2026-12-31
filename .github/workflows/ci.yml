@@ -101,6 +101,8 @@ jobs:
           mode: install
       - name: Verify release-version fixtures
         run: bash scripts/test-release-version.sh
+      - name: Verify job upload shell fixture
+        run: sh scripts/test-job-upload.sh
       - name: Validate GoReleaser configuration
         uses: goreleaser/goreleaser-action@v7
         with:
