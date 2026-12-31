@@ -18,8 +18,12 @@ export async function testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit
   await waitDOM("document.querySelector('#wall-image-viewer:modal')",'evidence image viewer did not open');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await waitDOM("!document.querySelector('#wall-image-viewer:modal')",'evidence viewer did not close');
-  await evaluate("document.querySelector('input[name=evidence_q]').value='evidence.log';document.querySelector('input[name=evidence_q]').form.requestSubmit()");
+  await evaluate("window.evidenceSearch=document.querySelector('input[name=evidence_q]');evidenceSearch.focus();evidenceSearch.value='evidence.log';evidenceSearch.setSelectionRange(1,4,'backward');document.querySelector('#wall-image-viewer').dispatchEvent(new Event('close'));evidenceSearch.dispatchEvent(new Event('input',{bubbles:true}))");
   await waitDOM("location.search.includes('evidence_q=evidence.log') && document.querySelector('.evidence-list').textContent.includes('evidence.log') && !document.querySelector('.evidence-list').textContent.includes('evidence-preview.png')",'evidence name search failed');
+  const evidenceState=await evaluate("({same:evidenceSearch===document.querySelector('input[name=evidence_q]'),focused:document.activeElement===evidenceSearch,start:evidenceSearch.selectionStart,end:evidenceSearch.selectionEnd,direction:evidenceSearch.selectionDirection,value:evidenceSearch.value})");
+  assert.deepEqual(evidenceState,{same:true,focused:true,start:1,end:4,direction:'backward',value:'evidence.log'},'evidence live search lost input, focus or selection after late viewer close');
+  await evaluate("evidenceSearch.value='image/png';evidenceSearch.form.requestSubmit()");
+  await waitDOM("new URL(location.href).searchParams.get('evidence_q')==='image/png'&&document.querySelector('.evidence-list').textContent.includes('evidence-preview.png')&&!document.querySelector('.evidence-list').textContent.includes('evidence.log')",'evidence Find did not flush search');
   await evaluate("Array.from(document.querySelectorAll('[data-card-evidence] details[data-dialog-editor] summary')).find(e=>e.textContent==='Add evidence link').click()");
   await waitDOM("document.querySelector('.wall-editor-dialog:modal form[action$=\"/links\"]')",'typed evidence link modal missing');
   await submit(path+'/links',{relationship:'source',url:'https://example.invalid/evidence-reference',label:'Synthetic evidence link'});

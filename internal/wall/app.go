@@ -74,6 +74,10 @@ type pageData struct {
 	Invites                                                           []tenantInvite
 	InviteLink, InviteCSRF                                            string
 	TOTPEnabled                                                       bool
+	LoginFactorRequired                                               bool
+	LoginUsername                                                     string
+	CLIGrants                                                         []cliGrant
+	CLIAccessAvailable                                                bool
 	PasskeyAvailable                                                  bool
 	Passkeys                                                          []passkeyInfo
 	TOTPSecret                                                        string
@@ -280,7 +284,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postURL": postURL, "cardOriginLink": cardOriginLink, "cardOriginLinkToken": cardOriginLinkToken, "collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "cardStatusLabel": displayCardStatus, "referenceTypeField": referenceTypeField, "referenceTypeLabel": referenceTypeLabel, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postURL": postURL, "cardOriginLink": cardOriginLink, "cardOriginLinkToken": cardOriginLinkToken, "collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "cardStatusLabel": displayCardStatus, "referenceTypeField": referenceTypeField, "referenceTypeLabel": referenceTypeLabel, "referenceDisplayLabel": referenceDisplayLabel, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
 		var out []string
 		for _, t := range ts {
 			if !strings.HasPrefix(t, "defer:") {
@@ -304,7 +308,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "queue-origin.mjs", "session-drafts.mjs", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "rule-editor.mjs", "passkey.mjs", "shortcut-editor.mjs", "bulk-read.mjs"} {
+	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "queue-origin.mjs", "session-drafts.mjs", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "rule-editor.mjs", "passkey.mjs", "shortcut-editor.mjs", "bulk-read.mjs", "live-search.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -321,6 +325,7 @@ func (a *App) Handler() http.Handler {
 	}
 	m.Handle("/mcp", a.mcpHandler())
 	a.oauthRoutes(m)
+	a.cliRoutes(m)
 	if a.installation != nil {
 		m.HandleFunc("GET /invitations", a.view(a.installation.invitesPage))
 		m.HandleFunc("POST /invitations", a.action(a.installation.createInvite))
@@ -469,6 +474,10 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 	d.PasskeyAvailable = rpErr == nil
 	if d.CSRF != "" && d.View == "account" {
 		d.Passkeys, _ = a.store.passkeys()
+		d.CLIAccessAvailable = a.oauthEnabled()
+		if d.CLIAccessAvailable {
+			d.CLIGrants, _ = a.store.listCLI()
+		}
 	}
 	d.Version = a.cfg.Version
 	d.Now = a.store.stamp()
@@ -686,7 +695,15 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 			a.browserFail(w, r, e)
 			return
 		}
-		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: "Incorrect sign-in credentials or second factor", HasOwner: true, NamedAccount: a.store.AccountName() != "", OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth")), ReturnTo: loginDestination(r.FormValue("next")), Remember: remember}, http.StatusUnauthorized)
+		factorRequired := errors.Is(e, errLoginFactor)
+		message := "Incorrect sign-in credentials"
+		if factorRequired {
+			message = "Enter your password again and an authenticator or unused recovery code to finish signing in."
+			if r.FormValue("factor") != "" {
+				message = "Code was not accepted. Re-enter your password and try a new code."
+			}
+		}
+		a.drawStatus(w, r, pageData{Title: "Sign in", View: "login", Error: message, HasOwner: true, NamedAccount: a.store.AccountName() != "", LoginUsername: r.FormValue("username"), LoginFactorRequired: factorRequired, OAuthLogin: a.oauthLoginRequest(r.FormValue("oauth")), ReturnTo: loginDestination(r.FormValue("next")), Remember: remember}, http.StatusUnauthorized)
 		return
 	}
 	a.cookieFor(w, tok, lifetime)
@@ -1202,6 +1219,24 @@ func (a *App) read(w http.ResponseWriter, r *http.Request, s Session) {
 		e = a.store.MarkRead(owner, id, 0)
 	case "unread":
 		e = a.store.MarkUnread(owner, id)
+	case "presented":
+		var ids []int64
+		for _, raw := range r.PostForm["presented_post"] {
+			pid, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || pid < 1 {
+				a.browserFail(w, r, ErrInvalid)
+				return
+			}
+			ids = append(ids, pid)
+		}
+		if e = a.store.MarkPresented(owner, id, ids); e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+		// No card revision or WebSocket event: a receipt must not hide the
+		// first presentation or refresh an otherwise unchanged thread.
+		w.WriteHeader(http.StatusNoContent)
+		return
 	case "opened", "dismiss":
 		through, err := strconv.ParseInt(r.PostForm.Get("through"), 10, 64)
 		if err != nil || through < 0 {

@@ -33,6 +33,7 @@ for _ in $(seq 1 40); do
     if [[ "${1:-}" == --browser ]]; then
       node ../scripts/test-browser-forms.mjs http://localhost:18089
     fi
+    sh ../scripts/test-cli.sh "$scratch/amd/wall"
     exit 0
   fi
   sleep 0.5

@@ -35,3 +35,23 @@ assets and registry manifest; automatic recovery deliberately does not delete
 or overwrite existing releases. Resolve that partial publication explicitly
 before creating another patch. A failure before tag creation may instead be
 retried with the normal patch command once the original cause is resolved.
+
+
+## Indexed Gentoo binary package
+
+Stable releases build the existing Linux amd64/arm64 archives and Docker
+images as usual, but GoReleaser leaves the GitHub release in draft. The
+pinned Pull Packager action renders and uploads the `app-misc/wall-cli-bin`
+recipe and `pull-packager-index.json` from the exact tagged source.
+The workflow compares published-to-draft archive and recipe bytes to the
+local artifacts, checks the SHA-256 index and architecture-specific archive
+members, verifies the Docker image manifest, and only then publishes the
+completed release. This ensures release receivers see all assets together,
+without a later index upload racing the published event.
+
+No old tag or public release is modified. If the draft gate fails, inspect
+the incomplete draft and exact tag before resolving it manually; do not
+rerun a new release over it. The indexed Gentoo receiver generates a reviewable
+overlay package update after publication. Install with your normal Gentoo
+package workflow after that recipe is merged. The package installs the same archive binary as `wall-cli` to avoid the
+existing util-linux `wall` utility. It supports the server and the [owner CLI](cli.md).

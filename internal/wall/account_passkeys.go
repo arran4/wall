@@ -253,6 +253,9 @@ func (s *Store) finishPasskeyLogin(rp *webauthn.WebAuthn, username, binding, id,
 		return "", ErrInvalid
 	}
 	if e = s.verifyFactorTx(tx, factor); e != nil {
+		if errors.Is(e, ErrInvalid) {
+			e = errLoginFactor
+		}
 		return "", e
 	}
 	raw, e := json.Marshal(cred)

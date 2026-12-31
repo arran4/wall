@@ -96,6 +96,13 @@ func NewInstallation(firstStore *Store, cfg Config, dir string) (*Installation, 
 	if e != nil {
 		return fail(e)
 	}
+	// A real runtime version is supplied by the installed binary. Apply each
+	// tenant-local invalidation before exposing any web or protocol route.
+	for a := range i.boundary.handlers {
+		if e = a.store.prepareBrowserSessions(cfg.Version); e != nil {
+			return fail(e)
+		}
+	}
 	return i, nil
 }
 func (i *Installation) Close() error {
@@ -201,6 +208,14 @@ func (i *Installation) Handler() http.Handler {
 			i.mu.Unlock()
 		}
 		switch {
+		case strings.HasPrefix(path, "/api/v1/cli/"):
+			app, e := b.selectCLI(r)
+			if e != nil {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="Wall CLI"`)
+				cliAPIError(w, 401, "invalid_cli_token")
+				return
+			}
+			b.handlers[app].ServeHTTP(w, r)
 		case strings.HasPrefix(path, "/t/"), strings.HasPrefix(path, "/.well-known/oauth-protected-resource/t/"), strings.HasPrefix(path, "/.well-known/oauth-authorization-server/t/"):
 			b.serveProtocol(w, r)
 		case path == "/login", passkeyLoginRoute(path), path == "/bootstrap", path == "/mcp", path == "/invite", strings.HasPrefix(path, "/invitations"), strings.HasPrefix(path, "/oauth/"), strings.HasPrefix(path, "/.well-known/"), strings.HasPrefix(path, "/assets/"), path == "/healthz":

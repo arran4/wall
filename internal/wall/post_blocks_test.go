@@ -163,6 +163,7 @@ func TestPostBlocksCardFragmentAndEmbeddedAssets(t *testing.T) {
 		{"post-blocks.css", "text/css; charset=utf-8"},
 		{"post-blocks.mjs", "application/javascript; charset=utf-8"},
 		{"card-copy.mjs", "application/javascript; charset=utf-8"},
+		{"live-search.mjs", "application/javascript; charset=utf-8"},
 	} {
 		w = httptest.NewRecorder()
 		app.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assets/"+asset.name, nil))

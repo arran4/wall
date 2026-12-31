@@ -134,6 +134,9 @@ jobs:
           go generate ./internal/db/...
           git diff --exit-code -- internal/db/sqlc
           test -z "$(git status --porcelain -- internal/db/sqlc)"
+          go generate ./internal/wallclient
+          git diff --exit-code -- cmd/errors.go cmd/wall/dispatch cmd/wall/templates
+          test -z "$(git status --porcelain -- cmd/errors.go cmd/wall/dispatch cmd/wall/templates)"
       - run: go test -count=1 -mod=readonly ./...
       - run: go test -count=1 -timeout 20m -race -mod=readonly ./...
       - run: go vet -mod=readonly ./...
@@ -150,7 +153,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: node --test internal/wall/post_blocks.test.mjs
+      - run: node --test internal/wall/*.test.mjs
 
   validation:
     name: Validation Aggregate
@@ -324,11 +327,28 @@ jobs:
         with:
           distribution: goreleaser
           version: '~> v2'
-          args: release --clean
+          args: release --clean --draft
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GORELEASER_CURRENT_TAG: ${{ steps.gate.outputs.tag }}
-      - name: Verify published release and image manifest
+      - name: Attach package definitions and completion index to exact draft
+        uses: arran4/pull-packager@v0.1.20
+        with:
+          mode: release
+          tag: ${{ steps.gate.outputs.tag }}
+          source-ref: ${{ github.sha }}
+          targets: ebuild-binary
+          output: package-candidate
+          upload: 'true'
+      - name: Verify complete draft then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.gate.outputs.tag }}
+        run: |
+          bash scripts/verify-package-draft.sh "$TAG" package-candidate
+          docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY:$TAG"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+      - name: Confirm indexed release is published
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.gate.outputs.tag }}
@@ -338,5 +358,6 @@ jobs:
             --jq '.' | jq -e --arg tag "$TAG" '
               .tagName == $tag and (.isDraft | not) and (.isPrerelease | not)
               and ([.assets[].name] | index("checksums.txt") != null)
+              and ([.assets[].name] | index("pull-packager-index.json") != null)
+              and ([.assets[].name] | index("wall-cli-bin-" + ($tag|ltrimstr("v")) + ".ebuild") != null)
               and ([.assets[].name | select(endswith(".tar.gz"))] | length == 2)' >/dev/null
-          docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY:$TAG"

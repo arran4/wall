@@ -67,8 +67,15 @@ func TestActionableCompletionAndLegacyHistory(t *testing.T) {
 		t.Fatal(e)
 	}
 	thread, e = s.Get(owner, c.ID, 0, 100)
-	if e != nil || thread.Card.Status != "done" || len(thread.Posts) != 4 || !thread.Posts[2].Folded || thread.Posts[3].Folded || thread.Posts[2].Done || thread.Posts[3].Done {
+	if e != nil || thread.Card.Status != "done" || len(thread.Posts) != 4 || thread.Posts[2].Folded || thread.Posts[3].Folded || thread.Posts[2].Done || thread.Posts[3].Done {
 		t.Fatal(thread, e)
+	}
+	if e := s.MarkPresented(owner, c.ID, []int64{info.ID}); e != nil {
+		t.Fatal(e)
+	}
+	seenInfo, e := s.Get(owner, c.ID, 0, 100)
+	if e != nil || !seenInfo.Posts[2].Folded {
+		t.Fatal(seenInfo, e)
 	}
 	action2, e := s.AppendEventWithMetadata(p, c.ID, "Install release", false, nil, "action:2", PostMetadata{Kind: CommentAction})
 	if e != nil {

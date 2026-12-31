@@ -179,6 +179,7 @@ type CardLink struct {
 	Url          string
 	Label        string
 	Revision     int64
+	Featured     int64
 }
 
 type CardReferenceRevision struct {
@@ -330,6 +331,25 @@ type Owner struct {
 	Username string
 }
 
+type OwnerCliPost struct {
+	PostID  int64
+	CardID  string
+	TokenID string
+	EventID string
+	Digest  string
+	Receipt string
+}
+
+type OwnerCliToken struct {
+	ID        string
+	Name      string
+	TokenHash string
+	CardID    sql.NullString
+	CreatedMs int64
+	ExpiresMs int64
+	RevokedMs sql.NullInt64
+}
+
 type Post struct {
 	ID                int64
 	CardID            string
@@ -367,6 +387,12 @@ type PostKindEdit struct {
 type PostLabel struct {
 	PostID int64
 	Label  string
+}
+
+type PostPresentation struct {
+	PostID      int64
+	Actor       string
+	PresentedMs int64
 }
 
 type PostResolutionHistory struct {

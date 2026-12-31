@@ -165,6 +165,7 @@ type Post struct {
 	AcknowledgedThroughPost *int64   `json:"acknowledged_through_post,omitempty"`
 	IntendedActor           string   `json:"intended_actor,omitempty"`
 	OwnerAttention          bool     `json:"owner_attention,omitempty"`
+	ViaCLI                  bool     `json:"via_cli,omitempty"`
 	AttentionPending        bool     `json:"-"`
 	Labels                  []string `json:"labels,omitempty"`
 	CardRevision            int64    `json:"card_revision,omitempty"`
@@ -192,6 +193,7 @@ type Post struct {
 	FollowUpPostURL       string          `json:"follow_up_post_url,omitempty"`
 	DisplayAuthor         string          `json:"display_author,omitempty"`
 	ResolvedDisplayAuthor string          `json:"resolved_display_author,omitempty"`
+	Presented             bool            `json:"-"`
 	Folded                bool            `json:"-"`
 	HistoryFold           bool            `json:"-"`
 	Images                []ImageRef      `json:"images"`
@@ -588,9 +590,7 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 	if e != nil {
 		return out, e
 	}
-	if e = s.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?)", id, p.Owner, p.ID).Scan(&out.ReadThrough); e != nil {
-		return out, e
-	}
+
 	out.Parent, out.Children, e = s.forkLinks(p, id)
 	if e != nil {
 		return out, e
@@ -614,6 +614,7 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		return out, e
 	}
 	for _, post := range out.Posts {
+		out.ReadThrough = post.ID
 		if post.AttentionPending {
 			out.AttentionPosts = append(out.AttentionPosts, post.ID)
 		}
@@ -668,6 +669,9 @@ func (s *Store) decorateVisiblePosts(scope foldScope, posts []Post) error {
 		}
 		if post.FollowUpPostID != 0 {
 			post.FollowUpPostURL = postURL(scope.cardID, post.FollowUpPostID)
+		}
+		if e = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM owner_cli_posts WHERE post_id=?)", post.ID).Scan(&post.ViaCLI); e != nil {
+			return e
 		}
 		if post.DisplayAuthor, e = canonicalAgentLabel(s.db, post.Actor, post.Author); e != nil {
 			return e
@@ -1605,7 +1609,6 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		out.ResolvedAt, out.ResolvedBy, out.ResolvedAuthor = now, p.ID, p.Name
 		out.ResolvedEvidence, out.ResolvedDisplayAuthor = meta.ResolutionEvidence, out.DisplayAuthor
 		out.ResolutionOutcome = initialResolutionOutcome(meta.Kind)
-		out.Folded = true
 		if e = recordChange(tx, id, "post_resolved", pid, actor, ""); e != nil {
 			return out, e
 		}

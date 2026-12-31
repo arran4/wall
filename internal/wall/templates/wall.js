@@ -1,5 +1,6 @@
 // Install post controls before SPA navigation or live discussion fragments.
 import "./post-blocks.mjs";
+import {isCurrentSearch,isSearchFragment,searchFields,searchQuery,restoreStartupSearch} from "./live-search.mjs";
 import {installShortcutEditor} from "./shortcut-editor.mjs";
 import {installBulkRead} from "./bulk-read.mjs";
 import {createSessionDrafts} from "./session-drafts.mjs";
@@ -8,7 +9,7 @@ import {installCardCopy} from "./card-copy.mjs";
 import { installImageViewer } from "./image-viewer.mjs";
 import { openRuleEditor, markRuleError } from "./rule-editor.mjs";
 import { installChipEditor } from "./chip-editor.mjs";
-import { patchDiscussion, patchQueue, sameServerFragment, rememberDiscussion } from "./discussion-fragments.mjs";
+import { patchDiscussion, patchQueue, patchCatalogue, sameServerFragment, rememberDiscussion } from "./discussion-fragments.mjs";
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
@@ -17,6 +18,30 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  history.replaceState({...history.state,wallTab:tab},"");
  const drafts=createSessionDrafts(main,tab,t=>status().textContent=t);
  rememberDiscussion(main());
+ // Keep the existing header and tab frames independent for WSS patching.
+ // Avoid pinning an unusually tall context (many labels or a small viewport).
+ let observedCardChrome=[];
+ const measureCardChrome=()=>{
+  const view=main(),header=view?.querySelector(".card-header"),tabs=view?.querySelector(".card-tabs");
+  if(!view||!header||!tabs)return;
+  const headerHeight=header.getBoundingClientRect().height,tabsHeight=tabs.getBoundingClientRect().height;
+  const height=headerHeight+tabsHeight;
+  view.toggleAttribute("data-card-sticky",height>0&&height<=innerHeight*0.4);
+  view.style.setProperty("--card-header-height",headerHeight+"px");
+  view.style.setProperty("--card-context-height",height+"px");
+ };
+ const cardChromeObserver=new ResizeObserver(measureCardChrome);
+ function observeCardChrome(){
+  const view=main(),elements=[view?.querySelector(".card-header"),view?.querySelector(".card-tabs")].filter(Boolean);
+  if(elements.length!==observedCardChrome.length||elements.some((element,i)=>element!==observedCardChrome[i])){
+   cardChromeObserver.disconnect();
+   observedCardChrome=elements;
+   for(const element of elements)cardChromeObserver.observe(element);
+  }
+  measureCardChrome();
+ }
+ window.addEventListener("resize",measureCardChrome);
+ observeCardChrome();
  let explicitPostAnchor="";
  function openPostAnchor(){
   const hash=location.hash;explicitPostAnchor=hash;if(hash==="#reply"){const composer=document.querySelector("details#reply");if(composer)composer.open=true;return}if(/^#rule-[0-9]+$/.test(hash)){document.getElementById(hash.slice(1))?.scrollIntoView({block:"nearest"});return}if(!/^#post-[0-9]+$/.test(hash))return;
@@ -30,6 +55,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  installAttachmentEditor(document);
  installChipEditor(document);
  let dirty=false,generation=1,pending=null,socket=null,subscribed=null;
+ let liveSearch=null,searchTimer=null,searchTimeout=null;
  const dirtyForms=new Set();
  installShortcutEditor(document,form=>{dirtyForms.delete(form);dirty=dirtyForms.size>0});
  installBulkRead(document);
@@ -62,7 +88,35 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   for(const id of (header.dataset.attentionPosts||"").split(",").filter(Boolean))form.append("attention_post",id);
   readOpening=fetch("/cards/"+card+"/read",{method:"POST",body:form,credentials:"same-origin"}).then(r=>{if(!r.ok)note("Could not mark opened card as read.")}).catch(()=>note("Could not mark opened card as read."));
  }
- function openedCard(){opening=Boolean(main()?.dataset.card);maybeReadOpenedCard()}
+ // Browser presentations use individual post IDs, never the notification
+ // watermark. Only a visible, intersecting comment body is evidence of a view.
+ const presentationRequests=new Set();
+ let presentationObserver;
+ function observePresentedPosts(){
+  presentationObserver?.disconnect();
+  const card=main()?.dataset.card,header=main()?.querySelector(".card-header");
+  if(!card||!header||document.visibilityState!=="visible"||typeof IntersectionObserver==="undefined")return;
+  presentationObserver=new IntersectionObserver(entries=>{
+   const ids=[];
+   if(document.visibilityState!=="visible")return;
+   for(const entry of entries){
+    const post=entry.target.closest("[data-unseen-post]");
+    if(!entry.isIntersecting||!entry.intersectionRect.width||!entry.intersectionRect.height||!post?.isConnected||main()?.dataset.card!==card)continue;
+    const id=post.dataset.unseenPost,key=card+":"+id;
+    if(presentationRequests.has(key))continue;
+    presentationRequests.add(key);ids.push(id);
+   }
+   if(!ids.length)return;
+   const fields=new URLSearchParams({csrf:header.dataset.readCsrf,read_state:"presented"});
+   for(const id of ids)fields.append("presented_post",id);
+   fetch("/cards/"+card+"/read",{method:"POST",body:fields,credentials:"same-origin",keepalive:true}).then(r=>{
+    if(!r.ok)throw Error("presentation failed");
+   }).catch(()=>{for(const id of ids)presentationRequests.delete(card+":"+id)});
+  });
+  for(const body of main().querySelectorAll("[data-wall-frame=thread] [data-unseen-post] .post-body"))presentationObserver.observe(body);
+ }
+ document.addEventListener("visibilitychange",observePresentedPosts);
+ function openedCard(){opening=Boolean(main()?.dataset.card);maybeReadOpenedCard();observePresentedPosts()}
  document.addEventListener("visibilitychange",maybeReadOpenedCard);
  const forkDialog=()=>main()?.querySelector("#fork-dialog");
  const forkOpen=()=>Boolean(forkDialog()?.open);
@@ -285,7 +339,69 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  }
 
  const uploading=()=>Boolean(document.querySelector("main [data-uploading=true],#global-capture-dialog [data-uploading=true]"));
+ // Live card-list search shares the existing scoped fragment subscription.
+ // Changing the input invalidates the generation immediately (not after the
+ // debounce), so neither a slow old result nor an old error can touch the DOM.
+ const liveQueueForm=form=>form?.matches("form[data-live-search-fields]");
+ function searchNote(form,message){const status=form?.querySelector("[data-live-search-status]");if(status)status.textContent=message;}
+ function cancelSearch(){
+  clearTimeout(searchTimer);clearTimeout(searchTimeout);
+  liveSearch?.controller.abort();liveSearch=null;
+ }
+ function currentSearch(request){
+  return isCurrentSearch(liveSearch,request,generation,route());
+ }
+ function failSearch(request,message){
+  if(!currentSearch(request))return;
+  searchNote(request.form,message);cancelSearch();++generation;subscription();
+ }
+ function applySearch(request,html){
+  if(!currentSearch(request))return;
+  if(dirty||forkOpen()||editor||globalCapture||parentPreview||main()?.querySelector("[data-local-menu][open]")){
+   failSearch(request,"Close the edit or dialog, then retry Find.");return;
+  }
+  const fresh=new DOMParser().parseFromString(html,"text/html").querySelector("main[data-wall]");
+  const restoreFooter=fresh?prepareLiveFooter(main(),fresh):null;
+  if(!fresh||!(patchQueue(main(),fresh,[],true)||patchCatalogue(main(),fresh,[],true)||patchDiscussion(main(),fresh,[],"",[],true))){failSearch(request,"Could not update these results. Try Find again.");return}
+  const from=request.from,path=request.path;
+  if(path!==from){
+   const state={...originHistory(main()?.dataset.draftScope,path,location.href,request.origin),wallTab:tab,wallLiveSearch:true};
+   if(history.state?.wallLiveSearch)history.replaceState(state,"",path);else history.pushState(state,"",path);
+  }
+  // The origin links and cards are server-generated for the query actually
+  // applied. Drop only the old search draft after a successful read-only result.
+  drafts.clearSearch(from);searchNote(request.form,"");cancelSearch();++generation;pending=null;
+  document.title=fresh.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());restoreFooter?.();
+  subscription();note("");
+ }
+ async function fallbackSearch(request){
+  if(!currentSearch(request)||request.fallback)return;
+  request.fallback=true;
+  try{
+   const response=await fetch(request.path,{headers:fragmentHeaders(request.origin),credentials:"same-origin",signal:request.controller.signal});
+   if(!currentSearch(request))return;
+   if(!response.ok||response.redirected){failSearch(request,"Search expression or session is invalid. Previous results retained.");return}
+   const html=await response.text();applySearch(request,html);
+  }catch(error){if(currentSearch(request))failSearch(request,"Search unavailable. Previous results retained.");}
+ }
+ function dispatchSearch(request){
+  if(!currentSearch(request))return;
+  clearTimeout(searchTimer);clearTimeout(searchTimeout);
+  if(socket?.readyState===WebSocket.OPEN){
+   subscribed={path:request.path,generation:request.generation,origin:request.origin};
+   socket.send(JSON.stringify({type:"subscribe",...subscribed}));
+   searchTimeout=setTimeout(()=>fallbackSearch(request),4000);
+  }else fallbackSearch(request);
+ }
+ function queueSearch(form,immediate=false){
+  cancelSearch();const generationAtInput=++generation;pending=null;
+  const url=new URL(form.action,location.href);url.search=searchQuery(form);
+  const request={form,generation:generationAtInput,from:route(),path:url.pathname+url.search,query:searchQuery(form),origin:main()?.dataset.origin||"",controller:new AbortController()};
+  liveSearch=request;searchNote(form,"Searching…");
+  if(immediate)dispatchSearch(request);else searchTimer=setTimeout(()=>dispatchSearch(request),250);
+ }
  function subscription(){
+  if(liveSearch){dispatchSearch(liveSearch);return}
   const path=location.pathname==="/"||location.pathname==="/guidance"||location.pathname==="/settings/guidance"||location.pathname==="/projects"||location.pathname==="/groups"||/^\/groups\/[a-f0-9]{32}$/.test(location.pathname)||location.pathname.startsWith("/collections/")||/^\/cards\/[a-f0-9]{32}$/.test(location.pathname)?route():"";
   subscribed={path,generation,origin:main()?.dataset.card?main().dataset.origin||"":""};
   if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"subscribe",...subscribed}));
@@ -310,18 +426,20 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   const value=focused&&active.matches('button[name=footer_action]')?active.value:null,wasSummary=focused&&active.matches('.footer-menu>summary'),wasPrimary=focused&&active.matches('.footer-primary');
   return ()=>{const nav=main()?.querySelector('.footer-actions');if(!nav)return;const menu=nav.querySelector('.footer-menu');if(wasOpen&&menu)menu.open=true;if(!focused||active.isConnected)return;const target=wasSummary?menu?.querySelector('summary'):wasPrimary?nav.querySelector('.footer-primary'):value?[...nav.querySelectorAll('button[name=footer_action]')].find(b=>b.value===value&&!b.disabled):null;(target?.matches('button,a,summary')?target:menu?.querySelector('summary'))?.focus({preventScroll:true})}
  }
- function replace(html,live=false,forceFrames=[],preserveFrames=[]){
+ function replace(html,live=false,forceFrames=[],preserveFrames=[],hydrateOrigin=false){
   const doc=new DOMParser().parseFromString(html,"text/html"),next=doc.querySelector("main[data-wall]");
   if(!next)return false;
+  const incremental=live||hydrateOrigin;
   const restoreFooter=live?prepareLiveFooter(main(),next):null;
-  if(live&&!forceFrames.length&&sameServerFragment(main(),next))return true;
+  if(incremental&&!forceFrames.length&&sameServerFragment(main(),next))return true;
   const oldReply=replyForm(),oldSearch=searchForm(),wasDirty=dirtyForms.has(oldReply);
   if(preserveFrames.length){
     if(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor,preserveFrames)){note("Comment saved. Your reply draft is retained; finish or discard it before refreshing.");return false}
-  }else if(!live||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}
+  }else if(!incremental||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames)&&!patchCatalogue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}
+  observeCardChrome();
   document.title=next.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());restoreFooter?.();if(preserveFrames.length){for(const f of dirtyForms)if(!f.isConnected)dirtyForms.delete(f);dirty=dirtyForms.size>0;}else{dirtyForms.clear();restoreDrafts(oldReply,wasDirty);}
   if(live&&searchForm()&&searchForm()!==oldSearch)drafts.restoreSearch(searchForm(),route());
-  pending=null;note("");return true;
+  pending=null;note("");observePresentedPosts();return true;
  }
  function offer(event){
   pending=event;note("New activity. ");
@@ -330,18 +448,18 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   status().append(button);
  }
  async function responseError(r){const doc=new DOMParser().parseFromString(await r.text(),"text/html");return doc.querySelector("[data-wall-error]")?.textContent.trim()||"Request failed ("+r.status+")"}
- async function navigate(url,push=true,force=false,opened=true,forceFrames=[],tokenHint=undefined,preserveFrames=[]){
+ async function navigate(url,push=true,force=false,opened=true,forceFrames=[],tokenHint=undefined,preserveFrames=[],hydrateOrigin=false){
   if(uploading()){note("Wait for the attachment upload to finish.");return}
   if(!force&&dirty){note("Finish your edit before navigating.");return}
   let dest=splitCardOrigin(url,location.href,tokenHint||"");
   if(dest.card&&!dest.origin&&tokenHint===undefined)dest=splitCardOrigin(dest.url,location.href,main()?.dataset.origin||"");
-  if(parentPreview)closeParentPreview();const n=++generation;pending=null;
+  if(parentPreview)closeParentPreview();cancelSearch();const n=++generation;pending=null;
   try{
    const r=await fetch(dest.url,{headers:fragmentHeaders(dest.origin),credentials:"same-origin"});
    if(new URL(r.url).pathname==="/login"){if(preserveFrames.length){note("Session expired. Your reply draft is retained.");return}location.assign(new URL(r.url).pathname+new URL(r.url).search);return}
    if(!r.ok){if(force&&!preserveFrames.length){location.assign(dest.url);return}throw Error(await responseError(r))}
    const html=await r.text();if(n!==generation||(!force&&dirty))return;
-   if(!replace(html,forceFrames.length>0,forceFrames,preserveFrames))return;
+   if(!replace(html,forceFrames.length>0,forceFrames,preserveFrames,hydrateOrigin))return;
    if(push)history.pushState({wallTab:tab},"",splitCardOrigin(r.redirected?r.url:dest.url,location.href).url);
    syncOrigin();if(searchForm())drafts.restoreSearch(searchForm(),route());if(opened)openPostAnchor();else explicitPostAnchor="";subscription();if(opened)openedCard();
   }catch(e){note(e.message);subscription()}
@@ -350,7 +468,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  function edited(e){
   const f=e.target.closest("main form,#global-capture-dialog form");
   if(!f||e.target.closest("#fork-dialog"))return;
-  if(f.matches("form[data-search]")){drafts.saveSearch(f,route());return}
+  if(f.matches("form[data-search]")){drafts.saveSearch(f,route());if(liveQueueForm(f)&&searchFields(f).includes(e.target.name)){if(e.isComposing){cancelSearch();++generation}else queueSearch(f)}return}
   dirty=true;dirtyForms.add(f);
   if(f.matches("form[data-reply]"))drafts.saveReply(f);
  }
@@ -573,7 +691,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    finally{delete f.dataset.ruleSubmitting;if(active)active.submitting=false;buttons.forEach(b=>b.disabled=false)}
    return;
   }
-  if(f.matches("form[data-search]")){e.preventDefault();drafts.clearSearch(route());const u=new URL(f.action);const data=new FormData(f,e.submitter);if(f.matches("[data-query-compose]")){data.delete("field");data.delete("value");data.delete("add")}u.search=new URLSearchParams(data);navigate(u.href,true,true);return}
+  if(f.matches("form[data-search]")){e.preventDefault();if(liveQueueForm(f)){queueSearch(f,true);return}drafts.clearSearch(route());const u=new URL(f.action);const data=new FormData(f,e.submitter);if(f.matches("[data-query-compose]")){data.delete("field");data.delete("value");data.delete("add")}u.search=new URLSearchParams(data);navigate(u.href,true,true);return}
   const actionURL=new URL(f.action,location.href);
   const contextual=f.method.toLowerCase()==="post"&&actionURL.origin===location.origin&&/^\/cards\/[a-f0-9]{32}(?:\/.*)?$/.test(actionURL.pathname)&&Boolean(f.elements.origin?.value);
   if(!f.matches("form[data-async]")&&!contextual){dirtyForms.delete(f);dirty=dirtyForms.size>0;return;}
@@ -667,6 +785,11 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   ws.onmessage=e=>{
    if(socket!==ws)return;
    let event;try{event=JSON.parse(e.data)}catch{return}
+   if(isSearchFragment(liveSearch,event)){
+    const request=liveSearch;
+    if(event.type==="fragment_error"){failSearch(request,"Search expression is invalid or unavailable. Previous results retained.");return}
+    if(event.type==="fragment"&&typeof event.html==="string"){applySearch(request,event.html);return}
+   }
    if(event.type==="heartbeat"||!subscribed||event.generation!==generation||event.path!==route()||event.path!==subscribed.path)return;
    if(event.type==="fragment_error"){note("Cannot refresh this view live. Reload when ready.");return}
    if(event.type!=="fragment"||typeof event.html!=="string")return;
@@ -676,10 +799,17 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   };
   ws.onclose=()=>{clearInterval(beat);clearTimeout(reconnect);reconnect=setTimeout(connect,5000)};
  }
- restoreDrafts();if(searchForm())drafts.restoreSearch(searchForm(),route());
- connect();
+ restoreDrafts();
+ const earlySearch=restoreStartupSearch(searchForm(),route(),drafts);
+ const startConnection=()=>{
+  connect();
+  if(earlySearch&&liveQueueForm(searchForm()))queueSearch(searchForm());
+ };
  if(initialHistoryOrigin&&initialHistoryOrigin!==main()?.dataset.origin){
-  navigate(location.href,false,true,true,[],initialHistoryOrigin);
- }else{syncOrigin();openPostAnchor();openedCard()}
+  // Restore cached origin on the same DOM as the initial server view. Do
+  // not subscribe before restoring: an old-origin fragment can otherwise
+  // race the hydration request and a full replacement discards early clicks.
+  navigate(location.href,false,true,true,[],initialHistoryOrigin,[],true).finally(startConnection);
+ }else{startConnection();syncOrigin();openPostAnchor();openedCard()}
 
 })();

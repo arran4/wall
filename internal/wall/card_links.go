@@ -22,6 +22,7 @@ type CardLink struct {
 	URL          string `json:"url"`
 	Label        string `json:"label,omitempty"`
 	Revision     int64  `json:"revision"`
+	Featured     bool   `json:"featured"`
 }
 
 type SetCardLink struct {
@@ -31,6 +32,8 @@ type SetCardLink struct {
 	Relationship     string `json:"relationship"`
 	URL              string `json:"url"`
 	Label            string `json:"label,omitempty"`
+	// Omission preserves the current value on an edit or an idempotent retry.
+	Featured *bool `json:"featured,omitempty"`
 }
 
 type RemoveCardLink struct {
@@ -56,11 +59,11 @@ func (v *SetCardLink) validate() error {
 	return nil
 }
 
-const cardLinkColumns = "id,card_id,relationship,url,label,revision"
+const cardLinkColumns = "id,card_id,relationship,url,label,revision,featured"
 
 func scanCardLink(row scanner) (CardLink, error) {
 	var out CardLink
-	e := row.Scan(&out.ID, &out.CardID, &out.Relationship, &out.URL, &out.Label, &out.Revision)
+	e := row.Scan(&out.ID, &out.CardID, &out.Relationship, &out.URL, &out.Label, &out.Revision, &out.Featured)
 	return out, e
 }
 
@@ -101,7 +104,7 @@ func (s *Store) PutLink(p Principal, in SetCardLink) (CardLink, error) {
 	if in.ID == "" {
 		old, e := scanCardLink(s.db.QueryRow("SELECT "+cardLinkColumns+" FROM card_links WHERE card_id=? AND relationship=? AND url=?", in.CardID, in.Relationship, in.URL))
 		if e == nil {
-			if old.Label != in.Label {
+			if old.Label != in.Label || (in.Featured != nil && old.Featured != *in.Featured) {
 				return CardLink{}, ErrConflict
 			}
 			return old, nil
@@ -121,6 +124,9 @@ func (s *Store) PutLink(p Principal, in SetCardLink) (CardLink, error) {
 			return CardLink{}, e
 		}
 		out.Revision = 1
+		if in.Featured != nil {
+			out.Featured = *in.Featured
+		}
 	} else {
 		old, e := scanCardLink(s.db.QueryRow("SELECT "+cardLinkColumns+" FROM card_links WHERE card_id=? AND id=? AND relationship!='primary'", in.CardID, in.ID))
 		if errors.Is(e, sql.ErrNoRows) {
@@ -132,7 +138,11 @@ func (s *Store) PutLink(p Principal, in SetCardLink) (CardLink, error) {
 		if old.Revision != in.ExpectedRevision {
 			return CardLink{}, ErrConflict
 		}
-		if old.Relationship == in.Relationship && old.URL == in.URL && old.Label == in.Label {
+		out.Featured = old.Featured
+		if in.Featured != nil {
+			out.Featured = *in.Featured
+		}
+		if old.Relationship == in.Relationship && old.URL == in.URL && old.Label == in.Label && old.Featured == out.Featured {
 			return old, nil
 		}
 		var duplicate bool
@@ -151,9 +161,9 @@ func (s *Store) PutLink(p Principal, in SetCardLink) (CardLink, error) {
 	}
 	defer tx.Rollback()
 	if in.ID == "" {
-		_, e = tx.Exec("INSERT INTO card_links("+cardLinkColumns+") VALUES(?,?,?,?,?,?)", out.ID, out.CardID, out.Relationship, out.URL, out.Label, out.Revision)
+		_, e = tx.Exec("INSERT INTO card_links("+cardLinkColumns+") VALUES(?,?,?,?,?,?,?)", out.ID, out.CardID, out.Relationship, out.URL, out.Label, out.Revision, out.Featured)
 	} else {
-		_, e = tx.Exec("UPDATE card_links SET relationship=?,url=?,label=?,revision=? WHERE card_id=? AND id=? AND relationship!='primary'", out.Relationship, out.URL, out.Label, out.Revision, out.CardID, out.ID)
+		_, e = tx.Exec("UPDATE card_links SET relationship=?,url=?,label=?,revision=?,featured=? WHERE card_id=? AND id=? AND relationship!='primary'", out.Relationship, out.URL, out.Label, out.Revision, out.Featured, out.CardID, out.ID)
 	}
 	if e != nil {
 		return CardLink{}, e

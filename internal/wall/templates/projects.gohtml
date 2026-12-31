@@ -1,8 +1,8 @@
-<nav class="site-breadcrumb" aria-label="Collection catalogue breadcrumb"><a data-nav href="/groups">Groups</a> <span aria-hidden="true">›</span> <span aria-current="page">Project labels</span></nav>
-<h1>Groups · Project labels</h1>
-<p>Projects are a convenient convention for labels beginning with <code>project:</code>. They group work without changing access permissions. Open any workflow label as a group from its chip menu.</p>
-<form method="get" action="/projects"><label>Search project labels or notes<input type="search" name="q" maxlength="512" value="{{.Search}}"></label><button>Find</button></form>
-<section class="panel">
+<nav data-wall-frame="catalog-breadcrumb" class="site-breadcrumb" aria-label="Collection catalogue breadcrumb"><a data-nav href="/groups">Groups</a> <span aria-hidden="true">›</span> <span aria-current="page">Project labels</span></nav>
+<h1 data-wall-frame="catalog-heading">Groups · Project labels</h1>
+<p data-wall-frame="catalog-intro">Projects are a convenient convention for labels beginning with <code>project:</code>. They group work without changing access permissions. Open any workflow label as a group from its chip menu.</p>
+<form method="get" action="/projects" data-search data-live-search-fields="q" data-wall-frame="catalog-search"><label>Search project labels or notes<input type="search" name="q" maxlength="512" value="{{.Search}}"></label><button>Find</button><span role="status" aria-live="polite" data-live-search-status class="meta"></span></form>
+<section class="panel" data-wall-frame="project-results">
 <table><thead><tr><th>Project label</th><th>Cards</th></tr></thead><tbody>
 {{range .Collections}}<tr><td><a data-nav href="{{.URL}}">{{.Label}}</a></td><td>{{.CardCount}}</td></tr>{{else}}<tr><td colspan="2">No project labels yet. Add a label such as project:chemistry-edition to a card.</td></tr>{{end}}
 </tbody></table>

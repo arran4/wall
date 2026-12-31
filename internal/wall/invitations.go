@@ -89,6 +89,11 @@ func (i *Installation) enroll(w http.ResponseWriter, r *http.Request) {
 		i.first.browserError(w, r, 500, "Account recorded. Restart the installation before signing in.")
 		return
 	}
+	if e = store.prepareBrowserSessions(cfg.Version); e != nil {
+		store.Close()
+		i.first.browserError(w, r, 500, "Account recorded. Restart the installation before signing in.")
+		return
+	}
 	apps := map[string]*App{id: app}
 	for key, a := range i.boundary.apps {
 		apps[key] = a
