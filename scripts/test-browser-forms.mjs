@@ -1396,6 +1396,12 @@ try {
   await waitDOM("document.querySelector('.card-heading [data-copy-card-link]')?.textContent==='Copied'",'card copy feedback missing');
   assert.equal(await evaluate('window.copiedCardURL'),base+'/cards/'+counted.id);
   assert.ok(await evaluate("location.href===window.copyAddress && document.querySelector('.card-heading [data-copy-card-link]').getBoundingClientRect().width===window.cardCopyWidth"),'copy changed address or button size');
+  assert.ok(await evaluate("(()=>{const title=document.querySelector('.card-heading h1'),copy=document.querySelector('.card-heading [data-copy-card-link]'),r=title.getBoundingClientRect(),b=copy.getBoundingClientRect();return getComputedStyle(title).display==='inline'&&b.left>=r.right&&b.left-r.right<20&&b.top<r.bottom&&b.bottom>r.top})()"),'card copy icon is not at the title end');
+  await evaluate("document.querySelector('.card-actions-menu>summary').click();window.copiedCardURL='';document.querySelector('.card-actions-menu [data-copy-card-link]').click()");
+  await waitDOM("document.querySelector('.card-actions-menu [data-copy-card-link]')?.dataset.copyState==='copied'",'Actions menu copy feedback missing');
+  assert.equal(await evaluate('window.copiedCardURL'),base+'/cards/'+counted.id);
+  assert.ok(await evaluate("location.href===window.copyAddress&&document.querySelector('.card-actions-menu').open"),'menu copy navigated or closed the Actions menu');
+  await evaluate("document.querySelector('.card-actions-menu>summary').click()");
   await evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('denied')}}});document.querySelector('.card-heading [data-copy-card-link]').click()");
   await waitDOM("document.querySelector('dialog:modal [data-card-copy-fallback]')?.selectionEnd>0",'clipboard fallback did not select canonical URL');
   assert.equal(await evaluate("document.querySelector('[data-card-copy-fallback]').value"),base+'/cards/'+counted.id);

@@ -43,4 +43,15 @@ func TestQueueSourceAndCopyControlsAreDistinct(t *testing.T) {
 	if strings.Contains(html, `href="https://example.test/source" target="_blank" rel="noopener noreferrer">↗`) {
 		t.Fatal("ambiguous new-window arrow remains")
 	}
+
+	r = httptest.NewRequest(http.MethodGet, "http://example.test/cards/"+card.ID, nil)
+	r.AddCookie(&http.Cookie{Name: "wall_session", Value: token})
+	w = httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, r)
+	html = w.Body.String()
+	if w.Code != 200 || strings.Count(html, `data-copy-card-link="/cards/`+card.ID+`"`) != 2 ||
+		!strings.Contains(html, `<h1 data-wall-frame="title">Synthetic source card</h1>`) ||
+		!strings.Contains(html, `data-copy-default-label="Copy card link" aria-label="Copy card link"`) {
+		t.Fatalf("missing distinct title and menu controls (status %d)", w.Code)
+	}
 }
