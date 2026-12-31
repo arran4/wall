@@ -26,7 +26,12 @@ export async function testLocalCommentPills({base,path,send,evaluate,waitDOM,sub
  await evaluate("document.querySelector('[data-comment-label-editor]>summary').click()");
  assert.ok(await evaluate("!document.querySelector('[data-comment-label-editor][open] .chip-list button[aria-label=\"Remove review\"]')"),'unsaved local edit reset on outside click');
  await evaluate("(()=>{const reply=window.pillDraft;void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Live while local menu open',post_kind:'information'})});return true})()");
- await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('[data-comment-label-editor][open]')",'live update displaced local menu');
+ // The local label save above intentionally retained the original reply
+ // revision. A subsequent full frame would rebase that stale draft, so the
+ // scoped guard is still required here (not merely because a menu is open).
+ const storedRevision=await send('Runtime.evaluate',{expression:"fetch(location.pathname).then(r=>r.text()).then(h=>new DOMParser().parseFromString(h,'text/html').querySelector('#reply form').elements.reply_revision.value)",awaitPromise:true,returnByValue:true});
+ assert.notEqual(storedRevision.result.value,await evaluate('window.pillRev'),'fixture must have an actually stale protected reply guard');
+ await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('[data-comment-label-editor][open]')&&window.pillDraft===document.querySelector('#reply form')&&window.pillDraft.elements.reply_revision.value===window.pillRev",'live update displaced local menu or rebased stale reply guard');
  await evaluate("document.querySelector('[data-comment-label-editor][open] .chip-entry input').focus()");
  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});

@@ -668,9 +668,9 @@ try {
   await evaluate(`(() => {
     window.parentContextNode=document.querySelector('#parent-context-dialog');
     const reply=document.querySelector('#reply form');
-    void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Child live activity during parent preview'})});
+    void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Child live activity during parent preview',post_kind:'information'})});
   })()`);
-  await waitDOM("document.getElementById('updates').textContent.includes('Apply update') && document.querySelector('#parent-context-dialog')===window.parentContextNode",'live child update replaced parent context dialog');
+  await waitDOM("document.querySelector('.thread').textContent.includes('Child live activity during parent preview')&&!document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('#parent-context-dialog')===window.parentContextNode",'unrelated child update deferred or replaced parent context dialog');
   assert.equal(await evaluate("document.querySelector('#reply textarea').value"),'Child draft during parent preview');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
@@ -892,10 +892,19 @@ try {
     const form=document.querySelector('form[action="'+location.pathname+'/posts"]');
     form.elements.body.value='Unsaved synthetic reply';
     form.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
-    void fetch(form.action,{method:'POST',body:new URLSearchParams({csrf:form.elements.csrf.value,body:'Synthetic second pushed post'})});
+    void fetch(form.action,{method:'POST',body:new URLSearchParams({csrf:form.elements.csrf.value,body:'Synthetic second pushed post',post_kind:'information'})});
     return true;
   })()`);
-  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')", 'dirty edit not protected');
+  await waitDOM("document.querySelector('.thread').textContent.includes('Synthetic second pushed post')&&!document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('#reply textarea').value==='Unsaved synthetic reply'", 'unrelated post was deferred or disturbed dirty reply');
+  // A card title update actually changes the reply concurrency guard, unlike
+  // appending an informational post. The still-unsent composer must NOT rebase.
+  const affectedReply=await send('Runtime.evaluate',{expression:`(async()=>{const f=document.querySelector('#reply form'),card=document.querySelector('main[data-wall]').dataset.card;window.protectedReply=f;window.protectedReplyRev=f.elements.reply_revision.value;const html=await fetch('/cards/'+card).then(r=>r.text()),doc=new DOMParser().parseFromString(html,'text/html'),remote=doc.querySelector('.card-actions-menu [data-wall-frame=edit] form'),title=remote.elements.title.value;return (await fetch(remote.getAttribute('action'),{method:'POST',body:new URLSearchParams({csrf:remote.elements.csrf.value,expected_revision:remote.elements.expected_revision.value,title:title+' temporarily changed'})})).ok})()`,awaitPromise:true,returnByValue:true});
+  assert.equal(affectedReply.result.value,true);
+  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&window.protectedReply===document.querySelector('#reply form')&&window.protectedReply.elements.reply_revision.value===window.protectedReplyRev&&window.protectedReply.elements.body.value==='Unsaved synthetic reply'",'affected reply concurrency guard was overwritten');
+  // Restore the fixture title using the actual new server revision. Preserve
+  // the original stale reply token until explicit review/discard.
+  const restoreReplyTitle=await send('Runtime.evaluate',{expression:`(async()=>{const card=document.querySelector('main[data-wall]').dataset.card,html=await fetch('/cards/'+card).then(r=>r.text()),doc=new DOMParser().parseFromString(html,'text/html'),f=doc.querySelector('.card-actions-menu [data-wall-frame=edit] form'),title=f.elements.title.value.replace(/ temporarily changed$/,'');return (await fetch(f.getAttribute('action'),{method:'POST',body:new URLSearchParams({csrf:f.elements.csrf.value,expected_revision:f.elements.expected_revision.value,title})})).ok})()`,awaitPromise:true,returnByValue:true});
+  assert.equal(restoreReplyTitle.result.value,true);
   assert.equal(await evaluate("document.querySelector('#reply textarea').value"),'Unsaved synthetic reply');
   assert.equal(await evaluate('window.fragmentGets'),0);
   console.log('Native WSS HTML push without GET and dirty draft preservation passed');

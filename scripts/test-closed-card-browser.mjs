@@ -29,7 +29,7 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
  await evaluate(`(()=>{const f=document.querySelector('#reply form');window.foldProof=f;f.elements.body.value='Unsubmitted folded reply';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('details#reply>summary').click();return true})()`);
  await waitDOM("!document.querySelector('details#reply').open&&window.foldProof.elements.body.value==='Unsubmitted folded reply'",'fold destroyed draft');
  await evaluate(`(()=>{const f=window.foldProof;void fetch(f.action,{method:'POST',body:new URLSearchParams({csrf:f.elements.csrf.value,body:'Information while reply is folded',post_kind:'information'})});return true})()`);
- await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&window.foldProof===document.querySelector('#reply form')",'live update destroyed folded draft');
+ await waitDOM("document.querySelector('.thread').textContent.includes('Information while reply is folded')&&!document.getElementById('updates').textContent.includes('Apply update')&&window.foldProof===document.querySelector('#reply form')&&!document.querySelector('details#reply').open",'unrelated live post deferred or destroyed folded draft');
  await evaluate("document.querySelector('details#reply>summary').click()");
  assert.ok(await evaluate("window.foldProof.elements.body.value==='Unsubmitted folded reply'&&window.foldProof.elements.reply_disposition.value==='unchanged'"),'reopening lost draft/disposition');
  // The safe initial primary is pure navigation. Denying a deliberate close
