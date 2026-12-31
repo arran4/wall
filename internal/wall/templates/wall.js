@@ -2,6 +2,7 @@
 import "./post-blocks.mjs";
 import {installVersionReload, protectedDOM} from "./version-reload.mjs";
 import {isCurrentSearch,isSearchFragment,searchFields,searchQuery,restoreStartupSearch} from "./live-search.mjs";
+import {installWordQuerySuggestions} from "./word-query.mjs";
 import {installShortcutEditor} from "./shortcut-editor.mjs";
 import {installBulkRead} from "./bulk-read.mjs";
 import {createSessionDrafts} from "./session-drafts.mjs";
@@ -67,6 +68,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  let dirty=false,generation=1,pending=null,socket=null,subscribed=null;
  let liveSearch=null,searchTimer=null,searchTimeout=null;
  const dirtyForms=new Set(), liveSubmitting=new Set();
+ installWordQuerySuggestions(document);
  installShortcutEditor(document,form=>{dirtyForms.delete(form);dirty=dirtyForms.size>0});
  installBulkRead(document);
  const replyForm=()=>main()?.querySelector("form[data-reply]");

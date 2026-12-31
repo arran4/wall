@@ -10,7 +10,7 @@
 <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="original_position" value="{{.Position}}"><input type="hidden" name="group" value="{{$.ShortcutContext}}">
 <fieldset><legend>{{if .New}}Add a filter button{{else}}{{.Name}}{{end}}</legend>
 <div class="shortcut-fields"><label>Button name<input name="name" maxlength="60" required value="{{.Name}}"></label><label>Position<input type="number" name="position" min="1" max="25" value="{{.Position}}" required></label></div>
-<label>Search formula<textarea name="query" rows="3" maxlength="8192" placeholder="Text, URL or =AND(Status(inbox) NOT(Label(archive)))">{{.Search}}</textarea></label>
+<label>Search formula<textarea name="query" data-word-query rows="3" maxlength="8192" placeholder="Text, URL or =AND(Status(inbox) NOT(Label(archive)))">{{.Search}}</textarea></label>
 <div class="meta" data-shortcut-live-preview hidden><p role="status" aria-live="polite" data-inline-preview-message></p><ul data-inline-preview-cards></ul></div>
 <details class="formula-picker"><summary>Formula builder &amp; syntax</summary>
 <p class="meta">Use a plain text search or an expression beginning with =. Compose AND, OR and NOT, group terms with parentheses, and add OrderBy(title,asc). Quoted values can contain spaces. This edits the formula, not card permissions.</p>

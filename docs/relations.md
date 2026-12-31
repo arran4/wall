@@ -54,7 +54,7 @@ The recognized statuses are:
 
 The older `deferred` value means `hold`, not a fixed scheduled date. Skipped is a whole-discussion waiver, not success. An individually skipped comment is separate from card status.
 
-Conditions are intentionally limited to status and workflow labels. Access tags, text, links (including `Link.Host`), read state, assignments and other search-only fields cannot be evaluated in a rule. Workflow labels do not grant access; matching or changing them cannot expose cards.
+Conditions are intentionally limited to status and workflow labels. Access tags, text and whole-word search predicates, links (including `Link.Host`), read state, assignments and other search-only fields cannot be evaluated in a rule. Workflow labels do not grant access; matching or changing them cannot expose cards.
 
 ## Action reference
 
