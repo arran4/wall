@@ -1031,14 +1031,15 @@ import {createLiveConnection} from "./live-connection.mjs";
   if(!menu?.open)return;
   const anchor=commentAnchor(menu),panel=menu.querySelector(".comment-action-options");
   if(!anchor?.isConnected||!panel)return;
-  const rect=anchor.getBoundingClientRect(),margin=8;
-  const width=Math.min(352,innerWidth-2*margin),height=Math.max(80,Math.min(innerHeight-2*margin,Math.floor(innerHeight*.75)));
+  const rect=anchor.getBoundingClientRect(),margin=8,viewportWidth=document.documentElement.clientWidth||innerWidth,viewportHeight=document.documentElement.clientHeight||innerHeight;
+  const width=Math.min(352,viewportWidth-2*margin),height=Math.max(80,Math.min(viewportHeight-2*margin,Math.floor(viewportHeight*.75)));
   menu.dataset.positioned="";
-  const x=Math.max(margin,Math.min(rect.left,innerWidth-width-margin));
-  const below=innerHeight-rect.bottom-margin,above=rect.top-margin;
-  const y=below>=Math.min(panel.scrollHeight,height)||below>=above?Math.max(margin,Math.min(rect.bottom,innerHeight-height-margin)):Math.max(margin,rect.top-Math.min(panel.scrollHeight,height));
+  const x=Math.max(margin,Math.min(rect.left,viewportWidth-width-margin));
+  const below=viewportHeight-rect.bottom-margin,above=rect.top-margin;
+  const y=below>=Math.min(panel.scrollHeight,height)||below>=above?Math.max(margin,Math.min(rect.bottom,viewportHeight-height-margin)):Math.max(margin,rect.top-Math.min(panel.scrollHeight,height));
+  menu.style.setProperty("--comment-menu-width",width+"px");
   menu.style.setProperty("--comment-menu-x",x+"px");menu.style.setProperty("--comment-menu-y",y+"px");
-  menu.style.setProperty("--comment-menu-height",Math.min(height,innerHeight-y-margin)+"px");
+  menu.style.setProperty("--comment-menu-height",Math.min(height,viewportHeight-y-margin)+"px");
  }
  function commentMenuUpdate(){for(const menu of main()?.querySelectorAll("[data-comment-menu][open]")||[])placeCommentMenu(menu)}
  function commentMenuReady(){
@@ -1066,7 +1067,7 @@ import {createLiveConnection} from "./live-connection.mjs";
     e.preventDefault();commentAnchors.set(menu,trigger);placeCommentMenu(menu);menu.querySelector(".comment-action-options a")?.focus({preventScroll:true});return;
    }
    commentAnchors.set(menu,trigger);
-   if(bottom){e.preventDefault();menu.open=!menu.open;if(menu.open){placeCommentMenu(menu);menu.querySelector(".comment-action-options a")?.focus({preventScroll:true})}else bottom.focus({preventScroll:true})}
+   e.preventDefault();menu.open=!menu.open;if(menu.open){placeCommentMenu(menu);menu.querySelector(".comment-action-options a")?.focus({preventScroll:true})}else trigger.focus({preventScroll:true});
    return;
   }
   const delegate=e.target.closest("[data-comment-menu-editor]");

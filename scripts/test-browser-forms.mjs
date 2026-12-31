@@ -625,14 +625,14 @@ try {
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
   await waitDOM("document.querySelector('[data-comment-menu][open] .comment-action-options')&&!document.querySelector('.wall-editor-dialog:modal')",'bottom action keyboard popup missing');
-  assert.ok(await evaluate("(()=>{const r=document.querySelector('[data-comment-menu][open] .comment-action-options').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1})()"),'popup outside narrow viewport');
+  assert.ok(await evaluate("(()=>{const r=document.querySelector('[data-comment-menu][open] .comment-action-options').getBoundingClientRect();return r.left>=0&&r.right<=document.documentElement.clientWidth+1&&r.top>=0&&r.bottom<=document.documentElement.clientHeight+1})()"),'popup outside narrow viewport');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await waitDOM("!document.querySelector('[data-comment-menu][open]')&&document.activeElement===window.commentActionTrigger",'comment popup Escape did not restore bottom trigger');
   await send('Emulation.clearDeviceMetricsOverride');
   assert.ok(await evaluate("(()=>{const ids=[...document.querySelectorAll('[id]')].map(n=>n.id);return ids.length===new Set(ids).size})()"),'duplicate DOM IDs in shared comment controls');
   await evaluate(`(()=>{window.commentTopTrigger=document.querySelector(${JSON.stringify(actionMenu)}).querySelector('summary');window.commentTopTrigger.click();return true})()`);
-  await waitDOM("document.querySelector('[data-comment-menu][open] .comment-action-options')&&!document.querySelector('.wall-editor-dialog:modal')",'top comment actions popup missing');
+  await waitDOM("document.querySelector('[data-comment-menu][open] .comment-action-options')&&!document.querySelector('.wall-editor-dialog:modal')&&document.activeElement===document.querySelector('[data-comment-menu][open] .comment-action-options a')",'top comment actions popup missing or focus not synchronously placed');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await waitDOM("!document.querySelector('[data-comment-menu][open]')&&document.activeElement===window.commentTopTrigger",'comment popup Escape did not restore top trigger');
   await evaluate(`(()=>{const post=document.getElementById(${JSON.stringify(actionPost)});window.labelSideTrigger=post.querySelector('aside [data-comment-label-editor]>summary');window.labelSideTrigger.click();return true})()`);
