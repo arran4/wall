@@ -32,3 +32,15 @@ test('lock preserves explicit destination and separate direction on restoration'
  assert.equal(optionSubmitLabel('complete','next',false,false,true),'Close card & back to search');
  assert.equal(optionSubmitLabel('schedule','next'),'Preview exact wake time');
 });
+
+test('live search ends are independent of disposition and survive restoration',()=>{
+ const m=createFooterChoiceModel();m.direction('bottom');
+ assert.equal(createFooterChoiceModel(m.snapshot()).snapshot().navigation,'bottom');
+ m.direction('top');
+ assert.equal(createFooterChoiceModel(m.snapshot()).snapshot().navigation,'top');
+ assert.equal(optionSubmitLabel('unchanged','top',false,false,false),'Top of search');
+ assert.equal(optionSubmitLabel('complete','bottom',false,false,false),'Close card & bottom of search');
+ assert.equal(replySubmitLabel('queue_agent','top'),'Reply, send to agent & top of search');
+ assert.equal(replySubmitLabel('schedule','bottom',false),'Preview exact wake time');
+ assert.equal(replySubmitLabel('schedule','bottom',true),'Reply, snooze & bottom of search');
+});

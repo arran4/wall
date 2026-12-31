@@ -4,7 +4,7 @@
 <h1 data-wall-frame="title">{{.Card.Title}}</h1>
 {{template "copy-card-link.gohtml" .}}
 </div>
-<p class="card-description" data-wall-frame="description">{{if .Card.Description}}{{.Card.Description}}{{end}}</p>
+<p class="card-description" data-wall-frame="description">{{if .Card.Description}}{{.Card.Description}}{{else}}<a class="meta" data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=reference" .Card.ID))}}">+ Add short description</a>{{end}}</p>
 <div class="card-pills" aria-label="Card state" data-wall-frame="pills">
 {{template "status-pill.gohtml" .}}
 {{template "activity-lease.gohtml" .}}

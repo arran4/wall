@@ -33,7 +33,7 @@ export async function testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit
   await waitDOM("document.querySelector('.wall-editor-dialog:modal form[action$=\"/links\"]')",'typed link modal missing');
   await submit(path+'/links',{relationship:'source',url:'https://example.invalid/evidence-reference',label:'Synthetic evidence link'});
   await waitDOM("!document.querySelector('.wall-editor-dialog') && location.search.includes('tab=links') && document.querySelector('[data-wall-frame=references]').textContent.includes('Synthetic evidence link')",'typed link did not return to external references');
-  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Reference').click()");
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Notes').click()");
   await waitDOM("document.querySelector('[data-wall-frame=card-reference] details[data-dialog-editor]')",'reference after evidence missing');
   await evaluate("document.querySelector('[data-wall-frame=card-reference] details[data-dialog-editor] summary').click()");
   await waitDOM("document.querySelector('.wall-editor-dialog:modal')",'reference edit modal missing');

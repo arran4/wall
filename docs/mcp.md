@@ -174,6 +174,8 @@ Configure the MCP URL as `https://wall.example.com/mcp` and choose OAuth authent
 
 Access tokens expire after one hour. Refresh tokens are issued regardless of whether `offline_access` was requested; Wall accepts that compatibility scope but does not grant or advertise it as a permission. Non-Gemini refresh tokens (including Muse confidential clients) rotate on every exchange and expire after 30 days; reusing an already-spent code or refresh token revokes the connection. Confidential Gemini registrations support registered `client_secret_basic` (also the default when omitted) or `client_secret_post` with a generated hashed client secret; mixed or mismatched credential transports are rejected, and authenticated refresh follows Google's persistent-linking convention (same refresh token with extended expiry, previous access tokens invalidated). Lost refresh responses may require reconnecting. Revocation invalidates the whole connection. Read-only agents cannot call mutation tools. Both direct and OAuth agents use the same exact-tag and private-note access checks; OAuth does not expand the existing agent capabilities. Wall does not fetch external client metadata, does not issue owner sessions to agents, and does not store raw access/refresh tokens.
 
+If automatic registration fails, correlate the HTTP request ID with the server log entry `OAuth registration rejected`. The bounded detail, callback classifications, counts and recognized scope flags distinguish invalid metadata, unsupported callback shape, mixed provider families and registration throttling. Callback paths and unrecognized metadata are never logged. Identical callback entries are accepted, but an unsupported or different-family entry is rejected rather than silently removed. Verify any additional callback with the provider before extending the allowlist. Do not share raw registration requests, authorization headers, cookies or secrets.
+
 ## Query filters
 
 `wall_list_cards` supports `tag_query` and `label_query` independently, alongside the existing exact `tag` and `label` filters. Use `NOT` (highest precedence), `AND`, `OR`, and parentheses, e.g. `project:alpha AND NOT archived`, or `(review OR ready) AND NOT blocked`. Quote literal names that are operator words, e.g. `"AND"`. All terms match exact, case-sensitive tag or workflow-label names. Empty expressions do not filter. The browser queue exposes both expression fields and keeps them in the URL for pagination. Access scope is always enforced first; a label or negated expression never expands grants.
@@ -401,3 +403,15 @@ state, or later scope revocation do not undo an exposure receipt. Existing
 pre-upgrade comments have unknown exposure and are left immutable. The
 browser preserves a rejected edit as text that can become a separate
 correction reply; files, workflow state and comment identity are unchanged.
+
+### Shared Notes and short descriptions
+
+The Notes tab keeps a durable working note, not a transcript of the comments.
+Update it as verified facts, decisions, blockers and next steps change, and
+leave a concise useful result when work completes. The separate short
+description summarizes the card in the index and header. Use the existing
+`wall_update_card_reference` and current reference revision; leave either
+field omitted to preserve it. Browser Notes attachments are saved atomically
+with the new note revision as public scoped card evidence. Existing private
+comment attachments cannot be embedded; only direct/public attachments are
+available to the shared Markdown renderer.

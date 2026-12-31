@@ -16,6 +16,7 @@ import {testIntegrityBrowser} from './test-integrity-browser.mjs';
 import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
 import {testStatusPopout} from './test-status-popout-browser.mjs';
 import {testAfterReplyNavigation} from './test-after-reply-navigation-browser.mjs';
+import {testKeyboardShortcutsBrowser} from './test-keyboard-shortcuts-browser.mjs';
 import {testQueryActionLinks} from './test-query-action-links-browser.mjs';
 import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testResourceCheckBrowser} from './test-resource-check-browser.mjs';
@@ -297,6 +298,7 @@ try {
   await testLocalCommentPills({base,path,send,evaluate,waitDOM,submit});
   await testStatusPopout({base,path,send,evaluate,waitDOM,submit});
   await testAfterReplyNavigation({base,path,send,evaluate,waitDOM,submit});
+  await testKeyboardShortcutsBrowser({base,path,send,evaluate,waitDOM,submit});
   await testQueryActionLinks({base,path,send,evaluate,waitDOM,submit});
   await testCardReferenceBrowser({path,evaluate,waitDOM,submit});
   await testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit});

@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -410,7 +411,7 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 			for _, a := range n.Attr {
 				attrs[a.Key] = a.Val
 			}
-			if n.Data == "details" && attrs["id"] == fmt.Sprintf("post-%d", thread.Posts[0].ID) && attrs["class"] == "resolved-post" {
+			if n.Data == "details" && attrs["id"] == fmt.Sprintf("post-%d", thread.Posts[0].ID) && slices.Contains(strings.Fields(attrs["class"]), "resolved-post") {
 				_, open := attrs["open"]
 				folded = !open
 			}

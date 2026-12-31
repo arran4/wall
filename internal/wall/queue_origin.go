@@ -170,6 +170,17 @@ func cardOriginRequestToken(r *http.Request) string {
 func originCardURL(c Card, o queueOrigin) string { return originURL(c.URL, o.forCard(c).token()) }
 
 func (s *Store) adjacentQueueCard(p Principal, o queueOrigin, previous bool) (Card, error) {
+	return s.queueNavigationCard(p, o, previous, false)
+}
+
+// A live extreme intentionally ignores the captured cursor. Include the
+// current card: if it is still the first/last match, remain on it rather
+// than ping-pong between two cards that have not left the search.
+func (s *Store) extremeQueueCard(p Principal, o queueOrigin, last bool) (Card, error) {
+	return s.queueNavigationCard(p, o, last, true)
+}
+
+func (s *Store) queueNavigationCard(p Principal, o queueOrigin, previous, extreme bool) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var zero Card
@@ -177,7 +188,7 @@ func (s *Store) adjacentQueueCard(p Principal, o queueOrigin, previous bool) (Ca
 	if e != nil {
 		return zero, e
 	}
-	if o.Start && previous {
+	if !extreme && o.Start && previous {
 		return zero, nil
 	}
 	predicate, args, sort, e := compileCardSearchOrder(p, effective, s.stamp())
@@ -204,9 +215,11 @@ func (s *Store) adjacentQueueCard(p Principal, o queueOrigin, previous bool) (Ca
 		comparison = "<"
 	}
 	tieDirection := strings.ToUpper(direction)
-	where = append(where, "c.id<>?")
-	all = append(all, o.ID)
-	if !o.Start {
+	if !extreme {
+		where = append(where, "c.id<>?")
+		all = append(all, o.ID)
+	}
+	if !extreme && !o.Start {
 		var key any = o.Key
 		if sort.field != "status" && sort.field != "title" {
 			key, e = strconv.ParseInt(o.Key, 10, 64)

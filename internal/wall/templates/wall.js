@@ -15,12 +15,14 @@ import { patchDiscussion, patchQueue, patchCatalogue, sameServerFragment, rememb
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
 import {installScheduleFields} from "./schedule-fields.mjs";
 
+import {installKeyboardShortcuts} from "./keyboard-shortcuts.mjs";
 import {installActivityExpiry} from "./activity-lease.mjs";
 import {createLiveConnection} from "./live-connection.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
  if(!status()||location.pathname==="/oauth/consent")return;
  installActivityExpiry();
+ installKeyboardShortcuts(document);
  const tab=typeof history.state?.wallTab==="string"&&/^[a-f0-9]{32}$/.test(history.state.wallTab)?history.state.wallTab:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
  history.replaceState({...history.state,wallTab:tab},"");
  const drafts=createSessionDrafts(main,tab,t=>status().textContent=t);
@@ -1164,7 +1166,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    if(new URL(r.url,location.href).pathname==="/login")throw Error("Session expired. Sign in separately before retrying.");
    if(!r.ok){if(r.status===409)active.queueConflict=true;throw Error(await responseError(r))}
    const nextRevision=Number(r.headers.get("X-Wall-Queue-Revision"));
-   if(r.status!==204||r.headers.get("X-Wall-Queue-Card")!==id||!Number.isSafeInteger(nextRevision)||nextRevision<=revision)throw Error("No action receipt received. Check the queue before retrying.");
+   if(r.status!==204||r.headers.get("X-Wall-Queue-Card")!==id||!Number.isSafeInteger(nextRevision)||(f.hasAttribute("data-queue-description")?nextRevision<revision:nextRevision<=revision))throw Error("No action receipt received. Check the queue before retrying.");
    committed=true;
    const nextRow=row.nextElementSibling,prevRow=row.previousElementSibling;
    const fallback=nextRow?.dataset.wallFrame||prevRow?.dataset.wallFrame;

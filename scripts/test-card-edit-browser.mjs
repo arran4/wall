@@ -7,7 +7,7 @@ export async function testCardEditBrowser({base,send,evaluate,waitDOM,submit}) {
   await submit('/cards',{title:'Edit sections browser fixture',tags:'pilot:editor',body:'Fixture comment'});
   await waitDOM("location.pathname.startsWith('/cards/')&&document.querySelector('h1').textContent==='Edit sections browser fixture'",'fixture create failed');
   const path=await evaluate('location.pathname');
-  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Reference').click()");
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Notes').click()");
   await waitDOM("document.querySelector('[data-wall-frame=card-reference] details[data-dialog-editor]')",'reference tab absent');
   await evaluate("document.querySelector('[data-wall-frame=card-reference] details[data-dialog-editor] summary').click()");
   await waitDOM("document.querySelector('.wall-editor-dialog:modal')",'reference modal missing');
@@ -45,7 +45,7 @@ export async function testCardEditBrowser({base,send,evaluate,waitDOM,submit}) {
   await evaluate("Array.from(document.querySelectorAll('.wall-editor-dialog .card-edit-section>summary')).find(s=>s.textContent.startsWith('Workflow labels')).click()");
   await evaluate("(()=>{const section=[...document.querySelectorAll('.wall-editor-dialog .card-edit-section')].find(s=>s.querySelector('input[name=labels]'));const input=section.querySelector('.chip-entry input');input.value='review';input.dispatchEvent(new Event('input',{bubbles:true}));section.querySelector('.chip-entry button').click();section.querySelector('form').requestSubmit();return true})()");
   await waitDOM("!document.querySelector('.wall-editor-dialog')&&Array.from(document.querySelectorAll('.card-header .workflow-label-group [data-wall-frame^=pill-workflow-] > summary')).some(e=>e.textContent.trim()==='review')&&document.querySelector('.card-header .access-group').textContent.includes('pilot:editor')",'workflow label changed access or did not save');
-  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Reference').click()");
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Notes').click()");
   await waitDOM("document.querySelector('[data-card-reference-body]')?.textContent.includes('Shared note must survive basic edit')&&document.querySelector('.card-description').textContent==='Updated short description'",'shared note lost during independent edits');
   console.log('Native compact card editor atomic details, stale draft retention, multiple featured links and independent labels/access passed');
 }
