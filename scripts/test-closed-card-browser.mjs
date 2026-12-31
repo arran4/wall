@@ -101,7 +101,7 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
  await evaluate("Array.from(document.querySelectorAll('.queue a[data-nav]')).find(a=>a.textContent==='Previous fixture B').click()");
  await waitDOM("document.querySelector('h1')?.textContent==='Previous fixture B'&&history.state?.wallOrigin===document.querySelector('main[data-wall]').dataset.origin",'middle previous fixture missing');
  const previousMiddle=await evaluate('location.pathname'),middleOrigin=await evaluate('history.state.wallOrigin');
- await evaluate("document.querySelector('[data-footer-direction=previous]>.footer-menu>summary').click();document.querySelector('[data-footer-direction=previous] .footer-menu button[value=close-previous]').click()");
+ await evaluate("document.querySelector('[data-footer-previous-panel]').open=true;document.querySelector('[data-footer-direction=previous]>.footer-menu>summary').click();document.querySelector('[data-footer-direction=previous] .footer-menu button[value=close-previous]').click()");
  await waitDOM("document.querySelector('h1')?.textContent==='Previous fixture A'&&document.querySelector('button.footer-primary[value=close-next]')&&document.querySelector('button.footer-primary[value=close-previous]')",'close previous did not link disposition or navigate backward');
  assert.equal(await evaluate("document.querySelector('.state-pill').classList.contains('inbox')"),true,'predecessor unexpectedly closed');
  // Reopen the closed card with its captured origin; normal previous/next

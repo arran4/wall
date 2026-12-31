@@ -20,6 +20,7 @@ type queueOrigin struct {
 	ID     string `json:"i"`
 	Key    string `json:"k"`
 	Opened int64  `json:"t,omitempty"`
+	Start  bool   `json:"s,omitempty"` // explicitly reset before first matching card
 }
 
 func (o queueOrigin) BackURL() string { return o.Path + "?" + (url.Values{"q": {o.Search}}).Encode() }
@@ -114,6 +115,7 @@ func (o queueOrigin) forCard(c Card) queueOrigin {
 	_, _, sort, _ := compileCardSearchOrder(owner, effective, 0)
 	o.ID = c.ID
 	o.Key = sort.position(c)
+	o.Start = false
 	return o
 }
 func originURL(raw, token string) string {
@@ -171,23 +173,12 @@ func (s *Store) adjacentQueueCard(p Principal, o queueOrigin, previous bool) (Ca
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var zero Card
-	effective, e := o.effectiveSearch()
+	effective, e := s.originSearch(p, o)
 	if e != nil {
 		return zero, e
 	}
-	if id := o.groupID(); id != "" {
-		graph, e := loadGroupGraph(s.db, p)
-		if e != nil {
-			return zero, e
-		}
-		membership, e := graph.effective(id)
-		if e != nil {
-			return zero, e
-		}
-		effective, e = groupMembershipSearch(membership, o.Search)
-		if e != nil {
-			return zero, e
-		}
+	if o.Start && previous {
+		return zero, nil
 	}
 	predicate, args, sort, e := compileCardSearchOrder(p, effective, s.stamp())
 	if e != nil {
@@ -201,33 +192,31 @@ func (s *Store) adjacentQueueCard(p Principal, o queueOrigin, previous bool) (Ca
 		all = append(all, args...)
 	}
 	column, direction := sort.columnDirection()
-	comparison, tie, tieDirection := ">", " > ", "ASC"
-	if direction == "desc" {
-		comparison = "<"
-	}
 	if previous {
-		if comparison == ">" {
-			comparison = "<"
-		} else {
-			comparison = ">"
-		}
 		if direction == "asc" {
 			direction = "desc"
 		} else {
 			direction = "asc"
 		}
-		tie = " < "
-		tieDirection = "DESC"
 	}
-	var key any = o.Key
-	if sort.field != "status" && sort.field != "title" {
-		key, e = strconv.ParseInt(o.Key, 10, 64)
-		if e != nil {
-			return zero, ErrInvalid
+	comparison := ">"
+	if direction == "desc" {
+		comparison = "<"
+	}
+	tieDirection := strings.ToUpper(direction)
+	where = append(where, "c.id<>?")
+	all = append(all, o.ID)
+	if !o.Start {
+		var key any = o.Key
+		if sort.field != "status" && sort.field != "title" {
+			key, e = strconv.ParseInt(o.Key, 10, 64)
+			if e != nil {
+				return zero, ErrInvalid
+			}
 		}
+		where = append(where, "("+column+" "+comparison+" ? OR ("+column+" = ? AND c.id "+comparison+" ?))")
+		all = append(all, key, key, o.ID)
 	}
-	where = append(where, "c.id<>?", "("+column+" "+comparison+" ? OR ("+column+" = ? AND c.id"+tie+"?))")
-	all = append(all, o.ID, key, key, o.ID)
 	c, e := scanCard(s.db.QueryRow("SELECT "+cols+" FROM cards c WHERE "+strings.Join(where, " AND ")+" ORDER BY "+column+" "+strings.ToUpper(direction)+",c.id "+tieDirection+" LIMIT 1", all...))
 	if errors.Is(e, sql.ErrNoRows) {
 		return zero, nil

@@ -137,3 +137,14 @@ main[data-card-sticky] :is([id^="post-"],[id^="rule-"],#reply){scroll-margin-top
 .featured-reference-list {display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin:.25rem 0;}
 .featured-reference-list[hidden] {display:none;}
 .featured-reference {min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+/* Align the card breadcrumb with the card header; keep it inside narrow screens. */
+.site-breadcrumb[data-wall-frame="breadcrumb"]{padding-inline:14px;box-sizing:border-box;overflow-wrap:anywhere}
+.footer-context{min-width:0;max-width:min(100%,28rem)}
+.footer-context>summary,.footer-previous-panel>summary{cursor:pointer;padding:5px 8px}
+.footer-context>summary{overflow-wrap:anywhere}
+.footer-context-popover{right:0;bottom:100%;width:min(390px,85vw);max-width:calc(100vw - 20px)}
+.footer-context-popover textarea{min-height:3rem;width:100%;box-sizing:border-box}
+.context-actions{display:flex;gap:5px;flex-wrap:wrap}
+.footer-previous-panel{position:relative;max-width:100%}.footer-previous-panel[open]{flex-basis:100%}
+.footer-previous-panel>p{margin:3px 0}
+[data-navigation-context-error]:not([hidden]){color:#832c1b;background:#fff0e6;padding:6px}

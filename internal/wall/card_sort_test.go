@@ -52,7 +52,7 @@ func TestStructuredCardSort(t *testing.T) {
 		{"=Label(review) OrderBy(Created asc)", []string{z.ID, a.ID, b.ID}},
 		{"=AND(Label(review), NOT(New())) OrderBy(Updated, desc)", []string{z.ID, b.ID, a.ID}},
 		{"=AND(Label(review),NOT(New())) OrderBy(updated,asc)", []string{a.ID, b.ID, z.ID}},
-		{"=OrderBy(Deferred,desc)", append([]string{z.ID}, sortedIDs(a.ID, b.ID)...)},
+		{"=OrderBy(Deferred,desc)", append([]string{z.ID}, reverseSortedIDs(a.ID, b.ID)...)},
 		{"=Label(review)", []string{z.ID, b.ID, a.ID}},
 	} {
 		if got := ids(tt.q, 0, 100); !reflect.DeepEqual(got, tt.want) {
@@ -99,7 +99,10 @@ func TestStructuredCardSort(t *testing.T) {
 		}
 	}
 }
-func sortedIDs(ids ...string) []string { sort.Strings(ids); return ids }
+func reverseSortedIDs(ids ...string) []string {
+	sort.Sort(sort.Reverse(sort.StringSlice(ids)))
+	return ids
+}
 
 func TestAssignmentFormulaParity(t *testing.T) {
 	s, _ := newStore(t)

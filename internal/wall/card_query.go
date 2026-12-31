@@ -104,7 +104,8 @@ func (s cardSort) columnDirection() (string, string) {
 }
 func (s cardSort) sql() string {
 	column, direction := s.columnDirection()
-	return column + " " + strings.ToUpper(direction) + ",c.id"
+	// ID tie-break follows the primary direction so reversing the order reverses the entire total order.
+	return column + " " + strings.ToUpper(direction) + ",c.id " + strings.ToUpper(direction)
 }
 
 func (s cardSort) formula() string {

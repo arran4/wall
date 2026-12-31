@@ -427,9 +427,11 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   }
   const active=document.activeElement,focused=old.contains(active),activeDirection=active?.closest('[data-footer-direction]')?.dataset.footerDirection;
   const openDirections=[...old.querySelectorAll('.footer-menu[open]')].map(m=>m.closest('[data-footer-direction]').dataset.footerDirection);
-  if(!focused&&!openDirections.length)return null;
+  const previousPanelOpen=old.querySelector("[data-footer-previous-panel]")?.open;
+  if(!focused&&!openDirections.length&&!previousPanelOpen)return null;
   const value=focused&&active.matches('button[name=footer_action]')?active.value:null,wasSummary=focused&&active.matches('.footer-menu>summary'),wasPrimary=focused&&active.matches('.footer-primary');
   return ()=>{const nav=main()?.querySelector('.footer-actions');if(!nav)return;
+   if(previousPanelOpen){const panel=nav.querySelector("[data-footer-previous-panel]");if(panel)panel.open=true}
    for(const direction of openDirections){const menu=nav.querySelector('[data-footer-direction="'+direction+'"] .footer-menu');if(menu)menu.open=true}
    if(!focused||active.isConnected)return;
    const split=activeDirection?nav.querySelector('[data-footer-direction="'+activeDirection+'"]'):null,menu=split?.querySelector('.footer-menu');
@@ -485,6 +487,13 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  }
  document.addEventListener("input",edited);
  document.addEventListener("change",edited);
+ function contextSort(form){
+  const field=form.elements.sort_field.value,select=form.querySelector("select[name=sort_direction]"),empty=form.querySelector("[data-navigation-direction-default]");
+  const explicit=field!==""&&field!=="default";select.disabled=!explicit;empty.disabled=explicit;
+ }
+ document.addEventListener("change",e=>{if(e.target.matches('[data-navigation-context] select[name=sort_field]'))contextSort(e.target.form)});
+ document.addEventListener("reset",e=>{if(e.target.matches("[data-navigation-context]"))queueMicrotask(()=>contextSort(e.target))});
+
  document.addEventListener("click",e=>{
   const button=e.target.closest("[data-discard-reply-draft]");
   if(!button)return;const f=button.closest("form[data-reply]");
@@ -703,6 +712,40 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    finally{delete f.dataset.ruleSubmitting;if(active)active.submitting=false;buttons.forEach(b=>b.disabled=false)}
    return;
   }
+  if(f.matches("form[data-navigation-context]")){
+   e.preventDefault();if(f.dataset.contextSubmitting||uploading()||replyForm()?.dataset.replySubmitting==="true")return;
+   if(otherDirty(f)&&!confirm("Discard other unfinished edits and apply search context?"))return;
+   if(!preserveReply()){note("Your reply draft could not be saved. Finish it before changing the context.");return}
+   const formData=new FormData(f,e.submitter),from=route(),oldOrigin=main()?.dataset.origin||"",error=f.querySelector("[data-navigation-context-error]");
+   if(!formData.get("mode"))formData.set("mode","apply");
+   // Only one enabled direction field is sent, with an explicit empty value
+   // when the existing query controls ordering.
+   if(!formData.has("sort_direction"))formData.set("sort_direction","");
+   f.dataset.contextSubmitting="true";error.hidden=true;error.textContent="";
+   const fields=[...f.querySelectorAll("input,textarea,select,button")].filter(el=>!el.disabled);
+   fields.forEach(el=>el.disabled=true);
+   cancelSearch();const n=++generation;pending=null;
+   try{
+    const r=await fetch(f.action,{method:"POST",body:formData,credentials:"same-origin"});
+    if(!r.ok||r.redirected)throw Error(await responseError(r));
+    const receipt=await r.json(),dest=splitCardOrigin(location.href,location.href,receipt.origin);
+    if(!dest.card||!dest.origin||dest.origin!==receipt.origin||route()!==from||n!==generation||main()?.dataset.origin!==oldOrigin)throw Error("Navigation context was not confirmed. The previous search is unchanged.");
+    const fragment=await fetch(dest.url,{headers:fragmentHeaders(dest.origin),credentials:"same-origin"});
+    if(!fragment.ok||fragment.redirected)throw Error("Cannot refresh the card context. The previous search is unchanged.");
+    const html=await fragment.text(),fresh=new DOMParser().parseFromString(html,"text/html").querySelector("main[data-wall]");
+    if(n!==generation||route()!==from||main()?.dataset.origin!==oldOrigin||!fresh||fresh.dataset.card!==main()?.dataset.card||fresh.dataset.origin!==receipt.origin)throw Error("Navigation context changed while loading; apply again.");
+    const keepReply=Boolean(dirtyReply())&&Boolean(main()?.querySelector("#reply"))&&Boolean(fresh.querySelector("#reply"));
+    dirtyForms.delete(f);dirty=dirtyForms.size>0;
+    if(!replace(html,true,["origin-navigation","breadcrumb"],keepReply?["reply"]:[],true))throw Error("Could not update this card without losing your draft. Previous search retained.");
+    // A preserved reply belongs to the same card but must use the newly
+    // chosen search when an explicit after-reply action is later submitted.
+    if(keepReply&&replyForm()?.elements.origin){replyForm().elements.origin.value=receipt.origin;drafts.saveReply(replyForm())}
+    syncOrigin();subscription();main()?.querySelector("[data-navigation-context-menu] > summary")?.focus({preventScroll:true});
+    note(receipt.position==="start"?"Search applied. Next starts from the first eligible match.":"Search context applied.");
+   }catch(err){if(f.isConnected){error.textContent=err.message;error.hidden=false;dirtyForms.add(f);dirty=true}subscription();note(err.message)}
+   finally{delete f.dataset.contextSubmitting;fields.forEach(el=>el.disabled=false)}
+   return;
+  }
   if(f.matches("form[data-search]")){e.preventDefault();if(liveQueueForm(f)){queueSearch(f,true);return}drafts.clearSearch(route());const u=new URL(f.action);const data=new FormData(f,e.submitter);if(f.matches("[data-query-compose]")){data.delete("field");data.delete("value");data.delete("add")}u.search=new URLSearchParams(data);navigate(u.href,true,true);return}
   const actionURL=new URL(f.action,location.href);
   const contextual=f.method.toLowerCase()==="post"&&actionURL.origin===location.origin&&/^\/cards\/[a-f0-9]{32}(?:\/.*)?$/.test(actionURL.pathname)&&Boolean(f.elements.origin?.value);
@@ -751,10 +794,10 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
     const frame=f.closest("[id^=post-]")||f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);if(statusForm)f.closest("[data-status-editor]").open=false;dirtyForms.delete(f);dirty=dirtyForms.size>0;await navigate(dest,splitCardOrigin(dest,location.href).url!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[],f.elements.origin?.value||f.elements.compose_context?.value,keepReply?["reply"]:[]);if(statusForm)main()?.querySelector("[data-status-editor] > summary")?.focus({preventScroll:true})}catch(e){if(isCapture)captureFormError(f,e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else if(statusForm)statusError(f,e.message);else if(f.closest("[data-schedule-confirm]")){f.closest("[data-schedule-confirm]").querySelector("[data-schedule-confirm-error]").textContent=e.message}else note(e.message)}finally{delete f.dataset.replySubmitting;delete f.dataset.statusSubmitting;if(!captureSaved){delete f.dataset.captureSubmitting;if(captureSubmit)captureSubmit.disabled=false};if(footerNav)delete footerNav.dataset.submitting}
  });
  function closeCardMenu(menu){
-  if(!menu||menu.querySelector("[data-comment-submitting=true],[data-status-submitting=true]"))return;
+  if(!menu||menu.querySelector("[data-comment-submitting=true],[data-status-submitting=true],[data-context-submitting=true]"))return;
   if(editor?.details===menu){closeEditor();return}
   for(const f of menu.querySelectorAll("form")){f.reset();dirtyForms.delete(f);if(f.matches("[data-status-form]")){clearStatusError(f);statusReason(f)}}
-  for(const alert of menu.querySelectorAll("[data-comment-error]")){alert.hidden=true;alert.textContent=""}
+  for(const alert of menu.querySelectorAll("[data-comment-error],[data-navigation-context-error]")){alert.hidden=true;alert.textContent=""}
   dirty=dirtyForms.size>0;menu.open=false;menu.querySelector("summary").focus();
  }
  document.addEventListener("click",e=>{const edit=e.target.closest("[data-schedule-edit]");if(edit&&editor?.content.contains(edit)){e.preventDefault();edit.closest("[data-schedule-confirm]").remove();const form=editor.content.querySelector("[data-schedule-preview]");form.hidden=false;form.querySelector("select").focus()}});
@@ -770,7 +813,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  },true);
  document.addEventListener("click",e=>{
   for(const menu of main()?.querySelectorAll("[data-local-menu][open]")||[]){
-   if(menu.contains(e.target)||menu.querySelector("[data-comment-submitting=true],[data-status-submitting=true]"))continue;
+   if(menu.contains(e.target)||menu.querySelector("[data-comment-submitting=true],[data-status-submitting=true],[data-context-submitting=true]"))continue;
    menu.open=false;
   }
  });

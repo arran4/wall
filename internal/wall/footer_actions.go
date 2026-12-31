@@ -24,17 +24,17 @@ type footerActionChoice struct{ Value, Label, Reason string }
 func footerLabel(v string) string {
 	switch v {
 	case footerCloseNext:
-		return "Close & next"
+		return "Close card & next"
 	case footerClosePrevious:
-		return "Close & previous"
+		return "Close card & previous"
 	case footerCloseBack:
-		return "Close & back"
+		return "Close card & back"
 	case footerAgentNext:
-		return "Agent & next"
+		return "Send to agent & next"
 	case footerAgentPrevious:
-		return "Agent & previous"
+		return "Send to agent & previous"
 	case footerAgentBack:
-		return "Agent & back"
+		return "Send to agent & back"
 	case footerNext:
 		return "Next"
 	case footerPrevious:
