@@ -171,6 +171,12 @@ func NewRootWithOptions(name, version, commit, date string, opts RootOptions) (*
 	}
 
 	{
+		subCmd := NewLazyCommand(func() Cmd { return c.NewAttachment() })
+		c.Commands["attachment"] = subCmd
+
+	}
+
+	{
 		subCmd := NewLazyCommand(func() Cmd { return c.NewAuth() })
 		c.Commands["auth"] = subCmd
 

@@ -34,7 +34,7 @@ func TestOwnPostPresentationUsesScopedActorAndProvenance(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	_, cli, e := s.issueCLI(session, password, "", "Synthetic script", c.ID, false, 30)
+	_, cli, e := s.issueCLI(session, password, "", "Synthetic script", c.ID, false, 30, "append")
 	if e != nil {
 		t.Fatal(e)
 	}

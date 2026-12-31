@@ -1,4 +1,4 @@
-// Package wallclient implements the distinct owner append-only CLI protocol.
+// Package wallclient implements the distinct scoped owner CLI protocol.
 package wallclient
 
 import (
@@ -134,6 +134,16 @@ func (c *Client) request(ctx context.Context, method, path, content string, body
 	}
 	return nil
 }
+func validCLIScopes(scopes []string) bool {
+	seen := map[string]bool{}
+	for _, scope := range scopes {
+		if (scope != "post:append" && scope != "attachment:read") || seen[scope] {
+			return false
+		}
+		seen[scope] = true
+	}
+	return len(seen) > 0
+}
 func (c *Client) Identity(ctx context.Context) (Identity, error) {
 	var id Identity
 	e := c.request(ctx, "GET", "/api/v1/cli/identity", "", nil, 0, &id)
@@ -141,7 +151,7 @@ func (c *Client) Identity(ctx context.Context) (Identity, error) {
 		return id, e
 	}
 	o, e := Origin(id.Origin)
-	if e != nil || o != c.origin || id.Credential.ID == "" || len(id.Scope) != 1 || id.Scope[0] != "post:append" {
+	if e != nil || o != c.origin || id.Credential.ID == "" || !validCLIScopes(id.Scope) {
 		return Identity{}, errors.New("Wall identity or credential scope did not match")
 	}
 	return id, nil

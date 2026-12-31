@@ -53,3 +53,10 @@ func (clientCommands) AgentAuthLogout(host, tenant, agent, card string, localOnl
 func (clientCommands) AgentPostAdd(host, tenant, agent, body string, files []string, event, card string) error {
 	return wallclient.AgentPostAdd(host, tenant, agent, body, files, event, card)
 }
+
+func (clientCommands) AttachmentList(host, account, search string, limit, offset int, card string) error {
+	return wallclient.AttachmentList(host, account, search, limit, offset, card)
+}
+func (clientCommands) AttachmentDownload(host, account, output, sha256, card, attachment string) error {
+	return wallclient.AttachmentDownload(host, account, output, sha256, card, attachment)
+}

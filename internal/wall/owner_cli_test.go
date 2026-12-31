@@ -176,7 +176,7 @@ func TestOwnerCLIRestrictedTokenAndAppend(t *testing.T) {
 	if w = post(card.ID, "Owner script proof", "file bytes", "event-one", "", cli); w.Code != 401 {
 		t.Fatal("revoked credential replay", w.Code)
 	}
-	_, next, err := s.issueCLI(session, pass, "", "Another device", card.ID, false, 30)
+	_, next, err := s.issueCLI(session, pass, "", "Another device", card.ID, false, 30, "append")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,14 +213,14 @@ func TestCLITenantBoundaryAndExplicitAllScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = aStore.issueCLI(firstSession, pass, "", "No scope", "", false, 30); err == nil {
+	if _, _, err = aStore.issueCLI(firstSession, pass, "", "No scope", "", false, 30, "append"); err == nil {
 		t.Fatal("implicit all scope")
 	}
-	_, firstCLI, err := aStore.issueCLI(firstSession, pass, "", "First device", "", true, 30)
+	_, firstCLI, err := aStore.issueCLI(firstSession, pass, "", "First device", "", true, 30, "append")
 	if err != nil {
 		t.Fatal(err)
 	}
-	grant, secondCLI, err := bStore.issueCLI(secondSession, pass, "", "Second device", card.ID, false, 30)
+	grant, secondCLI, err := bStore.issueCLI(secondSession, pass, "", "Second device", card.ID, false, 30, "append")
 	if err != nil {
 		t.Fatal(err)
 	}

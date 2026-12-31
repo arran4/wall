@@ -86,14 +86,15 @@ func (a *App) cliDeviceStart(w http.ResponseWriter, r *http.Request) {
 	}
 	oauthJSON(w, 201, map[string]any{"user_code": code, "device_verifier": v, "expires_ms": expires, "verification_url": a.issuerURL() + "/cli-login", "tenant_id": a.cfg.TenantID, "interval_seconds": 3})
 }
-func (s *Store) consentCLIDevice(session Session, code, decision, password, factor, name, card, scope string, days int) error {
+func (s *Store) consentCLIDevice(session Session, code, decision, password, factor, name, card, scope string, days int, permission string) error {
 	code = strings.ToLower(strings.TrimSpace(code))
 	if !cliDeviceCode.MatchString(code) || (decision != "approve" && decision != "deny") {
 		return ErrInvalid
 	}
 	name = strings.TrimSpace(name)
 	card = strings.TrimSpace(card)
-	if decision == "approve" && (!validAgentDisplayName(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 || (scope != "all" && scope != "card") || (card == "") != (scope == "all") || (days != 30 && days != 90 && days != 365)) {
+	permission = cliPermission(permission)
+	if decision == "approve" && (permission == "" || !validAgentDisplayName(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 || (scope != "all" && scope != "card") || (card == "") != (scope == "all") || (days != 30 && days != 90 && days != 365)) {
 		return ErrInvalid
 	}
 	s.mu.Lock()
@@ -119,7 +120,7 @@ func (s *Store) consentCLIDevice(session Session, code, decision, password, fact
 				return err
 			}
 		}
-		_, err = tx.Exec("UPDATE cli_device_logins SET decision='approved',name=?,card_id=?,days=? WHERE code_hash=?", name, card, days, hash(code))
+		_, err = tx.Exec("UPDATE cli_device_logins SET decision='approved',name=?,card_id=?,days=?,permission=? WHERE code_hash=?", name, card, days, permission, hash(code))
 	} else {
 		// action wrapper requires live browser session and same-origin CSRF.
 		_, err = tx.Exec("UPDATE cli_device_logins SET decision='denied' WHERE code_hash=?", hash(code))
@@ -142,7 +143,7 @@ func (a *App) cliDeviceConsent(w http.ResponseWriter, r *http.Request, s Session
 		return
 	}
 	days, _ := strconv.Atoi(r.PostForm.Get("days"))
-	err := a.store.consentCLIDevice(s, r.PostForm.Get("code"), r.PostForm.Get("decision"), r.PostForm.Get("current"), r.PostForm.Get("factor"), r.PostForm.Get("name"), r.PostForm.Get("card_id"), r.PostForm.Get("scope"), days)
+	err := a.store.consentCLIDevice(s, r.PostForm.Get("code"), r.PostForm.Get("decision"), r.PostForm.Get("current"), r.PostForm.Get("factor"), r.PostForm.Get("name"), r.PostForm.Get("card_id"), r.PostForm.Get("scope"), days, r.PostForm.Get("permission"))
 	if err != nil {
 		a.drawStatus(w, r, pageData{Title: "Authorize Wall CLI", View: "cli-device", CSRF: s.CSRF, Error: "Code, credentials or selected scope were not accepted. Review and try again."}, 400)
 		return
@@ -160,10 +161,10 @@ func (s *Store) exchangeCLIDevice(v string) (string, string, error) {
 		return "", "", err
 	}
 	defer tx.Rollback()
-	var decision, name, card string
+	var decision, name, card, permission string
 	var expires int64
 	var days int
-	err = tx.QueryRow("SELECT decision,name,card_id,days,expires_ms FROM cli_device_logins WHERE verifier_hash=?", hash(v)).Scan(&decision, &name, &card, &days, &expires)
+	err = tx.QueryRow("SELECT decision,name,card_id,days,expires_ms,permission FROM cli_device_logins WHERE verifier_hash=?", hash(v)).Scan(&decision, &name, &card, &days, &expires, &permission)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && expires <= s.stamp() {
 		return "", "expired", nil
 	}
@@ -193,7 +194,7 @@ func (s *Store) exchangeCLIDevice(v string) (string, string, error) {
 		return "", "", err
 	}
 	token := cliTokenPrefix + secret
-	if _, err = tx.Exec("INSERT INTO owner_cli_tokens(id,name,token_hash,card_id,created_ms,expires_ms) VALUES(?,?,?,NULLIF(?,''),?,?)", id, name, hash(token), card, s.stamp(), s.now().Add(time.Duration(days)*24*time.Hour).UnixMilli()); err != nil {
+	if _, err = tx.Exec("INSERT INTO owner_cli_tokens(id,name,token_hash,card_id,created_ms,expires_ms,permission) VALUES(?,?,?,NULLIF(?,''),?,?,?)", id, name, hash(token), card, s.stamp(), s.now().Add(time.Duration(days)*24*time.Hour).UnixMilli(), permission); err != nil {
 		return "", "", err
 	}
 	if err = tx.Commit(); err != nil {
