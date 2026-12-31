@@ -1,6 +1,7 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
 import {nativeDOMCondition} from './native-browser-readiness.mjs';
+import {testSharingBrowser} from './test-sharing-browser.mjs';
 import {testCardEditBrowser} from './test-card-edit-browser.mjs';
 import {testCardLayout} from './test-card-layout-browser.mjs';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
@@ -1386,7 +1387,7 @@ try {
   await send('Emulation.clearDeviceMetricsOverride');
   await evaluate(`${row}.querySelector('.queue-card-title a[data-nav]').click()`);
   await waitDOM("document.querySelector('h1')?.textContent==='Queue count new fixture' && !document.querySelector('.card-pills .unread-pill')",'opening counted card did not acknowledge its unread state');
-  assert.ok(await evaluate("(()=>{const g=document.querySelector('.card-pills [data-wall-frame=access-group]');return g?.getAttribute('role')==='group' && g.querySelector(':scope > [data-wall-frame=access-editor] > summary')?.textContent==='Access +' && Array.from(g.querySelectorAll(':scope > details > summary')).some(s=>s.textContent==='pilot:browser') && !g.querySelector('.workflow-pill')})()"),'access grant pills not grouped independently of workflow labels');
+  assert.ok(await evaluate("(()=>{const g=document.querySelector('.card-pills [data-wall-frame=access-group]');return g?.getAttribute('role')==='group' && g.querySelector(':scope > [data-wall-frame=access-editor] > summary')?.textContent==='Access +' && Array.from(g.querySelectorAll(':scope > button[data-sharing-trigger]')).some(s=>s.textContent==='pilot:browser') && !g.querySelector('.workflow-pill')})()"),'access grant pills not grouped independently of workflow labels');
   const copyProof=await evaluate(`(()=>{window.copiedCardURL='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.copiedCardURL=value}});const button=document.querySelector('.card-heading [data-copy-card-link]');window.cardCopyWidth=button.getBoundingClientRect().width;window.copyAddress=location.href;button.click();return !new URL(location.href).searchParams.has('origin') && Boolean(history.state?.wallOrigin)})()`);
   assert.equal(copyProof,true,'copy fixture lacks private origin history');
   await waitDOM("document.querySelector('.card-heading [data-copy-card-link]')?.textContent==='Copied'",'card copy feedback missing');
@@ -1562,6 +1563,7 @@ try {
   await testEffectiveGuidanceCopy({base,send,evaluate,waitDOM,submit});
   await testCardLayout({base,send,evaluate,waitDOM,submit});
   await testCardEditBrowser({base,send,evaluate,waitDOM,submit});
+  await testSharingBrowser({base,send,evaluate,waitDOM,submit});
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     await Promise.race([send('Browser.close').catch(() => {}), delay(1500)]);

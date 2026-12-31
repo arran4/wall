@@ -123,20 +123,20 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  let forkTrigger=null,forkSubmitting=false,editor=null,globalCapture=null,captureLoading=false,parentPreview=null,parentLoading=false;
  function closeEditor(reset=true){
   if(!editor||editor.submitting)return;
-  const {details,summary,dialog,content,ruleCleanup}=editor;editor=null;ruleCleanup?.();
+  const {details,summary,dialog,content,ruleCleanup,returnFocus}=editor;editor=null;ruleCleanup?.();
   const schedule=content.querySelector("[data-schedule-preview]");if(schedule){content.querySelector("[data-schedule-confirm]")?.remove();schedule.hidden=false;const err=schedule.querySelector("[data-schedule-error]");if(err)err.textContent="";}
-  if(reset)for(const f of content.querySelectorAll("form")){f.reset();dirtyForms.delete(f);for(const error of f.querySelectorAll("[data-card-edit-error]")){error.hidden=true;error.textContent=""}}
-  if(details.hasAttribute("data-comment-menu")||details.hasAttribute("data-card-edit"))for(const section of content.querySelectorAll("details"))section.open=false;
+  if(reset)for(const f of content.querySelectorAll("form")){f.reset();dirtyForms.delete(f);const sharing=f.querySelector("[data-sharing-search]");if(sharing){sharing.setCustomValidity("");f.elements.selection.value="";f.elements.snapshot.value="";for(const button of f.querySelectorAll("button[name=action]"))button.disabled=true;f.querySelector("[data-sharing-preview]").textContent="Choose a connection to review every agent covered by its exact tag.";} for(const error of f.querySelectorAll("[data-card-edit-error]")){error.hidden=true;error.textContent=""}}
+  if(details.hasAttribute("data-comment-menu")||details.hasAttribute("data-card-edit")||details.hasAttribute("data-sharing-editor"))for(const section of content.querySelectorAll("details"))section.open=false;
   for(const picker of content.querySelectorAll("[data-supersede-picker]")){picker.querySelector("[data-supersede-result]").replaceChildren();picker.querySelector("p").hidden=false;picker.querySelector("[data-supersede-error]").hidden=true;}
   dialog.close();for(const node of [...content.childNodes])details.insertBefore(node,dialog);
-  dialog.remove();details.open=false;dirty=dirtyForms.size>0;summary.focus();
+  dialog.remove();details.open=false;dirty=dirtyForms.size>0;(returnFocus?.isConnected?returnFocus:summary).focus();
  }
  document.addEventListener("click",e=>{
   const summary=e.target.closest("details[data-dialog-editor]>summary");
   if(!summary||editor||forkOpen()||typeof HTMLDialogElement==="undefined"||!HTMLDialogElement.prototype.showModal)return;
   e.preventDefault();
   const details=summary.parentElement,dialog=document.createElement("dialog"),heading=document.createElement("h2"),content=document.createElement("div"),cancel=document.createElement("button");
-  dialog.className="wall-editor-dialog";dialog.setAttribute("aria-labelledby","wall-editor-title");heading.id="wall-editor-title";heading.textContent=summary.textContent.trim();
+  dialog.className="wall-editor-dialog";dialog.setAttribute("aria-labelledby","wall-editor-title");heading.id="wall-editor-title";heading.textContent=details.hasAttribute("data-sharing-editor")?"Access / Sharing":summary.textContent.trim();
   if(details.hasAttribute("data-comment-menu")){const post=details.closest(".post")?.closest("[id^=post-]");if(post)heading.textContent+=" · #"+post.id.slice(5)}
   cancel.type="button";cancel.className="dialog-close";cancel.textContent="Close";
   details.open=true;for(const node of [...details.childNodes])if(node!==summary)content.append(node);
@@ -146,6 +146,27 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   dialog.addEventListener("cancel",event=>{event.preventDefault();closeEditor()});
  });
 
+ document.addEventListener("click",e=>{
+  const trigger=e.target.closest("[data-sharing-trigger]");if(!trigger)return;
+  e.preventDefault();if(editor?.details.hasAttribute("data-card-edit")){if(!canLeave())return;closeEditor();}
+  if(editor)return;
+  const target=[...document.querySelectorAll("[data-sharing-editor]")].find(el=>el.dataset.sharingEditor===trigger.dataset.sharingTrigger);
+  const summary=target?.querySelector(":scope > summary");if(!summary)return;summary.click();
+  if(editor?.details!==target)return;
+  editor.returnFocus=trigger.closest("[data-card-edit]")?summary:trigger;
+  if(trigger.dataset.sharingFocus){
+   const row=[...editor.content.querySelectorAll("[data-sharing-row]")].find(el=>el.dataset.sharingRow===trigger.dataset.sharingFocus);
+   row?.scrollIntoView({block:"nearest"});row?.focus({preventScroll:true});
+  }
+ });
+ document.addEventListener("input",e=>{
+  const input=e.target.closest("[data-sharing-search]");if(!input)return;
+  const form=input.form,catalog=document.getElementById("sharing-agent-catalog"),option=[...catalog?.options||[]].find(o=>o.value===input.value);
+  form.elements.selection.value=option?.dataset.selection||"";form.elements.snapshot.value=option?.dataset.snapshot||"";
+  input.setCustomValidity(input.value&&!option?"Choose an existing agent connection from the suggestions.":"");
+  for(const button of form.querySelectorAll("button[name=action]"))button.disabled=!option;
+  form.querySelector("[data-sharing-preview]").textContent=option?"Exact tag "+option.dataset.tag+" covers: "+option.dataset.agents:"Choose a connection to review every agent covered by its exact tag.";
+ });
  document.addEventListener("keydown",e=>{
   const summary=e.target.closest("details[data-dialog-editor] > summary");
   if(!summary||!["Enter"," "].includes(e.key)||e.repeat||editor||typeof HTMLDialogElement==="undefined"||!HTMLDialogElement.prototype.showModal)return;
@@ -715,8 +736,8 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    }catch(e){if(capture){delete f.dataset.captureSubmitting;captureFormError(f,e.message)}else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}
    return;
   }
-  e.preventDefault();if(f.dataset.replySubmitting==="true"||f.dataset.statusSubmitting==="true"||f.dataset.captureSubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;const statusForm=f.matches("[data-status-form]"),keepReply=Boolean(statusForm&&[...dirtyForms].some(other=>other.matches("form[data-reply]")));const footer=f.matches('form[data-footer-action]'),footerNav=footer?f.closest('.footer-actions'):null;if(footerNav?.dataset.submitting)return;if((footer?footerHasDraft(f):f.closest(".card-header,.card-actions-menu,.queue-label-editor,form[data-close-next]")&&(!preserveReply()||otherDirty(f)))&&!confirm("Discard other unsaved edits and continue?"))return;if(footerNav)footerNav.dataset.submitting="true";if(statusForm){clearStatusError(f);f.dataset.statusSubmitting="true";dirtyForms.add(f)}dirty=true;
-  const cardEdit=editor?.details.hasAttribute("data-card-edit")&&editor.content.contains(f);
+  e.preventDefault();if(f.dataset.replySubmitting==="true"||f.dataset.statusSubmitting==="true"||f.dataset.captureSubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;const statusForm=f.matches("[data-status-form]"),keepReply=Boolean(statusForm&&[...dirtyForms].some(other=>other.matches("form[data-reply]")));const footer=f.matches('form[data-footer-action]'),footerNav=footer?f.closest('.footer-actions'):null;if(footerNav?.dataset.submitting)return;if((footer?footerHasDraft(f):f.closest(".card-header,.card-actions-menu,.queue-label-editor,[data-sharing-editor],form[data-close-next]")&&(!preserveReply()||otherDirty(f)))&&!confirm("Discard other unsaved edits and continue?"))return;if(footerNav)footerNav.dataset.submitting="true";if(statusForm){clearStatusError(f);f.dataset.statusSubmitting="true";dirtyForms.add(f)}dirty=true;
+  const cardEdit=(editor?.details.hasAttribute("data-card-edit")||editor?.details.hasAttribute("data-sharing-editor"))&&editor.content.contains(f);
   let cardEditError=null;
   if(cardEdit){cardEditError=f.querySelector("[data-card-edit-error]");if(!cardEditError){cardEditError=document.createElement("p");cardEditError.setAttribute("role","alert");cardEditError.setAttribute("data-card-edit-error","");f.append(cardEditError)}cardEditError.hidden=true;cardEditError.textContent="";}
   const isCapture=f.matches('form[action="/cards"]'),captureSubmit=isCapture?f.querySelector(".capture-actions button:not([data-capture-cancel])"):null;

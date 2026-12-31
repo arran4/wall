@@ -165,6 +165,10 @@ func (s *Store) prepareCapture(v Put, body string, assignment *CardAssignment, f
 func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment *CardAssignment, complete bool) (Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.setAssignmentLocked(p, id, revision, assignment, complete)
+}
+
+func (s *Store) setAssignmentLocked(p Principal, id string, revision int64, assignment *CardAssignment, complete bool) (Card, error) {
 	c, e := s.get(p, id)
 	if e != nil {
 		return c, e

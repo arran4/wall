@@ -12,7 +12,7 @@
 <p class="meta">Optional sections save separately; saving one does not apply edits from another. Save a section before editing another.</p>
 <details class="card-edit-section"><summary>External references ({{.LinksCount}})</summary>{{template "card-link-editors.gohtml" .}}</details>
 <details class="card-edit-section"><summary>Workflow labels ({{len .Card.Labels}})</summary>{{template "workflow-label-form.gohtml" .}}</details>
-<details class="card-edit-section"><summary>Access grants</summary>{{template "access-tag-form.gohtml" .}}</details>
+<details class="card-edit-section"><summary>Access grants</summary><button type="button" data-sharing-trigger="{{.Card.ID}}">Manage access and sharing</button></details>
 <details class="card-edit-section"><summary>Assigned agent{{if .Card.Assignment}}: {{.Card.Assignment.AgentName}}{{end}}</summary>{{template "assignment-form.gohtml" .}}</details>
 <details class="card-edit-section" data-status-editor><summary>Status: {{cardStatusLabel .Card.Status}}</summary>{{template "status-form.gohtml" .}}</details>
 </div>

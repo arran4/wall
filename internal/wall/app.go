@@ -404,6 +404,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
 	m.HandleFunc("POST /cards/{id}/pill", a.action(a.editPill))
 	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
+	m.HandleFunc("POST /cards/{id}/sharing", a.action(a.editSharing))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
 	m.HandleFunc("POST /cards/{id}/posts/{post}/kind", a.action(a.postKind))

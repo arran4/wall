@@ -1,11 +1,14 @@
-<details class="card-menu queue-label" data-dialog-editor data-wall-frame="pill-{{if .Access}}access{{else}}workflow{{end}}-{{.Name}}"><summary class="pill {{if .Access}}access-pill{{else}}workflow-pill{{end}} {{labelCategory .Name}}" title="{{if .Access}}Access tag{{else}}Workflow label{{end}}">{{.Name}}</summary>
+{{if .Access}}<button type="button" class="pill access-pill {{labelCategory .Name}}" data-sharing-trigger="{{.Card.ID}}" data-sharing-focus="{{.Name}}" title="Manage access grant {{.Name}}">{{.Name}}</button>{{else}}
+<details class="card-menu queue-label" data-dialog-editor data-wall-frame="pill-workflow-{{.Name}}"><summary class="pill workflow-pill {{labelCategory .Name}}" title="Workflow label">{{.Name}}</summary>
 <div class="card-popover">
 <div class="queue-label-options"><a data-nav href="{{.Page.QueueTagURL .Name (not .Access) false}}">Include in query</a><a data-nav href="{{.Page.QueueTagURL .Name (not .Access) true}}">Exclude from query</a>{{if not .Access}}<a data-nav href="{{collectionURL .Name}}">Open group</a>{{end}}</div>
 <form method="post" action="/cards/{{.Card.ID}}/pill" data-async>
 <input type="hidden" name="csrf" value="{{.Page.CSRF}}">{{template "origin-field.gohtml" .Page}}<input type="hidden" name="expected_revision" value="{{.Card.Revision}}">
-<input type="hidden" name="kind" value="{{if .Access}}access{{else}}workflow{{end}}"><input type="hidden" name="old" value="{{.Name}}">
+<input type="hidden" name="kind" value="workflow"><input type="hidden" name="old" value="{{.Name}}">
 {{if .Page.QueueView}}<input type="hidden" name="return_to" value="{{.Page.QueueCurrentURL}}">{{end}}
-<label>{{if .Access}}Change exact access tag{{else}}Change label{{end}}<input name="value" value="{{.Name}}" maxlength="96" list="{{if .Access}}pill-access-catalog{{else}}pill-label-catalog{{end}}"></label>
-{{if .Access}}<p class="meta">This changes visibility. The old tag grant may be removed and the new tag may give other agents access; assignment is separate.</p>{{end}}
+<label>Change label<input name="value" value="{{.Name}}" maxlength="96" list="pill-label-catalog"></label>
+
 <button name="action" value="change">Change</button><button name="action" value="remove">Remove</button><button type="reset" data-close-card-menu>Cancel</button>
 </form></div></details>
+
+{{end}}

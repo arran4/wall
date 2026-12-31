@@ -142,3 +142,8 @@ main[data-card-sticky] :is([id^="post-"],[id^="rule-"],#reply){scroll-margin-top
 .card-edit-sections>.card-edit-section[open]>summary{margin-bottom:6px}
 .card-edit-sections [data-card-edit-error]:not([hidden]){color:#832c1b;background:#fff0e6;padding:6px}
 .card-edit-sections [data-status-editor]>summary{text-transform:capitalize}
+.sharing-editor .sharing-row{border-top:1px solid var(--border);padding:8px 0;overflow-wrap:anywhere}
+.sharing-editor h3{font-size:1rem;margin:0 0 5px}
+.sharing-editor .sharing-row:focus{outline:2px solid #769bc2;outline-offset:2px}
+.sharing-editor ul{margin:4px 0;padding-inline-start:1.3rem}
+.sharing-editor .sharing-advanced{margin-top:8px;border-top:1px solid var(--border);padding:6px 0}

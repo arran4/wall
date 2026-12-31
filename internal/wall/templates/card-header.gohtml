@@ -22,11 +22,7 @@
 {{range .Card.Labels}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . false)}}{{end}}
 
 <div class="access-group" role="group" aria-label="Access grants" data-wall-frame="access-group">
-<details class="card-menu" data-dialog-editor data-wall-frame="access-editor">
-<summary class="pill access-pill">Access +</summary>
-<div class="card-popover">
-{{template "access-tag-form.gohtml" .}}
-</div></details>
+{{template "sharing-editor.gohtml" .}}
 {{range .Card.Tags}}{{if not (isDeferTag .)}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . true)}}{{end}}{{end}}
 </div></div>
 {{template "blocker-summary.gohtml" .}}
