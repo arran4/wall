@@ -15,7 +15,8 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
     };
     const status=async value=>waitDOM("document.querySelector('.state-pill')?.classList.contains("+JSON.stringify(value)+")",'timed status did not become '+value);
     const timerPreview=fields=>submit(path+'/schedule/preview',{return_actor:'owner',return_status:'inbox',...fields});
-    const timerSubmit=async fields=>{await timerPreview(fields);await waitDOM("document.querySelector('[data-status-editor][open] [data-route-schedule] [data-schedule-confirm] code')",'exact schedule preview missing');const shown=await evaluate("document.querySelector('[data-status-editor][open] [data-route-schedule] [data-schedule-confirm] strong').textContent");assert.ok(await evaluate("document.querySelector('[data-status-editor][open] [data-route-schedule] [data-schedule-confirm] code').textContent.endsWith('Z')"));await submit(path+'/schedule',{});return shown};
+    const confirmation='[data-status-editor][open] [data-route-schedule] [data-schedule-confirm], .wall-editor-dialog:modal [data-schedule-confirm]';
+    const timerSubmit=async fields=>{await timerPreview(fields);await waitDOM("document.querySelector("+JSON.stringify(confirmation)+")?.querySelector('code')",'exact schedule preview missing');const shown=await evaluate("document.querySelector("+JSON.stringify(confirmation)+").querySelector('strong').textContent");assert.ok(await evaluate("document.querySelector("+JSON.stringify(confirmation)+").querySelector('code').textContent.endsWith('Z')"));await submit(path+'/schedule',{});return shown};
     const cancel=async value=>{
         await open();
         await evaluate("document.querySelector('[data-status-editor][open] [data-route-schedule] button[value="+JSON.stringify(value)+"]').click()");
