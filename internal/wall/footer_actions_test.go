@@ -232,3 +232,100 @@ func TestFooterGuardsAndPreferenceRollback(t *testing.T) {
 		t.Fatal(pref, e)
 	}
 }
+
+func TestFooterPreviousDispositionLinkedAndDirectional(t *testing.T) {
+	s, _ := newStore(t)
+	if err := s.Bootstrap("synthetic-previous-password"); err != nil {
+		t.Fatal(err)
+	}
+	token, session, err := s.Login("synthetic-previous-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := NewApp(s, Config{BaseURL: "https://example.test", CookieSecure: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := agent(t, s, "Writer", "access:previous")
+	assign := &CardAssignment{AgentID: p.ID, Tag: "access:previous"}
+	add := func(title string) Card {
+		t.Helper()
+		c, err := s.Capture(Put{Title: title, Tags: []string{"access:previous"}}, "", assign)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	a, b, c := add("Previous A"), add("Previous B"), add("Previous C")
+	origin := queueOrigin{Search: `=AND(Text("Previous") ActionFor(owner)) OrderBy(title,asc)`, Name: "Previous fixture", Path: "/", Opened: 123}
+	get := func(card Card) Card {
+		t.Helper()
+		th, err := s.Get(owner, card.ID, 0, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return th.Card
+	}
+	req := func(method, path string, values url.Values) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, "https://example.test"+path, strings.NewReader(values.Encode()))
+		r.Header.Set("Origin", "https://example.test")
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.AddCookie(&http.Cookie{Name: "wall_session", Value: token})
+		w := httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, r)
+		return w
+	}
+	action := func(card Card, choice string, rev int64) *httptest.ResponseRecorder {
+		t.Helper()
+		return req("POST", card.URL+"/footer-action", url.Values{"csrf": {session.CSRF}, "expected_revision": {strconv.FormatInt(rev, 10)}, "origin": {origin.forCard(card).token()}, "footer_action": {choice}})
+	}
+	destination := func(w *httptest.ResponseRecorder, card Card) {
+		t.Helper()
+		u, err := url.Parse(w.Header().Get("Location"))
+		if err != nil || w.Code != http.StatusSeeOther || u.Path != card.URL {
+			t.Fatal(w.Code, w.Header(), err)
+		}
+		got, err := parseQueueOrigin(u.Query().Get("origin"))
+		if err != nil || got.ID != card.ID || got.Search != origin.Search || got.Opened != origin.Opened {
+			t.Fatal(got, err)
+		}
+	}
+	// Previous commits the current card, not its predecessor. Preserve the
+	// original query even though the current card falls out of owner inbox.
+	if w := action(b, footerClosePrevious, b.Revision+1); w.Code != 409 {
+		t.Fatal("stale previous action", w.Code)
+	}
+	destination(action(b, footerClosePrevious, b.Revision), a)
+	if get(b).Status != "done" || get(a).Revision != a.Revision || get(c).Revision != c.Revision {
+		t.Fatal("wrong card mutated")
+	}
+	w := req("GET", originCardURL(a, origin), nil)
+	if !strings.Contains(w.Body.String(), `data-footer-primary-choice="close-next" data-footer-previous-choice="close-previous"`) {
+		t.Fatal("previous disposition did not become linked next/previous choice")
+	}
+	w = req("GET", originCardURL(b, origin), nil)
+	html := w.Body.String()
+	if !strings.Contains(html, `data-footer-primary-choice="next" data-footer-previous-choice="previous"`) ||
+		!strings.Contains(html, `value="close-previous" disabled`) || !strings.Contains(html, "Previous in Previous fixture") ||
+		!strings.Contains(html, "Next in Previous fixture") {
+		t.Fatal("closed card did not retain harmless directional navigation")
+	}
+	destination(action(get(b), footerPrevious, get(b).Revision), a)
+	if get(b).Status != "done" || get(a).Revision != a.Revision {
+		t.Fatal("previous preference-only reset mutated a card")
+	}
+	destination(action(c, footerAgentPrevious, c.Revision), a)
+	if get(c).NextActor != NextAssignedAgent || get(a).Revision != a.Revision {
+		t.Fatal("agent & previous routed the wrong card")
+	}
+	w = req("GET", originCardURL(a, origin), nil)
+	if !strings.Contains(w.Body.String(), `data-footer-primary-choice="agent-next" data-footer-previous-choice="agent-previous"`) {
+		t.Fatal("agent disposition did not link both directions")
+	}
+	// First eligible card has no predecessor and returns to the source queue.
+	w = action(a, footerPrevious, a.Revision)
+	if w.Code != 303 || w.Header().Get("Location") != origin.BackURL() || get(a).Revision != a.Revision {
+		t.Fatal("no predecessor did not return to queue", w.Code, w.Header())
+	}
+}

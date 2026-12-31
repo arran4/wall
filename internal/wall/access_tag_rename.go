@@ -522,6 +522,15 @@ func (s *Store) RenameAccessTag(p Principal, source, dest, snapshot string) erro
 		if _, e = tx.Exec("UPDATE cards SET revision=revision+1,updated=? WHERE id=?", s.stamp(), id); e != nil {
 			return e
 		}
+		if contains(plan.cardIDs, id) {
+			var revision int64
+			if e = tx.QueryRow("SELECT revision FROM cards WHERE id=?", id).Scan(&revision); e != nil {
+				return e
+			}
+			if e = recordCardMetadata(tx, p, id, revision, 0, s.stamp(), "access tag rename", []string{source}, []string{dest}, nil, nil); e != nil {
+				return e
+			}
+		}
 		if e = recordChange(tx, id, "card_updated", 0, "", ""); e != nil {
 			return e
 		}

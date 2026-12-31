@@ -118,7 +118,7 @@ func (b *tenantBoundary) serveProtocol(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(path, "/t/") {
 		key, rest, _ = strings.Cut(strings.TrimPrefix(path, "/t/"), "/")
 		rest = "/" + rest
-		if rest != "/mcp" && rest != "/login" && !passkeyLoginRoute(rest) && !strings.HasPrefix(rest, "/oauth/") {
+		if rest != "/cli-login" && !strings.HasPrefix(rest, "/api/v1/cli/device/") && rest != "/mcp" && rest != "/login" && !passkeyLoginRoute(rest) && !strings.HasPrefix(rest, "/oauth/") {
 			http.NotFound(w, r)
 			return
 		}
@@ -162,6 +162,54 @@ func (b *tenantBoundary) selectCLI(r *http.Request) (*App, error) {
 			continue
 		}
 		if _, err := app.store.authenticateCLI(token); err == nil {
+			if match != nil {
+				return nil, ErrConflict
+			}
+			match = app
+		}
+	}
+	if match == nil {
+		return nil, ErrScope
+	}
+	return match, nil
+}
+
+// A result capability belongs to one independent tenant. No other tenant or
+// credential kind is selected by a card/job ID or a browser session.
+func (b *tenantBoundary) selectJobUpload(r *http.Request) (*App, error) {
+	token := jobUploadBearer(r)
+	id := strings.TrimPrefix(r.URL.Path, "/api/v1/job-results/")
+	if token == "" || !tenantKeyPattern.MatchString(id) {
+		return nil, ErrScope
+	}
+	var match *App
+	for app := range b.handlers {
+		if !app.oauthEnabled() {
+			continue
+		}
+		if _, err := app.store.authenticateJobUpload(id, token); err == nil {
+			if match != nil {
+				return nil, ErrConflict
+			}
+			match = app
+		}
+	}
+	if match == nil {
+		return nil, ErrScope
+	}
+	return match, nil
+}
+
+func (b *tenantBoundary) selectAgentCLI(r *http.Request) (*App, error) {
+	if agentCLIBearer(r) == "" {
+		return nil, ErrScope
+	}
+	var match *App
+	for app := range b.handlers {
+		if !app.oauthEnabled() {
+			continue
+		}
+		if _, _, e := app.agentCLIAuth(r); e == nil {
 			if match != nil {
 				return nil, ErrConflict
 			}

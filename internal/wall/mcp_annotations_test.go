@@ -51,7 +51,7 @@ func TestMCPTermAndAuthorizationHints(t *testing.T) {
 	mutable := hints{false, true, false, true}
 	mutableStable := hints{false, true, true, true}
 	expected := map[string]hints{
-		"wall_identity": read, "wall_get_guidance": read, "wall_list_cards": read, "wall_list_changes": read,
+		"wall_identity": read, "wall_issue_agent_cli_token": mutable, "wall_list_agent_cli_tokens": read, "wall_revoke_agent_cli_token": {false, true, true, false}, "wall_list_job_uploads": read, "wall_issue_job_upload": mutable, "wall_revoke_job_upload": mutableStable, "wall_get_guidance": read, "wall_list_cards": read, "wall_list_changes": read,
 		"wall_list_collections": read, "wall_list_groups": read, "wall_get_group": read, "wall_get_collection_note": read, "wall_update_collection_note": mutableStable,
 		"wall_list_card_reference_revisions": read, "wall_update_card_reference": mutableStable,
 		"wall_list_card_evidence": read, "wall_add_card_evidence": additive,
@@ -63,7 +63,7 @@ func TestMCPTermAndAuthorizationHints(t *testing.T) {
 		"wall_upsert_card":              additive, "wall_fork_card": additive, "wall_propose_guidance": additive, "wall_create_relation_rule": additive,
 		"wall_schedule_card": mutableStable, "wall_cancel_schedule": mutableStable, "wall_apply_card_batch": mutableStable, "wall_observe_resource": mutableStable, "wall_disable_own_relation": mutableStable,
 		"wall_update_card": mutable, "wall_set_card_link": mutable, "wall_remove_card_link": mutable, "wall_append_post": mutable,
-		"wall_complete_triage": mutable, "wall_mark_read": mutable, "wall_begin_attachment": mutable,
+		"wall_claim_card": mutableStable, "wall_complete_triage": mutable, "wall_mark_read": mutable, "wall_begin_attachment": mutable,
 		"wall_upload_attachment_chunk": mutable, "wall_abort_attachment": mutable, "wall_set_post_done": mutable, "wall_set_post_labels": mutableStable,
 	}
 	seen := map[string]bool{}

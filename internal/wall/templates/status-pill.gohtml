@@ -1,13 +1,20 @@
 <details class="card-menu local-comment-menu" data-local-menu data-status-editor data-wall-frame="status">
-<summary class="pill state-pill {{.Card.Status}}" title="{{if .Card.StatusChanged}}Changed {{time .Card.StatusChanged .Timezone}}{{else}}No recorded status change date{{end}}"><span class="sr-only">Status: </span>{{cardStatusLabel .Card.Status}}</summary>
+<summary class="pill state-pill {{.Card.Status}}" title="{{.RouteTooltip}}{{if .Card.StatusChanged}} · Changed {{time .Card.StatusChanged .Timezone}}{{end}}"><span class="sr-only">Status: </span>{{if eq .View "card"}}<span data-wall-frame="next-actor-display" data-next-actor="{{.Card.NextActor}}">{{.QueuePillLabel}}</span>{{else}}{{cardStatusLabel .Card.Status}}{{end}}</summary>
 <div class="card-popover">
-<div class="queue-label-options"><a data-nav href="{{.QueuePredicateURL "status" .Card.Status false}}">Include status in query</a><a data-nav href="{{.QueuePredicateURL "status" .Card.Status true}}">Exclude status from query</a></div>
+{{if eq .View "card"}}<p class="meta">{{if not (terminalStatus .Card.Status)}}Next: {{.NextDisplay}}{{end}}{{if .Card.Assignment}} · <span data-wall-frame="assignment-display">{{if .Card.Assignment.Pending}}Awaiting triage by{{else}}Assigned:{{end}} {{.Card.Assignment.AgentName}}{{if not .Card.Assignment.Reachable}} (unavailable){{end}}</span>{{end}}</p>{{end}}
+<div class="queue-label-options query-link-actions" role="group" aria-label="Query filters"><a data-nav href="{{.QueuePredicateURL "status" .Card.Status false}}">Include status in query</a><a data-nav href="{{.QueuePredicateURL "status" .Card.Status true}}">Exclude status from query</a>{{if and (eq .View "card") (eq .Card.Status "inbox")}}{{if eq .Card.NextActor "owner"}}<a data-nav href="{{.QueuePredicateURL "actionfor" "owner" false}}">Include my actionable inbox</a>{{else if and (eq .Card.NextActor "assigned_agent") .Card.Assignment}}<a data-nav href="{{.QueuePredicateURL "assignedto" .Card.Assignment.AgentID false}}">Include assigned agent</a>{{end}}{{end}}</div>
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async data-status-form data-current-status="{{.Card.Status}}" data-close-reason-required="{{if and (gt .Card.SkippedActions 0) (ne .Card.Status "done")}}true{{else}}false{{end}}">
 {{template "card-revision.gohtml" .}}{{if .QueueView}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
 {{if .Card.StatusReason}}<p class="meta">Current reason: {{.Card.StatusReason}}</p>{{end}}
 <label>Move to <select name="status" required>
 {{if eq .Card.Status "scheduled"}}<option disabled selected value="">Scheduled (current)</option>{{end}}
-<option value="inbox" {{if eq .Card.Status "inbox"}}selected{{end}}>Inbox</option>
+<option value="inbox" {{if eq .Card.Status "inbox"}}selected{{end}}>Inbox lifecycle (keep current routing)</option>
+{{if eq .Card.Status "inbox"}}
+<option value="route_owner">My Inbox</option>
+{{if .CanDirectSend}}<option value="route_agent">Send to agent queue</option>{{end}}
+<option value="route_none">No pending action</option>
+{{end}}
+{{if and (eq .View "card") (not (terminalStatus .Card.Status)) (ne .Card.Status "hold")}}<option value="route_schedule" data-route-schedule-option disabled>Snooze / Schedule</option>{{end}}
 <option value="blocked" {{if eq .Card.Status "blocked"}}selected{{end}}>Blocked</option>
 <option value="hold" {{if eq .Card.Status "hold"}}selected{{end}}>Hold</option>
 <option value="planned" {{if eq .Card.Status "planned"}}selected{{end}}>Planned</option>
@@ -17,10 +24,24 @@
 <option value="skipped" {{if eq .Card.Status "skipped"}}selected{{end}}>Skipped</option>
 <option value="done" {{if eq .Card.Status "done"}}selected{{end}}>Closed</option>
 </select></label>
+{{if .CanDirectSend}}<div data-route-agent-fields><label>Send to <select name="send_agent" aria-label="Eligible agent">
+{{if not .ReplyAgentAvailable}}{{if .SelectedReplyAgent}}<option value="{{.SelectedReplyAgent}}" selected disabled>Previous choice unavailable; choose another</option>{{else}}<option value="" selected disabled>No eligible agent</option>{{end}}{{end}}
+{{if gt (len .ReplyAgentChoices) 1}}<option value="first_available" {{if eq .SelectedReplyAgent "first_available"}}selected{{end}}>First available</option>{{end}}
+{{range .ReplyAgentChoices}}<option value="{{.AgentID}}" {{if eq $.SelectedReplyAgent .AgentID}}selected{{end}}>{{$.AgentChoiceLabel .}}</option>{{end}}
+</select></label><small>Only an explicit Change sends this card. First available waits for one eligible writer to claim; named choice assigns and sends immediately.</small></div>{{end}}
 <label data-status-reason>Reason (required to abandon, fail or skip; also for verified completion after waivers)<input name="status_reason" maxlength="2000"></label>
-{{if not (terminalStatus .Card.Status)}}<small>Use Snooze / Schedule to set an exact wake time.</small>{{end}}
+<div data-status-blocker>{{if eq .View "card"}}<label>Or block on a linked card (optional)<input name="blocker_source" maxlength="2048" autocomplete="off" list="blocker-source-{{.Card.ID}}" placeholder="Search title or paste Wall card URL/ID" data-blocker-picker="{{.Card.ID}}"></label><datalist id="blocker-source-{{.Card.ID}}"></datalist><p class="meta" data-blocker-picker-status role="status"></p><label>When prerequisite succeeds, return to <select name="blocker_return_actor"><option value="owner">My Inbox</option>{{if and .Card.Assignment .Card.Assignment.Reachable}}<option value="assigned_agent">Assigned agent queue</option>{{end}}</select></label><small>Creates one canonical prerequisite and releases when verified complete. For existing or multiple dependencies, use <a data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=relationships" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?tab=relationships" .Card.ID))}}">Relationships</a>.</small>{{end}}</div>
 <p role="alert" data-status-error hidden></p>
 <div class="status-change-actions"><button type="submit" data-status-change>Change</button><button type="reset" data-close-card-menu>Cancel</button></div>
 </form>
+{{if eq .View "card"}}<details class="routing-preference"><summary>Change agent preference (does not send)</summary><form method="post" action="/cards/{{.Card.ID}}/agent-preference" data-async data-routing-preference>
+{{template "card-revision.gohtml" .}}<label>Preferred agent <select name="preferred_agent">
+<option value="" {{if not .Card.PreferredAgent}}selected{{end}}>Automatic / no preference</option>
+{{if .Card.PreferredAgent}}{{if not .ReplyAgentAvailable}}<option value="{{.Card.PreferredAgent}}" selected disabled>Previous preference unavailable</option>{{end}}{{end}}
+{{if gt (len .ReplyAgentChoices) 1}}<option value="first_available" {{if eq .Card.PreferredAgent "first_available"}}selected{{end}}>First available</option>{{end}}
+{{range .ReplyAgentChoices}}<option value="{{.AgentID}}" {{if eq $.Card.PreferredAgent .AgentID}}selected{{end}}>{{$.AgentChoiceLabel .}}</option>{{end}}
+</select></label><p class="meta">This only changes the suggested agent for a future send. It does not modify current ownership, access tags, claim offers or the queue.</p><button>Save preference</button></form>{{if and .Card.Assignment .Card.Assignment.Pending .Card.Assignment.Reachable}}<form method="post" action="/cards/{{.Card.ID}}/assignment" data-async data-routing-preference>{{template "card-revision.gohtml" .}}<input type="hidden" name="assignment" value="{{.Card.Assignment.Value}}"><button name="action" value="complete">Mark triaged</button></form>{{end}}</details>
+{{if or (eq .Card.Status "scheduled") (and (not (terminalStatus .Card.Status)) (ne .Card.Status "hold"))}}<div data-route-schedule>{{template "schedule-fields" .}}</div>{{end}}
+{{if .Card.ClaimPending}}<form method="post" action="/cards/{{.Card.ID}}/claim/cancel" data-async>{{template "card-revision.gohtml" .}}<button>Cancel offer &amp; return to my Inbox</button></form>{{end}}{{end}}
 {{if and (ne .View "card") (not (terminalStatus .Card.Status)) (ne .Card.Status "hold") (ne .Card.Status "scheduled")}}<details class="card-menu schedule-action" data-dialog-editor><summary>Snooze / Schedule</summary><div class="card-popover">{{template "schedule-fields" .}}</div></details>{{end}}
 </div></details>

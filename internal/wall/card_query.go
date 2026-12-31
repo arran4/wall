@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|readstate|deferred|assigned|triagepending|postoutcome|(?:updated|created)\\.(?:before|after)|actionfor|attentionfor|assignedto|post\\.(?:label|labels)|link\\.[a-z]+)\\s*\\(")
+var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|readstate|deferred|assigned|triagepending|claimable|postoutcome|(?:updated|created)\\.(?:before|after)|actionfor|attentionfor|assignedto|post\\.(?:label|labels)|link\\.[a-z]+)\\s*\\(")
 
 // A leading equals with one bare word is a text-search shorthand, not an
 // invalid formula. Reserved predicate/operator names still describe an
@@ -104,7 +104,8 @@ func (s cardSort) columnDirection() (string, string) {
 }
 func (s cardSort) sql() string {
 	column, direction := s.columnDirection()
-	return column + " " + strings.ToUpper(direction) + ",c.id"
+	// ID tie-break follows the primary direction so reversing the order reverses the entire total order.
+	return column + " " + strings.ToUpper(direction) + ",c.id " + strings.ToUpper(direction)
 }
 
 func (s cardSort) formula() string {
@@ -279,7 +280,7 @@ func cardAtomValue[T any](p *queryParser[T], token queryToken) (string, string, 
 	}
 	value := strings.Join(parts, " ")
 	switch kind {
-	case "read", "unread", "new", "deferred", "assigned", "triagepending":
+	case "read", "unread", "new", "deferred", "assigned", "triagepending", "claimable":
 		if len(parts) != 0 {
 			return "", "", ErrInvalid
 		}
@@ -415,6 +416,10 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 			q, args := cardAssignmentPredicate(p, kind == "triagepending")
 			parser.args = append(parser.args, args...)
 			return q, nil
+		case "claimable":
+			q, args := claimablePredicate(p)
+			parser.args = append(parser.args, args...)
+			return q, nil
 		case "attentionfor":
 			q, args, e := ownerAttentionPredicate(p, value)
 			parser.args = append(parser.args, args...)
@@ -465,7 +470,7 @@ func canonicalCardSearch(input string) (string, cardSort, error) {
 		if kind == "status" {
 			value = canonicalStatus(value)
 		}
-		if kind == "read" || kind == "unread" || kind == "new" || kind == "assigned" || kind == "triagepending" {
+		if kind == "read" || kind == "unread" || kind == "new" || kind == "assigned" || kind == "triagepending" || kind == "claimable" {
 			return kind + "()", nil
 		}
 		return kind + "(" + strconv.Quote(value) + ")", nil
@@ -534,13 +539,13 @@ func addCardSearchTerm(search, field, value string, exclude bool) (string, error
 	field = strings.ToLower(field)
 	switch field {
 	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "link.featured", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels", "postoutcome", "updated.before", "updated.after", "created.before", "created.after", "readstate":
-	case "read", "unread", "new", "deferred", "assigned", "triagepending":
+	case "read", "unread", "new", "deferred", "assigned", "triagepending", "claimable":
 		value = ""
 	default:
 		return "", ErrInvalid
 	}
 	term := field + "(" + strconv.Quote(value) + ")"
-	if value == "" && (field == "read" || field == "unread" || field == "new" || field == "deferred" || field == "assigned" || field == "triagepending") {
+	if value == "" && (field == "read" || field == "unread" || field == "new" || field == "deferred" || field == "assigned" || field == "triagepending" || field == "claimable") {
 		term = field + "()"
 	}
 	if _, _, err := compileCardSearch(owner, "="+term, 0); err != nil {

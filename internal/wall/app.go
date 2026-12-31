@@ -43,6 +43,8 @@ type App struct {
 	nextLogin    time.Time
 }
 type pageData struct {
+	MetadataHistory                                                   MetadataHistory
+	MetadataBefore                                                    int64
 	EvidencePage                                                      CardEvidencePage
 	EvidenceSearch                                                    string
 	ReferencePost                                                     Post
@@ -53,7 +55,7 @@ type pageData struct {
 	TimezoneNames                                                     []string
 	ScheduleSettings                                                  *scheduleSettings
 	ScheduleConfirmation                                              *scheduleConfirmation
-	TimerIssues                                                       []TimerAudit
+	Integrity                                                         *IntegrityReport
 	CollectionHistory                                                 []CollectionNote
 	CollectionNote                                                    CollectionNote
 	CollectionView, CollectionSearch                                  string
@@ -77,6 +79,8 @@ type pageData struct {
 	LoginFactorRequired                                               bool
 	LoginUsername                                                     string
 	CLIGrants                                                         []cliGrant
+	JobUploadGrants                                                   []JobUploadGrant
+	AgentCLIGrants                                                    []AgentCLIGrant
 	CLIAccessAvailable                                                bool
 	PasskeyAvailable                                                  bool
 	Passkeys                                                          []passkeyInfo
@@ -138,6 +142,9 @@ type pageData struct {
 	QueryAgents                                                       []assignmentChoice
 	AttentionPostIDs                                                  string
 	ReplyEventID, ReplyBody, ReplyKind, ReplyDisposition, ReplyLabels string
+	ReplyAgent                                                        string
+	ReplyNavigation                                                   string
+	RuleCreateEventID                                                 string
 	ReplySchedule                                                     *scheduleConfirmation
 	ReplyScheduleToken                                                string
 	ReplyRetryURL, ReplyFileNotice                                    string
@@ -284,7 +291,7 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postURL": postURL, "cardOriginLink": cardOriginLink, "cardOriginLinkToken": cardOriginLinkToken, "collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "cardStatusLabel": displayCardStatus, "referenceTypeField": referenceTypeField, "referenceTypeLabel": referenceTypeLabel, "referenceDisplayLabel": referenceDisplayLabel, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postURL": postURL, "cardOriginLink": cardOriginLink, "cardOriginLinkToken": cardOriginLinkToken, "collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefLabel": summaryRefLabel, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "cardStatusLabel": displayCardStatus, "referenceTypeField": referenceTypeField, "referenceTypeLabel": referenceTypeLabel, "referenceDisplayLabel": referenceDisplayLabel, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
 		var out []string
 		for _, t := range ts {
 			if !strings.HasPrefix(t, "defer:") {
@@ -306,9 +313,10 @@ func (a *App) Handler() http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("X-Wall-Version", a.cfg.Version)
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "queue-origin.mjs", "session-drafts.mjs", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "rule-editor.mjs", "passkey.mjs", "shortcut-editor.mjs", "bulk-read.mjs", "live-search.mjs"} {
+	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "queue-origin.mjs", "session-drafts.mjs", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "rule-editor.mjs", "passkey.mjs", "shortcut-editor.mjs", "bulk-read.mjs", "live-search.mjs", "version-reload.mjs", "schedule-fields.mjs", "live-connection.mjs", "reply-navigation.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -326,6 +334,8 @@ func (a *App) Handler() http.Handler {
 	m.Handle("/mcp", a.mcpHandler())
 	a.oauthRoutes(m)
 	a.cliRoutes(m)
+	a.jobUploadRoutes(m)
+	a.agentCLIRoutes(m)
 	if a.installation != nil {
 		m.HandleFunc("GET /invitations", a.view(a.installation.invitesPage))
 		m.HandleFunc("POST /invitations", a.action(a.installation.createInvite))
@@ -396,6 +406,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards", a.actionBounded(a.newCard, a.cfg.Attachments.browserRequestLimit(), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
 	m.HandleFunc("POST /cards/{id}/footer-action", a.action(a.footerAction))
+	m.HandleFunc("POST /cards/{id}/navigation-context", a.action(a.navigationContext))
 	m.HandleFunc("POST /cards/{id}/reference", a.action(a.saveCardReference))
 	m.HandleFunc("POST /cards/{id}/evidence", a.actionBounded(a.uploadCardEvidence, a.cfg.Attachments.browserRequestLimit(), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/schedule/preview", a.action(a.previewSchedule))
@@ -404,7 +415,13 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
 	m.HandleFunc("POST /cards/{id}/pill", a.action(a.editPill))
 	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
+	m.HandleFunc("POST /cards/{id}/agent-preference", a.action(a.editAgentPreference))
+	m.HandleFunc("POST /cards/{id}/send", a.action(a.sendCardTo))
+	m.HandleFunc("POST /cards/{id}/claim/cancel", a.action(a.cancelAgentClaim))
+
+	m.HandleFunc("POST /cards/{id}/sharing", a.action(a.editSharing))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
+	m.HandleFunc("POST /cards/{id}/reply-recovery", a.action(a.recoverReply))
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
 	m.HandleFunc("POST /cards/{id}/posts/{post}/kind", a.action(a.postKind))
 	m.HandleFunc("POST /cards/{id}/posts/{post}/labels", a.action(a.postLabels))
@@ -424,6 +441,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/resources/{resource}/mapping", a.action(a.resourceMapping))
 	m.HandleFunc("POST /cards/{id}/resources/{resource}/mapping/remove", a.action(a.resourceRemoveMapping))
 	m.HandleFunc("POST /cards/{id}/resources/{resource}/pause", a.action(a.resourcePause))
+	m.HandleFunc("POST /cards/{id}/resources/{resource}/schedule", a.action(a.resourceSchedule))
 	m.HandleFunc("POST /cards/{id}/relations/{rule}/replace", a.action(a.replaceRelation))
 	m.HandleFunc("POST /cards/{id}/relations/{rule}/disable", a.action(a.disableRelation))
 	m.HandleFunc("POST /cards/{id}/done", a.action(a.done))
@@ -477,6 +495,8 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 		d.CLIAccessAvailable = a.oauthEnabled()
 		if d.CLIAccessAvailable {
 			d.CLIGrants, _ = a.store.listCLI()
+			d.JobUploadGrants, _ = a.store.listJobUploads(owner, "")
+			d.AgentCLIGrants, _ = a.store.listOwnAccountAgentCLI(a.issuerURL(), a.agentCLIAudience())
 		}
 	}
 	d.Version = a.cfg.Version
@@ -607,6 +627,9 @@ func (a *App) actionBounded(next func(http.ResponseWriter, *http.Request, Sessio
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(r.FormValue("csrf")), []byte(s.CSRF)) != 1 {
+			if r.Header.Get("X-Wall-Reply") == "1" {
+				slog.Info("reply rejected", "reason", "csrf_invalid")
+			}
 			a.browserError(w, r, http.StatusForbidden, "Form security token is invalid. Reload before trying again.")
 			return
 		}
@@ -822,7 +845,16 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
-	x, e := a.store.Get(owner, r.PathValue("id"), after, 100)
+	var metadataBefore int64
+	if raw := r.URL.Query().Get("metadata_before"); raw != "" {
+		var err error
+		metadataBefore, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || metadataBefore < 1 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+	}
+	x, e := a.store.Get(owner, r.PathValue("id"), after, 100, metadataBefore)
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
@@ -840,6 +872,13 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 			}
 		}
 		evidence, e = a.store.ListCardEvidence(owner, CardEvidenceFilter{ID: x.Card.ID, Search: evidenceSearch, Offset: offset})
+		if e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+	}
+	if tab != "evidence" {
+		evidence.TotalCount, e = a.store.countCardEvidence(owner, x.Card.ID)
 		if e != nil {
 			a.browserFail(w, r, e)
 			return
@@ -916,6 +955,14 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
+	ruleEvent := ""
+	if tab == "rules" {
+		ruleEvent, e = randomID(16)
+		if e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+	}
 	replyDisposition, e := a.store.defaultReplyDisposition(x.Card)
 	if e != nil {
 		a.browserFail(w, r, e)
@@ -932,7 +979,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{PostLabelCatalog: postLabels, AttentionPostIDs: strings.Join(attentionIDs, ","), ReplyEventID: replyEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), GroupOriginID: o.groupID(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, QueueBlockers: map[string][]queueBlocker{x.Card.ID: queueBlockersFrom(x.Card, x.Prerequisites, rules.Relations)}, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	a.draw(w, r, pageData{PostLabelCatalog: postLabels, AttentionPostIDs: strings.Join(attentionIDs, ","), ReplyEventID: replyEvent, RuleCreateEventID: ruleEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), GroupOriginID: o.groupID(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, QueueBlockers: map[string][]queueBlocker{x.Card.ID: queueBlockersFrom(x.Card, x.Prerequisites, rules.Relations)}, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, Posts: x.Posts, MetadataHistory: x.MetadataHistory, MetadataBefore: metadataBefore, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -1049,10 +1096,59 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, fmt.Errorf("%w: missing revision; reload the card", ErrConflict))
 		return
 	}
+	// Contextual Move to routes are explicit owner actions, not lifecycle
+	// status aliases. They share the same transaction as reply-and-send.
+	switch selected := r.PostForm.Get("status"); selected {
+	case "route_owner", "route_none", "route_agent":
+		if len(r.PostForm["status"]) != 1 || len(r.PostForm["send_agent"]) > 1 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		dest, agent := NextOwner, ""
+		if selected == "route_none" {
+			dest = NextNone
+		}
+		if selected == "route_agent" {
+			dest, agent = "agent", r.PostForm.Get("send_agent")
+		}
+		id := r.PathValue("id")
+		if e = a.store.sendCard(id, revision, dest, agent); e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+		a.changed(id)
+		http.Redirect(w, r, cardActionDestination(r, id), http.StatusSeeOther)
+		return
+	}
+	if r.PostForm.Get("status") == "blocked" && strings.TrimSpace(r.PostForm.Get("blocker_source")) != "" {
+		if len(r.PostForm["blocker_source"]) != 1 || len(r.PostForm["blocker_return_actor"]) != 1 || strings.TrimSpace(r.PostForm.Get("status_reason")) != "" {
+			a.browserFail(w, r, fmt.Errorf("%w: choose a linked prerequisite or a manual reason", ErrInvalid))
+			return
+		}
+		id := r.PathValue("id")
+		sourceID := relationCardID(r.PostForm.Get("blocker_source"), a.cfg.BaseURL)
+		if sourceID == "" || sourceID == id {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		source, err := a.store.Get(owner, sourceID, 0, 1)
+		if err != nil {
+			a.browserFail(w, r, err)
+			return
+		}
+		decl := &PrerequisiteDeclaration{Operation: "create", All: []PrerequisiteSource{{ID: sourceID, ExpectedRevision: source.Card.Revision}}, OnSuccess: RelationAction{Status: "inbox", NextActor: r.PostForm.Get("blocker_return_actor")}}
+		if _, err = a.store.Update(owner, Update{ID: id, ExpectedRevision: &revision, Prerequisites: decl}); err != nil {
+			a.browserFail(w, r, err)
+			return
+		}
+		a.changed(id)
+		http.Redirect(w, r, cardActionDestination(r, id), http.StatusSeeOther)
+		return
+	}
 	v := Update{ID: r.PathValue("id"), ExpectedRevision: &revision}
 	// Each contextual form changes only its own fields. An explicit empty
 	// value clears that field; an omitted field leaves it untouched.
-	for _, key := range []string{"title", "status", "status_reason", "next_actor", "link", "tags", "labels", "defer", "expected_revision"} {
+	for _, key := range []string{"title", "status", "status_reason", "next_actor", "link", "tags", "labels", "defer", "expected_revision", "description", "reference_revision"} {
 		if len(r.PostForm[key]) > 1 {
 			a.browserFail(w, r, ErrInvalid)
 			return
@@ -1095,6 +1191,21 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
+	if r.PostForm.Has("description") || r.PostForm.Has("reference_revision") {
+		referenceRevision, err := strconv.ParseInt(r.PostForm.Get("reference_revision"), 10, 64)
+		if err != nil || referenceRevision < 0 || !r.PostForm.Has("description") || v.Title == nil || v.Status != nil || v.Link != nil || v.Tags != nil || v.Labels != nil || v.DeferUntil != nil || v.NextActor != nil || r.PostForm.Has("status_reason") || r.PostForm.Has("close_next") {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		c, err := a.store.updateCardDetails(owner, v, referenceRevision, r.PostForm.Get("description"))
+		if err != nil {
+			a.browserFail(w, r, err)
+			return
+		}
+		a.changed(c.ID)
+		http.Redirect(w, r, cardActionDestination(r, c.ID), http.StatusSeeOther)
+		return
+	}
 	var closeOrigin *queueOrigin
 	if r.PostForm.Has("close_next") {
 		current, err := a.store.Get(owner, v.ID, 0, 1)
@@ -1124,7 +1235,7 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		http.Redirect(w, r, a.footerDestination(*closeOrigin, footerCloseNext), http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, cardActionDestination(r, c.ID), 303)
+	browserCardMutationResponse(w, r, c)
 }
 func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
@@ -1140,8 +1251,11 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 		}
 		meta := formPostMetadata(r)
 		meta.ReplyDisposition = r.FormValue("reply_disposition")
+		if meta.ReplyDisposition == ReplyQueueAgent {
+			meta.ReplyAgent = r.FormValue("reply_agent")
+		}
 		revision, err := strconv.ParseInt(r.FormValue("reply_revision"), 10, 64)
-		if err != nil || revision < 1 || meta.ReplyDisposition == "" || r.FormValue("reply_event") == "" {
+		if err != nil || revision < 1 || meta.ReplyDisposition == "" || r.FormValue("reply_event") == "" || !validReplyNavigation(r) {
 			a.replyFail(w, r, s, after, ErrInvalid, files)
 			return
 		}
@@ -1171,13 +1285,9 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			return
 		}
 		a.changed(id)
-		dest := discussionPageURL(id, after, "reply")
+		dest, navigation := a.postCommitDestination(id, r.PostForm.Get("origin"), r.PostForm.Get("reply_navigation"), discussionPageURL(id, after, "reply"))
 		if r.Header.Get("X-Wall-Reply") == "1" {
-			if token := r.PostForm.Get("origin"); token != "" {
-				if _, err := parseQueueOrigin(token); err == nil {
-					dest = originURL(dest, token)
-				}
-			}
+			w.Header().Set("X-Wall-Reply-Navigation", navigation)
 			w.Header().Set("X-Wall-Reply-Location", dest)
 			w.Header().Set("X-Wall-Reply-Post", strconv.FormatInt(post.ID, 10))
 			w.Header().Set("X-Wall-Reply-Status", post.CardStatus)
@@ -1186,7 +1296,7 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		http.Redirect(w, r, dest, http.StatusSeeOther)
+		http.Redirect(w, r, cardOriginLink(dest), http.StatusSeeOther)
 		return
 	}
 

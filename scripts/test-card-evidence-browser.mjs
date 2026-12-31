@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 
 export async function testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit}) {
+  const initialCount=await evaluate("Number(Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent.startsWith('Attachments (')).textContent.match(/\\d+/)[0])");
   const posts=await evaluate("document.querySelectorAll('[data-wall-frame=thread] .post').length");
-  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Evidence').click()");
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent.startsWith('Attachments (')).click()");
   await waitDOM("location.search.includes('tab=evidence') && document.querySelector('[data-card-evidence]')",'evidence tab missing');
   await evaluate("document.querySelector('[data-card-evidence] details[data-dialog-editor] summary').click()");
   await waitDOM("document.querySelector('.wall-editor-dialog:modal form[data-evidence-upload]')",'direct upload modal missing');
@@ -10,7 +11,8 @@ export async function testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit
   assert.equal(fileCount,13,"default editor must not reject the thirteenth file");
   await waitDOM("document.querySelector('form[data-evidence-upload] [data-staged-files]').textContent.includes('evidence.log')",'direct file selection did not stage');
   await submit(path+'/evidence',{});
-  await waitDOM("!document.querySelector('.wall-editor-dialog') && document.querySelector('.evidence-list').textContent.includes('evidence.log') && document.querySelector('.evidence-list').textContent.includes('Direct card evidence') && document.querySelector('.evidence-list').textContent.includes('extra-10.txt')",'direct upload not saved');
+  await waitDOM("!document.querySelector('.wall-editor-dialog') && document.querySelector('.evidence-list').textContent.includes('evidence.log') && document.querySelector('.evidence-list').textContent.includes('Direct card attachment') && document.querySelector('.evidence-list').textContent.includes('extra-10.txt')",'direct upload not saved');
+  assert.equal(await evaluate("Number(Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent.startsWith('Attachments (')).textContent.match(/\\d+/)[0])"),initialCount+13,'tab count must include all direct and comment files');
   const logURL=await evaluate("Array.from(document.querySelectorAll('.evidence-list a')).find(a=>a.textContent==='evidence.log').href");
   const downloaded=await send('Runtime.evaluate',{expression:`fetch(${JSON.stringify(logURL)}).then(r=>r.text())`,awaitPromise:true,returnByValue:true});assert.equal(downloaded.result.value,'native card evidence bytes');
   await waitDOM("document.querySelector('.evidence-list [data-wall-view-image]')",'evidence image viewer not equipped');
@@ -24,10 +26,13 @@ export async function testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit
   assert.deepEqual(evidenceState,{same:true,focused:true,start:1,end:4,direction:'backward',value:'evidence.log'},'evidence live search lost input, focus or selection after late viewer close');
   await evaluate("evidenceSearch.value='image/png';evidenceSearch.form.requestSubmit()");
   await waitDOM("new URL(location.href).searchParams.get('evidence_q')==='image/png'&&document.querySelector('.evidence-list').textContent.includes('evidence-preview.png')&&!document.querySelector('.evidence-list').textContent.includes('evidence.log')",'evidence Find did not flush search');
-  await evaluate("Array.from(document.querySelectorAll('[data-card-evidence] details[data-dialog-editor] summary')).find(e=>e.textContent==='Add evidence link').click()");
-  await waitDOM("document.querySelector('.wall-editor-dialog:modal form[action$=\"/links\"]')",'typed evidence link modal missing');
+  assert.equal(await evaluate("document.querySelector('[data-wall-frame=evidence-references]')===null"),true,'external references must not be duplicated in attachments');
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent.startsWith('External references (')).click()");
+  await waitDOM("location.search.includes('tab=links')&&document.querySelector('[data-wall-frame=references]')",'external references tab missing');
+  await evaluate("Array.from(document.querySelectorAll('[data-wall-frame=references] details summary')).find(e=>e.textContent==='Add reference').click()");
+  await waitDOM("document.querySelector('.wall-editor-dialog:modal form[action$=\"/links\"]')",'typed link modal missing');
   await submit(path+'/links',{relationship:'source',url:'https://example.invalid/evidence-reference',label:'Synthetic evidence link'});
-  await waitDOM("!document.querySelector('.wall-editor-dialog') && location.search.includes('tab=evidence') && document.querySelector('[data-card-evidence]').textContent.includes('Synthetic evidence link')",'typed evidence link did not return to evidence index');
+  await waitDOM("!document.querySelector('.wall-editor-dialog') && location.search.includes('tab=links') && document.querySelector('[data-wall-frame=references]').textContent.includes('Synthetic evidence link')",'typed link did not return to external references');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Reference').click()");
   await waitDOM("document.querySelector('[data-wall-frame=card-reference] details[data-dialog-editor]')",'reference after evidence missing');
   await evaluate("document.querySelector('[data-wall-frame=card-reference] details[data-dialog-editor] summary').click()");

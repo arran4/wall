@@ -95,6 +95,21 @@ func (s *Store) ReferenceHistory(p Principal, f CardReferenceHistoryFilter) (Car
 }
 
 func (s *Store) UpdateCardReference(p Principal, in CardReferenceInput) (CardReferenceReceipt, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return CardReferenceReceipt{}, err
+	}
+	defer tx.Rollback()
+	out, err := s.updateCardReferenceTx(tx, p, in)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func (s *Store) updateCardReferenceTx(tx *sql.Tx, p Principal, in CardReferenceInput) (CardReferenceReceipt, error) {
 	var out CardReferenceReceipt
 	if in.ExpectedRevision == nil || *in.ExpectedRevision < 0 || in.Description == nil && in.Body == nil || !p.Owner && in.EventID == "" {
 		return out, ErrInvalid
@@ -112,13 +127,6 @@ func (s *Store) UpdateCardReference(p Principal, in CardReferenceInput) (CardRef
 	if e != nil {
 		return out, e
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	tx, e := s.db.Begin()
-	if e != nil {
-		return out, e
-	}
-	defer tx.Rollback()
 	card, e := getCard(tx, p, in.ID)
 	if e != nil {
 		return out, e
@@ -176,7 +184,7 @@ func (s *Store) UpdateCardReference(p Principal, in CardReferenceInput) (CardRef
 	if e = recordMutation(tx, p, in.ID, "card_reference", in.EventID, digest, out); e != nil {
 		return out, e
 	}
-	return out, tx.Commit()
+	return out, nil
 }
 
 func (a *App) saveCardReference(w http.ResponseWriter, r *http.Request, s Session) {

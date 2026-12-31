@@ -1,13 +1,3 @@
 <details class="card-menu" data-dialog-editor data-wall-frame="assignment"><summary{{if ne .View "card"}} class="pill"{{end}}>{{if eq .View "card"}}{{if .Card.Assignment}}Change assigned agent{{else}}Assign agent{{end}}{{else}}{{if .Card.Assignment}}{{if .Card.Assignment.Pending}}Triage:{{else}}Assigned:{{end}} {{.Card.Assignment.AgentName}}{{if not .Card.Assignment.Reachable}} (unavailable){{end}}{{else}}Assign for triage{{end}}{{end}}</summary><div class="card-popover">
 {{if .Card.Assignment}}<p>{{if .Card.Assignment.Pending}}Awaiting triage by{{else}}Triaged by{{end}} <strong>{{.Card.Assignment.AgentName}}</strong> · <code>{{.Card.Assignment.Tag}}</code>{{if not .Card.Assignment.Reachable}} · <strong>Selected scope is no longer available</strong>{{end}}</p>{{else}}<p>No assigned agent.</p>{{end}}
-<form method="post" action="/cards/{{.Card.ID}}/assignment" data-async>{{if .QueueView}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
-<input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}<input type="hidden" name="expected_revision" value="{{.Card.Revision}}">
-<label>Agent and exact access tag<select name="assignment"><option value="">No agent</option>
-{{if .Card.Assignment}}{{if not .Card.Assignment.Reachable}}<option selected value="{{.Card.Assignment.Value}}">{{.Card.Assignment.AgentName}} — unavailable scope</option>{{end}}{{end}}
-{{range .AssignmentChoices}}<option value="{{.Value}}"{{if .Matches $.Card.Assignment}} selected{{end}}>{{.Name}} — {{.Tag}}{{if .OtherAgents}} ({{.OtherAgents}} other agents can see this tag){{end}}{{if not .Write}} (read-only){{end}}</option>{{end}}
-</select></label>
-<p class="meta">Assignment does not replace access tags. Assigning adds the selected tag; reassigning or clearing leaves all existing access tags unchanged. Review access tags separately to remove old visibility.</p>
-<button name="action" value="save">Save assignment (pending triage)</button>
-{{if .Card.Assignment}}{{if and .Card.Assignment.Pending .Card.Assignment.Reachable}}<button name="action" value="complete">Mark triaged</button>{{end}}{{end}}
-<button type="reset" data-close-card-menu>Cancel</button>
-</form></div></details>
+{{template "assignment-form.gohtml" .}}</div></details>

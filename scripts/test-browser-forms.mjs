@@ -1,18 +1,30 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
 import {nativeDOMCondition} from './native-browser-readiness.mjs';
+import {testSharingBrowser} from './test-sharing-browser.mjs';
+import {testCardEditBrowser} from './test-card-edit-browser.mjs';
 import {testCardLayout} from './test-card-layout-browser.mjs';
+import {testVersionReloadBrowser} from './test-version-reload-browser.mjs';
+import {testReplyRecoveryBrowser} from './test-reply-recovery-browser.mjs';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
+import {testNavigationContextBrowser} from './test-navigation-context-browser.mjs';
+
+import {testLiveReconnectBrowser} from './test-live-reconnect-browser.mjs';
 import {testRelationshipCount} from './test-relationship-count-browser.mjs';
 import {testLocalCommentPills} from './test-local-comment-pills-browser.mjs';
+import {testIntegrityBrowser} from './test-integrity-browser.mjs';
 import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
 import {testStatusPopout} from './test-status-popout-browser.mjs';
+import {testAfterReplyNavigation} from './test-after-reply-navigation-browser.mjs';
+import {testQueryActionLinks} from './test-query-action-links-browser.mjs';
 import {testTimedBrowser} from './test-timed-browser.mjs';
+import {testResourceCheckBrowser} from './test-resource-check-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 import {testGroupBrowser} from './test-group-browser.mjs';
 import {testQueryTrayBrowser} from './test-query-tray-browser.mjs';
 import {testShortcutEditorBrowser} from './test-shortcut-editor-browser.mjs';
 import {testBulkReadBrowser} from "./test-bulk-read-browser.mjs";
+import {testQueueRowActions} from './test-queue-row-actions-browser.mjs';
 
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
 import {testMarkdownTable} from './test-markdown-table-browser.mjs';
@@ -92,7 +104,7 @@ async function submit(path, fields) {
   const selector = 'form[action="'+path+'"]';
   await waitDOM('Boolean(document.querySelector('+JSON.stringify(selector)+'))', 'form missing: '+path);
   await evaluate(`(() => {
-    const form=document.querySelector(${JSON.stringify(selector)});if(form.matches("[data-reply]"))form.closest("details#reply")?.setAttribute("open","");
+    const forms=[...document.querySelectorAll(${JSON.stringify(selector)})];const form=forms.find(f=>f.closest("dialog:modal"))||forms.find(f=>f.getClientRects().length>0)||forms.find(f=>!f.closest("[data-card-edit]"))||forms[0];if(form.matches("[data-reply]"))form.closest("details#reply")?.setAttribute("open","");
     let submitter;
     for (const [name,value] of Object.entries(${JSON.stringify(fields)})) {
       const button=[...form.querySelectorAll('button[name]')].find(b=>b.name===name&&b.value===value);if(button){submitter=button;continue;}
@@ -181,6 +193,7 @@ try {
     return true;
   })()`);
   await waitDOM("location.pathname.startsWith('/cards/') && document.querySelector('h1').textContent==='Initial capture file' && document.querySelector('.markdown-body a[href^=\"/attachments/\"]') && Array.from(document.querySelectorAll('.workflow-pill')).some(e=>e.textContent==='needs-triage')",'capture attachment or label missing');
+  assert.ok(await evaluate("(()=>{const g=document.querySelector('.card-pills .workflow-label-group');return g?.getAttribute('role')==='group'&&g.getAttribute('aria-label')==='Workflow labels'&&g.querySelector('[data-wall-frame=labels-editor]>summary')?.textContent==='Labels +'&&g.querySelector('[data-wall-frame=pill-workflow-needs-triage]>summary')?.textContent==='needs-triage'&&!g.querySelector('.access-pill,.state-pill,.unread-pill,[data-wall-frame=next-actor-display]')})()"),'card workflow labels not grouped independently');
   const capturePath=await evaluate("location.pathname");
   // The chip editor moves into the existing modal and resets on cancel.
   await waitDOM("document.querySelector('.card-header input[data-chip-editor] ~ *') || document.querySelector('.card-header .chip-editor')",'card chip editor missing');
@@ -236,10 +249,15 @@ try {
   await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
   const path=await evaluate('location.pathname');
   assert.ok(await evaluate("!document.querySelector('.card-heading [data-wall-frame=edit]')&&document.querySelectorAll('.card-actions-menu [data-wall-frame=edit]').length===1"),'Edit is not uniquely in Actions');
-  assert.ok(await evaluate("['next-actor','schedule','assignment'].every(k=>!document.querySelector('.card-header [data-wall-frame='+k+']')&&document.querySelectorAll('.card-actions-menu [data-wall-frame='+k+']').length===1)"),'workflow controls remain duplicated in header');
+  assert.ok(await evaluate("document.querySelectorAll('.card-header [data-status-editor]').length===1&&document.querySelectorAll('.card-header [data-route-schedule] form[data-schedule-preview]').length===1&&document.querySelectorAll('.card-header form[data-routing-preference]').length>=1&&!document.querySelector('.card-actions-menu [data-wall-frame=next-actor],.card-actions-menu [data-wall-frame=schedule],.card-actions-menu [data-wall-frame=assignment]')"),'routing should use one contextual header editor, not duplicate dialogs');
   assert.equal(await evaluate("document.querySelector('.card-actions-menu form button[value=assigned_agent]')===null"),true,'unassigned card offered direct agent handoff');
   await evaluate("document.querySelector('.card-actions-menu>summary').click()");
   await waitDOM("document.querySelector('.card-actions-menu').open",'Actions menu did not open');
+  assert.ok(await evaluate("(()=>{const menu=document.querySelector('.card-actions-menu>div'),r=menu.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&Array.from(menu.querySelectorAll(':scope > details > summary')).every(s=>{const text=document.createRange();text.selectNodeContents(s);return new Set(Array.from(text.getClientRects(),x=>Math.round(x.top))).size<=1})})()"),'ordinary Actions labels wrap or popout exceeds desktop viewport');
+  await send('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:false});
+  assert.ok(await evaluate("(()=>{const r=document.querySelector('.card-actions-menu>div').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1})()"),'Actions popout overflows narrow viewport');
+  await send('Emulation.clearDeviceMetricsOverride');
+
   await evaluate("document.querySelector('.card-actions-menu [data-wall-frame=edit]>summary').focus()");
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
@@ -256,6 +274,7 @@ try {
   await evaluate("(()=>{const f=document.querySelector('.wall-editor-dialog form');f.elements.title.value='Synthetic browser discussion';f.requestSubmit();return true})()");
   await waitDOM("document.querySelector('h1').textContent==='Synthetic browser discussion'&&!document.querySelector('.wall-editor-dialog')",'Edit fixture restore failed');
   console.log('Native card edit in Actions, keyboard modal, focus and save passed');
+  await testResourceCheckBrowser({base,path,send,evaluate,waitDOM,submit});
   await testTimedBrowser({base,path,send,evaluate,waitDOM,submit});
   // Force a cold navigation module on the handoff queue. Its clean anchors
   // intentionally lose the origin if clicked before the SPA handler exists.
@@ -269,9 +288,14 @@ try {
     finally{await send('Fetch.disable');await send('Network.setCacheDisabled',{cacheDisabled:false})}
   };
   await testClosedCardBrowser({base,path,send,evaluate,waitDOM,submit,withDelayedNavigationModule});
+  await testNavigationContextBrowser({base,send,evaluate,waitDOM,submit});
+
+  await testLiveReconnectBrowser({base,path,send,evaluate,waitDOM,submit});
   await testRelationshipCount({base,path,send,evaluate,waitDOM,submit});
   await testLocalCommentPills({base,path,send,evaluate,waitDOM,submit});
   await testStatusPopout({base,path,send,evaluate,waitDOM,submit});
+  await testAfterReplyNavigation({base,path,send,evaluate,waitDOM,submit});
+  await testQueryActionLinks({base,path,send,evaluate,waitDOM,submit});
   await testCardReferenceBrowser({path,evaluate,waitDOM,submit});
   await testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit});
   await evaluate("document.querySelector('.card-pills .state-pill').click()");
@@ -375,7 +399,7 @@ try {
     f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
     f.elements.reply_disposition.value='schedule';
     f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));
-    f.elements.due_preset.value='2';f.requestSubmit();return true;
+    f.elements.due_preset.value='2';f.elements.due_preset.dispatchEvent(new Event('change',{bubbles:true}));if(!f.querySelector('[data-custom-wake]').hidden||!f.elements.due_local.disabled)throw Error('reply preset exposes custom time');f.requestSubmit();return true;
   })()`);
   await waitDOM("document.querySelector('[data-reply-schedule-time]')?.textContent.includes('Absolute time:')&&document.querySelector('[data-reply-submit]')?.textContent==='Post reply and schedule'",'exact reply wake preview absent');
   assert.ok(await evaluate("window.scheduleForm===document.querySelector('#reply form')&&window.scheduleForm.elements.body.value==='Check status at the confirmed wake time'&&window.scheduleForm.elements.reply_event.value===window.scheduleEvent&&document.querySelector('.state-pill.inbox')&&document.querySelectorAll('.thread > [id^=post-]').length===1"),'preview mutated card or lost draft');
@@ -394,22 +418,22 @@ try {
   const oldPostID=await evaluate("document.querySelector('.thread > [id^=post-]').id");
   const openReplacement=async()=>{
     await evaluate(`(()=>{const post=document.getElementById(${JSON.stringify(oldPostID)});if(post.matches('details'))post.open=true;post.querySelector('[data-comment-menu]>summary').click();return true})()`);
-    await waitDOM("document.querySelector('.wall-editor-dialog:modal [data-supersede-picker]')",'replacement action not in dialog');
-    await evaluate("document.querySelector('.wall-editor-dialog [data-supersede-picker]>summary').click()");
-    await waitDOM("document.querySelector('.wall-editor-dialog [data-replacement-content]')",'replacement choices missing');
+    await waitDOM("document.querySelector('[data-comment-menu][open] [data-supersede-picker]')",'replacement action not in popup');
+    await evaluate("document.querySelector('[data-comment-menu][open] [data-supersede-picker]>summary').click()");
+    await waitDOM("document.querySelector('[data-comment-menu][open] [data-replacement-content]')",'replacement choices missing');
   };
   await openReplacement();
-  assert.ok(await evaluate("document.querySelector('.wall-editor-dialog [data-replacement-content]').textContent.includes('No newer open actionable comments')&&!document.querySelector('.wall-editor-dialog input[name=follow_up_post_id]')"),'empty replacement allowed raw ID');
+  assert.ok(await evaluate("document.querySelector('[data-comment-menu][open] [data-replacement-content]').textContent.includes('No newer open actionable comments')&&!document.querySelector('[data-comment-menu][open] input[name=follow_up_post_id]')"),'empty replacement allowed raw ID');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await waitDOM("!document.querySelector('.wall-editor-dialog')",'replacement close failed');
+  await waitDOM("!document.querySelector('[data-comment-menu][open]')",'replacement close failed');
   await submit(replacePath+'/posts',{body:'An informational note, not a replacement',reply_disposition:'unchanged',post_kind:'information'});
   await waitDOM("document.body.textContent.includes('An informational note, not a replacement')",'information fixture missing');
   await submit(replacePath+'/posts',{body:'Corrected actionable command, use this one',reply_disposition:'unchanged',post_kind:'action'});
   await waitDOM("document.body.textContent.includes('Corrected actionable command, use this one')",'newer replacement action missing');
   await openReplacement();
-  assert.ok(await evaluate("(()=>{const options=[...document.querySelector('.wall-editor-dialog select[name=follow_up_post_id]').options];return options.length===2&&options[1].textContent.includes('Corrected actionable command')&&!options[1].textContent.includes('informational note')})()"),'replacement picker includes non-action or unreadable IDs');
-  await evaluate("(()=>{const f=document.querySelector('.wall-editor-dialog [data-replacement-form]');f.elements.follow_up_post_id.selectedIndex=1;f.elements.follow_up_post_id.dispatchEvent(new Event('change',{bubbles:true}));f.elements.resolution_evidence.value='Corrected command explicitly replaces the unsuccessful attempt';f.requestSubmit();return true})()");
-  await waitDOM(`!document.querySelector('.wall-editor-dialog')&&document.getElementById(${JSON.stringify(oldPostID)})?.textContent.includes('Superseded')&&document.querySelector('.state-pill.inbox')`,'supersede failed or closed card despite replacement');
+  assert.ok(await evaluate("(()=>{const options=[...document.querySelector('[data-comment-menu][open] select[name=follow_up_post_id]').options];return options.length===2&&options[1].textContent.includes('Corrected actionable command')&&!options[1].textContent.includes('informational note')})()"),'replacement picker includes non-action or unreadable IDs');
+  await evaluate("(()=>{const f=document.querySelector('[data-comment-menu][open] [data-replacement-form]');f.elements.follow_up_post_id.selectedIndex=1;f.elements.follow_up_post_id.dispatchEvent(new Event('change',{bubbles:true}));f.elements.resolution_evidence.value='Corrected command explicitly replaces the unsuccessful attempt';f.requestSubmit();return true})()");
+  await waitDOM(`!document.querySelector('[data-comment-menu][open]')&&document.getElementById(${JSON.stringify(oldPostID)})?.textContent.includes('Superseded')&&document.querySelector('.state-pill.inbox')`,'supersede failed or closed card despite replacement');
   const replacementPostID=await evaluate("Array.from(document.querySelectorAll('.thread > [id^=post-]')).find(p=>p.textContent.includes('Corrected actionable command, use this one')).id");
   await evaluate(`document.getElementById(${JSON.stringify(replacementPostID)}).querySelector('aside [data-comment-label-editor]>summary').click()`);
   await waitDOM("document.querySelector('[data-comment-label-editor][open] .chip-entry input')&&!document.querySelector('.wall-editor-dialog:modal')",'side label local chip editor missing');
@@ -590,41 +614,44 @@ try {
   await waitDOM("!document.querySelector('#wall-image-viewer').open && document.activeElement===window.viewerTrigger",'viewer Escape did not restore focus');
   console.log('Native image viewer, zoom, original/download and focus passed');
 
-  // Both ends of an expanded comment expose the same compact options.
-  // Only the selected menu becomes a modal, not the reply draft or other post.
+  // One local shared menu beside author, and a bottom trigger for long posts.
   const actionPost=await evaluate("Array.from(document.querySelectorAll('.thread .post')).find(p=>p.textContent.includes('Synthetic browser reply')).closest('[id^=post-]').id");
   const actionMenu='[id="'+actionPost+'"] [data-comment-menu]';
-  await evaluate(`(()=>{const post=document.getElementById(${JSON.stringify(actionPost)});if(post.matches("details"))post.open=true;return true})()`);
-  assert.ok(await evaluate(`(()=>{const menus=document.querySelectorAll(${JSON.stringify(actionMenu)});return menus.length===2&&!menus[0].open&&!menus[1].open&&JSON.stringify([...menus[0].querySelectorAll('form')].map(f=>[f.action,f.querySelector('button:last-child')?.textContent]))===JSON.stringify([...menus[1].querySelectorAll('form')].map(f=>[f.action,f.querySelector('button:last-child')?.textContent]))})()`),'comment menu options differ or are expanded by default');
-  // Native focus and layout at a narrow viewport. No full-width forms until requested.
+  await evaluate(`(()=>{const post=document.getElementById(${JSON.stringify(actionPost)});if(post.matches("details"))post.open=true;post.querySelector(".post-body").style.minHeight="550px";return true})()`);
+  await waitDOM(`document.querySelector(${JSON.stringify('[id="'+actionPost+'"] [data-comment-menu-bottom]')})?.hidden===false`,'long comment bottom trigger unavailable');
+  assert.ok(await evaluate(`(()=>{const menus=document.querySelectorAll(${JSON.stringify(actionMenu)});return menus.length===1&&!menus[0].open&&menus[0].closest('aside')&&menus[0].querySelector('[data-comment-copy]')&&menus[0].querySelector('[data-comment-menu-editor=label]')})()`),'comment menu must be a single metadata inventory');
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:780,deviceScaleFactor:1,mobile:false});
-  await evaluate(`(()=>{const menus=document.querySelectorAll(${JSON.stringify(actionMenu)});const parent=menus[1].closest('.post').closest('[id^=post-]');if(parent.matches('details'))parent.open=true;window.commentActionTrigger=menus[1].querySelector('summary');window.commentActionTrigger.scrollIntoView({block:'center'});window.commentActionTrigger.focus();return true})()`);
+  await evaluate(`(()=>{const menu=document.querySelector(${JSON.stringify(actionMenu)});const parent=menu.closest('.post');window.commentActionTrigger=parent.querySelector("[data-comment-menu-bottom]");window.commentActionTrigger.scrollIntoView({block:'center'});window.commentActionTrigger.focus();return true})()`);
   await waitDOM('document.activeElement===window.commentActionTrigger','bottom comment trigger not focused');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
-  await waitDOM("document.querySelector('.wall-editor-dialog:modal .comment-action-options')",'bottom action keyboard modal missing');
-  assert.ok(await evaluate("document.querySelector('.wall-editor-dialog').getBoundingClientRect().width<=innerWidth&&document.querySelectorAll('.wall-editor-dialog').length===1"));
+  await waitDOM("document.querySelector('[data-comment-menu][open] .comment-action-options')&&!document.querySelector('.wall-editor-dialog:modal')",'bottom action keyboard popup missing');
+  assert.ok(await evaluate("(()=>{const r=document.querySelector('[data-comment-menu][open] .comment-action-options').getBoundingClientRect();return r.left>=0&&r.right<=document.documentElement.clientWidth+1&&r.top>=0&&r.bottom<=document.documentElement.clientHeight+1})()"),'popup outside narrow viewport');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await waitDOM("!document.querySelector('.wall-editor-dialog')&&document.activeElement===window.commentActionTrigger",'comment modal Escape did not restore bottom trigger');
+  await waitDOM("!document.querySelector('[data-comment-menu][open]')&&document.activeElement===window.commentActionTrigger",'comment popup Escape did not restore bottom trigger');
   await send('Emulation.clearDeviceMetricsOverride');
-  assert.ok(await evaluate("(()=>{const ids=[...document.querySelectorAll('[id]')].map(n=>n.id);return ids.length===new Set(ids).size})()"),'duplicate DOM IDs in repeated comment controls');
-  await evaluate(`(()=>{const menus=document.querySelectorAll(${JSON.stringify(actionMenu)});window.commentTopTrigger=menus[0].querySelector('summary');window.commentTopTrigger.click();return true})()`);
-  await waitDOM("document.querySelector('.wall-editor-dialog:modal .comment-action-options')",'top comment actions missing');
+  assert.ok(await evaluate("(()=>{const ids=[...document.querySelectorAll('[id]')].map(n=>n.id);return ids.length===new Set(ids).size})()"),'duplicate DOM IDs in shared comment controls');
+  await evaluate(`(()=>{window.commentTopTrigger=document.querySelector(${JSON.stringify(actionMenu)}).querySelector('summary');window.commentTopTrigger.click();return true})()`);
+  await waitDOM("document.querySelector('[data-comment-menu][open] .comment-action-options')&&!document.querySelector('.wall-editor-dialog:modal')&&document.activeElement===document.querySelector('[data-comment-menu][open] .comment-action-options a')",'top comment actions popup missing or focus not synchronously placed');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await waitDOM("!document.querySelector('.wall-editor-dialog')&&document.activeElement===window.commentTopTrigger",'comment modal Escape did not restore top trigger');
+  await waitDOM("!document.querySelector('[data-comment-menu][open]')&&document.activeElement===window.commentTopTrigger",'comment popup Escape did not restore top trigger');
   await evaluate(`(()=>{const post=document.getElementById(${JSON.stringify(actionPost)});window.labelSideTrigger=post.querySelector('aside [data-comment-label-editor]>summary');window.labelSideTrigger.click();return true})()`);
   await waitDOM("document.querySelector('[data-comment-label-editor][open] input[name=post_labels]')",'side metadata label editor missing');
   await evaluate(`(()=>{const dialog=document.querySelector('[data-comment-label-editor][open]');const input=dialog.querySelector('input[name=post_labels]');input.value='action-menu-draft';input.dispatchEvent(new Event('input',{bubbles:true}));const reply=document.querySelector('#reply form');void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Synthetic live comment during action menu'})});return true})()`);
-  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('[data-comment-label-editor][open] input[name=post_labels]')?.value==='action-menu-draft'",'WSS disturbed open comment action draft');
+  await waitDOM("document.querySelector('.thread').textContent.includes('Synthetic live comment during action menu')&&document.querySelector('[data-comment-label-editor][open] input[name=post_labels]')?.value==='action-menu-draft'&&!document.getElementById('updates').textContent.includes('Apply update')",'unrelated WSS post deferred or disturbed open comment action draft');
+  const affectedLabelUpdate=await send('Runtime.evaluate',{expression:`(async()=>{const f=document.querySelector('[data-comment-label-editor][open] form'),fields=new URLSearchParams({csrf:f.elements.csrf.value,expected_post_labels:f.elements.expected_post_labels.value,post_labels:'externally-changed-label'});return (await fetch(f.action,{method:'POST',body:fields})).ok})()`,awaitPromise:true,returnByValue:true});
+  assert.equal(affectedLabelUpdate.result.value,true);
+  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('[data-comment-label-editor][open] input[name=post_labels]')?.value==='action-menu-draft'",'affected WSS comment edit did not protect draft');
+
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await waitDOM("!document.querySelector('[data-comment-label-editor][open]')&&document.activeElement===window.labelSideTrigger",'label popout Escape did not restore side trigger');
+  await waitDOM("!document.querySelector('[data-comment-label-editor][open]')&&document.querySelector('.thread').textContent.includes('externally-changed-label')&&!document.getElementById('updates').textContent.includes('Apply update')",'closing affected label editor did not automatically apply latest WSS update');
   console.log('Native top and bottom comment actions, side label editor, narrow viewport, keyboard focus and WSS draft protection passed');
 
   // The comment fork uses a single dialog, including after live fragments.
   const commentID = await evaluate("Array.from(document.querySelectorAll('.thread .post')).find(p=>p.textContent.includes('Synthetic browser reply')).querySelector('a[data-fork-trigger][data-post-id]').dataset.postId");
   const commentFork = 'a[data-fork-trigger][data-post-id="'+commentID+'"]';
-  const openCommentFork=async()=>{await evaluate("(()=>{const trigger=document.querySelector('"+commentFork+"');const post=trigger.closest('.post').closest('[id^=post-]');if(post.matches('details'))post.open=true;window.forkMenuTrigger=trigger.closest('[data-comment-menu]').querySelector('summary');window.forkMenuTrigger.click();return true})()");await waitDOM("document.querySelector('.wall-editor-dialog:modal a[data-fork-trigger]')",'comment actions modal missing');await evaluate("document.querySelector('.wall-editor-dialog a[data-fork-trigger]').click()")};
+  const openCommentFork=async()=>{await evaluate("(()=>{const trigger=document.querySelector('"+commentFork+"');const post=trigger.closest('.post').closest('[id^=post-]');if(post.matches('details'))post.open=true;window.forkMenuTrigger=trigger.closest('[data-comment-menu]').querySelector('summary');window.forkMenuTrigger.click();return true})()");await waitDOM("document.querySelector('[data-comment-menu][open] a[data-fork-trigger]')",'comment actions popup missing');await evaluate("document.querySelector('[data-comment-menu][open] a[data-fork-trigger]').click()")};
   await openCommentFork();
   await waitDOM("document.querySelector('#fork-dialog').matches(':modal') && document.activeElement.name==='title'", 'fork dialog not modal or focused');
   assert.equal(await evaluate("document.querySelector('#fork-dialog form').elements.post_id.value"), commentID);
@@ -647,7 +674,7 @@ try {
     void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Synthetic post while fork open'})});
     return true;
   })()`);
-  await waitDOM("document.getElementById('updates').textContent.includes('Apply update') && document.querySelector('#fork-dialog').open",'live update replaced the open fork modal');
+  await waitDOM("document.querySelector('.thread').textContent.includes('Synthetic post while fork open')&&!document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('#fork-dialog').open",'unrelated live activity deferred or replaced the open fork modal');
   assert.equal(await evaluate("document.querySelector('#fork-dialog input[name=title]').value"),'Synthetic fork title');
   await evaluate("document.querySelector('#fork-dialog form').requestSubmit()");
   await waitDOM("location.pathname!=="+JSON.stringify(path)+" && document.querySelector('h1').textContent==='Synthetic fork title' && document.body.textContent.includes('Forked from')",'fork submission did not create child');
@@ -664,9 +691,9 @@ try {
   await evaluate(`(() => {
     window.parentContextNode=document.querySelector('#parent-context-dialog');
     const reply=document.querySelector('#reply form');
-    void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Child live activity during parent preview'})});
+    void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Child live activity during parent preview',post_kind:'information'})});
   })()`);
-  await waitDOM("document.getElementById('updates').textContent.includes('Apply update') && document.querySelector('#parent-context-dialog')===window.parentContextNode",'live child update replaced parent context dialog');
+  await waitDOM("document.querySelector('.thread').textContent.includes('Child live activity during parent preview')&&!document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('#parent-context-dialog')===window.parentContextNode",'unrelated child update deferred or replaced parent context dialog');
   assert.equal(await evaluate("document.querySelector('#reply textarea').value"),'Child draft during parent preview');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
@@ -888,10 +915,19 @@ try {
     const form=document.querySelector('form[action="'+location.pathname+'/posts"]');
     form.elements.body.value='Unsaved synthetic reply';
     form.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
-    void fetch(form.action,{method:'POST',body:new URLSearchParams({csrf:form.elements.csrf.value,body:'Synthetic second pushed post'})});
+    void fetch(form.action,{method:'POST',body:new URLSearchParams({csrf:form.elements.csrf.value,body:'Synthetic second pushed post',post_kind:'information'})});
     return true;
   })()`);
-  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')", 'dirty edit not protected');
+  await waitDOM("document.querySelector('.thread').textContent.includes('Synthetic second pushed post')&&!document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('#reply textarea').value==='Unsaved synthetic reply'", 'unrelated post was deferred or disturbed dirty reply');
+  // A card title update actually changes the reply concurrency guard, unlike
+  // appending an informational post. The still-unsent composer must NOT rebase.
+  const affectedReply=await send('Runtime.evaluate',{expression:`(async()=>{const f=document.querySelector('#reply form'),card=document.querySelector('main[data-wall]').dataset.card;window.protectedReply=f;window.protectedReplyRev=f.elements.reply_revision.value;const html=await fetch('/cards/'+card).then(r=>r.text()),doc=new DOMParser().parseFromString(html,'text/html'),remote=doc.querySelector('.card-actions-menu [data-wall-frame=edit] form'),title=remote.elements.title.value;return (await fetch(remote.getAttribute('action'),{method:'POST',body:new URLSearchParams({csrf:remote.elements.csrf.value,expected_revision:remote.elements.expected_revision.value,title:title+' temporarily changed'})})).ok})()`,awaitPromise:true,returnByValue:true});
+  assert.equal(affectedReply.result.value,true);
+  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&window.protectedReply===document.querySelector('#reply form')&&window.protectedReply.elements.reply_revision.value===window.protectedReplyRev&&window.protectedReply.elements.body.value==='Unsaved synthetic reply'",'affected reply concurrency guard was overwritten');
+  // Restore the fixture title using the actual new server revision. Preserve
+  // the original stale reply token until explicit review/discard.
+  const restoreReplyTitle=await send('Runtime.evaluate',{expression:`(async()=>{const card=document.querySelector('main[data-wall]').dataset.card,html=await fetch('/cards/'+card).then(r=>r.text()),doc=new DOMParser().parseFromString(html,'text/html'),f=doc.querySelector('.card-actions-menu [data-wall-frame=edit] form'),title=f.elements.title.value.replace(/ temporarily changed$/,'');return (await fetch(f.getAttribute('action'),{method:'POST',body:new URLSearchParams({csrf:f.elements.csrf.value,expected_revision:f.elements.expected_revision.value,title})})).ok})()`,awaitPromise:true,returnByValue:true});
+  assert.equal(restoreReplyTitle.result.value,true);
   assert.equal(await evaluate("document.querySelector('#reply textarea').value"),'Unsaved synthetic reply');
   assert.equal(await evaluate('window.fragmentGets'),0);
   console.log('Native WSS HTML push without GET and dirty draft preservation passed');
@@ -964,6 +1000,14 @@ try {
   assert.equal(actualUpdate.result.value,true);
   await waitDOM("document.body.textContent.includes('Visible row changed')",'actual live queue row update not visible');
   assert.ok(await evaluate("document.querySelector('main[data-wall]')===window.actualQueue.main&&window.actualQueue.row.isConnected&&window.actualQueue.link.isConnected&&window.actualQueue.search===document.querySelector('input[name=q]')&&!window.actualQueue.changed.isConnected&&getSelection().toString()==='Synthetic browser discussion'"),'actual changed row replaced unaffected selection/search/queue');
+  const selectedUpdate=await send("Runtime.evaluate",{expression:`(async()=>{const target=new URL(window.actualQueue.link.href).pathname,response=await fetch(target),doc=new DOMParser().parseFromString(await response.text(),'text/html');const revision=doc.querySelector('input[name=expected_revision]').value,csrf=doc.querySelector('input[name=csrf]').value;return (await fetch(target+'/update',{method:'POST',body:new URLSearchParams({csrf,expected_revision:revision,title:'Selected row changed temporarily'})})).ok})()`,awaitPromise:true,returnByValue:true});
+  assert.equal(selectedUpdate.result.value,true);
+  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&window.actualQueue.link.isConnected&&getSelection().toString()==='Synthetic browser discussion'",'changed selected row was not protected');
+  await evaluate('getSelection().removeAllRanges()');
+  await waitDOM("document.body.textContent.includes('Selected row changed temporarily')&&!document.getElementById('updates').textContent.includes('Apply update')",'selection clear did not apply pending row update');
+  const selectedRestore=await send("Runtime.evaluate",{expression:`(async()=>{const target=new URL(window.actualQueue.link.href).pathname,response=await fetch(target),doc=new DOMParser().parseFromString(await response.text(),'text/html');const revision=doc.querySelector('input[name=expected_revision]').value,csrf=doc.querySelector('input[name=csrf]').value;return (await fetch(target+'/update',{method:'POST',body:new URLSearchParams({csrf,expected_revision:revision,title:'Synthetic browser discussion'})})).ok})()`,awaitPromise:true,returnByValue:true});
+  assert.equal(selectedRestore.result.value,true);
+  await waitDOM("document.body.textContent.includes('Synthetic browser discussion')&&!document.getElementById('updates').textContent.includes('Apply update')",'restored row update not visible');
   console.log('Native actual row update retains unaffected row, selection and search passed');
   const fixture=await send("Runtime.evaluate",{expression:`(async()=>{
     const csrf=document.querySelector('form[action="/cards"] input[name=csrf]').value;
@@ -1191,9 +1235,14 @@ try {
   await send('Page.navigate',{url:base+'/agents'});
   await waitDOM("Array.from(document.querySelectorAll('tr')).some(r=>r.textContent.includes('Browser Renamed') && r.textContent.includes('Primary: agent:browser-renamed-tag') && r.textContent.includes('agent:browser-secondary') && r.textContent.includes('Read only'))",'tag rename changed display name or permission');
   console.log('Native whole-account tag rename preview and confirm passed');
+  await testIntegrityBrowser({base,send,evaluate,waitDOM,submit});
   await send('Page.navigate',{url:base+'/settings'});
-  await waitDOM("document.querySelector('h1')?.textContent==='Settings'&&document.querySelector('a[href=\"/settings/schedules\"]')",'settings site map missing audit');
-  await evaluate("document.querySelector('main a[href=\"/settings/schedules\"]').click()");
+  await waitDOM("document.querySelector('h1')?.textContent==='Settings'&&document.querySelector('a[href=\"/settings/integrity\"]')",'settings site map missing audit');
+  await evaluate("document.querySelector('main a[href=\"/settings/integrity\"]').click()");
+  await waitDOM("location.pathname==='/settings/integrity'&&document.querySelector('[aria-label=\"Settings breadcrumb\"]')&&document.querySelector('h1')?.textContent==='Integrity & diagnostics'&&document.querySelector('[data-integrity-category=\"all\"][aria-current=page]')",'canonical integrity route or breadcrumb missing');
+  await evaluate("document.querySelector('[data-integrity-category=\"database\"]').click()");
+  await waitDOM("location.search.includes('category=database')&&document.querySelector('[data-integrity-category=\"database\"][aria-current=page]')&&document.body.textContent.includes('SQLite quick check')",'database integrity filter missing');
+  await send('Page.navigate',{url:base+'/settings/schedules'});
   await waitDOM("location.pathname==='/settings/schedules'&&document.querySelector('[aria-label=\"Settings breadcrumb\"]')&&document.querySelector('h1')?.textContent==='Schedule integrity'",'schedule audit route or breadcrumb missing');
   await send('Page.navigate',{url:base+'/guidance'});
   await waitDOM("document.querySelector('[aria-label=\"Settings breadcrumb\"]')",'legacy guidance path inaccessible');
@@ -1312,18 +1361,21 @@ try {
   const replyAgentPath='/cards/'+replyAgentCard.id;
   await send('Page.navigate',{url:base+replyAgentPath});
   await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('#reply select option[value=queue_agent]:not([disabled])')",'assigned reply fixture unavailable');
-  await submit(replyAgentPath+'/posts',{body:'Owner reviewed, send back to assigned agent',reply_disposition:'queue_agent',post_kind:'information'});
-  await waitDOM("document.querySelector('[data-wall-frame=next-actor-display]')?.textContent.includes('assigned_agent')&&document.body.textContent.includes('Owner reviewed, send back to assigned agent')",'explicit reply-and-agent handoff not persisted');
+  await submit(replyAgentPath+'/posts',{body:'Owner reviewed, send back to assigned agent',reply_disposition:'queue_agent',reply_agent:replyAgentCard.assignment.agent_id,post_kind:'information'});
+  await waitDOM("document.querySelector('[data-wall-frame=next-actor-display]')?.dataset.nextActor==='assigned_agent'&&document.body.textContent.includes('Owner reviewed, send back to assigned agent')",'explicit reply-and-agent handoff not persisted');
   const replyAgentThread=await mcpCall('wall_get_card',{id:replyAgentCard.id});
   assert.equal(replyAgentThread.card.next_actor,'assigned_agent');
   assert.equal(replyAgentThread.card.open_actions,1);
   const directAgentCard=await mcpCall('wall_upsert_card',{title:'Native direct agent queue',namespace:'pilot:browser',external_id:'native-direct-agent-queue',tags:['pilot:browser'],next_actor:'owner',initial_kind:'action',initial_post:'Review and continue'});
   await send('Page.navigate',{url:base+'/cards/'+directAgentCard.id});
-  await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.card-actions-menu button[name=next_actor][value=assigned_agent]')",'direct handoff missing for assigned active writer');
+  await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.card-actions-menu button[data-open-routing=route_agent]')",'direct handoff missing for assigned active writer');
   await evaluate("document.querySelector('.card-actions-menu>summary').click()");
   await waitDOM("document.querySelector('.card-actions-menu').open",'direct handoff menu not open');
-  await evaluate("document.querySelector('.card-actions-menu button[name=next_actor][value=assigned_agent]').click()");
-  await waitDOM("document.querySelector('[data-wall-frame=next-actor-display]')?.textContent.includes('assigned_agent')&&!document.querySelector('.card-actions-menu button[name=next_actor][value=assigned_agent]')",'direct handoff did not update route or remove redundant action');
+  await evaluate("document.querySelector('.card-actions-menu button[data-open-routing=route_agent]').click()");
+  await waitDOM("document.querySelector('[data-status-editor][open] select[name=status]')?.value==='route_agent'&&!document.querySelector('[data-route-agent-fields]').hidden",'direct handoff picker did not reveal eligible writers');
+  assert.ok(await evaluate("document.querySelector('[data-wall-frame=next-actor-display]').dataset.nextActor==='owner'"),'opening send picker routed work prematurely');
+  await submit(directAgentCard.id?'/cards/'+directAgentCard.id+'/update':'',{status:'route_agent',send_agent:directAgentCard.assignment.agent_id});
+  await waitDOM("document.querySelector('[data-wall-frame=next-actor-display]')?.dataset.nextActor==='assigned_agent'",'direct handoff did not update route or remove redundant action');
   const directThread=await mcpCall('wall_get_card',{id:directAgentCard.id});
   assert.equal(directThread.card.next_actor,'assigned_agent');
   assert.equal(directThread.card.status,'inbox');
@@ -1372,25 +1424,37 @@ try {
   await waitDOM(`${pilotLink}?.querySelector('[data-filter-count]') && window.wallFragments?.some(f=>f.path===location.pathname+location.search)`,'named filter count/live subscription missing');
   const baseline=await pilotCounts();
   await evaluate(`window.countFilterLink=${pilotLink};window.countFilterLink.focus();document.querySelector('.queue-nav details.queue-label').open=true`);
-  const counted=await mcpCall('wall_upsert_card',{title:'Queue count new fixture',namespace:'pilot:browser',external_id:'queue-count-116',tags:['pilot:browser'],labels:['project:long-alpha-label','project:long-beta-label','project:long-gamma-label','project:long-delta-label','project:long-epsilon-label','project:long-zeta-label'],initial_post:'New work from agent',initial_kind:'information',next_actor:'owner'});
+  const counted=await mcpCall('wall_upsert_card',{title:'Queue count new fixture',namespace:'pilot:browser',external_id:'queue-count-116',link:'https://example.test/synthetic-source',tags:['pilot:browser'],labels:['project:long-alpha-label','project:long-beta-label','project:long-gamma-label','project:long-delta-label','project:long-epsilon-label','project:long-zeta-label'],initial_post:'New work from agent',initial_kind:'information',next_actor:'owner'});
   assert.ok(counted.id);
   await mcpCall('wall_update_card_reference',{id:counted.id,expected_revision:0,event_id:'queue-count-reference-116',description:'Actual card description for queue row'});
   const row=`document.querySelector('[data-wall-frame=row-${counted.id}]')`;
   await waitDOM(`${row}?.querySelector('.unread-pill')?.textContent==='New' && !${row}.querySelector('[data-wall-frame=schedule]') && ${row}.querySelector('.queue-card-description')?.textContent==='Actual card description for queue row'`,'card description missing from queue row');
   await waitFor(async()=>JSON.stringify(await pilotCounts())===JSON.stringify(baseline.map(v=>v+1)),'new and unread count did not increase');
   assert.ok(await evaluate(`window.countFilterLink===${pilotLink} && document.activeElement===window.countFilterLink && document.querySelector('.queue-nav details.queue-label').open`),'count-only WSS replaced focused filter or closed chooser');
-  assert.ok(await evaluate(`${row}.cells.length===2 && ${row}.cells[0].contains(${row}.querySelector('.queue-pills')) && ${row}.cells[0].contains(${row}.querySelector('.queue-card-title')) && Array.from(document.querySelectorAll('.queue tbody tr')).some(r=>r!==${row}&&!r.querySelector('.queue-card-description'))`),'queue title/description/chips layout invalid');
+  assert.ok(await evaluate(`${row}.cells.length===3 && ${row}.cells[2].matches(".queue-row-actions") && ${row}.cells[0].contains(${row}.querySelector('.queue-pills')) && ${row}.cells[0].contains(${row}.querySelector('.queue-card-title')) && Array.from(document.querySelectorAll('.queue tbody tr')).some(r=>r!==${row}&&!r.querySelector('.queue-card-description'))`),'queue title/description/chips layout invalid');
+  const queueCopyProof=await evaluate(`(()=>{const r=${row},source=r.querySelector('.queue-source-reference'),copy=r.querySelector('[data-copy-card-link]'),title=r.querySelector('.queue-card-title > a[data-nav]');window.rowCopyWidth=copy.getBoundingClientRect().width;window.rowCopyURL='';window.rowCopyLocation=location.href;Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.rowCopyURL=value}});copy.click();return {source:source?.href,sourceName:source?.getAttribute('aria-label'),notNav:!source?.hasAttribute('data-nav'),target:source?.target,titlePath:new URL(title.href).pathname,icon:Boolean(copy.querySelector('svg.card-copy-icon')),copyName:copy.title}})()`);
+  assert.deepEqual(queueCopyProof,{source:'https://example.test/synthetic-source',sourceName:'Open source reference',notNav:true,target:'_blank',titlePath:'/cards/'+counted.id,icon:true,copyName:'Copy canonical card URL'});
+  await waitDOM(`${row}.querySelector('[data-copy-card-link]')?.dataset.copyState==='copied'`,'compact row copy feedback missing');
+  assert.equal(await evaluate('window.rowCopyURL'),base+'/cards/'+counted.id);
+  assert.ok(await evaluate(`location.href===window.rowCopyLocation&&${row}.querySelector('[data-copy-card-link]').getBoundingClientRect().width===window.rowCopyWidth&&window.rowCopyWidth<=36`),'copy changed layout or was not compact');
   await send('Emulation.setDeviceMetricsOverride',{width:380,height:800,deviceScaleFactor:1,mobile:false});
   await waitDOM(`${row}.querySelector('.queue-pills').getBoundingClientRect().width>0 && new Set(Array.from(${row}.querySelector('.queue-pills').children,p=>p.getBoundingClientRect().top)).size>1`,'queue chips did not wrap in compact layout');
+  assert.ok(await evaluate(`(()=>{const g=${row}.querySelector('.workflow-label-group'),p=[...g.querySelectorAll('[data-wall-frame^=pill-workflow-] > summary')],r=g.getBoundingClientRect();return g.getAttribute('role')==='group'&&g.querySelector('.queue-label-editor')&&p.length===6&&new Set(p.map(e=>e.getBoundingClientRect().top)).size>1&&p.every(e=>{const b=e.getBoundingClientRect();return b.left>=r.left-1&&b.right<=r.right+1})&&!g.querySelector('.access-pill,.state-pill,.unread-pill')})()`),'queue workflow group did not wrap or contains non-label state');
   await send('Emulation.clearDeviceMetricsOverride');
   await evaluate(`${row}.querySelector('.queue-card-title a[data-nav]').click()`);
   await waitDOM("document.querySelector('h1')?.textContent==='Queue count new fixture' && !document.querySelector('.card-pills .unread-pill')",'opening counted card did not acknowledge its unread state');
-  assert.ok(await evaluate("(()=>{const g=document.querySelector('.card-pills [data-wall-frame=access-group]');return g?.getAttribute('role')==='group' && g.querySelector(':scope > [data-wall-frame=access-editor] > summary')?.textContent==='Access +' && Array.from(g.querySelectorAll(':scope > details > summary')).some(s=>s.textContent==='pilot:browser') && !g.querySelector('.workflow-pill')})()"),'access grant pills not grouped independently of workflow labels');
+  assert.ok(await evaluate("(()=>{const g=document.querySelector('.card-pills [data-wall-frame=access-group]');return g?.getAttribute('role')==='group' && g.querySelector(':scope > [data-wall-frame=access-editor] > summary')?.textContent==='Access +' && Array.from(g.querySelectorAll(':scope > button[data-sharing-trigger]')).some(s=>s.textContent==='pilot:browser') && !g.querySelector('.workflow-pill')})()"),'access grant pills not grouped independently of workflow labels');
   const copyProof=await evaluate(`(()=>{window.copiedCardURL='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.copiedCardURL=value}});const button=document.querySelector('.card-heading [data-copy-card-link]');window.cardCopyWidth=button.getBoundingClientRect().width;window.copyAddress=location.href;button.click();return !new URL(location.href).searchParams.has('origin') && Boolean(history.state?.wallOrigin)})()`);
   assert.equal(copyProof,true,'copy fixture lacks private origin history');
   await waitDOM("document.querySelector('.card-heading [data-copy-card-link]')?.textContent==='Copied'",'card copy feedback missing');
   assert.equal(await evaluate('window.copiedCardURL'),base+'/cards/'+counted.id);
   assert.ok(await evaluate("location.href===window.copyAddress && document.querySelector('.card-heading [data-copy-card-link]').getBoundingClientRect().width===window.cardCopyWidth"),'copy changed address or button size');
+  assert.ok(await evaluate("(()=>{const title=document.querySelector('.card-heading h1'),copy=document.querySelector('.card-heading [data-copy-card-link]'),r=title.getBoundingClientRect(),b=copy.getBoundingClientRect();return getComputedStyle(title).display==='inline'&&b.left>=r.right&&b.left-r.right<20&&b.top<r.bottom&&b.bottom>r.top})()"),'card copy icon is not at the title end');
+  await evaluate("document.querySelector('.card-actions-menu>summary').click();window.copiedCardURL='';document.querySelector('.card-actions-menu [data-copy-card-link]').click()");
+  await waitDOM("document.querySelector('.card-actions-menu [data-copy-card-link]')?.dataset.copyState==='copied'",'Actions menu copy feedback missing');
+  assert.equal(await evaluate('window.copiedCardURL'),base+'/cards/'+counted.id);
+  assert.ok(await evaluate("location.href===window.copyAddress&&document.querySelector('.card-actions-menu').open"),'menu copy navigated or closed the Actions menu');
+  await evaluate("document.querySelector('.card-actions-menu>summary').click()");
   await evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('denied')}}});document.querySelector('.card-heading [data-copy-card-link]').click()");
   await waitDOM("document.querySelector('dialog:modal [data-card-copy-fallback]')?.selectionEnd>0",'clipboard fallback did not select canonical URL');
   assert.equal(await evaluate("document.querySelector('[data-card-copy-fallback]').value"),base+'/cards/'+counted.id);
@@ -1439,6 +1503,7 @@ try {
   assert.ok(await evaluate(`new URL(document.querySelector('.card-header .blocker-summary a').href).pathname==='/cards/${counted.id}'`),'blocker link wrong card');
   console.log('Native actual prerequisite blocker summary and canonical link passed');
   await testBulkReadBrowser({base,send,evaluate,waitDOM,mcpCall});
+  await testQueueRowActions({base,send,evaluate,waitDOM,mcpCall});
 
 
 
@@ -1526,6 +1591,10 @@ try {
   assert.match(await evaluate("document.querySelector('main code').textContent"),/\/t\/[a-f0-9]{32}\/mcp$/);
   assert.equal(await evaluate("document.body.textContent.includes('Browser Renamed')"),false,'first tenant display name leaked');
   assert.equal(await evaluate("document.body.textContent.includes('agent:browser-renamed-tag')"),false,'first tenant access tag leaked');
+  await send('Page.navigate',{url:base+'/settings/integrity'});
+  await waitDOM("location.pathname==='/settings/integrity'&&document.body.textContent.includes('No findings in the checks run')",'isolated tenant integrity report did not remain clean');
+  assert.equal(await evaluate("document.body.textContent.includes('Native integrity fixture card')"),false,'first tenant integrity findings leaked');
+
   await submit('/logout',{});
   await waitDOM("Boolean(document.querySelector('form[action=\"/login\"]'))",'invited logout failed');
   await delay(1100);
@@ -1560,6 +1629,10 @@ try {
 
   await testEffectiveGuidanceCopy({base,send,evaluate,waitDOM,submit});
   await testCardLayout({base,send,evaluate,waitDOM,submit});
+  await testCardEditBrowser({base,send,evaluate,waitDOM,submit});
+  await testSharingBrowser({base,send,evaluate,waitDOM,submit});
+  await testReplyRecoveryBrowser({base,send,evaluate,waitDOM,submit});
+  await testVersionReloadBrowser({base,send,evaluate,waitDOM,submit});
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     await Promise.race([send('Browser.close').catch(() => {}), delay(1500)]);

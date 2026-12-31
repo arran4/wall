@@ -243,6 +243,7 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 			return out, e
 		}
 	}
+	var metadataRevision int64
 	if item.Update != nil {
 		u := item.Update
 		before := card.Revision
@@ -251,6 +252,9 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 			return out, e
 		}
 		changed = changed || card.Revision != before
+		if (u.Tags != nil || u.Labels != nil) && card.Revision != before && len(item.Posts) == 1 {
+			metadataRevision = before + 1
+		}
 	}
 	for i, v := range item.Posts {
 		// A per-item receipt guards the entire mutation. Derive stable child
@@ -261,6 +265,11 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 		post, e := s.appendEventMetadataFilesTx(tx, p, id, v.Body, v.AgentNote, nil, nil, eventID, nil, DefaultAttachmentLimits(), PostMetadata{Kind: v.Kind, OwnerAttention: v.OwnerAttention, Labels: v.Labels, Done: v.Done, NextActor: v.NextActor, ExpectedRevision: v.ExpectedRevision, SourceRefs: v.SourceRefs, ResolutionEvidence: v.ResolutionEvidence, Acknowledgement: AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost}}, false)
 		if e != nil {
 			return out, e
+		}
+		if metadataRevision > 0 {
+			if e = linkCardMetadataPost(tx, id, metadataRevision, post.ID); e != nil {
+				return out, e
+			}
 		}
 		out.Posts = append(out.Posts, BatchPostReceipt{ID: post.ID, Labels: post.Labels, OwnerAttention: post.OwnerAttention})
 		changed = true

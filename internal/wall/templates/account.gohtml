@@ -45,3 +45,17 @@
 {{if .TOTPEnabled}}<label>Authenticator or unused recovery code<input name="factor" required autocomplete="one-time-code" maxlength="32"></label>{{end}}
 <button>Issue CLI token</button>
 </form></section>{{end}}
+
+{{if .CLIAccessAvailable}}<section class="panel auth"><h2>Job result upload capabilities</h2>
+<p>Short-lived (48-hour) one-job capabilities issued by your write-scoped agents. These are separate from owner CLI and agent access. Submitted evidence is not verification or completion of a task.</p>
+{{range .JobUploadGrants}}<details><summary>{{.JobID}} · {{if .Revoked}}Revoked{{else if .PostID}}Submitted{{else}}Expires {{.ExpiresUTC}}{{end}}</summary>
+<p>Issuer {{.Actor}} · Card <a href="/cards/{{.CardID}}">{{.CardID}}</a>{{if .PostID}} · <a href="{{.PostURL}}">Result post {{.PostID}}</a>{{end}}</p>
+{{if not .Revoked}}<form method="post" action="/account/job-uploads/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke result capability</button></form>{{end}}</details>{{else}}<p>No jobs issued.</p>{{end}}
+</section>{{end}}
+
+{{if .CLIAccessAvailable}}<section class="panel auth"><h2>Signed agent CLI credentials</h2>
+<p>Each credential is tied to one agent and one card and only permits informational post/attachment append. No owner authority or task routing. The signing secret and issued bearer values are never shown here.</p>
+{{range .AgentCLIGrants}}<details><summary>{{.ID}} · {{if .Revoked}}Revoked{{else}}Expires {{.ExpiresUTC}}{{end}}</summary>
+<p>Agent {{.Actor}} · Card <a href="/cards/{{.CardID}}">{{.CardID}}</a></p>
+{{if not .Revoked}}<form method="post" action="/account/agent-cli/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke credential</button></form>{{end}}</details>{{else}}<p>No agent CLI credentials issued.</p>{{end}}
+</section>{{end}}

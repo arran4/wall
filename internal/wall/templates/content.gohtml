@@ -7,6 +7,8 @@
 {{else if eq .View "totp-recovery"}}{{template "settings-nav.gohtml" .}}{{template "totp-recovery.gohtml" .}}
 {{else if eq .View "invitations"}}{{template "settings-nav.gohtml" .}}{{template "invitations.gohtml" .}}
 {{else if eq .View "invite"}}{{template "invite.gohtml" .}}
+{{else if eq .View "cli-device"}}{{template "cli-device.gohtml" .}}
+{{else if eq .View "cli-device-complete"}}<section class="panel auth"><h1>CLI decision recorded</h1><p>Return to your terminal. You may close this page.</p></section>
 {{else if eq .View "oauth"}}{{template "oauth.gohtml" .}}
 {{else if eq .View "error"}}{{template "error.gohtml" .}}
 {{else if eq .View "guidance"}}{{template "settings-nav.gohtml" .}}{{template "guidance.gohtml" .}}
@@ -15,7 +17,7 @@
 {{else if eq .View "settings"}}{{template "settings.gohtml" .}}
 {{else if eq .View "schedule-settings"}}{{template "settings-nav.gohtml" .}}{{template "schedule-settings.gohtml" .}}
 {{else if eq .View "schedule-confirm"}}<nav class="site-breadcrumb" aria-label="Schedule breadcrumb"><a data-nav href="{{.OriginURL (printf "/cards/%s" .Card.ID)}}">Back to card</a> <span aria-hidden="true">›</span> <span aria-current="page">Confirm schedule</span></nav>{{template "schedule-confirm.gohtml" .}}
-{{else if eq .View "schedule-audit"}}{{template "settings-nav.gohtml" .}}{{template "schedule-audit.gohtml" .}}
+{{else if eq .View "integrity-audit"}}{{template "settings-nav.gohtml" .}}{{template "integrity-audit.gohtml" .}}
 {{else if eq .View "timezone-settings"}}{{template "settings-nav.gohtml" .}}{{template "timezone-settings.gohtml" .}}
 {{else if eq .View "queue-settings"}}{{template "settings-nav.gohtml" .}}{{template "queue-shortcuts.gohtml" .}}
 {{else if eq .View "groups"}}{{template "groups.gohtml" .}}
@@ -32,9 +34,9 @@
 {{else if eq .CardTab "relationships"}}{{template "relationships.gohtml" .}}
 {{else if eq .CardTab "rules"}}{{template "relations.gohtml" .}}
 {{else if eq .CardTab "external"}}{{template "resources.gohtml" .}}
-{{else}}<section class="thread" data-wall-frame="thread">{{range .Posts}}{{template "discussion-post.gohtml" (postView . $.Card.ID $.CSRF $.OriginToken $.DiscussionAfter $.Timezone)}}{{else}}<p data-wall-frame="thread-empty">No comments yet. Add a comment below.</p>{{end}}</section>{{if .NextAfter}}<a data-wall-frame="pagination" data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}">Next posts →</a>{{end}}
+{{else}}{{template "metadata-history.gohtml" .}}<section class="thread" data-wall-frame="thread">{{range .Posts}}{{template "discussion-post.gohtml" (postView . $.Card.ID $.CSRF $.OriginToken $.DiscussionAfter $.Timezone)}}{{else}}<p data-wall-frame="thread-empty">No comments yet. Add a comment below.</p>{{end}}</section>{{if .NextAfter}}<a data-wall-frame="pagination" data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}">Next posts →</a>{{end}}
 
 {{template "reply.gohtml" .}}
 
-{{end}}{{template "origin-navigation.gohtml" .}}<dialog id="fork-dialog" aria-labelledby="fork-heading"><h2 id="fork-heading">Fork card</h2>{{template "fork-form.gohtml" .}}</dialog>
+{{end}}{{template "origin-navigation.gohtml" .}}<dialog id="fork-dialog" aria-labelledby="fork-heading"><h2 id="fork-heading">Duplicate card</h2>{{template "fork-form.gohtml" .}}</dialog>
 {{else}}{{template "queue-controls.gohtml" .}}{{template "queue-table.gohtml" .}}<datalist id="queue-label-catalog">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>{{template "pill-catalogs.gohtml" .}}{{template "capture.gohtml" .}}{{end}}</main>

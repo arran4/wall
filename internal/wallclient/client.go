@@ -181,6 +181,10 @@ func ReadBody(r io.Reader) (string, error) {
 }
 
 func (c *Client) Append(ctx context.Context, cardRef, body, event string, paths []string) (PostResult, error) {
+	return c.appendTo(ctx, "/api/v1/cli", cardRef, body, event, paths)
+}
+
+func (c *Client) appendTo(ctx context.Context, endpoint, cardRef, body, event string, paths []string) (PostResult, error) {
 	var out PostResult
 	card, e := CardID(c.origin, cardRef)
 	if e != nil {
@@ -267,7 +271,7 @@ func (c *Client) Append(ctx context.Context, cardRef, body, event string, paths 
 		_ = write.CloseWithError(err)
 		done <- err
 	}()
-	e = c.request(ctx, "POST", "/api/v1/cli/cards/"+card+"/posts", m.FormDataContentType(), read, int64(length), &out)
+	e = c.request(ctx, "POST", endpoint+"/cards/"+card+"/posts", m.FormDataContentType(), read, int64(length), &out)
 	_ = read.Close()
 	sendErr := <-done
 	if e != nil {

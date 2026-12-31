@@ -13,18 +13,29 @@
 <label>Comment labels (optional)<input name="post_labels" data-chip-editor="workflow" list="post-label-catalog" value="{{.ReplyLabels}}" placeholder="question, review, report"></label>
 <details class="reply-advanced"><summary>Advanced reply settings</summary><label>Comment role<select name="post_kind"><option value="information" {{if eq .ReplyKind "information"}}selected{{end}}>Information / progress</option><option value="action" {{if eq .ReplyKind "action"}}selected{{end}}>Actionable step</option><option value="legacy" {{if eq .ReplyKind "legacy"}}selected{{end}}>Unclassified (manual)</option></select></label><p class="meta">Choose a role only if the reply is a new task or needs explicit classification. Labels are independent.</p></details>
 <label>Card disposition<select name="reply_disposition">
-<option value="queue_agent" {{if eq .SelectedReplyDisposition "queue_agent"}}selected{{end}} {{if .ReplyQueueReason}}disabled{{end}}>Reply and queue for assigned agent{{if .ReplyQueueReason}} ({{.ReplyQueueReason}}){{end}}</option>
-<option value="complete" {{if eq .SelectedReplyDisposition "complete"}}selected{{end}} {{if .ReplyCompleteReason}}disabled{{end}}>Reply and close card{{if .ReplyCompleteReason}} ({{.ReplyCompleteReason}}){{end}}</option>
-<option value="unchanged" {{if eq .SelectedReplyDisposition "unchanged"}}selected{{end}}>Reply only</option>
-{{if .ScheduleSettings}}<option value="schedule" {{if eq .SelectedReplyDisposition "schedule"}}selected{{end}} {{if not .ReplyScheduleToken}}disabled{{end}} data-reply-schedule-option {{if .ReplyScheduleReason}}data-unavailable="true"{{end}}>Reply and schedule later{{if .ReplyScheduleReason}} ({{.ReplyScheduleReason}}){{end}}</option>{{end}}
+<option value="queue_agent" {{if eq .SelectedReplyDisposition "queue_agent"}}selected{{end}} {{if .ReplySendReason}}disabled{{end}}>Reply &amp; send to agent queue — leaves owner Inbox{{if .ReplySendReason}} ({{.ReplySendReason}}){{end}}</option>
+<option value="complete" {{if eq .SelectedReplyDisposition "complete"}}selected{{end}} {{if .ReplyCompleteReason}}disabled{{end}}>Reply &amp; close card — leaves actionable Inbox{{if .ReplyCompleteReason}} ({{.ReplyCompleteReason}}){{end}}</option>
+<option value="unchanged" {{if eq .SelectedReplyDisposition "unchanged"}}selected{{end}}>Reply only — keep current queue and status</option>
+{{if .ScheduleSettings}}<option value="schedule" {{if eq .SelectedReplyDisposition "schedule"}}selected{{end}} {{if not .ReplyScheduleToken}}disabled{{end}} data-reply-schedule-option {{if .ReplyScheduleReason}}data-unavailable="true"{{end}}>Reply &amp; snooze — schedule return{{if .ReplyScheduleReason}} ({{.ReplyScheduleReason}}){{end}}</option>{{end}}
 </select></label>
+<label>After reply<select name="reply_navigation">
+<option value="stay" {{if eq .SelectedReplyNavigation "stay"}}selected{{end}}>Stay here</option>
+<option value="previous" {{if eq .SelectedReplyNavigation "previous"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Previous in current search</option>
+<option value="next" {{if eq .SelectedReplyNavigation "next"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Next in current search</option>
+<option value="back" {{if eq .SelectedReplyNavigation "back"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Back to search</option>
+</select></label>
+<label data-reply-agent-picker>Send to<select name="reply_agent" aria-describedby="reply-agent-help">
+<option value="" {{if eq .SelectedReplyAgent ""}}selected{{else}}hidden{{end}}>Original assigned agent (legacy reply)</option>
+{{if not .ReplyAgentAvailable}}{{if .SelectedReplyAgent}}<option value="{{.SelectedReplyAgent}}" selected disabled>Previous choice unavailable; review and choose another</option>{{end}}{{end}}
+{{if gt (len .ReplyAgentChoices) 1}}<option value="first_available" {{if eq .SelectedReplyAgent "first_available"}}selected{{end}}>First available</option>{{end}}
+{{range .ReplyAgentChoices}}<option value="{{.AgentID}}" {{if eq $.SelectedReplyAgent .AgentID}}selected{{end}}>{{$.AgentChoiceLabel .}}</option>{{end}}
+</select><p class="meta" id="reply-agent-help">First available offers this card to existing eligible writers; only the first successful claim becomes the assignee. Named choice sends to that agent. Reply only does not choose or change an assignee.</p></label>
 {{if .ScheduleSettings}}
 <div data-reply-schedule {{if ne .SelectedReplyDisposition "schedule"}}hidden{{end}}>
 <input type="hidden" name="reply_schedule_token" value="{{.ReplyScheduleToken}}">
 <div data-reply-schedule-choose {{if .ReplyScheduleToken}}hidden{{end}}>
 <input type="hidden" name="preference_version" value="{{.ScheduleSettings.Version}}">
-<label>Wake time ({{.ScheduleSettings.Zone}})<select name="due_preset"><option value="custom">Custom date and time</option>{{range $i,$p:=.ScheduleSettings.Shortcuts}}<option value="{{$i}}">{{$p.Name}} · {{$p.Description}}</option>{{end}}</select></label>
-<label>Custom date and clock time<input type="datetime-local" name="due_local" step="60" value="{{.DefaultScheduleLocal}}"></label>
+{{template "schedule-wake-fields" .}}
 {{if .ScheduleStatus}}<input type="hidden" name="return_status" value="{{.ScheduleStatus}}"><p>Return status: {{.ScheduleStatus}}</p>{{else}}<label>Return status<select name="return_status"><option value="">Choose safe destination</option><option value="inbox">Inbox</option><option value="blocked">Blocked</option><option value="planned">Planned</option><option value="backlog">Backlog</option></select></label>{{end}}
 <label>Return queue<select name="return_actor"><option value="owner" {{if eq .ScheduleActor "owner"}}selected{{end}}>Owner</option>{{if .Card.Assignment}}<option value="assigned_agent" {{if eq .ScheduleActor "assigned_agent"}}selected{{end}}>Assigned agent</option>{{end}}<option value="none" {{if eq .ScheduleActor "none"}}selected{{end}}>No actionable queue</option></select></label>
 </div><div data-reply-schedule-confirm {{if not .ReplyScheduleToken}}hidden{{end}}><p data-reply-schedule-time>{{with .ReplySchedule}}{{.Label}} · {{.Local}} · {{.Zone}} · Absolute time: {{.UTC}}. Return to {{.Status}} / {{.Actor}}.{{end}}</p><button type="button" data-reply-schedule-edit>Change wake time</button></div>
@@ -32,4 +43,4 @@
 <noscript><p class="meta">Reply and schedule together requires JavaScript to preview the exact time without losing attachments. Alternatively post the reply and use the separate schedule form.</p></noscript>
 {{end}}
 <p role="alert" data-reply-error hidden></p><p role="status" data-reply-draft-status hidden></p><button type="button" data-discard-reply-draft hidden>Discard saved draft</button>
-<div data-reply-recovery hidden><a href="{{cardOriginLink (.OriginURL (printf "/cards/%s" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s" .Card.ID))}}" target="_blank" rel="noopener">Review current card or sign in separately</a> <button type="button" data-reply-refresh>Refresh security token (keep draft)</button></div><div class="reply-actions"><button data-reply-submit>{{if eq .SelectedReplyDisposition "schedule"}}{{if .ReplyScheduleToken}}Post reply and schedule{{else}}Preview exact wake time{{end}}{{else}}Post reply{{end}}</button></div></form></details>
+<div data-reply-recovery hidden><a href="{{cardOriginLink (.OriginURL (printf "/cards/%s" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s" .Card.ID))}}" target="_blank" rel="noopener">Review current card or sign in separately</a> <button type="button" data-reply-refresh>Refresh security token (keep draft)</button> <button type="button" data-reply-rebase>Load latest card and prepare draft again</button></div><div class="reply-actions"><button data-reply-submit>{{if eq .SelectedReplyDisposition "schedule"}}{{if .ReplyScheduleToken}}Post reply and schedule{{else}}Preview exact wake time{{end}}{{else}}Post selected reply{{end}}</button></div></form></details>

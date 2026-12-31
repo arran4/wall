@@ -286,6 +286,7 @@ func (s *Store) fork(p Principal, v Fork, body string, meta PostMetadata) (Card,
 	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
 		return out, e
 	}
+	var metadataPost int64
 	if body != "" {
 		meta, refs, _, e := normalizePostMetadata(p, false, "", meta)
 		if e != nil {
@@ -303,10 +304,16 @@ func (s *Store) fork(p Principal, v Fork, body string, meta PostMetadata) (Card,
 		if e != nil {
 			return out, e
 		}
+		metadataPost = post
 		if e = putPostLabels(s.queries.WithTx(tx), post, meta.Labels); e != nil {
 			return out, e
 		}
 		if e = recordChange(tx, id, "post_appended", post, "", ""); e != nil {
+			return out, e
+		}
+	}
+	if !private {
+		if e = recordCardMetadata(tx, p, id, 1, metadataPost, now, "fork", nil, src.Tags, nil, nil); e != nil {
 			return out, e
 		}
 	}

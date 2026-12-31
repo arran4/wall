@@ -1,0 +1,26 @@
+<p class="meta">Access is granted by exact tags, which may cover multiple agent connections. Assignment and who acts next are separate.{{if .Card.Assignment}} Assigned: <strong>{{.Card.Assignment.AgentName}}</strong> · <code>{{.Card.Assignment.Tag}}</code>{{if not .Card.Assignment.Reachable}} (unavailable){{end}}.{{else}} No agent assigned.{{end}}</p>
+{{range .SharingRows}}
+<section class="sharing-row" data-sharing-row="{{.Tag}}" tabindex="-1">
+<h3>{{.Tag}}</h3>
+{{if .Agents}}<ul>{{range .Agents}}<li><strong>{{.Name}}</strong> · <code title="{{.ID}}">{{.ID}}</code> · {{if .Write}}read/write{{else}}read-only{{end}} · {{if .Retains}}retains access via another grant{{else}}loses access if this grant is removed{{end}}</li>{{end}}</ul>{{else}}<p class="meta">Unassociated exact tag; no active agent connection currently uses it.</p>{{end}}
+<div class="queue-label-options query-link-actions" role="group" aria-label="Query filters"><a data-nav href="{{$.QueueTagURL .Tag false false}}">Include in query</a><a data-nav href="{{$.QueueTagURL .Tag false true}}">Exclude from query</a></div>
+<form method="post" action="/cards/{{$.Card.ID}}/sharing" data-async data-sharing-form>
+{{template "card-revision.gohtml" $}}{{if $.QueueView}}<input type="hidden" name="return_to" value="{{$.QueueCurrentURL}}">{{end}}
+<input type="hidden" name="tag" value="{{.Tag}}"><input type="hidden" name="snapshot" value="{{.Snapshot}}">
+{{if .Assigned}}<label><input type="checkbox" name="ack_assignment" value="1" required> I understand: removing this exact grant makes the assigned agent's scope unavailable. Assignment and next action are not changed.</label>{{end}}
+<button name="action" value="remove">Remove exact grant{{if gt (len .Agents) 1}} for all listed agents{{end}}</button></form></section>
+{{else}}<p class="meta">No access grants; only the owner can see this card.</p>{{end}}
+<section class="sharing-row"><h3>Add or reassign an agent</h3>
+<form method="post" action="/cards/{{.Card.ID}}/sharing" data-async data-sharing-form data-sharing-choice>
+{{template "card-revision.gohtml" .}}{{if .QueueView}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
+<label>Find existing agent connection<input data-sharing-search list="sharing-agent-catalog" autocomplete="off" required placeholder="Type agent name or tag"></label>
+<input type="hidden" name="selection"><input type="hidden" name="snapshot">
+<p class="meta" data-sharing-preview aria-live="polite">Choose a connection to review every agent covered by its exact tag.</p>
+<p class="meta">Add grants access without changing assignment. Reassign explicitly changes responsibility (pending triage) and adds its exact tag if needed; it retains all previous grants and does not change card status or next actor.</p>
+<button name="action" value="add" disabled>Add agent access</button><button name="action" value="reassign" disabled>Reassign agent</button>
+</form><p class="meta">Only registered active connections appear. <a data-nav href="/agents">Manage agent connections</a>.</p></section>
+<details class="sharing-advanced"><summary>Advanced: custom exact tag</summary>
+<p class="meta">A custom unassociated grant may be useful for future connections. If a tag already covers agents, use the named selector instead.</p>
+<form method="post" action="/cards/{{.Card.ID}}/sharing" data-async data-sharing-form>{{template "card-revision.gohtml" .}}{{if .QueueView}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
+<label>Unassociated exact tag<input name="tag" maxlength="96" required></label><button name="action" value="custom">Add custom grant</button></form>
+</details>

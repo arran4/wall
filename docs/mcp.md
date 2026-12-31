@@ -37,6 +37,9 @@ At each work session or poll, agents should check both `wall_list_cards` with `{
 | wall_validate_relation_rule | Validate and format if/then rule text without changing any card |
 | wall_create_relation_rule | Create a scoped rule with both endpoint revisions and stable event ID (write grant required) |
 | wall_disable_own_relation | Disable an agent-authored rule in current write scope |
+| wall_issue_job_upload | Issue a single-job capability for one scoped card, expiring in 48 hours |
+| wall_list_job_uploads | Read own grant metadata and submitted result post IDs, no token |
+| wall_revoke_job_upload | Revoke own result upload grant by ID and card |
 | wall_append_post | Append post (normal reply or agent-only note), optional initial done state, up to three validated base64 images |
 | wall_mark_read | Advance this agent's read cursor through a post ID or latest visible post |
 | wall_set_post_done | Set a visible comment's shared done state by card ID and post ID, or reopen |
@@ -76,6 +79,22 @@ MCP image inputs remain limited to PNG, JPEG and GIF, 4 MiB each, up to three pe
 To attach a PDF, log or other file to a comment through MCP, send `files: [{"name":"proof.pdf","base64":"..."}]` with `wall_append_post`, a stable `event_id` and optional comment text. General files use the configured browser attachment limits (default 256 MiB per file, no count or aggregate quota unless configured); direct MCP uploads are capped at 512 MiB combined decoded bytes, including optional image bytes. Configure the per-file ceiling up to 512 MiB; optional positive per-comment quotas remain enforced independently of the direct transfer cap. Larger aggregate uploads use the resumable protocol. The request body guard allows base64 expansion and metadata. Decoded files are privately spooled to temporary disk and hashed, rather than re-encoding complete file contents for receipts. Existing image input behavior is unchanged. The same attachment tables and private-note scope are used for browser and MCP. Retry with the same event ID and exact contents; a changed request conflicts rather than duplicating files.
 
 Use `wall_get_attachment` with its attachment ID, optional `offset_bytes` (default 0) and `limit_bytes` (default 3 MiB; explicitly request larger ranges up to the configured direct file cap). Decode the returned base64 bytes, then repeat at `next_offset_bytes` until `eof` is true. The response includes total `size_bytes` and filename; check the full decoded size and expected checksum. Scope is rechecked for every range. For transport limits or uploads larger than the direct MCP cap, use resumable MCP uploads or the authenticated browser path; large downloads can use MCP ranges or the authenticated HTTP URL with a bearer header, never a token in the URL.
+
+### User-run job result upload
+
+An agent that needs a user's local job result can issue a narrow, 48-hour presigned capability without borrowing the owner's authenticated CLI credentials. Call `wall_issue_job_upload` with `{"card_id":"<exact card ID>","job_id":"deployment.20261231"}`. Choose a stable job ID of 1–120 ASCII letters, digits, periods, underscores, colons or hyphens (starting with an alphanumeric). Current issuer write and exact card scope are required. The response names the issuer, card and grant, includes issued/expiry milliseconds and absolute UTC expiry, and returns an HTTPS result URL with a **client-only fragment** containing the secret. The secret is returned once and stored as a hash. Deliver it privately to the intended script runner, not in shared posts, logs or shell arguments.
+
+A supplied helper, `scripts/upload-job-result.sh`, requires POSIX sh, curl and jq. Save the private grant response JSON in a file with mode 600; put sanitized output in a local body file and optional attachments. Run:
+
+```sh
+./scripts/upload-job-result.sh https://wall.example.com "$HOME/tmp/private-grant.json" "$HOME/tmp/result.txt" "$HOME/tmp/proof.log"
+```
+
+The helper validates the intended HTTPS origin, checks the exact 48-hour lifetime and compares the absolute expiry against the local UTC clock. It extracts the fragment and passes the bearer on stdin into curl's Authorization header; no credential in the request URL or process arguments, no redirect or curl configuration file. It sends multipart `body` and repeatable `files` fields only. The server uses its own clock and current issuer scope independently both before receiving bytes and at commit. An expired, revoked or otherwise rejected credential preserves all local files. The helper checks the HTTP status, card/job/grant identifiers and matching result post/attachment receipt, printing JSON only on success. Do not rerun the underlying job solely because the upload was interrupted: rerun the upload with **identical** result data while its grant is valid.
+
+The first accepted request appends one informational, visibly **unverified script result** with immutable job/issuer/grant provenance and attached files. The posting agent is the issuer, not the owner; the capability cannot read cards or files, close actions, mark read, change next actor, route work or issue other grants. It uses the same direct upload limits as the owner CLI (configured file/count limits and a 512 MiB hard aggregate transfer bound). An identical replay returns HTTP 200 and the original post/attachment IDs (`replayed:true`); a different submission after completion is HTTP 409. First commit returns 201. No replay is authorized after expiry or revocation. Use `wall_list_job_uploads` on the original card to discover the committed result post ID without a secret even after expiry. The receipt proves upload, not the correctness of the result or completion of the job.
+
+If issuance was interrupted, list existing grants first; issuing the same job again conflicts rather than returning the secret. Revoke an unconsumed grant with `wall_revoke_job_upload` using card_id and grant id; then explicitly `replace:true` with the original job ID. An expired unconsumed grant can also be explicitly replaced. A committed result cannot be replaced, and any further real job attempt should have its own new job ID. The owner can revoke any grant under Settings / Account / Job result upload capabilities; agent revocation or loss of write/card scope also denies submission. Previously committed evidence is retained.
 
 ### Resumable large uploads
 
@@ -285,7 +304,7 @@ To update just the note, call `wall_update_card_reference` with `{"id":"card-id"
 
 Use `wall_add_card_evidence` with `id`, stable `event_id`, and either `files` (array of name and base64 content) or `upload_ids` from the existing resumable `wall_begin_attachment` / `wall_upload_attachment_chunk` tools. The existing attachment limits apply. No dummy comment is created. Exact retries return the original attachment IDs; reusing an event ID for different files conflicts. The upload advances card revision and sync activity but does not edit the note, workflow status, assignment, or read/completed state.
 
-`wall_list_card_evidence` accepts `id`, optional `search` (filename or stored safe MIME), `limit` and `offset`. It returns direct card attachments and attachments of visible comments, with uploader, timestamp, and original `post_id`/`post_url` for comment evidence. A private agent-note attachment remains visible only to its author and owner (including through search and download); it is never promoted to shared evidence. Use the existing `wall_get_attachment` for authenticated byte ranges. External references are ordinary typed card links, not downloadable bytes; add them using `wall_set_card_link`. Browser Evidence is also accessible from the card tabs.
+`wall_list_card_evidence` accepts `id`, optional `search` (filename or stored safe MIME), `limit` and `offset`. It returns direct card attachments and attachments of visible comments, with uploader, timestamp, and original `post_id`/`post_url` for comment evidence. A private agent-note attachment remains visible only to its author and owner (including through search and download); it is never promoted to shared evidence. Use the existing `wall_get_attachment` for authenticated byte ranges. External references are ordinary typed card links, not downloadable bytes; add them using `wall_set_card_link`. The browser Attachments tab indexes these same files; the existing evidence query, routes and MCP names remain compatible. External references have their own tab.
 
 ### Groups
 
@@ -330,6 +349,34 @@ The owner's default Inbox over the website uses `=OR(ActionFor(owner) AttentionF
 
 Comment content labels are optional and use the same exact label syntax as workflow labels, but never change card labels or access. For example `wall_append_post` may include `"labels":["question","review"]` with `kind:"action"`, or `["report","task"]` for a comment describing required work. Initial posts accept `initial_post_labels` (not the card's `labels` field); batch posts accept `labels` too. `Post.Label(review)` finds cards with a visible review-labelled comment; `Post.Labels("question AND review")` requires both labels on the same visible comment. A private note is searchable only by its author and owner. `wall_set_post_labels` replaces labels on your own visible comment (or via the owner UI on any visible comment), requiring exact expected_labels and a stable event_id; a retry returns the original labels, revision and canonical URLs. Use actual action intent and evidence separately from labels.
 
+`wall_get_card` returns immutable `metadata_events` on a visible post and `metadata_history` for independent card changes. The revision identifies the event on that card; a sole post in an atomic batch is linked, while multi-post and independent updates have no inferred post association. Actual added and removed workflow labels are shown to scoped readers; historical access-tag changes are owner-only. Private notes retain their existing visibility. Request older standalone events with `metadata_before_revision` from `metadata_history.next_before_revision`, independent of comment pagination. Existing legacy events have no inferred history.
+
 The configurable comment byte limit is returned by `wall_get_guidance.max_post_bytes` (default 98,304; maximum 262,144). The batch request still has its separate 512 KiB overall JSON limit. Long comment pages are also bounded by total raw body bytes; follow the returned page cursor for additional comments rather than assuming an absent comment has disappeared. Files, logs and huge proofs remain attachments rather than unbounded comment bodies.
 
 Successful cards are shown as **Closed**. The canonical stored and returned status remains `done`; input `closed` and `Status(closed)` are accepted aliases. Individual comment resolution is still Done. The Closed unread view is distinct from successful resolution and directed notices. A Close card & next action is an explicit successful closure of the current card, using the captured queue context for read-only navigation; it never changes the next card.
+
+### Signed agent-only CLI credentials
+
+An agent with existing card write access can call `wall_issue_agent_cli_token`
+with the exact `card_id` and optional `lifetime_minutes` (default 60, 1–1440).
+This is not an owner token or a job-result upload. The server returns one
+signed credential for the issuing agent and exact card, with an absolute
+expiry in Unix milliseconds and UTC; the token is returned only at issue.
+Keep it in protected credential input, never arguments, URLs, chat logs or
+card comments. Check expiry before use; the server independently enforces
+signature, issuer, audience, active grant, card access and expiry.
+
+The server accepts this token only as an Authorization bearer at
+`/api/v1/agent-cli/identity`, `/api/v1/agent-cli/revoke`, and
+`/api/v1/agent-cli/cards/{id}/posts`. The latter requires multipart
+`body`, stable `event_id` and optional `files`; identical retries return
+the existing receipt. Changed bytes for that event are a conflict. Posts
+are attributed to the issuing agent, not the owner, and cannot close or
+reroute cards. Use the separate native `wall agent auth login --with-token` command, then
+`wall agent post add`. The existing owner CLI login cannot accept these tokens.
+
+Use `wall_list_agent_cli_tokens` to list grant metadata without tokens and
+`wall_revoke_agent_cli_token` to revoke your own grant; the owner can revoke
+individual grants in Account settings. Revoking the underlying agent also
+denies all its credentials. For one report from a user-run job, prefer the
+one-result 48-hour capability rather than this multi-append credential.

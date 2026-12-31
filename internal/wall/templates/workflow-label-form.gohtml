@@ -1,0 +1,6 @@
+<form method="post" action="/cards/{{.Card.ID}}/update" data-async>
+{{template "card-revision.gohtml" .}}
+<label>Labels (comma-separated)<input name="labels" data-chip-editor="workflow" list="card-label-options" value="{{tags .Card.Labels}}" placeholder="review, ready"></label>
+<p class="meta">Labels organise work, not access permissions.</p>
+<button>Save labels</button><button type="reset" data-close-card-menu>Cancel</button>
+</form>

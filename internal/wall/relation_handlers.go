@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -22,13 +23,29 @@ func relationCardID(raw, base string) string {
 	}
 	return raw
 }
+
+var browserRuleEvent = regexp.MustCompile("^[a-f0-9]{32}$")
+
 func (a *App) createRelation(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
-	other := relationCardID(r.FormValue("other"), a.cfg.BaseURL)
-	v := Relation{SourceID: id, TargetID: other, Condition: Condition{Status: r.FormValue("status"), All: splitTags(r.FormValue("all")), None: splitTags(r.FormValue("none")), Any: splitTags(r.FormValue("any"))},
-		TargetCondition: Condition{Status: r.FormValue("target_status"), All: splitTags(r.FormValue("target_all")), None: splitTags(r.FormValue("target_none")), Any: splitTags(r.FormValue("target_any"))},
-		Action:          RelationAction{Status: r.FormValue("set_status"), Add: splitTags(r.FormValue("add")), Remove: splitTags(r.FormValue("remove"))}}
-	if text := r.FormValue("rule_text"); text != "" {
+	for _, key := range []string{"rule_event", "direction", "other", "rule_text", "status", "all", "none", "any", "target_status", "target_all", "target_none", "target_any", "set_status", "add", "remove"} {
+		if len(r.PostForm[key]) > 1 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+	}
+	eventID := r.PostForm.Get("rule_event")
+	// This browser-generated identifier is echoed as a receipt header. Keep
+	// its wire representation bounded and canonical; it is not a credential.
+	if !browserRuleEvent.MatchString(eventID) {
+		a.browserError(w, r, http.StatusBadRequest, "Missing or invalid rule submission ID. Reload the card before trying again.")
+		return
+	}
+	other := relationCardID(r.PostForm.Get("other"), a.cfg.BaseURL)
+	v := Relation{SourceID: id, TargetID: other, Condition: Condition{Status: r.PostForm.Get("status"), All: splitTags(r.PostForm.Get("all")), None: splitTags(r.PostForm.Get("none")), Any: splitTags(r.PostForm.Get("any"))},
+		TargetCondition: Condition{Status: r.PostForm.Get("target_status"), All: splitTags(r.PostForm.Get("target_all")), None: splitTags(r.PostForm.Get("target_none")), Any: splitTags(r.PostForm.Get("target_any"))},
+		Action:          RelationAction{Status: r.PostForm.Get("set_status"), Add: splitTags(r.PostForm.Get("add")), Remove: splitTags(r.PostForm.Get("remove"))}}
+	if text := r.PostForm.Get("rule_text"); text != "" {
 		source, target, action, e := parseRuleDSL(text)
 		if e != nil {
 			a.browserError(w, r, http.StatusBadRequest, e.Error())
@@ -36,7 +53,7 @@ func (a *App) createRelation(w http.ResponseWriter, r *http.Request, s Session) 
 		}
 		v.Condition, v.TargetCondition, v.Action = source, target, action
 	}
-	switch r.FormValue("direction") {
+	switch r.PostForm.Get("direction") {
 	case "outgoing":
 	case "incoming":
 		v.SourceID, v.TargetID = v.TargetID, v.SourceID
@@ -44,13 +61,13 @@ func (a *App) createRelation(w http.ResponseWriter, r *http.Request, s Session) 
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	saved, e := a.store.CreateRelation(owner, v)
+	saved, e := a.store.createRelationWithReceipt(owner, id, eventID, v)
 	if e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
 	a.changed("")
-	ruleSaveReceipt(w, r, id, saved.ID)
+	ruleSaveReceipt(w, r, id, saved.ID, eventID)
 }
 func (a *App) disableRelation(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
@@ -86,16 +103,19 @@ func (a *App) replaceRelation(w http.ResponseWriter, r *http.Request, s Session)
 		return
 	}
 	a.changed("")
-	ruleSaveReceipt(w, r, id, saved.ID)
+	ruleSaveReceipt(w, r, id, saved.ID, "")
 }
 
 // Native forms retain their redirect fallback; the enhanced editor receives a
 // compact committed receipt and can apply the scoped WSS update in-place.
-func ruleSaveReceipt(w http.ResponseWriter, r *http.Request, id string, rule int64) {
+func ruleSaveReceipt(w http.ResponseWriter, r *http.Request, id string, rule int64, eventID string) {
 	dest := "/cards/" + id + "?tab=rules"
 	if r.Header.Get("X-Wall-Rule") == "1" {
 		w.Header().Set("X-Wall-Rule-Location", dest)
 		w.Header().Set("X-Wall-Rule-ID", strconv.FormatInt(rule, 10))
+		if eventID != "" {
+			w.Header().Set("X-Wall-Rule-Event", eventID)
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNoContent)
 		return

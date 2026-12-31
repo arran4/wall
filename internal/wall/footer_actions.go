@@ -9,11 +9,14 @@ import (
 )
 
 const (
-	footerNext      = "next"
-	footerCloseNext = "close-next"
-	footerCloseBack = "close-back"
-	footerAgentNext = "agent-next"
-	footerAgentBack = "agent-back"
+	footerNext          = "next"
+	footerPrevious      = "previous"
+	footerClosePrevious = "close-previous"
+	footerAgentPrevious = "agent-previous"
+	footerCloseNext     = "close-next"
+	footerCloseBack     = "close-back"
+	footerAgentNext     = "agent-next"
+	footerAgentBack     = "agent-back"
 )
 
 type footerActionChoice struct{ Value, Label, Reason string }
@@ -21,15 +24,21 @@ type footerActionChoice struct{ Value, Label, Reason string }
 func footerLabel(v string) string {
 	switch v {
 	case footerCloseNext:
-		return "Close & next"
+		return "Close card & next"
+	case footerClosePrevious:
+		return "Close card & previous"
 	case footerCloseBack:
-		return "Close & back"
+		return "Close card & back"
 	case footerAgentNext:
-		return "Agent & next"
+		return "Send to agent & next"
+	case footerAgentPrevious:
+		return "Send to agent & previous"
 	case footerAgentBack:
-		return "Agent & back"
+		return "Send to agent & back"
 	case footerNext:
 		return "Next"
+	case footerPrevious:
+		return "Previous"
 	}
 	return ""
 }
@@ -49,7 +58,7 @@ func footerCloseReason(c Card) string {
 	return ""
 }
 func (d pageData) footerReason(v string) string {
-	if v == footerNext {
+	if v == footerNext || v == footerPrevious {
 		return ""
 	}
 	o, e := parseQueueOrigin(d.OriginToken)
@@ -57,9 +66,9 @@ func (d pageData) footerReason(v string) string {
 		return "Open the card from a queue first."
 	}
 	switch v {
-	case footerCloseNext, footerCloseBack:
+	case footerCloseNext, footerCloseBack, footerClosePrevious:
 		return footerCloseReason(d.Card)
-	case footerAgentNext, footerAgentBack:
+	case footerAgentNext, footerAgentBack, footerAgentPrevious:
 		if d.Card.NextActor == NextAssignedAgent {
 			return "Already queued for the assigned agent."
 		}
@@ -74,19 +83,59 @@ func (d pageData) FooterChoices() []footerActionChoice {
 	}
 	return out
 }
-func (d pageData) FooterPrimary() footerActionChoice {
+
+// Previous and Next share a successful disposition preference, while
+// direction remains explicit. Existing "back" preferences keep their
+// Next-menu behavior; Previous maps that disposition to the prior card.
+func (d pageData) FooterPreviousChoices() []footerActionChoice {
+	out := []footerActionChoice{}
+	for _, v := range []string{footerClosePrevious, footerAgentPrevious} {
+		out = append(out, footerActionChoice{v, footerLabel(v), d.footerReason(v)})
+	}
+	return out
+}
+func (d pageData) footerPrimary(previous bool) footerActionChoice {
 	v := d.FooterPreference
+	safe := footerNext
+	if previous {
+		safe = footerPrevious
+		switch v {
+		case footerCloseNext, footerCloseBack, footerClosePrevious:
+			v = footerClosePrevious
+		case footerAgentNext, footerAgentBack, footerAgentPrevious:
+			v = footerAgentPrevious
+		default:
+			v = safe
+		}
+	} else {
+		switch v {
+		case footerClosePrevious:
+			v = footerCloseNext
+		case footerAgentPrevious:
+			v = footerAgentNext
+		case footerPrevious:
+			v = safe
+		}
+	}
 	if footerLabel(v) == "" {
-		v = footerNext
+		v = safe
 	}
 	if reason := d.footerReason(v); reason != "" {
-		return footerActionChoice{footerNext, "Next", footerLabel(v) + " unavailable: " + reason}
+		return footerActionChoice{safe, footerLabel(safe), footerLabel(v) + " unavailable: " + reason}
 	}
 	return footerActionChoice{v, footerLabel(v), ""}
 }
+func (d pageData) FooterPrimary() footerActionChoice         { return d.footerPrimary(false) }
+func (d pageData) FooterPreviousPrimary() footerActionChoice { return d.footerPrimary(true) }
 func (d pageData) FooterNextURL() string {
 	if d.OriginNext != "" {
 		return d.OriginNext
+	}
+	return d.OriginBack
+}
+func (d pageData) FooterPreviousURL() string {
+	if d.OriginPrev != "" {
+		return d.OriginPrev
 	}
 	return d.OriginBack
 }
@@ -142,13 +191,13 @@ func (s *Store) applyFooterAction(p Principal, id string, revision int64, choice
 	}
 	v := Update{ID: id, ExpectedRevision: &revision}
 	switch choice {
-	case footerCloseNext, footerCloseBack:
+	case footerCloseNext, footerCloseBack, footerClosePrevious:
 		if reason := footerCloseReason(c); reason != "" {
 			return c, fmt.Errorf("%w: %s", ErrConflict, reason)
 		}
 		done := "done"
 		v.Status = &done
-	case footerAgentNext, footerAgentBack:
+	case footerAgentNext, footerAgentBack, footerAgentPrevious:
 		if c.Status != "inbox" || c.NextActor == NextAssignedAgent {
 			return c, ErrConflict
 		}
@@ -158,7 +207,7 @@ func (s *Store) applyFooterAction(p Principal, id string, revision int64, choice
 		actor := NextAssignedAgent
 		v.NextActor = &actor
 	}
-	if choice != footerNext {
+	if choice != footerNext && choice != footerPrevious {
 		c, e = s.updateTx(tx, p, v)
 		if e != nil {
 			return c, e
@@ -177,7 +226,7 @@ func (a *App) footerDestination(o queueOrigin, choice string) string {
 	if choice == footerCloseBack || choice == footerAgentBack {
 		return dest
 	}
-	if next, e := a.store.adjacentQueueCard(owner, o, false); e == nil && next.ID != "" {
+	if next, e := a.store.adjacentQueueCard(owner, o, choice == footerPrevious || choice == footerClosePrevious || choice == footerAgentPrevious); e == nil && next.ID != "" {
 		return originCardURL(next, o)
 	}
 	return dest

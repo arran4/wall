@@ -1,0 +1,16 @@
+<details class="card-menu footer-context" data-local-menu data-navigation-context-menu>
+<summary title="{{.Search}}">Search: {{.OriginName}} <small>· {{.OriginSortDescription}}</small></summary>
+<div class="card-popover footer-context-popover">
+<p class="meta">Current search context. Changes affect only this tab and the result order, not the card or saved filters.</p>
+{{if .OriginStartsFirst}}<p class="meta">Current card is outside these results. Next starts from the first eligible match.</p>{{end}}
+<form method="post" action="/cards/{{.Card.ID}}/navigation-context" data-navigation-context>
+<input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
+<label>Current query<textarea name="query" rows="3" maxlength="16000" placeholder="Blank = all results in this context">{{.Search}}</textarea></label>
+<p class="meta">Use text or the Wall query DSL (including OrderBy(field,asc/desc)). <a href="/help" target="_blank" rel="noopener noreferrer">Search help</a>.</p>
+<label>Order override<select name="sort_field"><option value="">Keep the query's order</option><option value="default">Inherited/default order</option>{{range .QuerySortOptions}}<option value="{{.Value}}">{{.Name}}</option>{{end}}</select></label>
+<label>Direction<select name="sort_direction" disabled><option value="asc">Ascending</option><option value="desc">Descending</option></select></label>
+<input type="hidden" name="sort_direction" value="" data-navigation-direction-default>
+<p role="alert" data-navigation-context-error hidden></p>
+<div class="context-actions"><button name="mode" value="apply">Apply search</button><button name="mode" value="reverse">Reverse current order</button><button name="mode" value="reset">Apply &amp; reset position</button><button type="reset" data-close-card-menu>Cancel</button></div>
+<p class="meta">Reversing rewrites OrderBy and keeps the captured position, even if the current card has left the results. Reset re-anchors the current card, or starts at the first match if it is outside the search.</p>
+</form></div></details>

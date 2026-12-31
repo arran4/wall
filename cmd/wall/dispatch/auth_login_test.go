@@ -12,13 +12,19 @@ type testAuthLoginDispatcher struct {
 	arg0   string
 	arg1   bool
 	arg2   bool
+	arg3   bool
+	arg4   bool
+	arg5   string
 }
 
-func (receiver *testAuthLoginDispatcher) AuthLogin(arg0 string, arg1 bool, arg2 bool) error {
+func (receiver *testAuthLoginDispatcher) AuthLogin(arg0 string, arg1 bool, arg2 bool, arg3 bool, arg4 bool, arg5 string) error {
 	receiver.called = true
 	receiver.arg0 = arg0
 	receiver.arg1 = arg1
 	receiver.arg2 = arg2
+	receiver.arg3 = arg3
+	receiver.arg4 = arg4
+	receiver.arg5 = arg5
 
 	return nil
 }
@@ -32,7 +38,7 @@ func TestAuthLogin_Execute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"auth", "login", "--hostname", "test", "--with-token", "--replace"}
+	args := []string{"auth", "login", "--hostname", "test", "--with-token", "--replace", "--web", "--no-browser", "--tenant", "test"}
 
 	if err := root.Execute(args); err != nil {
 		t.Fatal(err)
@@ -61,6 +67,27 @@ func TestAuthLogin_Execute(t *testing.T) {
 	}
 	if !reflect.DeepEqual(receiver.arg2, bool(true)) {
 		t.Errorf("parsed replace = %#v, expected %#v", receiver.arg2, bool(true))
+	}
+
+	if !reflect.DeepEqual(receiver.arg3, cmd.web) {
+		t.Errorf("action argument web = %#v, parsed value = %#v", receiver.arg3, cmd.web)
+	}
+	if !reflect.DeepEqual(receiver.arg3, bool(true)) {
+		t.Errorf("parsed web = %#v, expected %#v", receiver.arg3, bool(true))
+	}
+
+	if !reflect.DeepEqual(receiver.arg4, cmd.noBrowser) {
+		t.Errorf("action argument noBrowser = %#v, parsed value = %#v", receiver.arg4, cmd.noBrowser)
+	}
+	if !reflect.DeepEqual(receiver.arg4, bool(true)) {
+		t.Errorf("parsed noBrowser = %#v, expected %#v", receiver.arg4, bool(true))
+	}
+
+	if !reflect.DeepEqual(receiver.arg5, cmd.tenant) {
+		t.Errorf("action argument tenant = %#v, parsed value = %#v", receiver.arg5, cmd.tenant)
+	}
+	if !reflect.DeepEqual(receiver.arg5, string("test")) {
+		t.Errorf("parsed tenant = %#v, expected %#v", receiver.arg5, string("test"))
 	}
 
 }
@@ -92,7 +119,7 @@ func TestAuthLogin_MissingDispatcher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = root.Execute([]string{"auth", "login", "--hostname", "test", "--with-token", "--replace"})
+	err = root.Execute([]string{"auth", "login", "--hostname", "test", "--with-token", "--replace", "--web", "--no-browser", "--tenant", "test"})
 	missing, ok := err.(*ErrDispatcherMethodNotImplemented)
 	if !ok {
 		t.Fatalf("expected missing dispatcher method, got %v", err)

@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+var errMutationEventConflict = fmt.Errorf("%w: event ID already used with different input", ErrConflict)
+
 // Digest the typed request (not raw JSON transport bytes), including the
 // expected revision and attachment contents. An empty ID preserves the
 // existing non-idempotent API for interactive/legacy callers.
@@ -43,7 +45,7 @@ func lookupMutation(q cardQueryer, p Principal, cardID, op, eventID, digest stri
 		return false, err
 	}
 	if savedDigest != digest {
-		return false, fmt.Errorf("%w: event ID already used with different input", ErrConflict)
+		return false, errMutationEventConflict
 	}
 	return true, json.Unmarshal(response, out)
 }

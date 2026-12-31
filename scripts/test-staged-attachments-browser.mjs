@@ -43,7 +43,7 @@ export async function testStagedAttachmentsBrowser({base,send,evaluate,waitDOM})
   await waitDOM("document.querySelector('.thread')?.textContent.includes('Staged browser reply') && document.querySelector('.thread')?.textContent.includes('staged-reply-b.log')",'staged reply not saved');
   await check('staged-reply');
   const posts=await evaluate("document.querySelectorAll('[data-wall-frame=thread] .post').length");
-  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Evidence').click()");
+  await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent.startsWith('Attachments (')).click()");
   await waitDOM("location.search.includes('tab=evidence') && document.querySelector('[data-card-evidence]')",'staged evidence tab missing');
   await evaluate("document.querySelector('[data-card-evidence] details[data-dialog-editor] summary').click()");
   await waitDOM("document.querySelector('.wall-editor-dialog:modal form[data-evidence-upload]')",'staged evidence modal missing');

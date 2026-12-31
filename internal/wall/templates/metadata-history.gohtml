@@ -1,0 +1,10 @@
+<section data-wall-frame="metadata-history" class="metadata-history">
+{{if or .MetadataHistory.Events .MetadataBefore}}
+<details{{if .MetadataBefore}} open{{end}}>
+<summary>Card metadata changes without a linked comment ({{len .MetadataHistory.Events}}{{if .MetadataHistory.NextBefore}}+{{end}})</summary>
+{{range .MetadataHistory.Events}}<div id="metadata-{{.Revision}}" class="metadata-history-entry"><small>{{.Author}} · {{.Source}} · {{time .Created $.Timezone}} · revision {{.Revision}}</small><div>{{template "metadata-deltas.gohtml" .}}</div></div>{{else}}<p>No older metadata changes recorded.</p>{{end}}
+{{if .MetadataBefore}}<a data-nav href="{{cardOriginLink ($.OriginURL (printf "/cards/%s?after=%d" .Card.ID .DiscussionAfter))}}" data-wall-origin="{{cardOriginLinkToken ($.OriginURL (printf "/cards/%s?after=%d" .Card.ID .DiscussionAfter))}}">Latest changes</a>{{end}}
+{{if .MetadataHistory.NextBefore}} <a data-nav href="{{cardOriginLink ($.OriginURL (printf "/cards/%s?after=%d&metadata_before=%d" .Card.ID .DiscussionAfter .MetadataHistory.NextBefore))}}" data-wall-origin="{{cardOriginLinkToken ($.OriginURL (printf "/cards/%s?after=%d&metadata_before=%d" .Card.ID .DiscussionAfter .MetadataHistory.NextBefore))}}">Earlier changes</a>{{end}}
+</details>
+{{end}}
+</section>

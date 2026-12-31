@@ -168,7 +168,7 @@ func (i *Installation) Handler() http.Handler {
 				}
 				app := i.first
 				for a := range b.handlers {
-					if r.PostForm.Get("oauth") == "" && a.store.AccountName() == r.PostForm.Get("username") {
+					if r.PostForm.Get("oauth") == "" && r.PostForm.Get("next") != "/cli-login" && a.store.AccountName() == r.PostForm.Get("username") {
 						app = a
 						break
 					}
@@ -208,6 +208,23 @@ func (i *Installation) Handler() http.Handler {
 			i.mu.Unlock()
 		}
 		switch {
+		case strings.HasPrefix(path, "/api/v1/agent-cli/"):
+			app, e := b.selectAgentCLI(r)
+			if e != nil {
+				invalidAgentCLI(w)
+				return
+			}
+			b.handlers[app].ServeHTTP(w, r)
+		case strings.HasPrefix(path, "/api/v1/job-results/"):
+			app, e := b.selectJobUpload(r)
+			if e != nil {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="Wall job result"`)
+				cliAPIError(w, 401, "invalid_job_upload")
+				return
+			}
+			b.handlers[app].ServeHTTP(w, r)
+		case strings.HasPrefix(path, "/api/v1/cli/device/"), path == "/cli-login":
+			b.handlers[i.first].ServeHTTP(w, r)
 		case strings.HasPrefix(path, "/api/v1/cli/"):
 			app, e := b.selectCLI(r)
 			if e != nil {
@@ -219,7 +236,7 @@ func (i *Installation) Handler() http.Handler {
 		case strings.HasPrefix(path, "/t/"), strings.HasPrefix(path, "/.well-known/oauth-protected-resource/t/"), strings.HasPrefix(path, "/.well-known/oauth-authorization-server/t/"):
 			b.serveProtocol(w, r)
 		case path == "/login", passkeyLoginRoute(path), path == "/bootstrap", path == "/mcp", path == "/invite", strings.HasPrefix(path, "/invitations"), strings.HasPrefix(path, "/oauth/"), strings.HasPrefix(path, "/.well-known/"), strings.HasPrefix(path, "/assets/"), path == "/healthz":
-			if path == "/login" && r.Method == "GET" && r.URL.Query().Get("oauth") == "" {
+			if path == "/login" && r.Method == "GET" && r.URL.Query().Get("oauth") == "" && r.URL.Query().Get("next") != "/cli-login" {
 				if app, e := b.selectSession(r); e == nil {
 					b.handlers[app].ServeHTTP(w, r)
 					return

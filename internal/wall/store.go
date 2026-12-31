@@ -158,22 +158,29 @@ type Card struct {
 	OpenActions           int             `json:"open_actions,omitempty"`
 	OpenLegacyComments    int             `json:"open_legacy_comments,omitempty"`
 	Assignment            *CardAssignment `json:"assignment,omitempty"`
+	PreferredAgent        string          `json:"-"`
+	ClaimPending          bool            `json:"claim_pending,omitempty"`
+	CanClaim              bool            `json:"can_claim,omitempty"`
 	OwnerAttention        bool            `json:"owner_attention,omitempty"`
 	OwnerAttentionPostURL string          `json:"-"`
 }
 type Post struct {
-	AcknowledgedThroughPost *int64   `json:"acknowledged_through_post,omitempty"`
-	IntendedActor           string   `json:"intended_actor,omitempty"`
-	OwnerAttention          bool     `json:"owner_attention,omitempty"`
-	ViaCLI                  bool     `json:"via_cli,omitempty"`
-	AttentionPending        bool     `json:"-"`
-	Labels                  []string `json:"labels,omitempty"`
-	CardRevision            int64    `json:"card_revision,omitempty"`
-	ScheduleTimerID         string   `json:"schedule_timer_id,omitempty"`
-	CardStatus              string   `json:"card_status,omitempty"`
-	NextActor               string   `json:"next_actor,omitempty"`
-	CardURL                 string   `json:"card_url,omitempty"`
-	PostURL                 string   `json:"post_url,omitempty"`
+	MetadataEvents          []MetadataEvent `json:"metadata_events,omitempty"`
+	AcknowledgedThroughPost *int64          `json:"acknowledged_through_post,omitempty"`
+	IntendedActor           string          `json:"intended_actor,omitempty"`
+	OwnerAttention          bool            `json:"owner_attention,omitempty"`
+	ViaCLI                  bool            `json:"via_cli,omitempty"`
+	AgentCLIGrantID         string          `json:"agent_cli_grant_id,omitempty"`
+	JobUploadID             string          `json:"job_upload_id,omitempty"`
+	ScriptJobID             string          `json:"script_job_id,omitempty"`
+	AttentionPending        bool            `json:"-"`
+	Labels                  []string        `json:"labels,omitempty"`
+	CardRevision            int64           `json:"card_revision,omitempty"`
+	ScheduleTimerID         string          `json:"schedule_timer_id,omitempty"`
+	CardStatus              string          `json:"card_status,omitempty"`
+	NextActor               string          `json:"next_actor,omitempty"`
+	CardURL                 string          `json:"card_url,omitempty"`
+	PostURL                 string          `json:"post_url,omitempty"`
 
 	ID                    int64           `json:"id"`
 	Actor                 string          `json:"actor"`
@@ -206,16 +213,17 @@ type ImageRef struct {
 	URL  string `json:"url"`
 }
 type Thread struct {
-	Prerequisites  []PrerequisiteGroup `json:"prerequisites"`
-	Reference      CardReference       `json:"reference"`
-	ReadThrough    int64               `json:"-"`
-	Links          []CardLink          `json:"links"`
-	Card           Card                `json:"card"`
-	Posts          []Post              `json:"posts"`
-	NextAfter      int64               `json:"next_after,omitempty"`
-	Parent         *ForkLink           `json:"parent,omitempty"`
-	Children       []ForkLink          `json:"children"`
-	AttentionPosts []int64             `json:"-"`
+	MetadataHistory MetadataHistory     `json:"metadata_history"`
+	Prerequisites   []PrerequisiteGroup `json:"prerequisites"`
+	Reference       CardReference       `json:"reference"`
+	ReadThrough     int64               `json:"-"`
+	Links           []CardLink          `json:"links"`
+	Card            Card                `json:"card"`
+	Posts           []Post              `json:"posts"`
+	NextAfter       int64               `json:"next_after,omitempty"`
+	Parent          *ForkLink           `json:"parent,omitempty"`
+	Children        []ForkLink          `json:"children"`
+	AttentionPosts  []int64             `json:"-"`
 }
 type Filter struct {
 	Status        string `json:"status,omitempty"`
@@ -423,6 +431,12 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if e = enrichAssignment(q, p, c); e != nil {
 		return e
 	}
+	if e = enrichAgentPreference(q, p, c); e != nil {
+		return e
+	}
+	if e = enrichClaimOffer(q, p, c); e != nil {
+		return e
+	}
 	if e := enrichReadState(q, p, c); e != nil {
 		return e
 	}
@@ -560,7 +574,7 @@ func (s *Store) listLocked(p Principal, f Filter) (Page, error) {
 	}
 	return out, nil
 }
-func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, error) {
+func (s *Store) Get(p Principal, id string, after int64, limit int, metadataBefore ...int64) (Thread, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out Thread
@@ -572,6 +586,14 @@ func (s *Store) Get(p Principal, id string, after int64, limit int) (Thread, err
 		return out, e
 	}
 	out.Card = c
+	var before int64
+	if len(metadataBefore) > 0 {
+		before = metadataBefore[0]
+	}
+	out.MetadataHistory, e = s.metadataHistory(p, id, 0, before)
+	if e != nil {
+		return out, e
+	}
 	out.Prerequisites, e = prerequisiteGroups(s.db, p, id)
 	if e != nil {
 		return out, e
@@ -657,9 +679,15 @@ func (s *Store) decorateVisiblePosts(scope foldScope, posts []Post) error {
 	if e := s.projectPostFolds(scope, posts); e != nil {
 		return e
 	}
-	var e error
 	for i := range posts {
 		post := &posts[i]
+		history, e := s.metadataHistory(scope.principal, scope.cardID, post.ID, 0)
+		if e != nil {
+			return e
+		}
+		if len(history.Events) > 0 {
+			post.MetadataEvents = history.Events
+		}
 		post.Labels, e = s.queries.ListPostLabels(context.Background(), post.ID)
 		if e != nil {
 			return e
@@ -670,7 +698,13 @@ func (s *Store) decorateVisiblePosts(scope foldScope, posts []Post) error {
 		if post.FollowUpPostID != 0 {
 			post.FollowUpPostURL = postURL(scope.cardID, post.FollowUpPostID)
 		}
+		if e = s.db.QueryRow("SELECT COALESCE((SELECT grant_id FROM agent_cli_posts WHERE post_id=?),'')", post.ID).Scan(&post.AgentCLIGrantID); e != nil {
+			return e
+		}
 		if e = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM owner_cli_posts WHERE post_id=?)", post.ID).Scan(&post.ViaCLI); e != nil {
+			return e
+		}
+		if e = s.db.QueryRow("SELECT COALESCE((SELECT id FROM job_upload_grants WHERE post_id=?),''),COALESCE((SELECT job_id FROM job_upload_grants WHERE post_id=?),'')", post.ID, post.ID).Scan(&post.JobUploadID, &post.ScriptJobID); e != nil {
 			return e
 		}
 		if post.DisplayAuthor, e = canonicalAgentLabel(s.db, post.Actor, post.Author); e != nil {
@@ -923,6 +957,7 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 			return c, e
 		}
 	}
+	var metadataPost int64
 	if body != "" || len(files) > 0 || len(v.browserCaptureStages) > 0 {
 		if e = s.validatePostText(body); e != nil {
 			return c, e
@@ -946,6 +981,7 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 		if e != nil {
 			return c, e
 		}
+		metadataPost = post
 		if e = putPostLabels(s.queries.WithTx(tx), post, meta.Labels); e != nil {
 			return c, e
 		}
@@ -978,6 +1014,9 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 				return c, e
 			}
 		}
+	}
+	if e = recordCardMetadata(tx, p, id, 1, metadataPost, now, "create", nil, ts, nil, labels); e != nil {
+		return c, e
 	}
 	c, e = getCard(tx, p, id)
 	if e == nil {
@@ -1296,6 +1335,13 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		}
 	}
 	if changed {
+		metadataTags := previousTags
+		if tagsChanged {
+			metadataTags = ts
+		}
+		if e = recordCardMetadata(tx, p, c.ID, c.Revision, 0, c.Updated, "update", previousTags, metadataTags, before.Labels, labels); e != nil {
+			return c, e
+		}
 		if e = recordStatusTransition(tx, before, c, v.StatusReason, auth, s.stamp()); e != nil {
 			return c, e
 		}
@@ -1459,7 +1505,8 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		OwnerAttention      bool                  `json:",omitempty"`
 		Labels              []string              `json:",omitempty"`
 		ReplySchedule       *scheduleConfirmation `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention, meta.Labels, meta.ReplySchedule})
+		ReplyAgent          string                `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention, meta.Labels, meta.ReplySchedule, meta.ReplyAgent})
 	if e != nil {
 		return out, e
 	}
@@ -1474,12 +1521,15 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 			return out, err
 		}
 	}
+	if meta.ReplyAgent != "" && meta.ReplyDisposition != ReplyQueueAgent {
+		return out, ErrInvalid
+	}
 	if meta.ReplyDisposition != "" {
 		if private || !p.Owner || eventID == "" || meta.ExpectedRevision == nil || *meta.ExpectedRevision < 1 || meta.NextActor != "" || done {
 			return out, ErrInvalid
 		}
 		if *meta.ExpectedRevision != card.Revision {
-			return out, ErrConflict
+			return out, errReplyStale
 		}
 		if e = validateReplyDisposition(tx, p, card, meta); e != nil {
 			return out, e

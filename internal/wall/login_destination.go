@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+var cliDeviceLoginPath = regexp.MustCompile(`^(/t/[a-f0-9]{32})?/cli-login$`)
 var loginGroupPath = regexp.MustCompile(`^/groups/[a-f0-9]{32}$`)
 var loginCardPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}(/fork|/parent-context)?$`)
 var loginReplacementPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}/posts/[1-9][0-9]{0,18}/replacement$`)
@@ -34,9 +35,14 @@ func loginDestination(raw string) string {
 		keys = []string{"context"}
 	case "/groups":
 		keys = []string{"q", "prefix", "offset"}
+	case settingsIntegrityPath:
+		keys = []string{"category"}
 	case settingsGroupsPath:
 		keys = []string{"group"}
 	default:
+		if cliDeviceLoginPath.MatchString(u.Path) {
+			break
+		}
 		if _, ok := settingForPath(u.Path); ok {
 			break
 		}
@@ -68,6 +74,9 @@ func loginDestination(raw string) string {
 	filtered := url.Values{}
 	for _, key := range keys {
 		for _, v := range params[key] {
+			if key == "category" && !integrityCategory(v) {
+				continue
+			}
 			if key == "group" {
 				ctx, err := url.ParseRequestURI(v)
 				if err != nil || ctx.RawQuery != "" || ctx.IsAbs() || ctx.Host != "" || !queueReturnPath(ctx) || ctx.Path == "/" {

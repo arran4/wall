@@ -72,7 +72,7 @@ func (n *visualQueryNode) formula() string {
 			out = append(out, child.formula())
 		}
 		return n.Op + "(" + strings.Join(out, " ") + ")"
-	case "new", "read", "unread", "assigned", "triagepending":
+	case "new", "read", "unread", "assigned", "triagepending", "claimable":
 		return n.Op + "()"
 	default:
 		return n.Op + "(" + strconv.Quote(n.Value) + ")"

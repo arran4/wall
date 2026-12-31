@@ -18,32 +18,74 @@ export function joinRuleText(source,target,actions){
  const lines=s=>s.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
  return ["if",...lines(source).map(x=>" - Source: "+x),...lines(target).map(x=>" - Target: "+x),"then",...lines(actions).map(x=>" - "+x)].join("\n");
 }
+// Do not infer a template from a partial or semantically similar expression.
+// Only an exactly matching DSL (apart from surrounding whitespace) selects one.
+export function matchingRuleTemplate(options,text,direction=""){
+ return options.find(o=>o.text.trim()===text.trim()&&o.direction===direction)||null;
+}
+
 export function markRuleError(form,message,focus=false){
- const raw=form.elements.rule_text,fields=[raw,...form.querySelectorAll("[data-rule-source],[data-rule-target],[data-rule-actions]")];
- for(const field of fields)field.removeAttribute("aria-invalid");
+ const raw=form.elements.rule_text;
+ raw.removeAttribute("aria-invalid");
  if(!message)return;
  raw.setAttribute("aria-invalid","true");
  const n=Number(/line (\d+)/i.exec(message)?.[1]);
- if(!n)return;
- const lines=raw.value.split("\n"),line=lines[n-1]||"";
- const endpoint=/^\s*-\s*(source|target)\s*:/i.exec(line)?.[1]?.toLowerCase();
- const field=endpoint?form.querySelector("[data-rule-"+endpoint+"]"):lines.slice(0,n).some(x=>x.trim().toLowerCase()==="then")?form.querySelector("[data-rule-actions]"):null;
- field?.setAttribute("aria-invalid","true");
- if(focus){const advanced=raw.closest("details[data-rule-advanced]");if(advanced)advanced.open=true;raw.focus();const start=lines.slice(0,n-1).reduce((sum,x)=>sum+x.length+1,0);raw.setSelectionRange(start,start+line.length)}
+ if(focus){
+  form.querySelector('[data-rule-tab="advanced"]')?.click();
+  const advanced=raw.closest("details[data-rule-advanced]");if(advanced)advanced.open=true;
+  raw.focus();
+  if(n){const lines=raw.value.split("\n"),line=lines[n-1]||"",start=lines.slice(0,n-1).reduce((sum,x)=>sum+x.length+1,0);raw.setSelectionRange(start,start+line.length)}
+ }
 }
+let ruleTabSerial=0;
 export function openRuleEditor(form){
  const life=new AbortController(),listen=(node,event,fn)=>node.addEventListener(event,fn,{signal:life.signal});
  const raw=form.elements.rule_text,structured=form.querySelector("[data-rule-structured]"),
-  source=form.querySelector("[data-rule-source]"),target=form.querySelector("[data-rule-target]"),actions=form.querySelector("[data-rule-actions]"),
-  preset=form.querySelector("[data-rule-preset]"),preview=form.querySelector("[data-rule-preview]"),error=form.querySelector("[data-rule-error]");
+  preset=form.querySelector("[data-rule-preset]"),preview=form.querySelector("[data-rule-preview]"),error=form.querySelector("[data-rule-error]"),
+  tablist=structured.querySelector('[role="tablist"]'),tabs=[...tablist.querySelectorAll("[data-rule-tab]")],
+  templatePanel=structured.querySelector('[data-rule-panel="template"]'),advancedPanel=structured.querySelector('[data-rule-panel="advanced"]'),
+  rawDetails=raw.closest("details[data-rule-advanced]"),direction=form.elements.direction,dirLabel=form.querySelector("[data-rule-direction]"),
+  rawHome=rawDetails.parentNode,dirNext=dirLabel?.nextSibling,dirHome=dirLabel?.parentNode;
  const endpoint="/cards/"+encodeURIComponent(form.dataset.ruleCard)+"/relations/";
- let previewTimer,previewRequest,searchTimer,searchRequest;
- structured.hidden=false;error.hidden=true;preset.value="";
- const sync=()=>{
-  const fields=splitRuleText(raw.value);source.disabled=target.disabled=actions.disabled=!fields;
-  if(!fields){source.value=target.value=actions.value="";return}
-  source.value=fields.source.join("\n");target.value=fields.target.join("\n");actions.value=fields.actions.join("\n");
+ let previewTimer,previewRequest,searchTimer,searchRequest,selectedOther=null;
+ const serial=++ruleTabSerial,baseOptions=[...preset.options].slice(1),placeholder=preset.options[0].cloneNode(true),options=[];
+ // Direction is part of each create template. Editing an existing rule has
+ // immutable source/target endpoints; do not show a synthetic direction.
+ preset.replaceChildren(placeholder);
+ const groups=direction?[["outgoing","This card changes → another card"],["incoming","Another card changes → this card"]]:[["","Existing source → target"]];
+ for(const [dir,label] of groups){
+  const group=document.createElement("optgroup");group.label=label;
+  baseOptions.forEach((base,i)=>{
+   const option=base.cloneNode(true),key=(dir||"edit")+":"+i;
+   const item={key,direction:dir,text:base.value,trigger:base.dataset.trigger,guard:base.dataset.guard,action:base.dataset.action,agentRequired:base.dataset.agentRequired==="true"};
+   option.value=key;options.push(item);group.append(option);
+  });preset.append(group);
+ }
+ if(dirLabel)advancedPanel.append(dirLabel);
+ advancedPanel.append(rawDetails);rawDetails.open=true;
+ form.dataset.ruleEnhanced="";structured.hidden=false;error.hidden=true;
+ const activate=(name,focus=false)=>{
+  for(const tab of tabs){const active=tab.dataset.ruleTab===name;tab.setAttribute("aria-selected",String(active));tab.tabIndex=active?0:-1;const panel=structured.querySelector('[data-rule-panel="'+tab.dataset.ruleTab+'"]');panel.hidden=!active;if(active&&focus)tab.focus()}
  };
+ for(const tab of tabs){
+  const name=tab.dataset.ruleTab,panel=structured.querySelector('[data-rule-panel="'+name+'"]');tab.id="rule-tab-"+serial+"-"+name;panel.id="rule-panel-"+serial+"-"+name;tab.setAttribute("aria-controls",panel.id);panel.setAttribute("aria-labelledby",tab.id);
+  listen(tab,"click",()=>activate(name));
+  listen(tab,"keydown",e=>{let i=tabs.indexOf(tab);if(e.key==="ArrowRight")i=(i+1)%tabs.length;else if(e.key==="ArrowLeft")i=(i+tabs.length-1)%tabs.length;else if(e.key==="Home")i=0;else if(e.key==="End")i=tabs.length-1;else return;e.preventDefault();activate(tabs[i].dataset.ruleTab,true)});
+ }
+ const other=form.elements.other,picker=form.querySelector("[data-rule-card-picker]");
+ const describe=()=>{
+  const item=options.find(o=>o.key===preset.value);
+  const entered=other?.value.trim(),otherName=selectedOther&&selectedOther.id===entered?selectedOther.title:entered?"Other card (reference entered)":"Choose another card";
+  const here=form.dataset.ruleCardTitle||"This card";
+  const source=direction?(direction.value==="incoming"?otherName:here):form.dataset.ruleSourceTitle||"Existing source";
+  const target=direction?(direction.value==="incoming"?here:otherName):form.dataset.ruleTargetTitle||"Existing target";
+  templatePanel.querySelector("[data-rule-flow]").textContent=source+" → "+target;
+  templatePanel.querySelector("[data-rule-trigger]").textContent=item?.trigger||"Custom rule — inspect Advanced DSL.";
+  templatePanel.querySelector("[data-rule-guard]").textContent=item?.guard||"See exact DSL.";
+  templatePanel.querySelector("[data-rule-action]").textContent=item?.action||"See exact DSL.";
+  templatePanel.querySelector("[data-rule-agent-required]").hidden=!item?.agentRequired;
+ };
+ const sync=()=>{preset.value=matchingRuleTemplate(options,raw.value,direction?.value||"")?.key||"";describe()};
  const schedulePreview=()=>{
   clearTimeout(previewTimer);previewRequest?.abort();preview.textContent="";const value=raw.value;
   previewTimer=setTimeout(async()=>{
@@ -56,19 +98,26 @@ export function openRuleEditor(form){
    }catch(e){if(!controller.signal.aborted&&!life.signal.aborted&&raw.value===value){preview.textContent="Preview: "+e.message;markRuleError(form,e.message)}}
   },250);
  };
- const fromFields=()=>{raw.value=joinRuleText(source.value,target.value,actions.value);preset.value="";schedulePreview()};
- listen(raw,"input",()=>{preset.value="";sync();schedulePreview()});
- for(const field of [source,target,actions])listen(field,"input",fromFields);
- listen(preset,"change",()=>{if(preset.value){raw.value=preset.value;sync();schedulePreview()}});
- sync();if(!source.disabled){const advanced=raw.closest("details[data-rule-advanced]");if(advanced)advanced.open=false}schedulePreview();
- const other=form.elements.other,picker=form.querySelector("[data-rule-card-picker]");
+ listen(raw,"input",()=>{sync();schedulePreview()});listen(raw,"invalid",()=>activate("advanced"));
+ if(direction)listen(direction,"change",sync);
+ if(other)listen(other,"input",describe);
+ listen(preset,"change",()=>{
+  const item=options.find(o=>o.key===preset.value);
+  if(!item){describe();activate("advanced");return}
+  // Only explicit selection replaces the rule; switching tabs or direction
+  // alone never regenerates text or clears custom expressions.
+  raw.value=item.text;
+  if(direction){direction.value=item.direction;direction.dispatchEvent(new Event("change",{bubbles:true}))}
+  raw.dispatchEvent(new Event("input",{bubbles:true}));
+ });
+ sync();activate("template");schedulePreview();
  if(other&&picker){
   const results=picker.querySelector("[data-rule-card-results]"),status=picker.querySelector("[data-rule-card-status]");
   const listID="rule-card-results-"+form.dataset.ruleCard;results.id=listID;
   other.setAttribute("role","combobox");other.setAttribute("aria-autocomplete","list");other.setAttribute("aria-controls",listID);other.setAttribute("aria-expanded","false");
   let active=-1;
   const closeList=()=>{clearTimeout(searchTimer);searchRequest?.abort();results.replaceChildren();active=-1;other.setAttribute("aria-expanded","false");other.removeAttribute("aria-activedescendant")};
-  const select=(c)=>{other.value=c.id;closeList();status.textContent="Selected: "+c.title+" ("+c.status+")";picker.hidden=false;other.focus();other.dispatchEvent(new Event("change",{bubbles:true}))};
+  const select=(c)=>{selectedOther=c;other.value=c.id;describe();closeList();status.textContent="Selected: "+c.title+" ("+c.status+")";picker.hidden=false;other.focus();other.dispatchEvent(new Event("change",{bubbles:true}))};
   function activeOption(n){const options=[...results.children];if(!options.length)return;active=(n+options.length)%options.length;for(const [i,o] of options.entries())o.setAttribute("aria-selected",String(i===active));other.setAttribute("aria-activedescendant",options[active].id);options[active].scrollIntoView({block:"nearest"})}
   const search=()=>{
    closeList();picker.hidden=false;status.textContent="Searching cards…";const q=other.value;
@@ -94,5 +143,13 @@ export function openRuleEditor(form){
   });
   life.signal.addEventListener("abort",()=>{closeList();picker.hidden=true;status.textContent=""},{once:true});
  }
- return ()=>{life.abort();clearTimeout(previewTimer);previewRequest?.abort();clearTimeout(searchTimer);searchRequest?.abort();structured.hidden=true;preview.textContent="";error.hidden=true;error.textContent="";markRuleError(form,"")};
+ return ()=>{
+  life.abort();clearTimeout(previewTimer);previewRequest?.abort();clearTimeout(searchTimer);searchRequest?.abort();
+  // Restore native markup and the very same raw control node before the
+  // outer dialog returns to the page. No copy of its value is discarded.
+  rawHome.insertBefore(rawDetails,structured);rawDetails.open=true;
+  if(dirLabel&&dirHome)dirHome.insertBefore(dirLabel,dirNext?.parentNode===dirHome?dirNext:null);
+  delete form.dataset.ruleEnhanced;structured.hidden=true;preview.textContent="";error.hidden=true;error.textContent="";markRuleError(form,"");
+  preset.replaceChildren(placeholder,...baseOptions);
+ };
 }

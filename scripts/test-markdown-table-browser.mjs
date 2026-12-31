@@ -24,10 +24,11 @@ export async function testMarkdownTable({base,send,evaluate,waitDOM,submit}) {
   dimensions.outside=[...document.querySelectorAll('body *')].filter(e=>!clipped(e)).map(e=>({e,r:e.getBoundingClientRect()})).filter(({r})=>r.width>0&&r.height>0&&r.right>clientWidth+1).slice(0,12).map(({e,r})=>({tag:e.tagName,class:e.className,id:e.id,right:Math.round(r.right)}));
   for(const b of boxes)b.style.display='none';
   dimensions.withoutTables=document.documentElement.scrollWidth;
+  dimensions.withoutTablesClientWidth=document.documentElement.clientWidth;
   for(const b of boxes)b.style.removeProperty('display');
   return dimensions;
  })()`);
- assert.ok(narrow.scroll>narrow.table&&narrow.actualTable>narrow.table&&narrow.viewport===400&&narrow.boxRight<=narrow.clientWidth&&narrow.page===narrow.clientWidth&&narrow.withoutTables===narrow.clientWidth&&narrow.outside.length===0,JSON.stringify(narrow));
+ assert.ok(narrow.scroll>narrow.table&&narrow.actualTable>narrow.table&&narrow.viewport===400&&narrow.boxRight<=narrow.clientWidth&&narrow.page===narrow.clientWidth&&narrow.withoutTables===narrow.withoutTablesClientWidth&&narrow.outside.length===0,JSON.stringify(narrow));
  await send('Emulation.clearDeviceMetricsOverride');
  console.log('Native Markdown tables: natural first column, oversized identifier scroll confined to table passed');
 }

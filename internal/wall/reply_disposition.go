@@ -62,7 +62,26 @@ func validateReplyDisposition(q cardQueryer, p Principal, card Card, meta PostMe
 		if card.Status != "inbox" {
 			return fmt.Errorf("%w: explicitly return this card to the inbox first", ErrConflict)
 		}
-		return validateNextActor(q, p, card, NextAssignedAgent)
+		if meta.ReplyAgent == "" {
+			return validateNextActor(q, p, card, NextAssignedAgent)
+		}
+		if !p.Owner {
+			return ErrScope
+		}
+		agents, e := eligibleReplyAgents(q, card.ID)
+		if e != nil {
+			return e
+		}
+		if meta.ReplyAgent == firstAvailableAgent {
+			if len(agents) < 2 {
+				return fmt.Errorf("%w: First available requires two eligible agents", ErrConflict)
+			}
+			return nil
+		}
+		if _, ok := agents[meta.ReplyAgent]; !ok {
+			return fmt.Errorf("%w: selected agent is no longer eligible", ErrConflict)
+		}
+		return nil
 	case ReplyComplete:
 		_, open, _, skipped, e := countComments(q, card.ID)
 		if e != nil {
@@ -104,6 +123,9 @@ func (s *Store) applyReplyDisposition(tx *sql.Tx, p Principal, id string, meta P
 		c := meta.ReplySchedule
 		result, e := s.scheduleCardTx(tx, p, before, ScheduleInput{CardID: id, ExpectedRevision: c.Revision, DueMS: c.DueMS, Action: RelationAction{Status: c.Status, NextActor: c.Actor}})
 		return result.TimerID, e
+	}
+	if disposition == ReplyQueueAgent && meta.ReplyAgent != "" {
+		return "", s.sendReplyToAgent(tx, before, meta.ReplyAgent)
 	}
 	action := RelationAction{NextActor: NextAssignedAgent}
 	if disposition == ReplyComplete {
