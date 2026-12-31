@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {rememberDiscussion, patchDiscussion, sameServerFragment, patchQueue, patchCatalogue} from "./templates/discussion-fragments.mjs";
+import {rememberDiscussion, patchDiscussion, sameServerFragment, patchQueue, patchCatalogue, liveFragmentImpact, protectedFragmentImpact} from "./templates/discussion-fragments.mjs";
 
 // Minimal DOM abstraction to verify identity and placement, independent of
 // clipboard, browser APIs and implementation-specific HTML serialization.
@@ -10,6 +10,7 @@ class Node {
   this.localState={};this.attrs=new Map();
   for (const c of children)this.insertBefore(c,null);
  }
+ contains(node){return this===node||this.children.some(child=>child.contains(node))}
  get outerHTML(){return this.html+this.children.map(c=>c.outerHTML).join("")}
  get attributes(){return [...this.attrs].map(([name,value])=>({name,value}))}
  getAttribute(name){return this.attrs.get(name)??null}
@@ -207,4 +208,38 @@ test("nested evidence search retains exact form across inert document URL bases 
  assert.equal(form.elements.evidence_q.selectionStart,1);assert.equal(form.elements.evidence_q.selectionEnd,2);
  assert.equal(form.elements.evidence_q.selectionDirection,"backward");
  assert.equal(current.children[1].children[2].html,"new results");
+});
+
+test("live inspection exactly preserves unchanged drafts and selected posts, with no mutation",()=>{
+ const edited=new Node("edit","server edit"),a=new Node("post-1","one",[edited]),b=new Node("post-2","old"),old=card([a,b]);
+ rememberDiscussion(old);edited.html="locally typed";const reply=old.children[2];
+ const incoming=card([new Node("post-1","one",[new Node("edit","server edit")]),new Node("post-2","new"),new Node("post-3","append")]);
+ const impact=liveFragmentImpact(old,incoming);
+ assert.deepEqual([...impact.changed],[b]);assert.equal(protectedFragmentImpact(impact,[edited,reply],null),false);
+ const selection={isCollapsed:false,rangeCount:1,getRangeAt:()=>({intersectsNode:n=>n===a})};
+ assert.equal(protectedFragmentImpact(impact,[],selection),false);
+ assert.equal(a.children[0],edited);assert.equal(edited.html,"locally typed");assert.equal(old.children[1].children.length,2);
+ assert.equal(patchDiscussion(old,incoming),true);assert.equal(old.children[1].children[0],a);
+});
+test("live impact flags a changed draft, replaced or reordered selection, and selected span insertion",()=>{
+ const a=new Node("row-a","a"),b=new Node("row-b","b"),old=queue([a,b]);rememberDiscussion(old);
+ const selectionFor=(...wanted)=>({isCollapsed:false,rangeCount:1,getRangeAt:()=>({intersectsNode:n=>wanted.includes(n)})});
+ let impact=liveFragmentImpact(old,queue([new Node("row-a","a"),new Node("row-b","changed")]));
+ assert.equal(protectedFragmentImpact(impact,[b],null),true);
+ assert.equal(protectedFragmentImpact(impact,[],selectionFor(b)),true);
+ assert.equal(protectedFragmentImpact(impact,[a],selectionFor(a)),false);
+ impact=liveFragmentImpact(old,queue([new Node("row-b","b"),new Node("row-a","a")]));
+ assert.equal(protectedFragmentImpact(impact,[],selectionFor(b)),true);
+ impact=liveFragmentImpact(old,queue([new Node("row-a","a"),new Node("row-c","c"),new Node("row-b","b")]));
+ assert.equal(protectedFragmentImpact(impact,[],selectionFor(a,b)),true);
+ assert.equal(protectedFragmentImpact(impact,[],selectionFor(b)),false);
+ assert.equal(protectedFragmentImpact(impact,[],null),false);
+ assert.equal(protectedFragmentImpact(liveFragmentImpact(old,queue([new Node("row-a","a"),new Node("row-b","b")])),[a,b],selectionFor(a,b)),false);
+ assert.deepEqual(old.children[1].children[0].children,[a,b]);
+});
+test("unrecognised fragments protect selected or edited descendants before full fallback",()=>{
+ const input=new Node("edit","draft"),old=card([], "header");old.children[2].insertBefore(input,null);rememberDiscussion(old);
+ const unknown=new Node("other","new");
+ assert.equal(protectedFragmentImpact(liveFragmentImpact(old,unknown),[input],null),true);
+ assert.equal(protectedFragmentImpact(liveFragmentImpact(old,unknown),[],null),false);
 });

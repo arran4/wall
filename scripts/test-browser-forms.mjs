@@ -616,9 +616,13 @@ try {
   await evaluate(`(()=>{const post=document.getElementById(${JSON.stringify(actionPost)});window.labelSideTrigger=post.querySelector('aside [data-comment-label-editor]>summary');window.labelSideTrigger.click();return true})()`);
   await waitDOM("document.querySelector('[data-comment-label-editor][open] input[name=post_labels]')",'side metadata label editor missing');
   await evaluate(`(()=>{const dialog=document.querySelector('[data-comment-label-editor][open]');const input=dialog.querySelector('input[name=post_labels]');input.value='action-menu-draft';input.dispatchEvent(new Event('input',{bubbles:true}));const reply=document.querySelector('#reply form');void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Synthetic live comment during action menu'})});return true})()`);
-  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('[data-comment-label-editor][open] input[name=post_labels]')?.value==='action-menu-draft'",'WSS disturbed open comment action draft');
+  await waitDOM("document.querySelector('.thread').textContent.includes('Synthetic live comment during action menu')&&document.querySelector('[data-comment-label-editor][open] input[name=post_labels]')?.value==='action-menu-draft'&&!document.getElementById('updates').textContent.includes('Apply update')",'unrelated WSS post deferred or disturbed open comment action draft');
+  const affectedLabelUpdate=await send('Runtime.evaluate',{expression:`(async()=>{const f=document.querySelector('[data-comment-label-editor][open] form'),fields=new URLSearchParams({csrf:f.elements.csrf.value,expected_post_labels:f.elements.expected_post_labels.value,post_labels:'externally-changed-label'});return (await fetch(f.action,{method:'POST',body:fields})).ok})()`,awaitPromise:true,returnByValue:true});
+  assert.equal(affectedLabelUpdate.result.value,true);
+  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('[data-comment-label-editor][open] input[name=post_labels]')?.value==='action-menu-draft'",'affected WSS comment edit did not protect draft');
+
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await waitDOM("!document.querySelector('[data-comment-label-editor][open]')&&document.activeElement===window.labelSideTrigger",'label popout Escape did not restore side trigger');
+  await waitDOM("!document.querySelector('[data-comment-label-editor][open]')&&document.querySelector('.thread').textContent.includes('externally-changed-label')&&!document.getElementById('updates').textContent.includes('Apply update')",'closing affected label editor did not automatically apply latest WSS update');
   console.log('Native top and bottom comment actions, side label editor, narrow viewport, keyboard focus and WSS draft protection passed');
 
   // The comment fork uses a single dialog, including after live fragments.
@@ -647,7 +651,7 @@ try {
     void fetch(reply.action,{method:'POST',body:new URLSearchParams({csrf:reply.elements.csrf.value,body:'Synthetic post while fork open'})});
     return true;
   })()`);
-  await waitDOM("document.getElementById('updates').textContent.includes('Apply update') && document.querySelector('#fork-dialog').open",'live update replaced the open fork modal');
+  await waitDOM("document.querySelector('.thread').textContent.includes('Synthetic post while fork open')&&!document.getElementById('updates').textContent.includes('Apply update')&&document.querySelector('#fork-dialog').open",'unrelated live activity deferred or replaced the open fork modal');
   assert.equal(await evaluate("document.querySelector('#fork-dialog input[name=title]').value"),'Synthetic fork title');
   await evaluate("document.querySelector('#fork-dialog form').requestSubmit()");
   await waitDOM("location.pathname!=="+JSON.stringify(path)+" && document.querySelector('h1').textContent==='Synthetic fork title' && document.body.textContent.includes('Forked from')",'fork submission did not create child');
@@ -964,6 +968,14 @@ try {
   assert.equal(actualUpdate.result.value,true);
   await waitDOM("document.body.textContent.includes('Visible row changed')",'actual live queue row update not visible');
   assert.ok(await evaluate("document.querySelector('main[data-wall]')===window.actualQueue.main&&window.actualQueue.row.isConnected&&window.actualQueue.link.isConnected&&window.actualQueue.search===document.querySelector('input[name=q]')&&!window.actualQueue.changed.isConnected&&getSelection().toString()==='Synthetic browser discussion'"),'actual changed row replaced unaffected selection/search/queue');
+  const selectedUpdate=await send("Runtime.evaluate",{expression:`(async()=>{const target=new URL(window.actualQueue.link.href).pathname,response=await fetch(target),doc=new DOMParser().parseFromString(await response.text(),'text/html');const revision=doc.querySelector('input[name=expected_revision]').value,csrf=doc.querySelector('input[name=csrf]').value;return (await fetch(target+'/update',{method:'POST',body:new URLSearchParams({csrf,expected_revision:revision,title:'Selected row changed temporarily'})})).ok})()`,awaitPromise:true,returnByValue:true});
+  assert.equal(selectedUpdate.result.value,true);
+  await waitDOM("document.getElementById('updates').textContent.includes('Apply update')&&window.actualQueue.link.isConnected&&getSelection().toString()==='Synthetic browser discussion'",'changed selected row was not protected');
+  await evaluate('getSelection().removeAllRanges()');
+  await waitDOM("document.body.textContent.includes('Selected row changed temporarily')&&!document.getElementById('updates').textContent.includes('Apply update')",'selection clear did not apply pending row update');
+  const selectedRestore=await send("Runtime.evaluate",{expression:`(async()=>{const target=new URL(window.actualQueue.link.href).pathname,response=await fetch(target),doc=new DOMParser().parseFromString(await response.text(),'text/html');const revision=doc.querySelector('input[name=expected_revision]').value,csrf=doc.querySelector('input[name=csrf]').value;return (await fetch(target+'/update',{method:'POST',body:new URLSearchParams({csrf,expected_revision:revision,title:'Synthetic browser discussion'})})).ok})()`,awaitPromise:true,returnByValue:true});
+  assert.equal(selectedRestore.result.value,true);
+  await waitDOM("document.body.textContent.includes('Synthetic browser discussion')&&!document.getElementById('updates').textContent.includes('Apply update')",'restored row update not visible');
   console.log('Native actual row update retains unaffected row, selection and search passed');
   const fixture=await send("Runtime.evaluate",{expression:`(async()=>{
     const csrf=document.querySelector('form[action="/cards"] input[name=csrf]').value;
