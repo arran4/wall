@@ -412,19 +412,30 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  function prepareLiveFooter(current,next){
   if(!current?.dataset.card||current.dataset.card!==next.dataset.card)return null;
   const old=current.querySelector('.footer-actions'),fresh=next.querySelector('.footer-actions');if(!old||!fresh)return null;
-  if(old.dataset.footerFrozen==='true'||old.dataset.footerPreference!==fresh.dataset.footerPreference||old.dataset.footerPrimaryChoice!==fresh.dataset.footerPrimaryChoice){
+  if(old.dataset.footerFrozen==='true'||old.dataset.footerPreference!==fresh.dataset.footerPreference||old.dataset.footerPrimaryChoice!==fresh.dataset.footerPrimaryChoice||old.dataset.footerPreviousChoice!==fresh.dataset.footerPreviousChoice){
    fresh.dataset.footerFrozen='true';
-   if(fresh.dataset.footerPrimaryChoice!=='next'){
-    const slot=fresh.querySelector('[data-footer-primary-slot]'),safe=fresh.querySelector('template[data-footer-safe-next]');
-    if(slot&&safe){slot.replaceChildren(safe.content.cloneNode(true));fresh.dataset.footerPrimaryChoice='next'}
+   let demoted=false;
+   for(const [direction,field] of [['previous','footerPreviousChoice'],['next','footerPrimaryChoice']]){
+    if(fresh.dataset[field]===direction)continue;
+    const split=fresh.querySelector('[data-footer-direction="'+direction+'"]'),slot=split?.querySelector('[data-footer-primary-slot]'),safe=split?.querySelector('template[data-footer-safe-direction]');
+    if(slot&&safe){slot.replaceChildren(safe.content.cloneNode(true));fresh.dataset[field]=direction;demoted=true}
+   }
+   if(demoted){
     let reason=fresh.querySelector('.footer-reason');if(!reason){reason=document.createElement('small');reason.className='footer-reason';reason.setAttribute('role','status');fresh.append(reason)}
     reason.textContent='Action choice changed. Navigation only on this card; use the menu for an explicit action.';
    }
   }
-  const oldMenu=old.querySelector('.footer-menu'),active=document.activeElement,wasOpen=Boolean(oldMenu?.open),focused=old.contains(active);
-  if(!focused&&!wasOpen)return null;
+  const active=document.activeElement,focused=old.contains(active),activeDirection=active?.closest('[data-footer-direction]')?.dataset.footerDirection;
+  const openDirections=[...old.querySelectorAll('.footer-menu[open]')].map(m=>m.closest('[data-footer-direction]').dataset.footerDirection);
+  if(!focused&&!openDirections.length)return null;
   const value=focused&&active.matches('button[name=footer_action]')?active.value:null,wasSummary=focused&&active.matches('.footer-menu>summary'),wasPrimary=focused&&active.matches('.footer-primary');
-  return ()=>{const nav=main()?.querySelector('.footer-actions');if(!nav)return;const menu=nav.querySelector('.footer-menu');if(wasOpen&&menu)menu.open=true;if(!focused||active.isConnected)return;const target=wasSummary?menu?.querySelector('summary'):wasPrimary?nav.querySelector('.footer-primary'):value?[...nav.querySelectorAll('button[name=footer_action]')].find(b=>b.value===value&&!b.disabled):null;(target?.matches('button,a,summary')?target:menu?.querySelector('summary'))?.focus({preventScroll:true})}
+  return ()=>{const nav=main()?.querySelector('.footer-actions');if(!nav)return;
+   for(const direction of openDirections){const menu=nav.querySelector('[data-footer-direction="'+direction+'"] .footer-menu');if(menu)menu.open=true}
+   if(!focused||active.isConnected)return;
+   const split=activeDirection?nav.querySelector('[data-footer-direction="'+activeDirection+'"]'):null,menu=split?.querySelector('.footer-menu');
+   const target=wasSummary?menu?.querySelector('summary'):wasPrimary?split?.querySelector('.footer-primary'):value?[...split.querySelectorAll('button[name=footer_action]')].find(b=>b.value===value&&!b.disabled):null;
+   (target?.matches('button,a,summary')?target:menu?.querySelector('summary')||nav.querySelector('a'))?.focus({preventScroll:true});
+  }
  }
  function replace(html,live=false,forceFrames=[],preserveFrames=[],hydrateOrigin=false){
   const doc=new DOMParser().parseFromString(html,"text/html"),next=doc.querySelector("main[data-wall]");
@@ -519,6 +530,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(trigger?.isConnected)trigger.focus();
  },true);
  function footerHasDraft(f){const reply=main()?.querySelector('#reply form');return [...dirtyForms].some(other=>other!==f)||Boolean(reply?.elements.body?.value||reply?.elements.attachment?.files?.length||reply?.querySelector('[data-staged-files]:not([hidden])'))}
+ document.addEventListener("toggle",e=>{if(e.target.matches?.('.footer-menu[open]'))for(const other of e.target.closest('.footer-actions').querySelectorAll('.footer-menu[open]'))if(other!==e.target)other.open=false},true);
  document.addEventListener("keydown",e=>{const menu=e.target.closest('.footer-menu[open]');if(e.key==='Escape'&&menu){e.preventDefault();menu.open=false;menu.querySelector('summary').focus()}});
  document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav],a[data-wall-origin]");if(e.defaultPrevented||!a||a.matches("[data-supersede-load]")||(a.target&&a.target!=="_self")||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(!canLeave())return;const menu=a.closest("details.account-menu");if(menu)menu.open=false;if(editor)closeEditor();navigate(a.href,true,true,true,[],a.dataset.wallOrigin)});
  function prepareReplySchedule(f){
