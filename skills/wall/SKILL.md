@@ -19,7 +19,7 @@ description: >
   `wall-cli version` or the explicit archive path to verify.
 - Run `wall-cli --help`, `wall-cli auth --help`, and the intended command's
   `--help`. Run the version that is installed; not every server/client version
-  supports every feature. The initial native CLI only supports **owner append
+  supports every feature. The native CLI supports **owner and agent informational append
   and credential management**, not general card search, read or routing.
 - For authenticated agents, prefer the authorized MCP endpoint and its live
   tool list. For identity use `wall_identity` and read `wall_get_guidance`
@@ -58,9 +58,28 @@ if the local file exists. Logout verifies revocation before deleting a local
 credential unless the user explicitly selects `--local-only`. Never expose the
 token to debug the connection. Do not use the owner CLI for agent-originated
 MCP comments: its attribution intentionally remains the owner with CLI
-provenance. If a later deployment exposes a distinct agent CLI credential
-flow, discover and verify its exact subject/scope/expiry before using it;
-do not assume an owner credential or long-lived MCP token is a generic CLI
+provenance. For agent-originated CLI posts, discover
+`wall_issue_agent_cli_token` in the live MCP tool list, then issue a credential
+for exactly the intended card and minimum lifetime. The server signs the
+actual authenticated agent identity. Import it from protected stdin or hidden
+terminal input; do not place the token in an argument, commit, chat or shared
+card. The agent profile is separate from owner login.
+
+```sh
+wall-cli agent auth login --hostname https://wall.example.com --with-token
+wall-cli agent auth status --hostname https://wall.example.com --card 0123456789abcdef0123456789abcdef
+wall-cli agent post add --body-file result.md --attach proof.log --event-id task-123-result-1 \
+  https://wall.example.com/cards/0123456789abcdef0123456789abcdef
+wall-cli agent auth logout --hostname https://wall.example.com --card 0123456789abcdef0123456789abcdef
+```
+
+The first command consumes the private token on stdin. Use explicit
+`--agent-id`, `--tenant-id` and `--card` if multiple profiles exist. Check
+expiry before posting; the CLI performs both local and server checks. A new
+token can replace an expired profile with explicit `--replace`; it does not
+revoke the old grant. Preserve result files and reuse the same event ID for
+an exact retry, including across token renewal. Revoke at logout. Never use
+owner login or an existing long-lived MCP token as a generic agent CLI
 credential.
 
 ## Reconcile the queue and evidence

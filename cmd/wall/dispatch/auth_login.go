@@ -31,7 +31,7 @@ type UsageDataAuthLogin struct {
 }
 
 func (c *AuthLogin) Usage() {
-	err := executeUsage(c.outputStderr(), "login_usage.txt", UsageDataAuthLogin{c, false})
+	err := executeUsage(c.outputStderr(), "auth_login_usage.txt", UsageDataAuthLogin{c, false})
 	if err != nil {
 		fmt.Fprintf(c.outputStderr(), "Error generating usage: %s\n", err)
 	}
@@ -44,7 +44,7 @@ func (c *AuthLogin) usageError(kind cmd.UsageErrorKind, flag string, cause error
 func (c *AuthLogin) commandPath() string { return "wall auth login" }
 
 func (c *AuthLogin) UsageRecursive() {
-	err := executeUsage(c.outputStderr(), "login_usage.txt", UsageDataAuthLogin{c, true})
+	err := executeUsage(c.outputStderr(), "auth_login_usage.txt", UsageDataAuthLogin{c, true})
 	if err != nil {
 		fmt.Fprintf(c.outputStderr(), "Error generating usage: %s\n", err)
 	}

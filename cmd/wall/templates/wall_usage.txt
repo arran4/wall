@@ -2,7 +2,16 @@
 Usage: wall <subcommand>
 
 Subcommands:
-{{ $maxSize := 5 }}{{ if .Recursive }}{{ $maxSize = 13 }}{{ end }}
+{{ $maxSize := 5 }}{{ if .Recursive }}{{ $maxSize = 17 }}{{ end }}
+    {{formatHelpRow $maxSize "agent" ""}}
+{{- if .Recursive}}
+    {{formatHelpRow $maxSize "agent auth" ""}}
+    {{formatHelpRow $maxSize "agent auth login" "Save a verified card-scoped signed agent CLI credential, never an owner token."}}
+    {{formatHelpRow $maxSize "agent auth logout" "Revoke the selected agent credential and remove the local copy."}}
+    {{formatHelpRow $maxSize "agent auth status" "Verify the selected agent/card grant and expiry, never print the secret."}}
+    {{formatHelpRow $maxSize "agent post" ""}}
+    {{formatHelpRow $maxSize "agent post add" "Append an informational agent-authored post and optional files on its exact granted card."}}
+{{- end}}
     {{formatHelpRow $maxSize "auth" ""}}
 {{- if .Recursive}}
     {{formatHelpRow $maxSize "auth login" "Save a verified owner CLI credential."}}

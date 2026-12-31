@@ -33,7 +33,7 @@ type UsageDataPostAdd struct {
 }
 
 func (c *PostAdd) Usage() {
-	err := executeUsage(c.outputStderr(), "add_usage.txt", UsageDataPostAdd{c, false})
+	err := executeUsage(c.outputStderr(), "post_add_usage.txt", UsageDataPostAdd{c, false})
 	if err != nil {
 		fmt.Fprintf(c.outputStderr(), "Error generating usage: %s\n", err)
 	}
@@ -46,7 +46,7 @@ func (c *PostAdd) usageError(kind cmd.UsageErrorKind, flag string, cause error, 
 func (c *PostAdd) commandPath() string { return "wall post add" }
 
 func (c *PostAdd) UsageRecursive() {
-	err := executeUsage(c.outputStderr(), "add_usage.txt", UsageDataPostAdd{c, true})
+	err := executeUsage(c.outputStderr(), "post_add_usage.txt", UsageDataPostAdd{c, true})
 	if err != nil {
 		fmt.Fprintf(c.outputStderr(), "Error generating usage: %s\n", err)
 	}

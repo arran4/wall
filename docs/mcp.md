@@ -370,8 +370,8 @@ The server accepts this token only as an Authorization bearer at
 `body`, stable `event_id` and optional `files`; identical retries return
 the existing receipt. Changed bytes for that event are a conflict. Posts
 are attributed to the issuing agent, not the owner, and cannot close or
-reroute cards. Native CLI credential wiring is a separate increment;
-the existing owner CLI login cannot accept these tokens.
+reroute cards. Use the separate native `wall agent auth login --with-token` command, then
+`wall agent post add`. The existing owner CLI login cannot accept these tokens.
 
 Use `wall_list_agent_cli_tokens` to list grant metadata without tokens and
 `wall_revoke_agent_cli_token` to revoke your own grant; the owner can revoke

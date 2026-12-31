@@ -3,6 +3,7 @@
 set -eu
 bin=$(realpath "${1:?usage: test-skill.sh WALL_BINARY [SKILL_MD]}")
 reference=${2:-}
+[ -z "$reference" ] || reference=$(realpath "$reference")
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT HUP INT TERM
 mkdir "$scratch/home" "$scratch/project"
@@ -13,7 +14,7 @@ cd "$scratch/project"
 [ ! -e .agents ] && [ ! -e "$XDG_CONFIG_HOME" ]
 "$bin" skill export > "$scratch/export.md"
 grep -Fxq 'name: wall' "$scratch/export.md"
-grep -Fq 'owner append' "$scratch/export.md"
+grep -Fq 'owner and agent informational append' "$scratch/export.md"
 [ -z "$reference" ] || cmp "$scratch/export.md" "$reference"
 [ ! -e .agents ] && [ ! -e "$XDG_CONFIG_HOME" ]
 "$bin" skill export --output "$scratch/export"

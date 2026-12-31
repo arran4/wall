@@ -40,3 +40,16 @@ func runClient(args []string) error {
 	}
 	return root.Execute(args)
 }
+
+func (clientCommands) AgentAuthLogin(host string, stdin, replace bool) error {
+	return wallclient.AgentAuthLogin(host, stdin, replace)
+}
+func (clientCommands) AgentAuthStatus(host, tenant, agent, card string) error {
+	return wallclient.AgentAuthStatus(host, tenant, agent, card)
+}
+func (clientCommands) AgentAuthLogout(host, tenant, agent, card string, localOnly bool) error {
+	return wallclient.AgentAuthLogout(host, tenant, agent, card, localOnly)
+}
+func (clientCommands) AgentPostAdd(host, tenant, agent, body string, files []string, event, card string) error {
+	return wallclient.AgentPostAdd(host, tenant, agent, body, files, event, card)
+}

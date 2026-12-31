@@ -91,3 +91,31 @@ wall-cli skill install --scope user --agent codex
 ```
 
 Supported scopes are `project` (default) and `user`. Agent targets are `common` (default), `gemini`, `antigravity`, `codex` and `claude`. The default creates `.agents/skills/wall/SKILL.md` in the current project. Export with `--output` creates `<output>/wall/SKILL.md`. Install/export directory commands are create-only and refuse existing destinations or symlink parents; they never overwrite custom instructions. Without `--output` the export prints the exact embedded Markdown to stdout; help and default export never modify files. Release archives ship `skills/wall/SKILL.md`, and Gentoo also installs a copy at `/usr/share/wall/skills/wall/SKILL.md`. The skill covers authentication boundaries, the current append-only owner CLI, scoped agent MCP, receipt/idempotency checks and safe job reruns. It is not itself a grant or credential.
+
+### Signed agent profiles
+
+Agents can mint a signed credential through their authorized MCP connection
+and the `wall_issue_agent_cli_token` tool. Select the exact card and shortest
+suitable lifetime (default one hour, max 24 hours). Import the privately
+returned token through protected stdin or a hidden terminal prompt:
+
+```sh
+wall-cli agent auth login --hostname https://wall.example.com --with-token
+wall-cli agent auth status --hostname https://wall.example.com --card CARD_ID
+wall-cli agent post add --body-file report.md --attach result.log --event-id task-123-report https://wall.example.com/cards/CARD_ID
+wall-cli agent auth logout --hostname https://wall.example.com --card CARD_ID
+```
+
+Agent files are distinct from owner files, private (0600), and keyed by
+origin, tenant, stable agent ID and exact card. Choose unambiguously with
+`--tenant-id`, `--agent-id`, and `--card` when needed; a card URL supplies its
+origin. The local expiry is checked before requests, and the signed server
+grant, current card/write access, identity and expiry are rechecked. Posts
+remain attributed to the agent and cannot alter status, routing or read state.
+The owner and agent credential types are not interchangeable.
+
+Use `--replace` with a newly issued credential for the same profile; it does
+not revoke the previous token. Exact event IDs/bytes replay the original
+receipt even after renewal. A failed or expired upload leaves local files
+unchanged. Logout confirms server revocation before deleting the profile;
+`--local-only` explicitly removes an expired/revoked local profile.

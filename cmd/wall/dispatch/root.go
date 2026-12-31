@@ -165,6 +165,12 @@ func NewRootWithOptions(name, version, commit, date string, opts RootOptions) (*
 	c.FlagSet.Usage = c.Usage
 
 	{
+		subCmd := NewLazyCommand(func() Cmd { return c.NewAgent() })
+		c.Commands["agent"] = subCmd
+
+	}
+
+	{
 		subCmd := NewLazyCommand(func() Cmd { return c.NewAuth() })
 		c.Commands["auth"] = subCmd
 
