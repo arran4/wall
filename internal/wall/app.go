@@ -845,6 +845,13 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 			return
 		}
 	}
+	if tab != "evidence" {
+		evidence.TotalCount, e = a.store.countCardEvidence(owner, x.Card.ID)
+		if e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+	}
 	if tab == "reference" {
 		referencePost, e = a.store.referenceEvidence(owner, x.Card.ID, x.Reference.Body)
 		if e != nil {

@@ -34,8 +34,12 @@ type CardEvidenceFilter struct {
 	Offset int    `json:"offset,omitempty"`
 }
 type CardEvidencePage struct {
-	Evidence   []CardEvidence `json:"evidence"`
-	NextOffset *int           `json:"next_offset,omitempty"`
+	Evidence       []CardEvidence `json:"evidence"`
+	NextOffset     *int           `json:"next_offset,omitempty"`
+	TotalCount     int            `json:"-"`
+	MatchCount     int            `json:"-"`
+	Offset         int            `json:"-"`
+	PreviousOffset *int           `json:"-"`
 }
 type CardEvidenceReceipt struct {
 	ID           string          `json:"id"`
@@ -78,6 +82,26 @@ func readEvidenceRows(rows *sql.Rows, cardID string) ([]CardEvidence, error) {
 	}
 	return out, rows.Err()
 }
+
+// countCardEvidence uses exactly the same access and note-visibility predicate
+// as the file index. It does not inspect or copy attachment contents.
+func (s *Store) countCardEvidence(p Principal, id string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.get(p, id); err != nil {
+		return 0, err
+	}
+	predicate, args := evidencePredicate(p, id)
+	var count int
+	err := s.db.QueryRow("SELECT COUNT(*)"+evidenceJoins+"WHERE "+predicate, args...).Scan(&count)
+	return count, err
+}
+
+func evidencePredicate(p Principal, id string) (string, []any) {
+	predicate, args := scope(p)
+	return "c.id=? AND " + evidenceVisibility + " AND " + predicate, append([]any{id, p.Owner, p.ID}, args...)
+}
+
 func (s *Store) ListCardEvidence(p Principal, f CardEvidenceFilter) (CardEvidencePage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -91,12 +115,23 @@ func (s *Store) ListCardEvidence(p Principal, f CardEvidenceFilter) (CardEvidenc
 	if _, e := s.get(p, f.ID); e != nil {
 		return out, e
 	}
-	predicate, args := scope(p)
-	args = append([]any{f.ID, p.Owner, p.ID}, args...)
-	q := "SELECT " + evidenceColumns + evidenceJoins + "WHERE c.id=? AND " + evidenceVisibility + " AND " + predicate
+	predicate, args := evidencePredicate(p, f.ID)
+	if e := s.db.QueryRow("SELECT COUNT(*)"+evidenceJoins+"WHERE "+predicate, args...).Scan(&out.TotalCount); e != nil {
+		return out, e
+	}
+	out.MatchCount = out.TotalCount
+	out.Offset = f.Offset
+	if f.Offset > 0 {
+		previous := max(0, f.Offset-f.Limit)
+		out.PreviousOffset = &previous
+	}
+	q := "SELECT " + evidenceColumns + evidenceJoins + "WHERE " + predicate
 	if f.Search != "" {
 		q += " AND (instr(lower(i.name),lower(?))>0 OR instr(lower(i.mime),lower(?))>0)"
 		args = append(args, f.Search, f.Search)
+		if e := s.db.QueryRow("SELECT COUNT(*)"+evidenceJoins+"WHERE "+predicate+" AND (instr(lower(i.name),lower(?))>0 OR instr(lower(i.mime),lower(?))>0)", args...).Scan(&out.MatchCount); e != nil {
+			return out, e
+		}
 	}
 	args = append(args, f.Limit+1, f.Offset)
 	rows, e := s.db.Query(q+" ORDER BY COALESCE(p.created,i.created) DESC,i.id LIMIT ? OFFSET ?", args...)
@@ -379,4 +414,23 @@ func (p pageData) EvidenceNextURL() string {
 		return ""
 	}
 	return p.OriginURL(fmt.Sprintf("/cards/%s?tab=evidence&evidence_offset=%d&evidence_q=%s", p.Card.ID, *p.EvidencePage.NextOffset, url.QueryEscape(p.EvidenceSearch)))
+}
+
+func (p pageData) EvidencePreviousURL() string {
+	if p.EvidencePage.PreviousOffset == nil {
+		return ""
+	}
+	return p.OriginURL(fmt.Sprintf("/cards/%s?tab=evidence&evidence_offset=%d&evidence_q=%s", p.Card.ID, *p.EvidencePage.PreviousOffset, url.QueryEscape(p.EvidenceSearch)))
+}
+func (p CardEvidencePage) First() int {
+	if len(p.Evidence) == 0 {
+		return 0
+	}
+	return p.Offset + 1
+}
+func (p CardEvidencePage) Last() int {
+	if len(p.Evidence) == 0 {
+		return 0
+	}
+	return p.Offset + len(p.Evidence)
 }
