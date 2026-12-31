@@ -137,3 +137,7 @@ main[data-card-sticky] :is([id^="post-"],[id^="rule-"],#reply){scroll-margin-top
 .featured-reference-list {display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin:.25rem 0;}
 .featured-reference-list[hidden] {display:none;}
 .featured-reference {min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+
+/* Connectivity is independent from pending updates and runtime-version notices. */
+.live-connection:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 12px;padding:5px 8px;border:1px solid #bf913c;border-radius:4px;background:#fff4d3;color:#49360d;font-size:.9rem;overflow-wrap:anywhere}
+.live-connection[hidden],.live-connection button[hidden]{display:none}

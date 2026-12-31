@@ -11,6 +11,7 @@ import { openRuleEditor, markRuleError } from "./rule-editor.mjs";
 import { installChipEditor } from "./chip-editor.mjs";
 import { patchDiscussion, patchQueue, patchCatalogue, sameServerFragment, rememberDiscussion, liveFragmentImpact, protectedFragmentImpact } from "./discussion-fragments.mjs";
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
+import {createLiveConnection} from "./live-connection.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
  if(!status()||location.pathname==="/oauth/consent")return;
@@ -831,14 +832,31 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   navigate(location.href,false,true,true,[],historyOrigin(history.state,main()?.dataset.draftScope,location.href,location.href))
  });
 
- let reconnect;
- function connect(){
-  const u=new URL("/ws",location.href);u.protocol=location.protocol==="https:"?"wss:":"ws:";
-  const ws=new WebSocket(u);socket=ws;let beat;
-  ws.onopen=()=>{subscription();beat=setInterval(()=>ws.readyState===1&&ws.send("ping"),20000)};
-  ws.onmessage=e=>{
-   if(socket!==ws)return;
-   let event;try{event=JSON.parse(e.data)}catch{return}
+ const connectionStatus=document.getElementById("live-connection"),connectionText=connectionStatus?.querySelector("[data-connection-message]"),connectionRetry=connectionStatus?.querySelector("[data-connection-retry]");
+ function connectionState({phase,attempt,max,delay}){
+  if(!connectionStatus)return;
+  connectionStatus.dataset.connectionState=phase;
+  connectionStatus.hidden=phase==="idle"||phase==="live"||phase==="connecting";
+  if(connectionRetry)connectionRetry.hidden=phase!=="disconnected";
+  if(!connectionText)return;
+  const message=phase==="disconnected"?"Live updates disconnected. You can still read and edit this page; retry to resume live updates.":phase==="retrying"?"Live updates disconnected. "+(delay?"Retrying in "+Math.ceil(delay/1000)+"s":"Reconnecting")+(attempt?" ("+attempt+"/"+max+")":"")+".":phase==="connecting"?"Connecting live updates…":"";
+  if(connectionText.textContent!==message)connectionText.textContent=message;
+ }
+ const versionChangePending=()=>Boolean(document.getElementById("wall-version-notice"));
+ const connection=createLiveConnection({
+  canConnect:()=>!versionChangePending(),
+  openSocket:()=>{const u=new URL("/ws",location.href);u.protocol=location.protocol==="https:"?"wss:":"ws:";return new WebSocket(u)},
+  onSocket:ws=>{socket=ws},
+  onOpen:()=>{if(!versionChangePending())subscription()},
+  onDisconnect:()=>{
+   // The next subscription is a full fresh snapshot; never offer an old
+   // socket's queued fragment during the gap. Existing search HTTP fallback
+   // remains usable and no local draft or selection is touched.
+   pending=null;clearTimeout(pendingTimer);pendingTimer=null;clearLiveNotice();
+  },
+  onState:connectionState,
+  onMessage:(ws,event)=>{
+   if(socket!==ws||versionChangePending())return;
    if(isSearchFragment(liveSearch,event)){
     const request=liveSearch;
     if(event.type==="fragment_error"){failSearch(request,"Search expression is invalid or unavailable. Previous results retained.");return}
@@ -848,13 +866,18 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    if(event.type==="fragment_error"){note("Cannot refresh this view live. Reload when ready.");return}
    if(event.type!=="fragment"||typeof event.html!=="string")return;
    applyLive(event);
-  };
-  ws.onclose=()=>{clearInterval(beat);clearTimeout(reconnect);reconnect=setTimeout(connect,5000)};
- }
+  }
+ });
+ connectionRetry?.addEventListener("click",()=>connection.retry());
+ // A cached history document must not keep a second active socket while
+ // another page is visible; restore its current subscription on pageshow.
+ window.addEventListener("pagehide",e=>{if(e.persisted)connection.stop()});
+ window.addEventListener("pageshow",e=>{if(e.persisted)connection.start()});
+
  restoreDrafts();
  const earlySearch=restoreStartupSearch(searchForm(),route(),drafts);
  const startConnection=()=>{
-  connect();
+  connection.start();
   if(earlySearch&&liveQueueForm(searchForm()))queueSearch(searchForm());
  };
  if(initialHistoryOrigin&&initialHistoryOrigin!==main()?.dataset.origin){

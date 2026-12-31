@@ -16,6 +16,8 @@ Install Wall using the [installation guide](install.md). On first sign-in, use t
 
 Use the queue Search box for text, links and typed queries. `playlist`, `=playlist` and `=Text(playlist)` search the same text. A bare word after `=` is shorthand; an explicit or incomplete formula is still validated rather than silently treated as text. For example, `=Status(blocked)` finds blocked cards, and `=AND(Status(blocked) Label(project:example))` narrows to one project. In queue settings you can configure quick filter buttons, which fill the same visible query. The [message formatting guide](message-formatting.md) covers links, code blocks and attachments in comments.
 
+Live updates reconnect automatically with bounded exponential backoff after a WebSocket disconnect. If they remain unavailable, use **Retry live updates**. This does not reload the page or discard edits: navigation and form submissions still use their usual HTTP paths, and on reconnect the current view receives a fresh snapshot with affected edits and selections protected.
+
 ## Link work and add rules
 
 Ordinary links let you navigate between cards or external resources. When a real dependency should change a target card on a new source event, add a **linked card rule**:

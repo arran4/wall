@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {nativeDOMCondition} from './native-browser-readiness.mjs';
 import {testCardLayout} from './test-card-layout-browser.mjs';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
+import {testLiveReconnectBrowser} from './test-live-reconnect-browser.mjs';
 import {testRelationshipCount} from './test-relationship-count-browser.mjs';
 import {testLocalCommentPills} from './test-local-comment-pills-browser.mjs';
 import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
@@ -269,6 +270,7 @@ try {
     finally{await send('Fetch.disable');await send('Network.setCacheDisabled',{cacheDisabled:false})}
   };
   await testClosedCardBrowser({base,path,send,evaluate,waitDOM,submit,withDelayedNavigationModule});
+  await testLiveReconnectBrowser({base,path,send,evaluate,waitDOM,submit});
   await testRelationshipCount({base,path,send,evaluate,waitDOM,submit});
   await testLocalCommentPills({base,path,send,evaluate,waitDOM,submit});
   await testStatusPopout({base,path,send,evaluate,waitDOM,submit});
