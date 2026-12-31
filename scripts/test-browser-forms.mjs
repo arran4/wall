@@ -29,6 +29,7 @@ import {testQueueRowActions} from './test-queue-row-actions-browser.mjs';
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
 import {testMarkdownTable} from './test-markdown-table-browser.mjs';
 import {testHumanAuthorBrowser} from './test-human-author-browser.mjs';
+import {testOwnerCommentEditBrowser} from './test-owner-comment-edit-browser.mjs';
 import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
 import {testStagedAttachmentsBrowser} from './test-staged-attachments-browser.mjs';
 import {testRuleEditorBrowser} from './test-rule-editor-browser.mjs';
@@ -1504,6 +1505,7 @@ try {
   console.log('Native actual prerequisite blocker summary and canonical link passed');
   await testBulkReadBrowser({base,send,evaluate,waitDOM,mcpCall});
   await testQueueRowActions({base,send,evaluate,waitDOM,mcpCall});
+  await testOwnerCommentEditBrowser({base,send,evaluate,waitDOM,submit,mcpCall});
 
 
 

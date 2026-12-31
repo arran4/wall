@@ -380,3 +380,16 @@ Use `wall_list_agent_cli_tokens` to list grant metadata without tokens and
 individual grants in Account settings. Revoking the underlying agent also
 denies all its credentials. For one report from a user-run job, prefer the
 one-result 48-hour capability rather than this multi-append credential.
+
+### Owner comment corrections
+
+New personally authored owner comments may be corrected through the browser
+until their body has been supplied to any authorized agent. A successful
+`wall_get_card` records that exposure for the actual returned page before
+sending its contents, including for read-only agents. This is not an
+acknowledgment or task completion. Explicit prior-post/read acknowledgments
+and agent resolution also end the editing window. Assignment changes, unread
+state, or later scope revocation do not undo an exposure receipt. Existing
+pre-upgrade comments have unknown exposure and are left immutable. The
+browser preserves a rejected edit as text that can become a separate
+correction reply; files, workflow state and comment identity are unchanged.

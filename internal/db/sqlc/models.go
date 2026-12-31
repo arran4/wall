@@ -434,6 +434,14 @@ type OwnerCliToken struct {
 	RevokedMs sql.NullInt64
 }
 
+type OwnerCommentEdit struct {
+	PostID       int64
+	BodyRevision int64
+	EditedMs     sql.NullInt64
+	AgentSeenMs  sql.NullInt64
+	AgentSeenBy  sql.NullString
+}
+
 type Post struct {
 	ID                int64
 	CardID            string

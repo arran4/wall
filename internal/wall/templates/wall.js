@@ -646,6 +646,19 @@ import {createLiveConnection} from "./live-connection.mjs";
  });
 
  document.addEventListener("click",e=>{
+  const correction=e.target.closest("[data-comment-correction]");
+  if(!correction)return;
+  const f=correction.closest("form[data-comment-edit]"),target=main()?.querySelector("#reply textarea");
+  if(!f||!target)return;
+  if(target.value.trim()&&!confirm("Append this correction to your existing reply draft?"))return;
+  const id=f.closest(".post")?.closest("[id^=post-]")?.id.replace("post-","");
+  target.value+=(target.value?"\n\n":"")+"Correction to comment #"+id+":\n\n"+f.elements.body.value;
+  target.dispatchEvent(new Event("input",{bubbles:true}));
+  dirtyForms.delete(f);dirty=dirtyForms.size>0;
+  closeCardMenu(f.closest("[data-comment-menu]"));
+  const composer=target.closest("details#reply");if(composer)composer.open=true;target.focus();target.scrollIntoView({block:"nearest"});
+ });
+ document.addEventListener("click",e=>{
   const reply=e.target.closest("a[data-comment-reply]");
   if(!reply||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
   const target=main()?.querySelector("#reply textarea");
@@ -816,7 +829,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    const labelEditor=Boolean(menu?.hasAttribute("data-comment-label-editor")),actionMenu=Boolean(menu?.hasAttribute("data-comment-menu")),bottomMenu=actionMenu&&commentAnchor(menu)?.matches("[data-comment-menu-bottom]");
    const index=menu&&post?Array.from(post.querySelectorAll("[data-comment-menu]")).indexOf(menu):0;
    const active=editor?.details===menu?editor:null;
-   let alert=local?.querySelector("[data-comment-error]")||active?.dialog.querySelector("[data-comment-error]");
+   let alert=f.querySelector("[data-comment-error]")||local?.querySelector("[data-comment-error]")||active?.dialog.querySelector("[data-comment-error]");
    if(active&&!alert){alert=document.createElement("p");alert.dataset.commentError="";alert.setAttribute("role","alert");active.dialog.prepend(alert)}
    if(alert){alert.hidden=true;alert.textContent=""}
    const buttons=[...f.querySelectorAll("button")];const body=new FormData(f,e.submitter);
@@ -825,7 +838,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    try{
     const r=await fetch(f.action,{method:"POST",body,credentials:"same-origin"});
     if(new URL(r.url,location.href).pathname==="/login")throw Error("Session expired. Sign in separately before retrying.");
-    if(!r.ok)throw Error(await responseError(r));
+    if(!r.ok){if(r.status===409&&f.matches("[data-comment-edit]"))f.querySelector("[data-comment-correction]").hidden=false;throw Error(await responseError(r));}
     if(!r.redirected||new URL(r.url).pathname!==location.pathname)throw Error("No comment action redirect received. Check the card before retrying.");
     if(active){active.submitting=false;closeEditor(false)}
     if(local)local.open=false;
@@ -1113,6 +1126,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   const localSchedule=menu.querySelector("[data-route-schedule]");if(localSchedule){localSchedule.querySelector("[data-schedule-confirm]")?.remove();const preview=localSchedule.querySelector("[data-schedule-preview]");if(preview)preview.hidden=false;setScheduleNavigation(menu,"stay");}
   for(const f of menu.querySelectorAll("form")){f.reset();dirtyForms.delete(f);if(f.matches("[data-status-form]")){clearStatusError(f);statusReason(f)}}
   for(const alert of menu.querySelectorAll("[data-comment-error],[data-navigation-context-error]")){alert.hidden=true;alert.textContent=""}
+  for(const button of menu.querySelectorAll("[data-comment-correction]"))button.hidden=true;
   if(menu.hasAttribute("data-comment-menu")){
    for(const section of menu.querySelectorAll(".comment-action-options details"))section.open=false;
    for(const picker of menu.querySelectorAll("[data-supersede-picker]")){picker.querySelector("[data-supersede-result]").replaceChildren();picker.querySelector("p").hidden=false;picker.querySelector("[data-supersede-error]").hidden=true;}
