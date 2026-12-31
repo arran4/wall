@@ -1,7 +1,7 @@
 <details class="card-menu local-comment-menu" data-local-menu data-status-editor data-wall-frame="status">
 <summary class="pill state-pill {{.Card.Status}}" title="{{if .Card.StatusChanged}}Changed {{time .Card.StatusChanged .Timezone}}{{else}}No recorded status change date{{end}}"><span class="sr-only">Status: </span>{{cardStatusLabel .Card.Status}}</summary>
 <div class="card-popover">
-<div class="queue-label-options"><a data-nav href="{{.QueuePredicateURL "status" .Card.Status false}}">Include status in query</a><a data-nav href="{{.QueuePredicateURL "status" .Card.Status true}}">Exclude status from query</a></div>
+<div class="queue-label-options query-link-actions" role="group" aria-label="Query filters"><a data-nav href="{{.QueuePredicateURL "status" .Card.Status false}}">Include status in query</a><a data-nav href="{{.QueuePredicateURL "status" .Card.Status true}}">Exclude status from query</a></div>
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async data-status-form data-current-status="{{.Card.Status}}" data-close-reason-required="{{if and (gt .Card.SkippedActions 0) (ne .Card.Status "done")}}true{{else}}false{{end}}">
 {{template "card-revision.gohtml" .}}{{if .QueueView}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
 {{if .Card.StatusReason}}<p class="meta">Current reason: {{.Card.StatusReason}}</p>{{end}}
