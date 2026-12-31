@@ -28,7 +28,7 @@ export async function testLiveReconnectBrowser({base,path,send,evaluate,waitDOM,
  await waitDOM("document.querySelector('#live-connection').dataset.connectionState==='disconnected'&&!document.querySelector('[data-connection-retry]').hidden","automatic retry budget not exhausted");
  assert.equal(await evaluate("window.reconnectSockets.length"),4,"unexpected number of automatic attempts");
  assert.ok(await evaluate("document.querySelector('#reply form')===window.reconnectDraft&&window.reconnectDraft.elements.body.value==='Retained live reconnect draft'&&window.reconnectDraft.elements.body.selectionStart===2&&window.reconnectDraft.elements.body.selectionEnd===8"),"disconnect disturbed unsent reply/selection");
- assert.equal(await evaluate("document.querySelector('dialog:modal')"),undefined);
+ assert.equal(await evaluate("Boolean(document.querySelector('dialog:modal'))"),false,"disconnect opened a blocking modal");
  await evaluate(`(()=>{const f=window.reconnectDraft;f.elements.body.focus();f.elements.body.setSelectionRange(f.elements.body.value.length,f.elements.body.value.length);return true})()`);
  await send("Input.insertText",{text:" while disconnected"});
  assert.ok(await evaluate("window.reconnectDraft.elements.body.value.endsWith(' while disconnected')"),"disconnection prevented editing");
