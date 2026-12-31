@@ -15,12 +15,14 @@ import { patchDiscussion, patchQueue, patchCatalogue, sameServerFragment, rememb
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
 import {installScheduleFields} from "./schedule-fields.mjs";
 
+import {installKeyboardShortcuts} from "./keyboard-shortcuts.mjs";
 import {installActivityExpiry} from "./activity-lease.mjs";
 import {createLiveConnection} from "./live-connection.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
  if(!status()||location.pathname==="/oauth/consent")return;
  installActivityExpiry();
+ installKeyboardShortcuts(document);
  const tab=typeof history.state?.wallTab==="string"&&/^[a-f0-9]{32}$/.test(history.state.wallTab)?history.state.wallTab:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
  history.replaceState({...history.state,wallTab:tab},"");
  const drafts=createSessionDrafts(main,tab,t=>status().textContent=t);
