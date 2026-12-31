@@ -1,6 +1,7 @@
 // Exercise native browser form navigation, not an HTTP client supplying Origin.
 import assert from 'node:assert/strict';
 import {nativeDOMCondition} from './native-browser-readiness.mjs';
+import {testCardEditBrowser} from './test-card-edit-browser.mjs';
 import {testCardLayout} from './test-card-layout-browser.mjs';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
 import {testRelationshipCount} from './test-relationship-count-browser.mjs';
@@ -92,7 +93,7 @@ async function submit(path, fields) {
   const selector = 'form[action="'+path+'"]';
   await waitDOM('Boolean(document.querySelector('+JSON.stringify(selector)+'))', 'form missing: '+path);
   await evaluate(`(() => {
-    const form=document.querySelector(${JSON.stringify(selector)});if(form.matches("[data-reply]"))form.closest("details#reply")?.setAttribute("open","");
+    const forms=[...document.querySelectorAll(${JSON.stringify(selector)})];const form=forms.find(f=>f.closest("dialog:modal"))||forms.find(f=>f.getClientRects().length>0)||forms.find(f=>!f.closest("[data-card-edit]"))||forms[0];if(form.matches("[data-reply]"))form.closest("details#reply")?.setAttribute("open","");
     let submitter;
     for (const [name,value] of Object.entries(${JSON.stringify(fields)})) {
       const button=[...form.querySelectorAll('button[name]')].find(b=>b.name===name&&b.value===value);if(button){submitter=button;continue;}
@@ -1560,6 +1561,7 @@ try {
 
   await testEffectiveGuidanceCopy({base,send,evaluate,waitDOM,submit});
   await testCardLayout({base,send,evaluate,waitDOM,submit});
+  await testCardEditBrowser({base,send,evaluate,waitDOM,submit});
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     await Promise.race([send('Browser.close').catch(() => {}), delay(1500)]);

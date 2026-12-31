@@ -1,0 +1,37 @@
+{{if .Card.Link}}<div class="legacy-reference">
+<p><span class="tag">Existing reference</span> <a href="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">{{.Card.Link}} ↗</a></p>
+<p class="meta">This compatibility URL is always featured. New references should use the typed editor below.</p>
+<details><summary>Edit legacy reference</summary><form method="post" action="/cards/{{.Card.ID}}/update" data-async>{{template "card-revision.gohtml" .}}
+<label>Legacy primary URL<input name="link" type="url" value="{{.Card.Link}}"></label><button>Save legacy reference</button></form></details>
+</div>{{end}}
+{{range .CardLinks}}
+<div>
+<p><a class="tag" data-nav href="{{$.QueuePredicateURL "link.type" .Relationship false}}" title="Find cards with this reference type">{{referenceTypeLabel .Relationship}}</a>{{if .Featured}} <span class="tag">Featured</span>{{end}} <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{if .Label}}{{.Label}}{{else}}{{.URL}}{{end}} ↗</a>{{if .Label}} <small>{{.URL}}</small>{{end}}</p>
+<details data-dialog-editor><summary>Edit or remove reference</summary>
+<form method="post" action="/cards/{{.CardID}}/links/{{.ID}}" data-async>
+<input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}
+<input type="hidden" name="expected_revision" value="{{.Revision}}">
+{{template "reference-type-field.gohtml" .Relationship}}
+<label>URL<input type="url" name="url" required maxlength="2048" value="{{.URL}}"></label>
+<label>Label (optional)<input name="label" maxlength="200" value="{{.Label}}"></label>
+<input type="hidden" name="featured_present" value="1"><label><input type="checkbox" name="featured" value="1" {{if .Featured}}checked{{end}}> Show in card header</label>
+<button>Save reference</button>
+</form>
+<form method="post" action="/cards/{{.CardID}}/links/{{.ID}}/remove" data-async>
+<input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}
+<input type="hidden" name="expected_revision" value="{{.Revision}}">
+<button>Remove reference</button>
+</form>
+</details>
+</div>
+{{else}}{{if not .Card.Link}}<p>No external references.</p>{{end}}{{end}}
+<details data-dialog-editor><summary>Add reference</summary>
+<form method="post" action="/cards/{{.Card.ID}}/links" data-async>
+<input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
+{{template "reference-type-field.gohtml" "reference"}}
+<label>URL<input type="url" name="url" required maxlength="2048" placeholder="https://example.com/project"></label>
+<label>Label (optional)<input name="label" maxlength="200"></label>
+<input type="hidden" name="featured_present" value="1"><label><input type="checkbox" name="featured" value="1"> Show in card header</label>
+<button>Add reference</button>
+</form>
+</details>

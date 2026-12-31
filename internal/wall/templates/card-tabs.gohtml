@@ -8,16 +8,7 @@
 <a data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=external" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?tab=external" .Card.ID))}}" {{if eq .CardTab "external"}}aria-current="page"{{end}}>Monitored resources ({{len .Resources}})</a>
 <details class="card-actions-menu">
 <summary>Actions</summary>
-<div><details class="card-menu" data-dialog-editor data-wall-frame="edit">
-<summary>Edit</summary>
-<div class="card-popover">
-<form method="post" action="/cards/{{.Card.ID}}/update" data-async>
-{{template "card-revision.gohtml" .}}
-<label>Title<input name="title" required maxlength="200" value="{{.Card.Title}}"></label>
-<label>External reference (legacy primary)<input type="url" name="link" value="{{.Card.Link}}"></label>
-<button>Save details</button><button type="reset" data-close-card-menu>Cancel</button>
-</form>
-</div></details>
+<div>{{template "card-edit.gohtml" .}}
 {{if and (ne .Card.NextActor "assigned_agent") (not .ReplyQueueReason)}}
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>{{template "card-revision.gohtml" .}}<button name="next_actor" value="assigned_agent">Send to agent queue</button></form>
 {{end}}

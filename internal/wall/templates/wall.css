@@ -137,3 +137,8 @@ main[data-card-sticky] :is([id^="post-"],[id^="rule-"],#reply){scroll-margin-top
 .featured-reference-list {display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin:.25rem 0;}
 .featured-reference-list[hidden] {display:none;}
 .featured-reference {min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.card-edit-sections>.card-edit-section{border-top:1px solid var(--border);padding:8px 0}
+.card-edit-sections>.card-edit-section>summary{font-weight:600;cursor:pointer}
+.card-edit-sections>.card-edit-section[open]>summary{margin-bottom:6px}
+.card-edit-sections [data-card-edit-error]:not([hidden]){color:#832c1b;background:#fff0e6;padding:6px}
+.card-edit-sections [data-status-editor]>summary{text-transform:capitalize}

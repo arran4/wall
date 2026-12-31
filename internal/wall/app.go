@@ -1052,7 +1052,7 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	v := Update{ID: r.PathValue("id"), ExpectedRevision: &revision}
 	// Each contextual form changes only its own fields. An explicit empty
 	// value clears that field; an omitted field leaves it untouched.
-	for _, key := range []string{"title", "status", "status_reason", "next_actor", "link", "tags", "labels", "defer", "expected_revision"} {
+	for _, key := range []string{"title", "status", "status_reason", "next_actor", "link", "tags", "labels", "defer", "expected_revision", "description", "reference_revision"} {
 		if len(r.PostForm[key]) > 1 {
 			a.browserFail(w, r, ErrInvalid)
 			return
@@ -1093,6 +1093,21 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	if v.Title == nil && v.Status == nil && v.Link == nil && v.Tags == nil && v.Labels == nil && v.DeferUntil == nil && v.NextActor == nil {
 		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	if r.PostForm.Has("description") || r.PostForm.Has("reference_revision") {
+		referenceRevision, err := strconv.ParseInt(r.PostForm.Get("reference_revision"), 10, 64)
+		if err != nil || referenceRevision < 0 || !r.PostForm.Has("description") || v.Title == nil || v.Status != nil || v.Link != nil || v.Tags != nil || v.Labels != nil || v.DeferUntil != nil || v.NextActor != nil || r.PostForm.Has("status_reason") || r.PostForm.Has("close_next") {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		c, err := a.store.updateCardDetails(owner, v, referenceRevision, r.PostForm.Get("description"))
+		if err != nil {
+			a.browserFail(w, r, err)
+			return
+		}
+		a.changed(c.ID)
+		http.Redirect(w, r, cardActionDestination(r, c.ID), http.StatusSeeOther)
 		return
 	}
 	var closeOrigin *queueOrigin

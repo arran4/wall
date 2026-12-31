@@ -1,0 +1,20 @@
+<form method="post" action="/cards/{{.Card.ID}}/update" data-async data-status-form data-current-status="{{.Card.Status}}" data-close-reason-required="{{if and (gt .Card.SkippedActions 0) (ne .Card.Status "done")}}true{{else}}false{{end}}">
+{{template "card-revision.gohtml" .}}{{if .QueueView}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">{{end}}
+{{if .Card.StatusReason}}<p class="meta">Current reason: {{.Card.StatusReason}}</p>{{end}}
+<label>Move to <select name="status" required>
+{{if eq .Card.Status "scheduled"}}<option disabled selected value="">Scheduled (current)</option>{{end}}
+<option value="inbox" {{if eq .Card.Status "inbox"}}selected{{end}}>Inbox</option>
+<option value="blocked" {{if eq .Card.Status "blocked"}}selected{{end}}>Blocked</option>
+<option value="hold" {{if eq .Card.Status "hold"}}selected{{end}}>Hold</option>
+<option value="planned" {{if eq .Card.Status "planned"}}selected{{end}}>Planned</option>
+<option value="backlog" {{if eq .Card.Status "backlog"}}selected{{end}}>Backlog</option>
+<option value="abandoned" {{if eq .Card.Status "abandoned"}}selected{{end}}>Abandoned</option>
+<option value="failed" {{if eq .Card.Status "failed"}}selected{{end}}>Failed</option>
+<option value="skipped" {{if eq .Card.Status "skipped"}}selected{{end}}>Skipped</option>
+<option value="done" {{if eq .Card.Status "done"}}selected{{end}}>Closed</option>
+</select></label>
+<label data-status-reason>Reason (required to abandon, fail or skip; also for verified completion after waivers)<input name="status_reason" maxlength="2000"></label>
+{{if not (terminalStatus .Card.Status)}}<small>Use Snooze / Schedule to set an exact wake time.</small>{{end}}
+<p role="alert" data-status-error hidden></p>
+<div class="status-change-actions"><button type="submit" data-status-change>Change</button><button type="reset" data-close-card-menu>Cancel</button></div>
+</form>

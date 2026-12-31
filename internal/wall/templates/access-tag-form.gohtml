@@ -1,0 +1,6 @@
+<form method="post" action="/cards/{{.Card.ID}}/update" data-async>
+{{template "card-revision.gohtml" .}}
+<label>Access tags (comma-separated)<input name="tags" data-chip-editor="access" list="card-tag-options" value="{{tags .Card.Tags}}"></label>
+<p class="meta">Agents with any of these exact access tags may see this card. Removing a tag can remove their access. An untagged card is owner-only.</p>
+<button>Save access tags</button><button type="reset" data-close-card-menu>Cancel</button>
+</form>
