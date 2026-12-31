@@ -68,8 +68,13 @@ export async function testQueueRowActions({base,send,evaluate,waitDOM,mcpCall}) 
  await click('button[value=return-now]');
  await waitDOM('!'+modal+'&&'+row(work.id)+'?.querySelector(".state-pill.inbox")','return now did not update the all-filter row');
  await open(work.id);
+ // A disconnected WebSocket must fall back to one scoped queue fragment,
+ // without navigating to the card or losing unrelated list state.
+ await evaluate('(()=>{window.queueActionFallbackGets=0;const old=window.fetch;window.fetch=(u,o)=>{if((o?.method||"GET")==="GET"&&new Headers(o?.headers).get("X-Wall-Fragment")==="1")window.queueActionFallbackGets++;return old(u,o)};window.wallSocket.close()})()');
+ await waitDOM("window.wallSocket.readyState===3",'queue socket did not disconnect');
  await click('button[value=done]');
  await waitDOM('!'+modal+'&&'+row(work.id)+'?.querySelector(".state-pill.done")','quick close did not update row');
+ assert.ok(await evaluate('window.queueActionFallbackGets>=1'),'offline row action did not use queue-fragment fallback');
  await open(work.id);
  assert.ok(await evaluate(modal+'.textContent.includes("Snooze unavailable:")&&'+modal+'.querySelector("button[value=inbox]")'),'closed menu offers invalid or missing actions');
  await click('button[value=inbox]');
@@ -83,5 +88,5 @@ export async function testQueueRowActions({base,send,evaluate,waitDOM,mcpCall}) 
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await waitDOM('!'+modal+'&&document.activeElement==='+menu(work.id),'mobile Escape or focus restoration failed');
  }finally{await send('Emulation.clearDeviceMetricsOverride')}
- console.log('Native contextual row actions, WSS/filter/DOM preservation, stale schedule inputs, cancel/close/reopen, mobile keyboard passed');
+ console.log('Native contextual row actions, WSS/filter/DOM preservation, stale schedule inputs, offline fragment fallback, cancel/close/reopen, mobile keyboard passed');
 }

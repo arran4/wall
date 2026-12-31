@@ -123,7 +123,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  let forkTrigger=null,forkSubmitting=false,editor=null,globalCapture=null,captureLoading=false,parentPreview=null,parentLoading=false;
  function closeEditor(reset=true){
   if(!editor||editor.submitting)return;
-  const {details,summary,dialog,content,ruleCleanup}=editor;editor=null;ruleCleanup?.();
+  const {details,summary,dialog,content,ruleCleanup,queueConflict}=editor;editor=null;ruleCleanup?.();
   const schedule=content.querySelector("[data-schedule-preview]");if(schedule){content.querySelector("[data-schedule-confirm]")?.remove();schedule.hidden=false;const err=schedule.querySelector("[data-schedule-error]");if(err)err.textContent="";}
   if(reset)for(const f of content.querySelectorAll("form")){f.reset();dirtyForms.delete(f)}
   if(details.hasAttribute("data-comment-menu")||details.hasAttribute("data-queue-row-menu"))for(const section of content.querySelectorAll("details"))section.open=false;
@@ -131,6 +131,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   for(const picker of content.querySelectorAll("[data-supersede-picker]")){picker.querySelector("[data-supersede-result]").replaceChildren();picker.querySelector("p").hidden=false;picker.querySelector("[data-supersede-error]").hidden=true;}
   dialog.close();for(const node of [...content.childNodes])details.insertBefore(node,dialog);
   dialog.remove();details.open=false;dirty=dirtyForms.size>0;summary.focus();
+  if(reset&&queueConflict&&!dirty){if(pending?.generation===generation&&pending.path===route())offer(pending);else void refreshRejectedQueue(details.dataset.queueRowMenu);}
  }
  document.addEventListener("click",e=>{
   const summary=e.target.closest("details[data-dialog-editor]>summary");
@@ -742,6 +743,26 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
     }
     const frame=f.closest("[id^=post-]")||f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);if(statusForm)f.closest("[data-status-editor]").open=false;dirtyForms.delete(f);dirty=dirtyForms.size>0;await navigate(dest,splitCardOrigin(dest,location.href).url!==location.href,true,false,frame?[frame.dataset.wallFrame||frame.id]:[],f.elements.origin?.value||f.elements.compose_context?.value,keepReply?["reply"]:[]);if(statusForm)main()?.querySelector("[data-status-editor] > summary")?.focus({preventScroll:true})}catch(e){if(isCapture)captureFormError(f,e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else if(statusForm)statusError(f,e.message);else if(f.closest("[data-schedule-confirm]")){f.closest("[data-schedule-confirm]").querySelector("[data-schedule-confirm-error]").textContent=e.message}else note(e.message)}finally{delete f.dataset.replySubmitting;delete f.dataset.statusSubmitting;if(!captureSaved){delete f.dataset.captureSubmitting;if(captureSubmit)captureSubmit.disabled=false};if(footerNav)delete footerNav.dataset.submitting}
  });
+ // An explicitly dismissed stale row editor may need a fresh fragment if
+ // its conflict occurred while WSS was disconnected. Never discard another
+ // unsaved edit or replace the current route.
+ async function refreshRejectedQueue(id){
+  const here=route(),g=generation,frame='row-'+id;
+  try{
+   const r=await fetch(here,{headers:{"X-Wall-Fragment":"1"},credentials:"same-origin"});
+   if(!r.ok||r.redirected)throw Error("Record changed. Reload the queue to review the latest state.");
+   const html=await r.text();
+   if(g!==generation||here!==route()||editor||dirty)return;
+   const fresh=new DOMParser().parseFromString(html,"text/html").querySelector("main[data-wall]");
+   const current=main()?.querySelector('tr[data-wall-frame="'+frame+'"]');
+   const incoming=fresh?.querySelector('tr[data-wall-frame="'+frame+'"]');
+   // A WSS update may have already installed a newer revision while the
+   // fallback GET was in flight. Do not overwrite it.
+   if(incoming&&(!current||Number(current.dataset.queueRevision)>Number(incoming.dataset.queueRevision)))return;
+   if(!replace(html,true))throw Error("Record changed. Reload the queue to review the latest state.");
+   if(document.activeElement===document.body)(main()?.querySelector('tr[data-wall-frame="'+frame+'"] [data-queue-row-menu]>summary')||searchForm()?.querySelector("input"))?.focus({preventScroll:true});
+  }catch(error){if(g===generation&&here===route())note(error.message)}
+ }
  // A row action is an explicit, revision-guarded mutation. Keep the open
  // editor (including the reviewed absolute wake time) until its receipt.
  // Use the current subscription, never navigate to a card or re-run all
@@ -769,7 +790,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   try{
    const r=await fetch(f.action,{method:"POST",body,credentials:"same-origin",headers:{"X-Wall-Queue-Action":"1"}});
    if(new URL(r.url,location.href).pathname==="/login")throw Error("Session expired. Sign in separately before retrying.");
-   if(!r.ok)throw Error(await responseError(r));
+   if(!r.ok){if(r.status===409)active.queueConflict=true;throw Error(await responseError(r))}
    const nextRevision=Number(r.headers.get("X-Wall-Queue-Revision"));
    if(r.status!==204||r.headers.get("X-Wall-Queue-Card")!==id||!Number.isSafeInteger(nextRevision)||nextRevision<=revision)throw Error("No action receipt received. Check the queue before retrying.");
    committed=true;
@@ -806,7 +827,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
    alert.textContent=error.message;alert.hidden=false;
    const confirmAlert=f.closest("[data-schedule-confirm]")?.querySelector("[data-schedule-confirm-error]");
    if(confirmAlert)confirmAlert.textContent=error.message;
-   note(error.message);
+   if(pending?.generation===generation&&pending.path===route())offer(pending);else note(error.message);
   }finally{active.submitting=false;buttons.forEach(([b,disabled])=>b.disabled=disabled)}
  }
  function closeCardMenu(menu){

@@ -241,6 +241,11 @@ try {
   assert.equal(await evaluate("document.querySelector('.card-actions-menu form button[value=assigned_agent]')===null"),true,'unassigned card offered direct agent handoff');
   await evaluate("document.querySelector('.card-actions-menu>summary').click()");
   await waitDOM("document.querySelector('.card-actions-menu').open",'Actions menu did not open');
+  assert.ok(await evaluate("(()=>{const menu=document.querySelector('.card-actions-menu>div'),r=menu.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&Array.from(menu.querySelectorAll(':scope > details > summary')).every(s=>{const text=document.createRange();text.selectNodeContents(s);return new Set(Array.from(text.getClientRects(),x=>Math.round(x.top))).size<=1})})()"),'ordinary Actions labels wrap or popout exceeds desktop viewport');
+  await send('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:false});
+  assert.ok(await evaluate("(()=>{const r=document.querySelector('.card-actions-menu>div').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1})()"),'Actions popout overflows narrow viewport');
+  await send('Emulation.clearDeviceMetricsOverride');
+
   await evaluate("document.querySelector('.card-actions-menu [data-wall-frame=edit]>summary').focus()");
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
@@ -1380,7 +1385,7 @@ try {
   await waitDOM(`${row}?.querySelector('.unread-pill')?.textContent==='New' && !${row}.querySelector('[data-wall-frame=schedule]') && ${row}.querySelector('.queue-card-description')?.textContent==='Actual card description for queue row'`,'card description missing from queue row');
   await waitFor(async()=>JSON.stringify(await pilotCounts())===JSON.stringify(baseline.map(v=>v+1)),'new and unread count did not increase');
   assert.ok(await evaluate(`window.countFilterLink===${pilotLink} && document.activeElement===window.countFilterLink && document.querySelector('.queue-nav details.queue-label').open`),'count-only WSS replaced focused filter or closed chooser');
-  assert.ok(await evaluate(`${row}.cells.length===2 && ${row}.cells[0].contains(${row}.querySelector('.queue-pills')) && ${row}.cells[0].contains(${row}.querySelector('.queue-card-title')) && Array.from(document.querySelectorAll('.queue tbody tr')).some(r=>r!==${row}&&!r.querySelector('.queue-card-description'))`),'queue title/description/chips layout invalid');
+  assert.ok(await evaluate(`${row}.cells.length===3 && ${row}.cells[2].matches(".queue-row-actions") && ${row}.cells[0].contains(${row}.querySelector('.queue-pills')) && ${row}.cells[0].contains(${row}.querySelector('.queue-card-title')) && Array.from(document.querySelectorAll('.queue tbody tr')).some(r=>r!==${row}&&!r.querySelector('.queue-card-description'))`),'queue title/description/chips layout invalid');
   await send('Emulation.setDeviceMetricsOverride',{width:380,height:800,deviceScaleFactor:1,mobile:false});
   await waitDOM(`${row}.querySelector('.queue-pills').getBoundingClientRect().width>0 && new Set(Array.from(${row}.querySelector('.queue-pills').children,p=>p.getBoundingClientRect().top)).size>1`,'queue chips did not wrap in compact layout');
   await send('Emulation.clearDeviceMetricsOverride');
