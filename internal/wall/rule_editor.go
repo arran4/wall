@@ -9,18 +9,56 @@ import (
 
 // Recognize exact, simple prototypes only. Never infer a classification from
 // an arbitrary expression or omit a restriction in a displayed summary.
+func ruleStatusTokens(t []queryToken) string {
+	if len(t) != 4 || t[0].quoted || !strings.EqualFold(t[0].text, "status") || t[1].quoted || t[1].text != "(" || t[3].quoted || t[3].text != ")" || !statusValid(t[2].text) {
+		return ""
+	}
+	return canonicalStatus(t[2].text)
+}
+
 func simpleRuleStatus(c Condition) string {
 	expressions := c.expressions()
 	if len(expressions) != 1 {
 		return ""
 	}
 	t, err := tokenizeQuery(expressions[0], 8192, 256)
-	if err != nil || len(t) != 4 || t[0].quoted || !strings.EqualFold(t[0].text, "status") || t[1].quoted || t[1].text != "(" || t[3].quoted || t[3].text != ")" || !statusValid(t[2].text) {
+	if err != nil {
 		return ""
 	}
-	return canonicalStatus(t[2].text)
+	return ruleStatusTokens(t)
+}
+
+// This classification is intentionally exact: a plain closure-or-failure
+// disjunction, and no extra condition, may be represented as a review template.
+func simpleRuleReviewEither(c Condition) bool {
+	expressions := c.expressions()
+	if len(expressions) != 1 {
+		return false
+	}
+	t, err := tokenizeQuery(expressions[0], 8192, 256)
+	if err != nil {
+		return false
+	}
+	if len(t) == 11 && !t[0].quoted && t[0].text == "(" && !t[10].quoted && t[10].text == ")" {
+		t = t[1:10]
+	}
+	if len(t) != 9 || t[4].quoted || !strings.EqualFold(t[4].text, "OR") {
+		return false
+	}
+	left, right := ruleStatusTokens(t[:4]), ruleStatusTokens(t[5:])
+	return left == "done" && right == "failed" || left == "failed" && right == "done"
 }
 func rulePrototype(c, t Condition, a RelationAction) string {
+	// Re-evaluation of an already actionable target changes only its next
+	// responsible actor; it does not reopen closed work or remove a block.
+	if simpleRuleStatus(t) == "inbox" && simpleRuleStatus(c) == "failed" && a.Status == "" && a.StatusReason == "" && len(a.Add) == 0 && len(a.Remove) == 0 {
+		switch a.NextActor {
+		case "owner":
+			return "Re-evaluate active card on failure → owner inbox"
+		case "assigned_agent":
+			return "Re-evaluate active card on failure → assigned agent"
+		}
+	}
 	if simpleRuleStatus(t) != "blocked" || a.Status != "inbox" || a.StatusReason != "" || len(a.Add) != 0 || len(a.Remove) != 0 {
 		return "Custom rule"
 	}
@@ -35,8 +73,19 @@ func rulePrototype(c, t Condition, a RelationAction) string {
 			return "Unblock on closure"
 		}
 	case "failed":
-		if a.NextActor == "owner" {
+		switch a.NextActor {
+		case "owner":
 			return "Promote on failure → owner inbox"
+		case "assigned_agent":
+			return "Promote on failure → assigned agent"
+		}
+	}
+	if simpleRuleReviewEither(c) {
+		switch a.NextActor {
+		case "owner":
+			return "Review on closure or failure → owner inbox"
+		case "assigned_agent":
+			return "Review on closure or failure → assigned agent"
 		}
 	}
 	return "Custom rule"
@@ -48,15 +97,45 @@ func (v RelationView) Prototype() string {
 	return rulePrototype(v.Condition, v.TargetCondition, v.Action)
 }
 
-type rulePreset struct{ Title, Text string }
+type rulePreset struct {
+	Title, Text            string
+	Trigger, Guard, Action string
+	AgentRequired          bool
+}
 
 func (p pageData) RulePresets() []rulePreset {
 	var out []rulePreset
-	for _, v := range []struct{ source, actor string }{{"done", "assigned_agent"}, {"done", "owner"}, {"failed", "owner"}} {
+	blocked := Condition{Status: "blocked"}
+	for _, v := range []struct {
+		source, actor, trigger, action string
+	}{
+		{"done", "assigned_agent", "Closes successfully", "Move target to Inbox and send to its assigned agent."},
+		{"done", "owner", "Closes successfully", "Move target to Inbox and send to the owner."},
+		{"failed", "owner", "Fails (not successful closure)", "Move target to owner Inbox for re-evaluation."},
+		{"done", "", "Closes successfully", "Move target to Inbox; keep current next actor."},
+		{"failed", "assigned_agent", "Fails (not successful closure)", "Move target to assigned agent queue for re-evaluation."},
+	} {
 		c := Condition{Status: v.source}
-		t := Condition{Status: "blocked"}
 		a := RelationAction{Status: "inbox", NextActor: v.actor}
-		out = append(out, rulePreset{rulePrototype(c, t, a), formatRuleDSL(c, t, a)})
+		out = append(out, rulePreset{Title: rulePrototype(c, blocked, a), Text: formatRuleDSL(c, blocked, a), Trigger: v.trigger, Guard: "Target is blocked.", Action: v.action, AgentRequired: v.actor == "assigned_agent"})
+	}
+	for _, actor := range []string{"owner", "assigned_agent"} {
+		c := Condition{Queries: []string{"(Status(done) OR Status(failed))"}}
+		a := RelationAction{Status: "inbox", NextActor: actor}
+		action := "Move target to owner Inbox to review the outcome."
+		if actor == "assigned_agent" {
+			action = "Move target to assigned agent queue to review the outcome."
+		}
+		out = append(out, rulePreset{Title: rulePrototype(c, blocked, a), Text: formatRuleDSL(c, blocked, a), Trigger: "Closes successfully or fails (review the actual outcome).", Guard: "Target is blocked.", Action: action, AgentRequired: actor == "assigned_agent"})
+	}
+	for _, actor := range []string{"owner", "assigned_agent"} {
+		c, t := Condition{Status: "failed"}, Condition{Status: "inbox"}
+		a := RelationAction{NextActor: actor}
+		action := "Keep the target in Inbox and return it to the owner for review."
+		if actor == "assigned_agent" {
+			action = "Keep the target in Inbox and send it to its assigned agent for review."
+		}
+		out = append(out, rulePreset{Title: rulePrototype(c, t, a), Text: formatRuleDSL(c, t, a), Trigger: "Fails (not successful closure).", Guard: "Target is already in the Inbox lifecycle.", Action: action, AgentRequired: actor == "assigned_agent"})
 	}
 	return out
 }

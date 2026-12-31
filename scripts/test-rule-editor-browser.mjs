@@ -27,7 +27,7 @@ export async function testRuleEditorBrowser({base,send,evaluate,waitDOM,submit})
   await evaluate(`(()=>{const s=document.querySelector('.wall-editor-dialog [data-rule-preset]');s.value=[...s.options].find(o=>o.textContent===${JSON.stringify(title)}).value;s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
   await waitDOM(`document.querySelector('.wall-editor-dialog [data-rule-preview]').textContent.includes(${JSON.stringify(title)})`,'preset parser preview missing');
  };
- const raw=async(value)=>evaluate(`(()=>{const f=${modal};f.elements.rule_text.value=${JSON.stringify(value)};f.elements.rule_text.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+ const raw=async(value)=>evaluate(`(()=>{const f=${modal};f.querySelector("[data-rule-tab=advanced]").click();f.elements.rule_text.value=${JSON.stringify(value)};f.elements.rule_text.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
  const save=async()=>evaluate(modal+'.requestSubmit()');
  const status=async(path,to)=>{
   await send('Page.navigate',{url:base+path});
@@ -43,13 +43,17 @@ export async function testRuleEditorBrowser({base,send,evaluate,waitDOM,submit})
  await openNew();await choose('Rule fixture closed target','Rule fixture closed target');
  assert.equal(await evaluate(modal+'.elements.other.value'),target.slice(7));
  await preset('Unblock on closure → owner inbox');
+ assert.ok(await evaluate("document.querySelector('[data-rule-tab=template]').getAttribute('aria-selected')==='true'&&document.querySelector('[data-rule-panel=advanced]').hidden&&!document.querySelector('[data-rule-source]')"),'template-first view still exposed narrow raw fields');
+ await evaluate("(()=>{const p=document.querySelector('[data-rule-preset]');p.value=[...p.options].find(o=>o.value.startsWith('incoming:')&&o.textContent==='Promote on failure → assigned agent').value;p.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
+ assert.ok(await evaluate(modal+".elements.direction.value==='incoming'&&document.querySelector('[data-rule-flow]').textContent.startsWith('Rule fixture closed target')&&!document.querySelector('[data-rule-agent-required]').hidden"),'incoming failure template did not show actual direction or assignment requirement');
+ await preset('Unblock on closure → owner inbox');
  await evaluate("document.querySelector('.wall-editor-dialog .dialog-close').click()");
  await waitDOM("!document.querySelector('.wall-editor-dialog') && document.activeElement.textContent==='Add linked card action'",'Cancel focus not restored');
  assert.equal(await evaluate("document.querySelectorAll('[data-wall-frame=rules] tr[id^=rule-]').length"),0);
  await openNew();await choose('=AND(Status(blocked) Text("Rule fixture closed target"))','Rule fixture closed target');
  const invalid='if\n - Source: Status(done)\n - Target: OR(Status(blocked) Status(Scheduled))\nthen\n - Target.SetStatus("inbox")\n - Target.SetNextActor("assigned_agent")';
  await raw(invalid);await evaluate("window.ruleDocumentProbe=true");await save();
- await waitDOM("document.querySelector('.wall-editor-dialog [data-rule-error]')?.textContent.includes('line 3') && document.querySelector('.wall-editor-dialog [data-rule-target]').getAttribute('aria-invalid')==='true'",'inline parser 400 not shown beside target');
+ await waitDOM("document.querySelector('.wall-editor-dialog [data-rule-error]')?.textContent.includes('line 3') && document.querySelector('.wall-editor-dialog textarea[name=rule_text]').getAttribute('aria-invalid')==='true'&&document.querySelector('[data-rule-tab=advanced]').getAttribute('aria-selected')==='true'",'inline parser 400 not shown at exact Advanced DSL line');
  assert.equal(await evaluate(modal+'.elements.rule_text.value'),invalid);
  assert.equal(await evaluate(modal+'.elements.other.value'),target.slice(7));
  assert.equal(await evaluate("window.ruleDocumentProbe && document.querySelector('.wall-editor-dialog:modal')!==null"),true);
@@ -58,7 +62,10 @@ export async function testRuleEditorBrowser({base,send,evaluate,waitDOM,submit})
  assert.equal(await evaluate('window.ruleDocumentProbe'),true,'rule save navigated full document');
  await evaluate("[...document.querySelectorAll('[data-wall-frame=rules] summary')].find(s=>s.textContent==='Edit rule').click()");
  await waitDOM("document.querySelector('.wall-editor-dialog form[data-rule-editor]')",'rule edit dialog missing');
- await evaluate(`(()=>{const s=document.querySelector('.wall-editor-dialog [data-rule-source]');s.value='(Status(done) OR Status(failed)) AND Label("review")';s.dispatchEvent(new Event('input',{bubbles:true}));const t=document.querySelector('.wall-editor-dialog [data-rule-target]');t.value='Status(blocked) AND NOT Label("hold")';t.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+ const custom='if\n - Source: (Status(done) OR Status(failed)) AND Label("review")\n - Target: Status(blocked) AND NOT Label("hold")\nthen\n - Target.SetStatus(inbox)\n - Target.SetNextActor(owner)';
+ await raw(custom);
+ await evaluate("document.querySelector('[data-rule-tab=template]').click();document.querySelector('[data-rule-tab=advanced]').click()");
+ assert.equal(await evaluate(modal+'.elements.rule_text.value'),custom,'switching tabs overwrote custom DSL');
  await waitDOM("document.querySelector('.wall-editor-dialog [data-rule-preview]').textContent.includes('Custom rule')",'nested two-sided expression preview missing');
  await save();
  await waitDOM("!document.querySelector('.wall-editor-dialog') && [...document.querySelectorAll('[data-wall-frame=rules] tr[id^=rule-] strong')].some(e=>e.textContent==='Custom rule')",'replacement did not render');
