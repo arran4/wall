@@ -237,7 +237,7 @@ try {
   await waitDOM("location.pathname.startsWith('/cards/') && document.body.textContent.includes('Synthetic browser discussion') && document.body.textContent.includes('echo synthetic')", 'native card creation and formatted post rejected');
   const path=await evaluate('location.pathname');
   assert.ok(await evaluate("!document.querySelector('.card-heading [data-wall-frame=edit]')&&document.querySelectorAll('.card-actions-menu [data-wall-frame=edit]').length===1"),'Edit is not uniquely in Actions');
-  assert.ok(await evaluate("['next-actor','schedule','assignment'].every(k=>!document.querySelector('.card-header [data-wall-frame='+k+']')&&document.querySelectorAll('.card-actions-menu [data-wall-frame='+k+']').length===1)"),'workflow controls remain duplicated in header');
+  assert.ok(await evaluate("document.querySelectorAll('.card-header [data-status-editor]').length===1&&document.querySelectorAll('.card-header [data-route-schedule] form[data-schedule-preview]').length===1&&document.querySelectorAll('.card-header form[data-routing-preference]').length>=1&&!document.querySelector('.card-actions-menu [data-wall-frame=next-actor],.card-actions-menu [data-wall-frame=schedule],.card-actions-menu [data-wall-frame=assignment]')"),'routing should use one contextual header editor, not duplicate dialogs');
   assert.equal(await evaluate("document.querySelector('.card-actions-menu form button[value=assigned_agent]')===null"),true,'unassigned card offered direct agent handoff');
   await evaluate("document.querySelector('.card-actions-menu>summary').click()");
   await waitDOM("document.querySelector('.card-actions-menu').open",'Actions menu did not open');
