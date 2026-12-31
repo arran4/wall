@@ -141,3 +141,6 @@ main[data-card-sticky] :is([id^="post-"],[id^="rule-"],#reply){scroll-margin-top
 .featured-reference {min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 
 .comment-resolution{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.comment-resolution-state{font-weight:600}.comment-resolution-state.open{background:#fff2cc;border-color:#d7b561}.comment-resolution-state.resolved{background:#e5ecee;border-color:#a3b5cb}.comment-resolution a{font-size:12px}
+
+/* Long source references must never widen the comment grid. Keep Markdown anchor text intact. */
+.post>div,.post .summary-sources,.post .summary-sources li,.post .post-body a{min-width:0;max-width:100%;overflow-wrap:anywhere}.post .summary-sources a{overflow-wrap:anywhere;word-break:normal}
