@@ -23,8 +23,8 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
  await waitDOM("document.querySelector('.footer-actions')?.dataset.footerFrozen==='true'&&document.querySelector('.footer-primary')?.tagName==='A'",'other tab changed visible safe Next into a mutation');
  assert.ok(await evaluate("!document.querySelector('details#reply').open"),'reply opens before requested');
  await evaluate("document.querySelector('.post [data-comment-menu]>summary').click()");
- await waitDOM("document.querySelector('.wall-editor-dialog:modal [data-comment-reply]')",'reply on card action missing');
- await evaluate("document.querySelector('.wall-editor-dialog [data-comment-reply]').click()");
+ await waitDOM("document.querySelector('[data-comment-menu][open] [data-comment-reply]')",'reply on card action missing');
+ await evaluate("document.querySelector('[data-comment-menu][open] [data-comment-reply]').click()");
  await waitDOM("document.querySelector('details#reply').open&&document.activeElement.name==='body'",'reply action did not expand and focus composer');
  await evaluate(`(()=>{const f=document.querySelector('#reply form');window.foldProof=f;f.elements.body.value='Unsubmitted folded reply';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('details#reply>summary').click();return true})()`);
  await waitDOM("!document.querySelector('details#reply').open&&window.foldProof.elements.body.value==='Unsubmitted folded reply'",'fold destroyed draft');
