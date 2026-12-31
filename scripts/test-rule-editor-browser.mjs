@@ -44,9 +44,11 @@ export async function testRuleEditorBrowser({base,send,evaluate,waitDOM,submit})
  assert.equal(await evaluate(modal+'.elements.other.value'),target.slice(7));
  await preset('Unblock on closure → owner inbox');
  assert.match(await evaluate(modal+'.elements.rule_text.value'),/AppliedCount\(\) >= 1/);
+ assert.equal(await evaluate("getComputedStyle(document.querySelector('.wall-editor-dialog [data-rule-count-field]')).display"),'none');
  await evaluate("(()=>{const s=document.querySelector('.wall-editor-dialog [data-rule-invalidation]');s.value='count';s.dispatchEvent(new Event('change',{bubbles:true}));const n=document.querySelector('.wall-editor-dialog [data-rule-applied-count]');n.value='3';n.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
  await waitDOM("document.querySelector('.wall-editor-dialog [data-rule-preview]').textContent.includes('After 3 successful applications')",'count expiry preview missing');
  assert.match(await evaluate(modal+'.elements.rule_text.value'),/AppliedCount\(\) >= 3/);
+ assert.notEqual(await evaluate("getComputedStyle(document.querySelector('.wall-editor-dialog [data-rule-count-field]')).display"),'none');
  await evaluate("(()=>{const s=document.querySelector('.wall-editor-dialog [data-rule-invalidation]');s.value='';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
  await preset('Unblock on closure → owner inbox');
  assert.doesNotMatch(await evaluate(modal+'.elements.rule_text.value'),/invalidate/);

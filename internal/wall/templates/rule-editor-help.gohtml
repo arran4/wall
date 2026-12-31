@@ -17,7 +17,7 @@
 <section data-rule-panel="advanced" role="tabpanel" hidden></section>
 <fieldset class="rule-lifetime"><legend>Lifetime</legend>
 <label>Expiry<select data-rule-invalidation><option value="AfterApplied()">Once (first successful application)</option><option value="">Repeats (no expiry)</option><option value="count">After a number of successful applications</option><option value="Source.NoLongerMatches()">Source condition no longer met</option><option value="Target.NoLongerMatches()">Target condition no longer met</option><option value="custom">Custom expiry clauses in Advanced DSL</option></select></label>
-<label hidden>Applied count limit<input type="text" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="19" value="2" data-rule-applied-count disabled></label>
+<label data-rule-count-field hidden>Applied count limit<input type="text" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="19" value="2" data-rule-applied-count disabled></label>
 <p class="meta" data-rule-invalidation-note>Expiry permanently retires this rule; waiting for conditions does not. New dependency templates start Once. Selecting an expiry option replaces the existing expiry clauses. Use Advanced DSL for multiple alternatives.</p></fieldset>
 <p data-rule-preview role="status" class="meta"></p>
 </div>
