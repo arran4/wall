@@ -23,6 +23,57 @@ func (d pageData) ReplyQueueReason() string {
 	return "The assigned agent cannot write to this card."
 }
 
+// Reply choices use existing exact grants only; the general assignment editor
+// is separate because it can explicitly add an access tag.
+func (d pageData) ReplyAgentChoices() []assignmentChoice {
+	seen := map[string]bool{}
+	out := []assignmentChoice{}
+	for _, c := range d.AssignmentChoices {
+		if c.Write && contains(d.Card.Tags, c.Tag) && !seen[c.AgentID] {
+			seen[c.AgentID] = true
+			out = append(out, c)
+		}
+	}
+	return out
+}
+func (d pageData) SelectedReplyAgent() string {
+	if d.ReplyAgent != "" || d.ReplyRetryURL != "" {
+		return d.ReplyAgent
+	}
+	choices := d.ReplyAgentChoices()
+	if len(choices) > 1 {
+		return firstAvailableAgent
+	}
+	if len(choices) == 1 {
+		return choices[0].AgentID
+	}
+	return ""
+}
+func (d pageData) ReplySendReason() string {
+	if d.Card.Status != "inbox" {
+		return "Return the card to Inbox explicitly first."
+	}
+	if len(d.ReplyAgentChoices()) == 0 {
+		return "No eligible writing agent with an existing access tag."
+	}
+	return ""
+}
+func (d pageData) ReplyAgentAvailable() bool {
+	choice := d.SelectedReplyAgent()
+	if choice == "" && d.ReplyRetryURL != "" {
+		return true // Exact legacy retry, without a newly chosen agent.
+	}
+	if choice == firstAvailableAgent {
+		return len(d.ReplyAgentChoices()) > 1
+	}
+	for _, c := range d.ReplyAgentChoices() {
+		if c.AgentID == choice {
+			return true
+		}
+	}
+	return false
+}
+
 func canCloseCardNext(card Card) bool {
 	return footerCloseReason(card) == ""
 }
@@ -105,7 +156,7 @@ func (a *App) replyFail(w http.ResponseWriter, r *http.Request, s Session, after
 	if len(files) > 0 {
 		notice = "For privacy, browsers cannot restore selected files after a full page navigation. Select the same files again before retrying."
 	}
-	data := pageData{View: "error", Title: http.StatusText(status), Error: message, ErrorStatus: status, CSRF: s.CSRF, Card: thread.Card, AssignmentChoices: choices, DiscussionAfter: after, ReplyEventID: event, ReplyExpectedRevision: revision, ReplyBody: r.FormValue("body"), ReplyLabels: r.FormValue("post_labels"), ReplyKind: r.FormValue("post_kind"), ReplyDisposition: r.FormValue("reply_disposition"), ReplyFileNotice: notice, ReplyRetryURL: discussionPageURL(id, after, "reply")}
+	data := pageData{View: "error", Title: http.StatusText(status), Error: message, ErrorStatus: status, CSRF: s.CSRF, Card: thread.Card, AssignmentChoices: choices, DiscussionAfter: after, ReplyEventID: event, ReplyExpectedRevision: revision, ReplyBody: r.FormValue("body"), ReplyLabels: r.FormValue("post_labels"), ReplyKind: r.FormValue("post_kind"), ReplyDisposition: r.FormValue("reply_disposition"), ReplyAgent: r.FormValue("reply_agent"), ReplyFileNotice: notice, ReplyRetryURL: discussionPageURL(id, after, "reply")}
 	if token := r.FormValue("reply_schedule_token"); token != "" {
 		if c, e := verifySchedule(a.store.db, token); e == nil && c.CardID == id && c.Revision == revision {
 			data.ReplySchedule = &c

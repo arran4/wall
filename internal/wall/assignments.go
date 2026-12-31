@@ -237,6 +237,9 @@ func (s *Store) SetAssignment(p Principal, id string, revision int64, assignment
 		if e = invalidateChangedScopes(tx, oldScope, after); e != nil {
 			return c, e
 		}
+		if e = clearClaimOffer(tx, id); e != nil {
+			return c, e
+		}
 		if _, e = tx.Exec("INSERT INTO card_assignments(card_id,agent_id,tag,pending) VALUES(?,?,?,1) ON CONFLICT(card_id) DO UPDATE SET agent_id=excluded.agent_id,tag=excluded.tag,pending=1", id, assignment.AgentID, assignment.Tag); e != nil {
 			return c, e
 		}

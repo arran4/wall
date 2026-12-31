@@ -3,6 +3,7 @@
 <div class="queue-pills" aria-label="State and workflow labels">
 {{template "status-pill.gohtml" ($.WithCard .)}}
 {{if .SkippedActions}}<a data-nav class="pill" href="{{$.QueuePredicateURL "postoutcome" "skipped" false}}">Skipped actions: {{.SkippedActions}}</a>{{end}}
+{{if .ClaimPending}}<a data-nav class="pill" href="/?q=%3DClaimable%28%29">Awaiting agent claim</a>{{end}}
 {{if .Assignment}}{{template "assignment.gohtml" ($.WithCard .)}}{{end}}
 {{if .OwnerAttention}}<a class="pill" data-nav href="{{cardOriginLink ($.QueueNoticeURL .)}}" data-wall-origin="{{cardOriginLinkToken ($.QueueNoticeURL .)}}" title="Directed unread owner notice">Notice</a>{{end}}{{template "read-state.gohtml" ($.WithCard .)}}
 {{template "schedule.gohtml" ($.WithCard .)}}

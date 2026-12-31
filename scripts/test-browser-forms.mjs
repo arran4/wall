@@ -1318,7 +1318,7 @@ try {
   const replyAgentPath='/cards/'+replyAgentCard.id;
   await send('Page.navigate',{url:base+replyAgentPath});
   await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('#reply select option[value=queue_agent]:not([disabled])')",'assigned reply fixture unavailable');
-  await submit(replyAgentPath+'/posts',{body:'Owner reviewed, send back to assigned agent',reply_disposition:'queue_agent',post_kind:'information'});
+  await submit(replyAgentPath+'/posts',{body:'Owner reviewed, send back to assigned agent',reply_disposition:'queue_agent',reply_agent:replyAgentCard.assignment.agent_id,post_kind:'information'});
   await waitDOM("document.querySelector('[data-wall-frame=next-actor-display]')?.textContent.includes('assigned_agent')&&document.body.textContent.includes('Owner reviewed, send back to assigned agent')",'explicit reply-and-agent handoff not persisted');
   const replyAgentThread=await mcpCall('wall_get_card',{id:replyAgentCard.id});
   assert.equal(replyAgentThread.card.next_actor,'assigned_agent');

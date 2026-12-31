@@ -3,7 +3,7 @@ import {stagedReplyFiles,restoreReplyFiles} from "./attachment-editor.mjs";
 
 // Only editable reply values. Never persist auth/CSRF, a form action, or a
 // revision/event for a draft that has not actually been submitted.
-const fields=["body","post_labels","post_kind","reply_disposition","reply_schedule_token","preference_version","due_preset","due_local","return_status","return_actor"];
+const fields=["body","post_labels","post_kind","reply_disposition","reply_agent","reply_schedule_token","preference_version","due_preset","due_local","return_status","return_actor"];
 const limit=524288;
 function takeFields(form){
  const out={};
@@ -63,6 +63,9 @@ export function createSessionDrafts(getMain,tab,notify){
  function restoreReply(form){
   const k=replyKey(form),v=read(k);if(!validDraft(v))return false;
   const warnings=[];
+  // An attempted reply from a previous runtime omitted this new field.
+  // Preserve the original legacy route intent and mutation digest on retry.
+  if(v.attempt&&v.fields.reply_disposition==="queue_agent"&&!("reply_agent" in v.fields))v.fields.reply_agent="";
   for(const [name,value] of Object.entries(v.fields)){
    const control=form.elements.namedItem(name);if(!control){if(v.attempt&&value){form.dataset.replyDraftInvalid="true";warnings.push("An original submission field is no longer available; discard this attempt only after reviewing the card.")}continue;}
    if(control.tagName==="SELECT"){

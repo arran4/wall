@@ -23,6 +23,7 @@
 {{end}}
 {{if not (terminalStatus .Card.Status)}}<details class="card-menu" data-dialog-editor data-wall-frame="next-actor"><summary>Change next action</summary><div class="card-popover"><form method="post" action="/cards/{{.Card.ID}}/update" data-async>{{template "card-revision.gohtml" .}}<label>Next action<select name="next_actor"><option value="owner" {{if eq .Card.NextActor "owner"}}selected{{end}}>Owner</option>{{if .Card.Assignment}}<option value="assigned_agent" {{if eq .Card.NextActor "assigned_agent"}}selected{{end}}>Assigned agent</option>{{end}}<option value="none" {{if eq .Card.NextActor "none"}}selected{{end}}>None</option></select></label><button>Set next action</button></form></div></details>{{end}}
 {{template "schedule.gohtml" .}}
+{{if .Card.ClaimPending}}<form method="post" action="/cards/{{.Card.ID}}/claim/cancel" data-async>{{template "card-revision.gohtml" .}}<button>Cancel offer &amp; return to owner</button></form>{{end}}
 {{template "assignment.gohtml" .}}
 <a href="{{cardOriginLink (.OriginURL (printf "/cards/%s/fork" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s/fork" .Card.ID))}}" data-fork-trigger>Fork card</a></div>
 </details>

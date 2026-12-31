@@ -143,6 +143,19 @@ type CardChange struct {
 	RelatedCardID sql.NullString
 }
 
+type CardClaimCandidate struct {
+	CardID  string
+	AgentID string
+}
+
+type CardClaimOffer struct {
+	CardID          string
+	OpenedRevision  int64
+	PreviousAgentID string
+	PreviousTag     string
+	PreviousPending int64
+}
+
 type CardFork struct {
 	ChildID   string
 	ParentID  string

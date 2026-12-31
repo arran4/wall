@@ -22,6 +22,7 @@ var ErrOpenActions = fmt.Errorf("%w: unresolved actionable comments", ErrConflic
 type PostMetadata struct {
 	// ReplyDisposition is browser-owner-only. MCP uses the existing typed routing.
 	ReplyDisposition      string
+	ReplyAgent            string
 	ReplySchedule         *scheduleConfirmation
 	browserStagePrincipal Principal
 	OwnerAttention        bool

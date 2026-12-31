@@ -138,10 +138,18 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Annotations: readToolHints(), Description: "List scoped cards; filter by status, unified search (including Post.Label(exact-label), Post.Labels(\"question AND review\") matching one visible comment, ReadState(new|unread|read), New()/Unread() (all unread), Status(skipped), PostOutcome(completed|superseded|skipped), ActionFor(me|owner|assigned_agent|none), AssignedTo(stable-agent-id), Updated.before/after and Created.before/after (strict absolute RFC3339 timestamp boundaries, explicit zone, millisecond precision), and a final OrderBy(field, asc|desc) in =formulas), link_query (Link.Host, Link.Scheme, Link.Path, Link.Type, Link.Featured(true|false) with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset. At each session/poll, use status=all and search=ActionFor(me) for your own actionable inbox and triage_pending=true for assigned capture work; pick up eligible work without an owner prompt. The owner website Inbox separately includes explicitly directed unread notices. Status(inbox) alone describes lifecycle, not assignment."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_list_cards", Annotations: readToolHints(), Description: "List scoped cards; filter by status, unified search (including Post.Label(exact-label), Post.Labels(\"question AND review\") matching one visible comment, ReadState(new|unread|read), New()/Unread() (all unread), Status(skipped), PostOutcome(completed|superseded|skipped), ActionFor(me|owner|assigned_agent|none), Claimable() for eligible unclaimed offers (claim atomically before work), AssignedTo(stable-agent-id), Updated.before/after and Created.before/after (strict absolute RFC3339 timestamp boundaries, explicit zone, millisecond precision), and a final OrderBy(field, asc|desc) in =formulas), link_query (Link.Host, Link.Scheme, Link.Path, Link.Type, Link.Featured(true|false) with AND/OR/NOT), access tag and workflow label (including exact AND/OR/NOT expressions in tag_query and label_query), namespace, external ID, unread, deferred, assigned (to this agent), triage_pending (assigned to this agent and awaiting triage), updated_since_ms and limit/offset. At each session/poll, use status=all and search=ActionFor(me) for your own actionable inbox and triage_pending=true for assigned capture work; pick up eligible work without an owner prompt. The owner website Inbox separately includes explicitly directed unread notices. Status(inbox) alone describes lifecycle, not assignment."}, func(_ context.Context, _ *mcp.CallToolRequest, v Filter) (*mcp.CallToolResult, Page, error) {
 		x, e := a.store.List(p, v)
 		for i := range x.Cards {
 			x.Cards[i].URL = a.cardCanonicalURL(x.Cards[i].ID)
+		}
+		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_claim_card", Annotations: mutableToolHints(true), Description: "Atomically claim an explicitly offered first-available card after determining capability. Use current id, expected_revision and stable event_id from Claimable() scoped results. Rechecks candidate identity and current write grants; first eligible claimant becomes the single actual assignee and enters ActionFor(me). If current_ownership is false, or the claim conflicts, do not perform work; re-read current queue. No new grants or card closure."}, func(_ context.Context, _ *mcp.CallToolRequest, v ClaimCardInput) (*mcp.CallToolResult, ClaimReceipt, error) {
+		x, e := a.store.ClaimCard(p, v)
+		if e == nil {
+			x.Card.URL = a.cardCanonicalURL(x.Card.ID)
+			a.changed(x.Card.ID)
 		}
 		return nil, x, safeError(e)
 	})
@@ -558,7 +566,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_add_card_evidence", "wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_set_post_labels", "wall_fork_card")
+		srv.RemoveTools("wall_add_card_evidence", "wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_claim_card", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_set_post_labels", "wall_fork_card")
 	}
 	return srv
 }

@@ -158,6 +158,8 @@ type Card struct {
 	OpenActions           int             `json:"open_actions,omitempty"`
 	OpenLegacyComments    int             `json:"open_legacy_comments,omitempty"`
 	Assignment            *CardAssignment `json:"assignment,omitempty"`
+	ClaimPending          bool            `json:"claim_pending,omitempty"`
+	CanClaim              bool            `json:"can_claim,omitempty"`
 	OwnerAttention        bool            `json:"owner_attention,omitempty"`
 	OwnerAttentionPostURL string          `json:"-"`
 }
@@ -421,6 +423,9 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 		return e
 	}
 	if e = enrichAssignment(q, p, c); e != nil {
+		return e
+	}
+	if e = enrichClaimOffer(q, p, c); e != nil {
 		return e
 	}
 	if e := enrichReadState(q, p, c); e != nil {
@@ -1459,7 +1464,8 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		OwnerAttention      bool                  `json:",omitempty"`
 		Labels              []string              `json:",omitempty"`
 		ReplySchedule       *scheduleConfirmation `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention, meta.Labels, meta.ReplySchedule})
+		ReplyAgent          string                `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention, meta.Labels, meta.ReplySchedule, meta.ReplyAgent})
 	if e != nil {
 		return out, e
 	}
@@ -1473,6 +1479,9 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 			}
 			return out, err
 		}
+	}
+	if meta.ReplyAgent != "" && meta.ReplyDisposition != ReplyQueueAgent {
+		return out, ErrInvalid
 	}
 	if meta.ReplyDisposition != "" {
 		if private || !p.Owner || eventID == "" || meta.ExpectedRevision == nil || *meta.ExpectedRevision < 1 || meta.NextActor != "" || done {

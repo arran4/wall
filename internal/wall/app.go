@@ -138,6 +138,7 @@ type pageData struct {
 	QueryAgents                                                       []assignmentChoice
 	AttentionPostIDs                                                  string
 	ReplyEventID, ReplyBody, ReplyKind, ReplyDisposition, ReplyLabels string
+	ReplyAgent                                                        string
 	RuleCreateEventID                                                 string
 	ReplySchedule                                                     *scheduleConfirmation
 	ReplyScheduleToken                                                string
@@ -405,6 +406,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/queue-labels", a.action(a.queueLabels))
 	m.HandleFunc("POST /cards/{id}/pill", a.action(a.editPill))
 	m.HandleFunc("POST /cards/{id}/assignment", a.action(a.editAssignment))
+	m.HandleFunc("POST /cards/{id}/claim/cancel", a.action(a.cancelAgentClaim))
 	m.HandleFunc("POST /cards/{id}/posts", a.postAction())
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
 	m.HandleFunc("POST /cards/{id}/posts/{post}/kind", a.action(a.postKind))
@@ -1149,6 +1151,9 @@ func (a *App) post(w http.ResponseWriter, r *http.Request, s Session) {
 		}
 		meta := formPostMetadata(r)
 		meta.ReplyDisposition = r.FormValue("reply_disposition")
+		if meta.ReplyDisposition == ReplyQueueAgent {
+			meta.ReplyAgent = r.FormValue("reply_agent")
+		}
 		revision, err := strconv.ParseInt(r.FormValue("reply_revision"), 10, 64)
 		if err != nil || revision < 1 || meta.ReplyDisposition == "" || r.FormValue("reply_event") == "" {
 			a.replyFail(w, r, s, after, ErrInvalid, files)

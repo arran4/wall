@@ -525,14 +525,18 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
   if(f.dataset.uploading==="true"||f.dataset.replySubmitting==="true")return;
   const option=f.querySelector("[data-reply-schedule-option]");
   if(option&&!option.dataset.unavailable)option.disabled=false;
+  const disposition=f.elements.reply_disposition.value;
+  const picker=f.querySelector("[data-reply-agent-picker]");if(picker)picker.hidden=disposition!=="queue_agent";
   const panel=f.querySelector("[data-reply-schedule]");
+  const active=disposition==="schedule";
+  const button=f.querySelector("[data-reply-submit]");
+  if(!active){const label=disposition==="queue_agent"?"Reply & send to agent":disposition==="complete"?"Reply & close card":"Reply (keep current queue)";if(button.textContent!==label)button.textContent=label}
   if(!panel)return;
-  const active=f.elements.reply_disposition.value==="schedule";
   panel.hidden=!active;
   const confirmed=Boolean(f.elements.reply_schedule_token.value);
   panel.querySelector("[data-reply-schedule-choose]").hidden=confirmed;
   panel.querySelector("[data-reply-schedule-confirm]").hidden=!confirmed;
-  const button=f.querySelector("[data-reply-submit]");const label=active?(confirmed?"Post reply and schedule":"Preview exact wake time"):"Post reply";if(button.textContent!==label)button.textContent=label;
+  if(active){const label=confirmed?"Post reply and schedule":"Preview exact wake time";if(button.textContent!==label)button.textContent=label;}
  }
  // A newly swapped reply frame has native controls disabled until enhanced.
  const enableReplySchedules=()=>{for(const f of document.querySelectorAll("form[data-reply]"))prepareReplySchedule(f)};
@@ -540,7 +544,7 @@ import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-ed
  enableReplySchedules();
  document.addEventListener("change",e=>{
   const f=e.target.closest("form[data-reply]");
-  if(f&&e.target.name==="reply_disposition")prepareReplySchedule(f);
+  if(f&&["reply_disposition","reply_agent"].includes(e.target.name))prepareReplySchedule(f);
  });
  document.addEventListener("click",e=>{
   const edit=e.target.closest("[data-reply-schedule-edit]");if(!edit)return;
