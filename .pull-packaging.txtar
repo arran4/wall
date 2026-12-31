@@ -1,6 +1,11 @@
 -- config.json --
 {
   "license": "AGPL-3.0-only",
+  "gentoo-metadata": {
+    "maintainers": [
+      {"type": "person", "email": "gentoo@arran4.com", "name": "Arran Ubels"}
+    ]
+  },
   "targets": {
     "ebuild-binary": {
       "category": "app-misc",
