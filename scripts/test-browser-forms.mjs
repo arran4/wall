@@ -16,6 +16,7 @@ import {testAtomicSupersede} from './test-atomic-supersede-browser.mjs';
 import {testIntegrityBrowser} from './test-integrity-browser.mjs';
 import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
 import {testStatusPopout} from './test-status-popout-browser.mjs';
+import {testCardTitleCounter} from './test-card-title-counter-browser.mjs';
 import {testStickyRecipients} from './test-sticky-recipients-browser.mjs';
 import {testAfterReplyNavigation} from './test-after-reply-navigation-browser.mjs';
 import {testKeyboardShortcutsBrowser} from './test-keyboard-shortcuts-browser.mjs';
@@ -1396,6 +1397,7 @@ try {
     const response=await fetch(base+'/mcp',{method:'POST',headers:{Authorization:'Bearer '+exchanged.access_token,'Content-Type':'application/json',Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-06-18'},body:JSON.stringify({jsonrpc:'2.0',id:++rpcID,method:'tools/call',params:{name,arguments:args}})});
     assert.equal(response.status,200);const result=await response.json();assert.ok(!result.error&&!result.result?.isError,JSON.stringify(result));return result.result.structuredContent;
   };
+  await testCardTitleCounter({base,path,port,send,evaluate,waitDOM,waitFor,observedFrames,mcpCall});
   // Genuine OAuth-assigned work, not tag inference or owner impersonation.
   const replyAgentCard=await mcpCall('wall_upsert_card',{title:'Native reply agent queue',namespace:'pilot:browser',external_id:'native-reply-agent-queue',tags:['pilot:browser'],next_actor:'owner',initial_kind:'action',initial_post:'Owner review first'});
   const replyAgentPath='/cards/'+replyAgentCard.id;

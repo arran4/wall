@@ -225,6 +225,7 @@ type Thread struct {
 	Prerequisites   []PrerequisiteGroup `json:"prerequisites"`
 	Reference       CardReference       `json:"reference"`
 	ReadThrough     int64               `json:"-"`
+	OtherPostCount  int64               `json:"-"`
 	Links           []CardLink          `json:"links"`
 	Card            Card                `json:"card"`
 	Posts           []Post              `json:"posts"`
@@ -597,6 +598,14 @@ func (s *Store) Get(p Principal, id string, after int64, limit int, metadataBefo
 		return out, e
 	}
 	out.Card = c
+	// Browser title notifications use the whole card, not the paginated
+	// thread or the read cursor. Posts are append-only. Exclude the viewer's
+	// own actor (including owner CLI), and use the exact visibility predicate.
+	if p.Owner {
+		if e = s.db.QueryRow("SELECT COUNT(*) FROM posts WHERE card_id=? AND actor<>? AND (? OR private=0 OR actor=?)", id, p.ID, p.Owner, p.ID).Scan(&out.OtherPostCount); e != nil {
+			return out, e
+		}
+	}
 	var before int64
 	if len(metadataBefore) > 0 {
 		before = metadataBefore[0]

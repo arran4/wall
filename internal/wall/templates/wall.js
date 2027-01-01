@@ -19,9 +19,29 @@ import {installScheduleFields} from "./schedule-fields.mjs";
 import {installKeyboardShortcuts} from "./keyboard-shortcuts.mjs";
 import {installActivityExpiry} from "./activity-lease.mjs";
 import {createLiveConnection} from "./live-connection.mjs";
+import {createCardTitleCounter} from "./card-title-counter.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
  if(!status()||location.pathname==="/oauth/consent")return;
+ const titleCounter=createCardTitleCounter();
+ const tabActive=()=>document.visibilityState==="visible"&&document.hasFocus();
+ function observeCardTitle(snapshot){
+  const card=snapshot?.hasAttribute("data-other-post-count")?snapshot.dataset.card:"";
+  titleCounter.observe(card,Number(snapshot?.dataset.otherPostCount),tabActive());
+ }
+ function renderCardTitle(view=main()){
+  if(view)document.title=titleCounter.title(view.dataset.title||"");
+ }
+ function syncCardTitle(view=main()){
+  observeCardTitle(view);renderCardTitle(view);
+ }
+ function acknowledgeCardTitle(){
+  if(tabActive()){titleCounter.acknowledge();renderCardTitle()}
+ }
+ syncCardTitle();
+ window.addEventListener("focus",acknowledgeCardTitle);
+ document.addEventListener("visibilitychange",acknowledgeCardTitle);
+ window.addEventListener("pageshow",acknowledgeCardTitle);
  installActivityExpiry();
  installKeyboardShortcuts(document);
  const tab=typeof history.state?.wallTab==="string"&&/^[a-f0-9]{32}$/.test(history.state.wallTab)?history.state.wallTab:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
@@ -469,7 +489,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   // The origin links and cards are server-generated for the query actually
   // applied. Drop only the old search draft after a successful read-only result.
   drafts.clearSearch(from);searchNote(request.form,"");cancelSearch();++generation;pending=null;
-  document.title=fresh.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());syncFooter();
+  syncCardTitle(fresh);refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());syncFooter();
   subscription();note("");
  }
  async function fallbackSearch(request){
@@ -514,7 +534,7 @@ import {createLiveConnection} from "./live-connection.mjs";
     if(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor,preserveFrames)){note("Comment saved. Your reply draft is retained; finish or discard it before refreshing.");return false}
   }else if(!incremental||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames)&&!patchCatalogue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}
   observeCardChrome();
-  document.title=next.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());if(preserveFrames.length||live){for(const f of dirtyForms)if(!f.isConnected)dirtyForms.delete(f);restoreDrafts(oldReply,wasDirty);dirty=dirty||liveSubmitting.size>0;}else{dirtyForms.clear();restoreDrafts(oldReply,wasDirty);}
+  syncCardTitle(next);refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());if(preserveFrames.length||live){for(const f of dirtyForms)if(!f.isConnected)dirtyForms.delete(f);restoreDrafts(oldReply,wasDirty);dirty=dirty||liveSubmitting.size>0;}else{dirtyForms.clear();restoreDrafts(oldReply,wasDirty);}
   if(live&&searchForm()&&searchForm()!==oldSearch)drafts.restoreSearch(searchForm(),route());
   pending=null;note("");observePresentedPosts();return true;
  }
@@ -567,6 +587,9 @@ import {createLiveConnection} from "./live-connection.mjs";
   if(!validPending(event))return;
   const next=new DOMParser().parseFromString(event.html,"text/html").querySelector("main[data-wall]");
   if(!next){pending=null;clearLiveNotice();note("Cannot refresh this view live. Reload when ready.");return}
+  // Count an authorized snapshot even when an affected draft or selection
+  // delays applying it. The existing DOM/read state is left untouched.
+  observeCardTitle(next);renderCardTitle();
   if(sameServerFragment(main(),next)){pending=null;clearLiveNotice();return}
   // The shared Options/Reply model is synchronized after applying the same
   // incoming server frame inspected by the affected-fragment planner.
