@@ -7,23 +7,24 @@ export function replySubmitLabel(disposition,navigation,confirmed=false){
  return prefix+suffix;
 }
 
-// One mutually exclusive disposition for the next successful action and an
-// independent default. Snooze always needs a fresh preview and is never locked.
+// Explicit choices are remembered for this search session. A temporary
+// override preserves the remembered choice and is consumed on success or
+// departure from its card. Snooze is always temporary and requires a preview.
 const picks=new Set(["unchanged","complete","queue_agent","schedule"]);
 const directions=new Set(["stay","next","previous","top","bottom","back"]);
 const validChoice=c=>c&&picks.has(c.disposition)&&typeof c.agent==="string"&&c.agent.length<=160;
 const copy=c=>c&&{disposition:c.disposition,agent:c.agent};
 export function createFooterChoiceModel(saved={}){
- let locked=validChoice(saved.locked)&&saved.locked.disposition!=="schedule"?copy(saved.locked):null;
+ const remembered=saved.sticky??saved.locked;
+ let sticky=validChoice(remembered)&&remembered.disposition!=="schedule"?copy(remembered):null;
  let once=validChoice(saved.once)?copy(saved.once):null;
  let navigation=directions.has(saved.navigation)?saved.navigation:null;
  return {
-  snapshot:()=>({locked:copy(locked),once:copy(once),navigation}),
-  effective:fallback=>copy(once||locked||fallback),
-  choose(c){if(validChoice(c))once=copy(c)},
-  lock(c){if(!validChoice(c)||c.disposition==="schedule")return false;locked=copy(c);once=null;return true},
-  unlock(){locked=null},
-  useLock(){once=null},
+  snapshot:()=>({sticky:copy(sticky),once:copy(once),navigation}),
+  effective:fallback=>copy(once||sticky||fallback),
+  choose(c){if(!validChoice(c))return;if(once||c.disposition==="schedule")once=copy(c);else sticky=copy(c)},
+  override(c){if(validChoice(c))once=copy(c)},
+  cancelOverride(){once=null},
   direction(v){if(directions.has(v))navigation=v},
   consume(){once=null},
  }

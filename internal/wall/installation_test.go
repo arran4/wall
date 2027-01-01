@@ -285,7 +285,7 @@ func TestInstallationInvitationAccountAndProtocolIsolation(t *testing.T) {
 	if !bytes.Contains(raw, []byte("agent:Owner chose Reviewer")) || !bytes.Contains(raw, []byte(beforePost.Author)) {
 		t.Fatal("MCP current label or audit missing")
 	}
-	if w = request("GET", "/cards/"+secondCard.ID, secondToken, nil, ""); w.Code != 200 || !strings.Contains(w.Body.String(), "agent:Owner chose Reviewer") {
+	if w = request("GET", "/cards/"+secondCard.ID, secondToken, nil, ""); w.Code != 200 || !strings.Contains(w.Body.String(), "Owner chose Reviewer") || strings.Contains(w.Body.String(), "agent:Owner chose Reviewer") {
 		t.Fatal("browser attribution missing", w.Code)
 	}
 	if w = request("GET", "/agents", firstToken, nil, ""); w.Code != 200 || strings.Contains(w.Body.String(), "Owner chose Reviewer") {

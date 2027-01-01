@@ -315,6 +315,7 @@ type CliDeviceLogin struct {
 	Name         string
 	CardID       string
 	Days         int64
+	Permission   string
 }
 
 type CollectionNoteRevision struct {
@@ -446,13 +447,14 @@ type OwnerCliPost struct {
 }
 
 type OwnerCliToken struct {
-	ID        string
-	Name      string
-	TokenHash string
-	CardID    sql.NullString
-	CreatedMs int64
-	ExpiresMs int64
-	RevokedMs sql.NullInt64
+	ID         string
+	Name       string
+	TokenHash  string
+	CardID     sql.NullString
+	CreatedMs  int64
+	ExpiresMs  int64
+	RevokedMs  sql.NullInt64
+	Permission string
 }
 
 type OwnerCommentEdit struct {

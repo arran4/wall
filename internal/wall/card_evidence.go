@@ -105,6 +105,9 @@ func evidencePredicate(p Principal, id string) (string, []any) {
 func (s *Store) ListCardEvidence(p Principal, f CardEvidenceFilter) (CardEvidencePage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.listCardEvidenceLocked(p, f)
+}
+func (s *Store) listCardEvidenceLocked(p Principal, f CardEvidenceFilter) (CardEvidencePage, error) {
 	out := CardEvidencePage{Evidence: []CardEvidence{}}
 	if f.Limit < 0 || f.Limit > 100 || f.Offset < 0 || f.Offset > 100000 || len(f.Search) > 512 {
 		return out, ErrInvalid

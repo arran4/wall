@@ -32,7 +32,7 @@ export async function testOwnPostBrowser({base,path,send,evaluate,waitDOM,submit
  await waitDOM(`${select(own)}?.classList.contains('own-post')&&${select(sum)}`,'own authorship or agent summary not rendered');
  const inspect=(s)=>evaluate(`(()=>{const node=${select(s)},a=node.matches('article')?node:node.querySelector('article'),rail=a.querySelector('aside');return {cue:a.querySelector('.own-post-cue')?.textContent||'',name:a.querySelector('.agent-display-name').textContent,color:getComputedStyle(rail).backgroundColor,edge:getComputedStyle(a).borderInlineStartWidth,content:getComputedStyle(a).backgroundColor,own:a.classList.contains('own-post')}})()`);
  const mine=await inspect(own), agent=await inspect(other), userSummary=await inspect(sum);
- assert.ok(mine.own&&mine.cue==='You'&&mine.name.includes('Owner')&&!agent.own&&!agent.cue&&agent.name==='agent:Owner'&&!userSummary.own&&!userSummary.cue&&userSummary.name==='User summary by agent:Owner');
+ assert.ok(mine.own&&mine.cue==='You'&&mine.name.includes('Owner')&&!agent.own&&!agent.cue&&agent.name==='Owner'&&!userSummary.own&&!userSummary.cue&&userSummary.name==='User summary by Owner');
  assert.notEqual(mine.color,agent.color,'own metadata rail visually identical');
  assert.notEqual(mine.edge,agent.edge,'own accent stripe missing');
  assert.equal(mine.content,agent.content,'comment body background changed');

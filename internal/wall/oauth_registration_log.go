@@ -23,6 +23,8 @@ func registrationAuthMethod(value string) string {
 func (a *App) registrationRedirectClass(raw string) string {
 	if a.validOAuthRedirect(raw) {
 		switch {
+		case raw == museAPICallback:
+			return "muse_api_exact"
 		case museOAuthRedirect(raw):
 			return "muse_exact"
 		case googleOAuthRedirect(raw):
@@ -39,6 +41,14 @@ func (a *App) registrationRedirectClass(raw string) string {
 	}
 	switch u.Hostname() {
 	case "agent.meta.ai":
+		// Keep the enum finite. Compare only to the known literal paths;
+		// never emit an untrusted path, query value, or other URL component.
+		if u.Path == "/api/hatch/oauth/callback" {
+			return "muse_api_path_not_exact"
+		}
+		if u.Path == "/connect/hatch/oauth/callback" {
+			return "muse_legacy_path_not_exact"
+		}
 		return "muse_not_exact"
 	case "chatgpt.com":
 		return "chatgpt_not_allowed"

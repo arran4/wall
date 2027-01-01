@@ -5,7 +5,7 @@
 {{if .OriginStartsFirst}}<p class="meta">Current card is outside these results. Next starts from the first eligible match.</p>{{end}}
 <form method="post" action="/cards/{{.Card.ID}}/navigation-context" data-navigation-context>
 <input type="hidden" name="csrf" value="{{.CSRF}}">{{template "origin-field.gohtml" .}}
-<label>Current query<textarea name="query" rows="3" maxlength="16000" placeholder="Blank = all results in this context">{{.Search}}</textarea></label>
+<label>Current query<textarea name="query" data-word-query rows="3" maxlength="16000" placeholder="Blank = all results in this context">{{.Search}}</textarea></label>
 <p class="meta">Use text or the Wall query DSL (including OrderBy(field,asc/desc)). <a href="/help" target="_blank" rel="noopener noreferrer">Search help</a>.</p>
 <label>Order override<select name="sort_field"><option value="">Keep the query's order</option><option value="default">Inherited/default order</option>{{range .QuerySortOptions}}<option value="{{.Value}}">{{.Name}}</option>{{end}}</select></label>
 <label>Direction<select name="sort_direction" disabled><option value="asc">Ascending</option><option value="desc">Descending</option></select></label>

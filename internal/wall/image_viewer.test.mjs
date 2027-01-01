@@ -24,6 +24,11 @@ test("quarter turns normalize and fit dimensions follow displayed orientation",(
  assert.equal(fitImageScale(200,100,400,100,0),.5);
  assert.equal(fitImageScale(200,100,400,100,1),.25);
  assert.equal(fitImageScale(200,100,100,400,1),.5);
+ assert.equal(fitImageScale(1800,1400,662,936),1400/936);
+ assert.equal(fitImageScale(1800,1400,662,936,1),1800/936);
+ assert.equal(fitImageScale(400,800,662,936),400/662);
+ assert.equal(fitImageScale(1800,1400,1,1),32);
+ assert.equal(fitImageScale(0,0,662,936),1);
 });
 
 test("a queued viewer close only restores lost focus, not a new editor selection or reopened viewer",()=>{

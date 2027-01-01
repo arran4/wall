@@ -13,23 +13,24 @@ import (
 const cliTokenPrefix = "wall_cli_"
 
 type cliGrant struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	CardID  string `json:"card_id,omitempty"`
-	Created int64  `json:"created_ms"`
-	Expires int64  `json:"expires_ms"`
-	Revoked bool   `json:"revoked"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	CardID     string `json:"card_id,omitempty"`
+	Created    int64  `json:"created_ms"`
+	Expires    int64  `json:"expires_ms"`
+	Revoked    bool   `json:"revoked"`
+	Permission string `json:"permission"`
 }
 
 func scanCLIGrant(q scanner) (v cliGrant, err error) {
-	err = q.Scan(&v.ID, &v.Name, &v.CardID, &v.Created, &v.Expires, &v.Revoked)
+	err = q.Scan(&v.ID, &v.Name, &v.CardID, &v.Created, &v.Expires, &v.Revoked, &v.Permission)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrScope
 	}
 	return
 }
 
-const cliColumns = "id,name,COALESCE(card_id,''),created_ms,expires_ms,revoked_ms IS NOT NULL"
+const cliColumns = "id,name,COALESCE(card_id,''),created_ms,expires_ms,revoked_ms IS NOT NULL,permission"
 
 // No API request can manufacture a Principal with Owner=true. A narrowly
 // scoped, independently revocable credential must be verified here and again
@@ -45,9 +46,32 @@ func (s *Store) authenticateCLI(token string) (cliGrant, error) {
 	return cliGrantTx(s.db, token, s.stamp())
 }
 
-func (s *Store) issueCLI(session Session, password, factor, name, card string, all bool, days int) (cliGrant, string, error) {
+func cliPermission(raw string) string {
+	if raw == "" {
+		return "append"
+	}
+	switch raw {
+	case "append", "read", "append_read":
+		return raw
+	}
+	return ""
+}
+func (v cliGrant) canAppend() bool { return v.Permission == "append" || v.Permission == "append_read" }
+func (v cliGrant) canRead() bool   { return v.Permission == "read" || v.Permission == "append_read" }
+func (v cliGrant) scopes() []string {
+	out := []string{}
+	if v.canAppend() {
+		out = append(out, "post:append")
+	}
+	if v.canRead() {
+		out = append(out, "attachment:read")
+	}
+	return out
+}
+func (s *Store) issueCLI(session Session, password, factor, name, card string, all bool, days int, permission string) (cliGrant, string, error) {
 	name = strings.TrimSpace(name)
-	if !validAgentDisplayName(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 || (card == "") != all || (days != 30 && days != 90 && days != 365) {
+	permission = cliPermission(permission)
+	if permission == "" || !validAgentDisplayName(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 || (card == "") != all || (days != 30 && days != 90 && days != 365) {
 		return cliGrant{}, "", ErrInvalid
 	}
 	s.mu.Lock()
@@ -77,8 +101,8 @@ func (s *Store) issueCLI(session Session, password, factor, name, card string, a
 		return cliGrant{}, "", err
 	}
 	tok := cliTokenPrefix + secret
-	v := cliGrant{ID: id, Name: name, CardID: card, Created: s.stamp(), Expires: s.now().Add(time.Duration(days) * 24 * time.Hour).UnixMilli()}
-	_, err = tx.Exec("INSERT INTO owner_cli_tokens(id,name,token_hash,card_id,created_ms,expires_ms) VALUES(?,?,?,NULLIF(?,''),?,?)", v.ID, v.Name, hash(tok), v.CardID, v.Created, v.Expires)
+	v := cliGrant{ID: id, Name: name, CardID: card, Permission: permission, Created: s.stamp(), Expires: s.now().Add(time.Duration(days) * 24 * time.Hour).UnixMilli()}
+	_, err = tx.Exec("INSERT INTO owner_cli_tokens(id,name,token_hash,card_id,created_ms,expires_ms,permission) VALUES(?,?,?,NULLIF(?,''),?,?,?)", v.ID, v.Name, hash(tok), v.CardID, v.Created, v.Expires, v.Permission)
 	if err != nil {
 		return cliGrant{}, "", err
 	}
@@ -180,7 +204,7 @@ func (s *Store) appendCLI(token, card, body, event string, files []FileInput, li
 	if err != nil {
 		return out, err
 	}
-	if v.CardID != "" && v.CardID != card {
+	if !v.canAppend() || (v.CardID != "" && v.CardID != card) {
 		return out, ErrScope
 	}
 	if _, err = getCard(tx, owner, card); err != nil {

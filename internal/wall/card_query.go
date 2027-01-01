@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|tag|label|status|read|unread|new|readstate|deferred|assigned|triagepending|claimable|working|postoutcome|(?:updated|created)\\.(?:before|after)|actionfor|attentionfor|assignedto|post\\.(?:label|labels)|link\\.[a-z]+)\\s*\\(")
+var cardQueryPrefix = regexp.MustCompile("(?i)^\\s*(?:(?:not\\s+)|(?:\\(\\s*))*(?:text|word|exactword|tag|label|status|read|unread|new|readstate|deferred|assigned|triagepending|claimable|working|postoutcome|(?:updated|created)\\.(?:before|after)|actionfor|attentionfor|assignedto|post\\.(?:label|labels)|link\\.[a-z]+)\\s*\\(")
 
 // A leading equals with one bare word is a text-search shorthand, not an
 // invalid formula. Reserved predicate/operator names still describe an
@@ -21,7 +21,14 @@ func normalizeCardSearch(input string) string {
 		return input
 	}
 	word := strings.TrimSpace(trimmed[1:])
-	if !bareCardSearchWord.MatchString(word) || cardQueryPrefix.MatchString(word+"(") {
+	if !bareCardSearchWord.MatchString(word) {
+		return input
+	}
+	// New operators must preserve previously valid bare-equals literal queries.
+	if strings.EqualFold(word, "word") || strings.EqualFold(word, "exactword") {
+		return word
+	}
+	if cardQueryPrefix.MatchString(word + "(") {
 		return input
 	}
 	switch strings.ToLower(word) {
@@ -258,8 +265,29 @@ func cardAssignmentPredicate(p Principal, pending bool) (string, []any) {
 }
 
 func cardTextPredicate(p Principal, text string) (string, []any) {
-	v := strings.ToLower(text)
-	return "(instr(lower(c.title),?)>0 OR instr(lower(c.external_id),?)>0 OR EXISTS(SELECT 1 FROM card_reference_revisions n WHERE n.card_id=c.id AND n.revision=(SELECT MAX(n2.revision) FROM card_reference_revisions n2 WHERE n2.card_id=c.id) AND (instr(lower(n.description),?)>0 OR instr(lower(n.body),?)>0)) OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND instr(lower(" + resourceURLExpression + "),?)>0) OR EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND (instr(lower(l.url),?)>0 OR instr(lower(l.label),?)>0)) OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND instr(lower(x.body),?)>0) OR EXISTS(SELECT 1 FROM attachments i LEFT JOIN posts p ON p.id=i.post_id WHERE COALESCE(i.card_id,p.card_id)=c.id AND (i.card_id IS NOT NULL OR ? OR p.private=0 OR p.actor=?) AND (instr(lower(i.name),?)>0 OR instr(lower(i.mime),?)>0)))", []any{v, v, v, v, v, v, v, p.Owner, p.ID, v, p.Owner, p.ID, v, v}
+	return cardSearchPredicate(p, strings.ToLower(text), "text")
+}
+
+// Keep field selection and visibility guards identical for Text and Word.
+// Only the per-field matching operation changes. All identifiers below are
+// fixed source constants and every user-supplied operand is a SQL parameter.
+func cardSearchPredicate(p Principal, value string, mode string) (string, []any) {
+	match := func(column string) string {
+		if mode == "exactword" {
+			return "wall_word_match(" + column + ",?,0)=1"
+		}
+		if mode == "word" {
+			return "wall_word_match(" + column + ",?,1)=1"
+		}
+		return "instr(lower(" + column + "),?)>0"
+	}
+	return "(" + match("c.title") + " OR " + match("c.external_id") +
+			" OR EXISTS(SELECT 1 FROM card_reference_revisions n WHERE n.card_id=c.id AND n.revision=(SELECT MAX(n2.revision) FROM card_reference_revisions n2 WHERE n2.card_id=c.id) AND (" + match("n.description") + " OR " + match("n.body") + "))" +
+			" OR EXISTS(SELECT 1 FROM resource_links r WHERE r.card_id=c.id AND " + match(resourceURLExpression) + ")" +
+			" OR EXISTS(SELECT 1 FROM card_links l WHERE l.card_id=c.id AND (" + match("l.url") + " OR " + match("l.label") + "))" +
+			" OR EXISTS(SELECT 1 FROM posts x WHERE x.card_id=c.id AND (? OR x.private=0 OR x.actor=?) AND " + match("x.body") + ")" +
+			" OR EXISTS(SELECT 1 FROM attachments i LEFT JOIN posts p ON p.id=i.post_id WHERE COALESCE(i.card_id,p.card_id)=c.id AND (i.card_id IS NOT NULL OR ? OR p.private=0 OR p.actor=?) AND (" + match("i.name") + " OR " + match("i.mime") + ")))",
+		[]any{value, value, value, value, value, value, value, p.Owner, p.ID, value, p.Owner, p.ID, value, value}
 }
 
 func cardAtomValue[T any](p *queryParser[T], token queryToken) (string, string, error) {
@@ -326,6 +354,10 @@ func cardAtomValue[T any](p *queryParser[T], token queryToken) (string, string, 
 			return "", "", e
 		}
 		value = instant.UTC().Format(time.RFC3339Nano)
+	case "word", "exactword":
+		if !validCardWord(value) {
+			return "", "", ErrInvalid
+		}
 	case "text":
 		if strings.TrimSpace(value) == "" || len(value) > 2048 {
 			return "", "", ErrInvalid
@@ -397,6 +429,10 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 			q, args, e := compilePostLabelQuery(p, value, kind == "post.labels")
 			parser.args = append(parser.args, args...)
 			return q, e
+		case "word", "exactword":
+			q, args := cardSearchPredicate(p, value, kind)
+			parser.args = append(parser.args, args...)
+			return q, nil
 		case "text":
 			q, args := cardTextPredicate(p, value)
 			parser.args = append(parser.args, args...)
@@ -542,7 +578,7 @@ func combineLegacySearch(search, tags, labels string) (string, error) {
 func addCardSearchTerm(search, field, value string, exclude bool) (string, error) {
 	field = strings.ToLower(field)
 	switch field {
-	case "status", "tag", "label", "text", "link.host", "link.path", "link.scheme", "link.type", "link.featured", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels", "postoutcome", "updated.before", "updated.after", "created.before", "created.after", "readstate":
+	case "status", "tag", "label", "text", "word", "exactword", "link.host", "link.path", "link.scheme", "link.type", "link.featured", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels", "postoutcome", "updated.before", "updated.after", "created.before", "created.after", "readstate":
 	case "read", "unread", "new", "deferred", "assigned", "triagepending", "claimable", "working":
 		value = ""
 	default:

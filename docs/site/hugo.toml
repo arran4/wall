@@ -1,0 +1,13 @@
+baseURL = 'https://arran4.github.io/wall/'
+title = 'Wall documentation'
+languageCode = 'en'
+disableKinds = ['taxonomy', 'term', 'RSS', 'sitemap']
+[markup.goldmark.parser]
+  autoHeadingID = true
+  autoHeadingIDType = 'github'
+[markup.goldmark.renderer]
+  unsafe = false
+[markup.highlight]
+  codeFences = false
+[outputs]
+  home = ['HTML']

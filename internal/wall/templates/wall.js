@@ -2,6 +2,7 @@
 import "./post-blocks.mjs";
 import {installVersionReload, protectedDOM} from "./version-reload.mjs";
 import {isCurrentSearch,isSearchFragment,searchFields,searchQuery,restoreStartupSearch} from "./live-search.mjs";
+import {installWordQuerySuggestions} from "./word-query.mjs";
 import {installShortcutEditor} from "./shortcut-editor.mjs";
 import {installBulkRead} from "./bulk-read.mjs";
 import {createSessionDrafts} from "./session-drafts.mjs";
@@ -67,6 +68,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  let dirty=false,generation=1,pending=null,socket=null,subscribed=null;
  let liveSearch=null,searchTimer=null,searchTimeout=null;
  const dirtyForms=new Set(), liveSubmitting=new Set();
+ installWordQuerySuggestions(document);
  installShortcutEditor(document,form=>{dirtyForms.delete(form);dirty=dirtyForms.size>0});
  installBulkRead(document);
  const replyForm=()=>main()?.querySelector("form[data-reply]");
@@ -672,13 +674,13 @@ import {createLiveConnection} from "./live-connection.mjs";
   if(trigger?.isConnected)trigger.focus();
  },true);
  const footerStoreKey=()=>"wall.disposition:"+tab+":"+(main()?.dataset.draftScope||"");
- let footerScope="",footerState=createFooterChoiceModel(),footerStateKey="",footerAttempt=null,footerReady=false;
+ let footerScope="",footerState=createFooterChoiceModel(),footerStateKey="",footerAttempt=null,footerReady=false,footerCard="";
  const footerRoot=()=>main()?.querySelector("[data-disposition-tabs]");
  function footerSaved(){
   try{const v=JSON.parse(sessionStorage.getItem(footerStoreKey())||"null");return v||{}}catch{return {}}
  }
  function footerPersist(){
-  try{sessionStorage.setItem(footerStoreKey(),JSON.stringify({scope:footerScope,state:footerState.snapshot(),attempt:footerAttempt}))}catch{}
+  try{sessionStorage.setItem(footerStoreKey(),JSON.stringify({scope:footerScope,card:footerCard,state:footerState.snapshot(),attempt:footerAttempt}))}catch{}
  }
  function newOptionEvent(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("")}
  function footerChoice(form){return {disposition:form.elements.reply_disposition.value,agent:form.elements.reply_disposition.value==="queue_agent"?form.elements.reply_agent.value:""}}
@@ -703,11 +705,15 @@ import {createLiveConnection} from "./live-connection.mjs";
   let context=root.dataset.searchContext||"";
   if(!footerReady&&history.state?.wallScope===main()?.dataset.draftScope&&history.state?.wallPath===location.pathname+location.search&&history.state?.wallOrigin){try{const raw=history.state.wallOrigin.replaceAll("-","+").replaceAll("_","/");const o=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw),c=>c.charCodeAt(0))));if(o.i===main()?.dataset.card)context=o.p+"?"+new URLSearchParams({q:o.q})}catch{}}
   let scope="card:"+main()?.dataset.card;if(context){const u=new URL(context,location.href);scope=JSON.stringify([u.pathname,u.searchParams.get("q")||""])}
-  const key=footerStoreKey();footerReady=true;
+  const key=footerStoreKey(),card=main()?.dataset.card||"";footerReady=true;
   if(key!==footerStateKey||scope!==footerScope){
    const saved=footerSaved();footerScope=scope;footerStateKey=key;
    footerState=createFooterChoiceModel(saved.scope===scope?saved.state:{});
-   footerAttempt=saved.attempt||null;footerPersist();
+   footerAttempt=saved.attempt||null;
+   if(saved.card!==card)footerState.consume();
+   footerCard=card;footerPersist();
+  }else if(footerCard!==card){
+   footerCard=card;footerState.consume();footerPersist();
   }
   if(!f.dataset.footerInitialized){
    f.dataset.footerInitialized="true";f.dataset.footerReplyDefault=f.elements.reply_disposition.value;
@@ -749,13 +755,14 @@ import {createLiveConnection} from "./live-connection.mjs";
    else nav.value="stay";
   }
   const controls=f.querySelector("[data-lock-controls]");controls.hidden=false;
-  const label=f.querySelector("[data-lock-label]"),l=state.locked?"Locked: "+footerName(f,state.locked):"No locked default";
+  const label=f.querySelector("[data-lock-label]"),l="Session default: "+(state.sticky?footerName(f,state.sticky):"automatic");
   if(label.textContent!==l)label.textContent=l;
-  f.querySelector("[data-lock-current]").disabled=retry||Boolean(attempt)||!root.dataset.searchContext||disp.value==="schedule"||Boolean(unavailable);
-  f.querySelector("[data-unlock]").hidden=!state.locked;f.querySelector("[data-use-lock]").hidden=!state.once||!state.locked;
-  for(const b of [f.querySelector("[data-unlock]"),f.querySelector("[data-use-lock]")])b.disabled=retry||Boolean(attempt);
-  const indicator=f.querySelector("[data-disposition-indicator]"),caption=unavailable||footerName(f,footerChoice(f))+(state.once?" once":"")+(state.locked?" · "+l:"");
-  if(indicator.textContent!==caption)indicator.textContent=caption;
+  const onceToggle=f.querySelector("[data-action-once]");
+  onceToggle.checked=Boolean(state.once);
+  onceToggle.disabled=retry||Boolean(attempt);
+  const indicator=f.querySelector("[data-disposition-indicator]");
+  if(indicator.textContent!==unavailable)indicator.textContent=unavailable;
+  indicator.hidden=!unavailable;
   const picker=f.querySelector("[data-reply-agent-picker]");if(picker)picker.hidden=disp.value!=="queue_agent";
   if(attempt){const alert=f.querySelector("[data-option-error]");if(attempt.error&&alert.textContent!==attempt.error)alert.textContent=attempt.error;if(attempt.error)alert.hidden=false;const p=attempt.params;option.textContent="Retry "+optionSubmitLabel(p.reply_disposition,p.reply_navigation,Boolean(p.reply_schedule_token),root.dataset.hasNext==="true",root.dataset.hasPrevious==="true");primary.disabled=true;}
   else if(!f.dataset.replySubmitting&&!f.dataset.optionSubmitting&&!f.dataset.replyPreviewing){
@@ -769,16 +776,19 @@ import {createLiveConnection} from "./live-connection.mjs";
  document.addEventListener("click",e=>{
   const root=e.target.closest("[data-disposition-tabs]"),f=root?.querySelector("form[data-reply]");if(!f)return;
   const tabButton=e.target.closest("[data-footer-tab]");if(tabButton){e.preventDefault();setFooterTab(root,tabButton.dataset.footerTab,true);return}
-  if(e.target.closest("[data-lock-current]")){footerState.lock(footerChoice(f));footerPersist();syncFooter()}
-  else if(e.target.closest("[data-unlock]")){footerState.unlock();footerPersist();syncFooter()}
-  else if(e.target.closest("[data-use-lock]")){footerState.useLock();footerPersist();syncFooter()}
+
  });
  document.addEventListener("keydown",e=>{
   const t=e.target.closest("[data-footer-tab]");if(!t||!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;
   e.preventDefault();const mode=e.key==="Home"?"options":e.key==="End"?"reply":t.dataset.footerTab==="options"?"reply":"options";setFooterTab(t.closest("#reply"),mode,true);
  });
  document.addEventListener("change",e=>{
-  const f=e.target.closest("form[data-reply]");if(!f||!["reply_disposition","reply_agent","reply_navigation"].includes(e.target.name)||f.dataset.replyRestoredAttempt==="true"||f.dataset.replyAttempted==="true"||footerAttempt&&footerAttempt.card===main()?.dataset.card)return;
+  const f=e.target.closest("form[data-reply]");if(!f||f.dataset.replyRestoredAttempt==="true"||f.dataset.replyAttempted==="true"||footerAttempt&&footerAttempt.card===main()?.dataset.card)return;
+  if(e.target.matches("[data-action-once]")){
+   if(e.target.checked)footerState.override(footerChoice(f));else footerState.cancelOverride();
+   footerPersist();syncFooter();return;
+  }
+  if(!["reply_disposition","reply_agent","reply_navigation"].includes(e.target.name))return;
   // An unavailable destination cannot silently inherit a different agent.
   if(e.target.name==="reply_navigation")footerState.direction(e.target.value);
   else {if(e.target.name==="reply_disposition"&&f.elements.reply_disposition.value==="queue_agent"&&!f.elements.reply_agent.value){const valid=[...f.elements.reply_agent.options].filter(o=>o.value&&!o.disabled);if(valid.length===1)f.elements.reply_agent.value=valid[0].value;}footerState.choose(footerChoice(f))}

@@ -413,12 +413,23 @@ func (f *attachmentSpool) Close() error {
 	return e
 }
 func (s *Store) spoolAttachment(p Principal, id string) (AttachmentRef, *attachmentSpool, error) {
-	var a AttachmentRef
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.spoolAttachmentLocked(p, id, "")
+}
+
+// The CLI always supplies a card ID, preserving the credential's exact card
+// restriction in the same locked snapshot as attachment visibility and bytes.
+func (s *Store) spoolAttachmentLocked(p Principal, id, card string) (AttachmentRef, *attachmentSpool, error) {
+	var a AttachmentRef
 	q, args := scope(p)
 	args = append([]any{id, p.Owner, p.ID}, args...)
-	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.size"+evidenceJoins+" WHERE i.id=? AND i.legacy_image=0 AND "+evidenceVisibility+" AND "+q, args...).Scan(&a.ID, &a.Name, &a.MIME, &a.Size)
+	predicate := "i.id=? AND i.legacy_image=0 AND "
+	if card != "" {
+		predicate = "i.id=? AND c.id=? AND "
+		args = append([]any{id, card, p.Owner, p.ID}, args[3:]...)
+	}
+	e := s.db.QueryRow("SELECT i.id,i.name,i.mime,i.size"+evidenceJoins+" WHERE "+predicate+evidenceVisibility+" AND "+q, args...).Scan(&a.ID, &a.Name, &a.MIME, &a.Size)
 	if errors.Is(e, sql.ErrNoRows) {
 		e = ErrNotFound
 	}

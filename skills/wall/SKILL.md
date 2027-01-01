@@ -20,7 +20,7 @@ description: >
 - Run `wall-cli --help`, `wall-cli auth --help`, and the intended command's
   `--help`. Run the version that is installed; not every server/client version
   supports every feature. The native CLI supports **owner and agent informational append
-  and credential management**, not general card search, read or routing.
+  and credential management**, plus owner attachment list/download only with separately authorized attachment-read permission. Not general card search, body read or routing.
 - For authenticated agents, prefer the authorized MCP endpoint and its live
   tool list. For identity use `wall_identity` and read `wall_get_guidance`
   before working in the queue. The installation's current grants and tools
@@ -30,13 +30,21 @@ description: >
   It can accept your own or a writable legacy unassigned inbox card, not a
   shared card assigned to another agent, an offered claim, or a scheduled card.
   Respect the receipt: `queued:true` means agent-owned work; unresolved owner
-  steps retain their routing until independently verified. The append-only CLI
-  does not grant this routing authority.
+  steps retain their routing until independently verified. The CLI does not grant this routing authority.
 - Optional `wall_card_activity` begin/renew/end reports recent confirmation,
   not continuous execution. Begin only on your own unscheduled agent-queued
   card; renew/end using the exact generation. It expires into the same queue,
   with no automatic owner action or completion. Avoid Working for CI/external
   blockers. Existing append-only CLI credentials cannot start a lease.
+
+- With the owner's explicitly authorized attachment-read credential, run
+  `wall-cli attachment list <card>` and
+  `wall-cli attachment download <card> <attachment-id> --output <local-file>`.
+  Use an explicit create-only destination and independently expected
+  `--sha256` when known; verify the JSON receipt. Never run downloaded
+  material automatically, infer a broader read grant, or use an agent
+  credential for this owner operation. Legacy append-only tokens remain
+  append-only.
 
 ## Authentication and attribution
 
@@ -147,3 +155,16 @@ is unverified evidence until independently checked.
 - Native CLI and owner credential contract: https://arran4.github.io/wall/cli.html
 - MCP tools and access model: https://arran4.github.io/wall/mcp.html
 - Canonical upstream source: https://github.com/arran4/wall
+
+## Reproducible local demonstrations
+
+When the task is a UI demo, a bug reproduction or documentation that needs
+synthetic state, use the scenario commands if available in the installed
+binary: `wall-cli scenario list`, `scenario show demonstration`, and
+`scenario serve demonstration --listen localhost:0`. The command returns a
+loopback URL and a local private manifest with generated demo credentials and
+named card IDs. Open that actual site, use the recorded card refs, and keep
+credentials confined to local files. It does not touch normal Wall data and
+cleans its disposable state on normal exit. Never use production content,
+production tokens, or a public listener for this purpose. A screenshot is one
+possible output; the scenario exists for reusable semantic application state.

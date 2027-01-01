@@ -92,7 +92,7 @@ func TestCommentKindsMCPAndRenderedProvenance(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.Handler().ServeHTTP(w, req)
 	body := w.Body.String()
-	for _, phrase := range []string{"User summary by agent:OAuth: Generic Client", "Actual merged state verified on provider", "Resolved 2030-01-02 00:01 UTC", "Created 2030-01-02 00:00 UTC", "source:chat-1", "Superseded by", "not completed", "Corrected action"} {
+	for _, phrase := range []string{"User summary by ", "OAuth: Generic Client", "Actual merged state verified on provider", "Resolved 2030-01-02 00:01 UTC", "Created 2030-01-02 00:00 UTC", "source:chat-1", "Superseded by", "not completed", "Corrected action"} {
 		if w.Code != 200 || !strings.Contains(body, phrase) {
 			t.Fatal(w.Code, "missing", phrase)
 		}

@@ -4,7 +4,7 @@ import {isCurrentSearch,searchQuery} from "./live-search.mjs";
 const noOperand=new Set(["read","unread","new","deferred","assigned","triagepending","claimable","working"]);
 const dateOperand=new Set(["updated.before","updated.after","created.before","created.after"]);
 const lists={tag:"formula-access-tags",label:"formula-workflow-labels","post.label":"formula-comment-labels","link.type":"formula-link-types"};
-const hints={tag:"Choose an existing access tag, or enter its exact name.",label:"Choose an existing workflow label.", "post.label":"Choose an existing comment label.", "post.labels":"Expression over labels on one comment.", "link.host":"Host only, for example github.com.", "link.path":"Exact URL path beginning with /.", "link.type":"Primary, resource, or a named relationship type.",text:"Literal text (quotes are escaped for you)."};
+const hints={tag:"Choose an existing access tag, or enter its exact name.",label:"Choose an existing workflow label.", "post.label":"Choose an existing comment label.", "post.labels":"Expression over labels on one comment.", "link.host":"Host only, for example github.com.", "link.path":"Exact URL path beginning with /.", "link.type":"Primary, resource, or a named relationship type.",text:"Literal text (quotes are escaped for you).",word:"One complete word with supported regular English plurals: cat matches cats, not catfish.",exactword:"Exact complete token: cat matches CAT, not cats or catfish."};
 function setupOperands(doc,fields){
  const field=fields.querySelector("[data-formula-field]").value,
  input=fields.querySelector("[data-formula-value]"),select=fields.querySelector("[data-query-select]"),
