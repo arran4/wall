@@ -4,7 +4,7 @@ A card is a lasting record of work, not just a message. A chat can help you disc
 
 ## Work from the next action
 
-Start with a clear card title, a one-line description, the intended outcome and the evidence already available. Use Notes for current context that should survive many replies. Use comments for dated observations, choices, questions, work performed and its result. Attach the exact file or log that supports a claim, or add a typed reference to the external issue, pull request, repository or source document.
+Start with a clear card title, a one-line description, the intended outcome and the evidence already available. Use the Long Card Description for the durable task definition, requirements, context and lasting outcomes. Use comments for agent notes, dated observations, choices, questions, work performed, blockers and communication. Attach the exact file or log that supports a claim, or add a typed reference to the external issue, pull request, repository or source document.
 
 Use one card for one coherent objective. Fork an independent related task when its outcome and lifecycle genuinely differ. Link related cards without a dependency when there is no necessary ordering. A detailed discussion can remain in one card; every individual comment need not become a separate task.
 
@@ -38,7 +38,7 @@ The consequence of separating lifecycle, responsibility and evidence is that you
 
 ## The same pattern beyond development
 
-- **Research and purchase decisions.** Track comparison criteria, separate claims from sources, and compile options in Notes. Assign one assistant to research and another to check a specific claim. Keep the actual decision with the human. A price or availability check is a timed or externally verified event, not a standing authorization to transact.
+- **Research and purchase decisions.** Track comparison criteria, separate claims from sources, and record stable decision criteria in the Long Card Description and options/evidence in comments. Assign one assistant to research and another to check a specific claim. Keep the actual decision with the human. A price or availability check is a timed or externally verified event, not a standing authorization to transact.
 - **Self-hosted operations.** Track hosts, version and observed state in cards. Record a read-only diagnostic first, then the exact command to run, expected effects, rollback information and actual output. Keep a genuine outage or missing prerequisite Blocked; schedule later verification when the time matters.
 - **Planning.** Capture a stream of ideas, use saved-query groups for overlapping areas, fork an independently owned deliverable, and use Planned or Hold for work that is not ready. A grouped view is not a dependency or access grant.
 - **Long-running tasks.** Put the durable target and current evidence in a card. A human or agent can later re-read the context, check current facts and pick up the next action. Do not mistake a recent Working signal for guaranteed execution.
