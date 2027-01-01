@@ -49,6 +49,10 @@ func (a *App) actionWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in ActionWebhookDelivery
+	if !bytes.HasPrefix(bytes.TrimSpace(body), []byte("{")) {
+		fail(400, "invalid_delivery")
+		return
+	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if e = dec.Decode(&in); e != nil || dec.Decode(new(any)) != io.EOF {
@@ -71,7 +75,7 @@ func (a *App) actionWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func (a *App) createWebhookBrowser(w http.ResponseWriter, r *http.Request, s Session) {
-	for _, key := range []string{"revision", "event_id", "label", "rule_text", "expires_hours"} {
+	for _, key := range []string{"revision", "event_id", "label", "rule_text", "expires_hours", "issued_ms"} {
 		if len(r.PostForm[key]) != 1 {
 			a.browserFail(w, r, ErrInvalid)
 			return
@@ -121,4 +125,44 @@ func (a *App) revokeWebhookBrowser(w http.ResponseWriter, r *http.Request, s Ses
 	}
 	a.changed("")
 	http.Redirect(w, r, "/cards/"+r.PathValue("id")+"?tab=rules", 303)
+}
+
+func (a *App) updateWebhookBrowser(w http.ResponseWriter, r *http.Request, s Session) {
+	for _, key := range []string{"revision", "label", "issued_ms"} {
+		if len(r.PostForm[key]) != 1 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+	}
+	if len(r.PostForm["expires_hours"]) > 1 {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	rev, e := strconv.ParseInt(r.FormValue("revision"), 10, 64)
+	if e != nil {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	label := r.FormValue("label")
+	in := ActionWebhookMetadataInput{CardID: r.PathValue("id"), HookID: r.PathValue("hook"), ExpectedRevision: rev, Label: &label}
+	if raw := r.FormValue("expires_hours"); raw != "" {
+		hours, e := strconv.ParseInt(raw, 10, 64)
+		if e != nil || hours < 1 || hours > 8760 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		issued, e := strconv.ParseInt(r.FormValue("issued_ms"), 10, 64)
+		if e != nil || issued < 1 || issued > a.store.stamp() {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+		expiry := issued + hours*int64(time.Hour/time.Millisecond)
+		in.ExpiresMS = &expiry
+	}
+	if _, e = a.store.UpdateActionWebhookMetadata(owner, in); e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.changed("")
+	http.Redirect(w, r, "/cards/"+in.CardID+"?tab=rules", 303)
 }

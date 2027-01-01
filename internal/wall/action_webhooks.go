@@ -29,26 +29,30 @@ type ActionWebhookInput struct {
 	ExpiresMS        int64  `json:"expires_ms"`
 }
 type ActionWebhook struct {
-	RuleID            string               `json:"rule_id"`
-	RuleRevision      int64                `json:"rule_revision"`
-	HookID            string               `json:"hook_id"`
-	CardID            string               `json:"card_id"`
-	Creator           string               `json:"creator"`
-	Label             string               `json:"label"`
-	RuleText          string               `json:"rule_text"`
-	Guard             Condition            `json:"guard"`
-	Action            RelationAction       `json:"action"`
-	Invalidation      RelationInvalidation `json:"invalidation"`
-	CreatedMS         int64                `json:"created_ms"`
-	ExpiresMS         int64                `json:"expires_ms"`
-	RevokedMS         int64                `json:"revoked_ms,omitempty"`
-	InvalidatedMS     int64                `json:"invalidated_ms,omitempty"`
-	InvalidatedReason string               `json:"invalidated_reason,omitempty"`
-	AppliedCount      int64                `json:"applied_count"`
-	State             string               `json:"state"`
-	URL               string               `json:"url,omitempty"`
-	CanRevoke         bool                 `json:"can_revoke"`
-	Runs              []ActionWebhookRun   `json:"runs,omitempty"`
+	RuleID             string               `json:"rule_id"`
+	RuleRevision       int64                `json:"rule_revision"`
+	HookID             string               `json:"hook_id"`
+	MetadataRevision   int64                `json:"metadata_revision"`
+	CardID             string               `json:"card_id"`
+	Creator            string               `json:"creator"`
+	Label              string               `json:"label"`
+	RuleText           string               `json:"rule_text"`
+	Guard              Condition            `json:"guard"`
+	Action             RelationAction       `json:"action"`
+	Invalidation       RelationInvalidation `json:"invalidation"`
+	CreatedMS          int64                `json:"created_ms"`
+	ExpiresMS          int64                `json:"expires_ms"`
+	RevokedMS          int64                `json:"revoked_ms,omitempty"`
+	InvalidatedMS      int64                `json:"invalidated_ms,omitempty"`
+	InvalidatedReason  string               `json:"invalidated_reason,omitempty"`
+	AppliedCount       int64                `json:"applied_count"`
+	State              string               `json:"state"`
+	RegistrationStatus string               `json:"registration_status"`
+	LastDeliveryMS     int64                `json:"last_delivery_ms,omitempty"`
+	LastOutcome        string               `json:"last_outcome,omitempty"`
+	URL                string               `json:"url,omitempty"`
+	CanRevoke          bool                 `json:"can_revoke"`
+	Runs               []ActionWebhookRun   `json:"runs,omitempty"`
 }
 type ActionWebhookCreation struct {
 	ActionWebhook
@@ -69,14 +73,16 @@ type ActionWebhookRun struct {
 	CreatedMS    int64  `json:"created_ms"`
 }
 
-const webhookColumns = `r.id,t.id,r.target_id,r.creator,r.revision,r.label,r.guard_json,r.action_json,r.invalidation_json,r.created,t.expires,COALESCE(t.revoked_at,0),COALESCE(r.invalidated_at,0),r.invalidated_reason,
- (SELECT count(*) FROM action_webhook_runs ar JOIN rule_triggers rt ON rt.id=ar.hook_id WHERE rt.action_rule_id=r.id AND ar.outcome='applied')`
+const webhookColumns = `r.id,t.id,r.target_id,r.creator,r.revision,t.metadata_revision,t.display_label,r.guard_json,r.action_json,r.invalidation_json,r.created,t.expires,COALESCE(t.revoked_at,0),COALESCE(r.invalidated_at,0),r.invalidated_reason,
+ (SELECT count(*) FROM action_webhook_runs ar JOIN rule_triggers rt ON rt.id=ar.hook_id WHERE rt.action_rule_id=r.id AND ar.outcome='applied'),
+ COALESCE((SELECT ar.created FROM action_webhook_runs ar WHERE ar.hook_id=t.id ORDER BY ar.rowid DESC LIMIT 1),0),
+ COALESCE((SELECT ar.outcome FROM action_webhook_runs ar WHERE ar.hook_id=t.id ORDER BY ar.rowid DESC LIMIT 1),'')`
 const webhookJoin = ` FROM action_webhook_rules r JOIN rule_triggers t ON t.action_rule_id=r.id AND t.kind='webhook' `
 
 func scanWebhook(row scanner, now int64) (ActionWebhook, error) {
 	var w ActionWebhook
 	var g, a, i string
-	if e := row.Scan(&w.RuleID, &w.HookID, &w.CardID, &w.Creator, &w.RuleRevision, &w.Label, &g, &a, &i, &w.CreatedMS, &w.ExpiresMS, &w.RevokedMS, &w.InvalidatedMS, &w.InvalidatedReason, &w.AppliedCount); e != nil {
+	if e := row.Scan(&w.RuleID, &w.HookID, &w.CardID, &w.Creator, &w.RuleRevision, &w.MetadataRevision, &w.Label, &g, &a, &i, &w.CreatedMS, &w.ExpiresMS, &w.RevokedMS, &w.InvalidatedMS, &w.InvalidatedReason, &w.AppliedCount, &w.LastDeliveryMS, &w.LastOutcome); e != nil {
 		return w, e
 	}
 	for _, v := range []struct {
@@ -88,6 +94,10 @@ func scanWebhook(row scanner, now int64) (ActionWebhook, error) {
 		}
 	}
 	w.RuleText = formatWebhookRule(w.HookID, webhookDefinition{w.Guard, w.Action, w.Invalidation})
+	w.RegistrationStatus = "not_observed"
+	if w.LastDeliveryMS != 0 {
+		w.RegistrationStatus = "authenticated_delivery_observed"
+	}
 	w.State = "active"
 	if w.RevokedMS != 0 {
 		w.State = "revoked"
@@ -205,7 +215,7 @@ func (s *Store) CreateActionWebhook(p Principal, in ActionWebhookInput) (ActionW
 		if priorRule.CardID != in.CardID || priorRule.Creator != p.ID {
 			return out, ErrNotFound
 		}
-		if priorRule.InvalidatedMS != 0 || priorRule.Label != in.Label || formatWebhookRule("", webhookDefinition{priorRule.Guard, priorRule.Action, priorRule.Invalidation}) != formatWebhookRule("", d) {
+		if priorRule.InvalidatedMS != 0 || formatWebhookRule("", webhookDefinition{priorRule.Guard, priorRule.Action, priorRule.Invalidation}) != formatWebhookRule("", d) {
 			return out, ErrConflict
 		}
 	}
@@ -221,11 +231,11 @@ func (s *Store) CreateActionWebhook(p Principal, in ActionWebhookInput) (ActionW
 	a, _ := json.Marshal(d.Action)
 	i, _ := json.Marshal(d.Invalidation)
 	if in.RuleID == "" {
-		if _, e = tx.Exec("INSERT INTO action_webhook_rules(id,target_id,creator,label,guard_json,action_json,invalidation_json,created) VALUES(?,?,?,?,?,?,?,?)", rid, in.CardID, p.ID, in.Label, string(g), string(a), string(i), now); e != nil {
+		if _, e = tx.Exec("INSERT INTO action_webhook_rules(id,target_id,creator,guard_json,action_json,invalidation_json,created) VALUES(?,?,?,?,?,?,?)", rid, in.CardID, p.ID, string(g), string(a), string(i), now); e != nil {
 			return out, e
 		}
 	}
-	if _, e = tx.Exec("INSERT INTO rule_triggers(id,kind,action_rule_id,signing_key,expires) VALUES(?,'webhook',?,?,?)", hid, rid, key, in.ExpiresMS); e != nil {
+	if _, e = tx.Exec("INSERT INTO rule_triggers(id,kind,action_rule_id,signing_key,expires,display_label) VALUES(?,'webhook',?,?,?,?)", hid, rid, key, in.ExpiresMS, in.Label); e != nil {
 		return out, e
 	}
 	if _, e = tx.Exec("INSERT INTO action_webhook_creations VALUES(?,?,?,?,?)", p.ID, in.CardID, in.EventID, digest, hid); e != nil {
@@ -263,7 +273,10 @@ func (s *Store) RevokeActionWebhook(p Principal, cardID, hookID string) error {
 	if w.CardID != cardID || !p.Owner && w.Creator != p.ID {
 		return ErrNotFound
 	}
-	if _, e = tx.Exec("UPDATE rule_triggers SET revoked_at=COALESCE(revoked_at,?) WHERE id=?", s.stamp(), hookID); e != nil {
+	if w.RevokedMS != 0 {
+		return nil
+	}
+	if _, e = tx.Exec("UPDATE rule_triggers SET revoked_at=?,metadata_revision=metadata_revision+1 WHERE id=?", s.stamp(), hookID); e != nil {
 		return e
 	}
 	if e = recordChange(tx, cardID, "card_updated", 0, "", ""); e != nil {
@@ -303,7 +316,7 @@ func (s *Store) ListActionWebhooks(p Principal, cardID string) ([]ActionWebhook,
 		if !out[i].CanRevoke {
 			continue
 		}
-		rs, e := s.db.Query("SELECT event_id,outcome,guard_matched,target_revision,target_status,applied_count,evidence_url,created FROM action_webhook_runs WHERE hook_id=? ORDER BY created DESC,event_id LIMIT 50", out[i].HookID)
+		rs, e := s.db.Query("SELECT event_id,outcome,guard_matched,target_revision,target_status,applied_count,evidence_url,created FROM action_webhook_runs WHERE hook_id=? ORDER BY rowid DESC LIMIT 50", out[i].HookID)
 		if e != nil {
 			return nil, e
 		}
@@ -502,4 +515,69 @@ func (s *Store) invalidateWebhooksOnTransition(tx *sql.Tx, event cardTransition,
 		}
 	}
 	return nil
+}
+
+// Metadata edits never change the immutable definition, principal or key.
+// An expired/revoked/invalidated callback cannot be revived by updating expiry.
+type ActionWebhookMetadataInput struct {
+	CardID           string  `json:"card_id"`
+	HookID           string  `json:"hook_id"`
+	ExpectedRevision int64   `json:"expected_revision"`
+	Label            *string `json:"label,omitempty"`
+	ExpiresMS        *int64  `json:"expires_ms,omitempty"`
+}
+
+func (s *Store) UpdateActionWebhookMetadata(p Principal, in ActionWebhookMetadataInput) (ActionWebhook, error) {
+	var out ActionWebhook
+	if in.ExpectedRevision < 1 || in.Label == nil && in.ExpiresMS == nil || in.Label != nil && (len(*in.Label) > 160 || strings.ContainsAny(*in.Label, "\r\n\x00")) {
+		return out, ErrInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, e := s.db.Begin()
+	if e != nil {
+		return out, e
+	}
+	defer tx.Rollback()
+	if e = checkWebhookGrant(tx, p, in.CardID); e != nil {
+		return out, e
+	}
+	now := s.stamp()
+	w, e := getWebhook(tx, in.HookID, now)
+	if e != nil {
+		return out, e
+	}
+	if w.CardID != in.CardID || !p.Owner && w.Creator != p.ID {
+		return out, ErrNotFound
+	}
+	if w.MetadataRevision != in.ExpectedRevision {
+		return out, ErrConflict
+	}
+	label, expiry := w.Label, w.ExpiresMS
+	if in.Label != nil {
+		label = *in.Label
+	}
+	if in.ExpiresMS != nil {
+		expiry = *in.ExpiresMS
+		if w.State != "active" {
+			return out, ErrConflict
+		}
+		if expiry <= now || expiry > now+int64(365*24*time.Hour/time.Millisecond) {
+			return out, ErrInvalid
+		}
+	}
+	if label != w.Label || expiry != w.ExpiresMS {
+		if _, e = tx.Exec("UPDATE rule_triggers SET display_label=?,expires=?,metadata_revision=metadata_revision+1 WHERE id=? AND metadata_revision=?", label, expiry, in.HookID, in.ExpectedRevision); e != nil {
+			return out, e
+		}
+		if e = recordChange(tx, in.CardID, "card_updated", 0, "", ""); e != nil {
+			return out, e
+		}
+	}
+	out, e = getWebhook(tx, in.HookID, now)
+	if e != nil {
+		return out, e
+	}
+	out.CanRevoke = true
+	return out, tx.Commit()
 }

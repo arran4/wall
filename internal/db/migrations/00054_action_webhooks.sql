@@ -6,7 +6,6 @@ CREATE TABLE action_webhook_rules (
     target_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
     creator TEXT NOT NULL,
     revision INTEGER NOT NULL DEFAULT 1 CHECK(revision=1),
-    label TEXT NOT NULL DEFAULT '',
     guard_json TEXT NOT NULL,
     action_json TEXT NOT NULL,
     invalidation_json TEXT NOT NULL,
@@ -21,11 +20,27 @@ CREATE TABLE rule_triggers (
     relation_id INTEGER REFERENCES card_relations(id) ON DELETE CASCADE,
     action_rule_id TEXT REFERENCES action_webhook_rules(id) ON DELETE CASCADE,
     signing_key BLOB,
+    display_label TEXT NOT NULL DEFAULT '',
+    metadata_revision INTEGER NOT NULL DEFAULT 1 CHECK(metadata_revision>=1),
     expires INTEGER,
     revoked_at INTEGER,
     CHECK ((kind='source_becomes_matching' AND relation_id IS NOT NULL AND action_rule_id IS NULL AND signing_key IS NULL AND expires IS NULL) OR
-           (kind='webhook' AND relation_id IS NULL AND action_rule_id IS NOT NULL AND length(signing_key)=32 AND expires IS NOT NULL))
+           (kind='webhook' AND relation_id IS NULL AND action_rule_id IS NOT NULL AND signing_key IS NOT NULL AND length(signing_key)=32 AND expires IS NOT NULL AND expires>0))
 );
+-- The only permitted changes to issued definitions are lifetime state and
+-- descriptive/expiry metadata. A new rule/key requires a new opaque binding.
+-- +goose StatementBegin
+CREATE TRIGGER action_webhook_rule_immutable BEFORE UPDATE OF id,target_id,creator,revision,guard_json,action_json,invalidation_json,created ON action_webhook_rules
+BEGIN
+  SELECT RAISE(ABORT,'action webhook rule definition is immutable');
+END;
+-- +goose StatementEnd
+-- +goose StatementBegin
+CREATE TRIGGER rule_trigger_binding_immutable BEFORE UPDATE OF id,kind,relation_id,action_rule_id,signing_key ON rule_triggers
+BEGIN
+  SELECT RAISE(ABORT,'rule trigger binding is immutable');
+END;
+-- +goose StatementEnd
 CREATE UNIQUE INDEX rule_triggers_relation ON rule_triggers(relation_id) WHERE relation_id IS NOT NULL;
 CREATE INDEX rule_triggers_action ON rule_triggers(action_rule_id);
 INSERT INTO rule_triggers(id,kind,relation_id)

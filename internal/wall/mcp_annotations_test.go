@@ -56,7 +56,7 @@ func TestMCPTermAndAuthorizationHints(t *testing.T) {
 		"wall_list_card_reference_revisions": read, "wall_update_card_reference": mutableStable,
 		"wall_list_card_evidence": read, "wall_add_card_evidence": additive,
 		"wall_list_timed_actions": read, "wall_list_resources": read, "wall_list_due_resource_checks": read, "wall_list_relations": read,
-		"wall_validate_relation_rule": read, "wall_validate_action_webhook": read, "wall_list_action_webhooks": read, "wall_create_action_webhook": additive, "wall_revoke_action_webhook": mutableStable, "wall_get_card": read, "wall_get_image": read, "wall_get_attachment": read,
+		"wall_validate_relation_rule": read, "wall_validate_action_webhook": read, "wall_list_action_webhooks": read, "wall_create_action_webhook": additive, "wall_revoke_action_webhook": mutableStable, "wall_update_action_webhook": mutable, "wall_get_card": read, "wall_get_image": read, "wall_get_attachment": read,
 		// Reading an upload is nonmutating but remains restricted to its
 		// uploader and the existing write grant.
 		"wall_attachment_upload_status": {true, false, false, true},

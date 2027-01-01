@@ -33,6 +33,14 @@ func (a *App) registerActionWebhookTools(srv *mcp.Server, p Principal, write boo
 		}
 		return nil, x, safeError(e)
 	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_update_action_webhook", Annotations: mutableToolHints(false), Description: "Update only your callback display label and/or finite expiry (future Unix milliseconds within 365 days). Supply card_id, hook_id and expected_revision from metadata_revision. Does not change key, URL, action, guard or authority; revoked, invalidated and expired hooks cannot be revived. Owner can manage any scoped hook."}, func(_ context.Context, _ *mcp.CallToolRequest, in ActionWebhookMetadataInput) (*mcp.CallToolResult, ActionWebhook, error) {
+		x, e := a.store.UpdateActionWebhookMetadata(p, in)
+		if e == nil {
+			x.URL = a.actionWebhookURL(x.HookID)
+			a.changed("")
+		}
+		return nil, x, safeError(e)
+	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_revoke_action_webhook", Annotations: mutableToolHints(true), Description: "Permanently revoke your own signed callback, retaining audit receipts. Owner may revoke any; action definition and target are immutable after creation."}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		CardID string `json:"card_id"`
 		HookID string `json:"hook_id"`

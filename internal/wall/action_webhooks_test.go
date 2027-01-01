@@ -78,9 +78,19 @@ func TestActionWebhookMigrationPreservesLegacyState(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	if _, e = db.Exec("INSERT INTO cli_device_logins(verifier_hash,code_hash,expires_ms) VALUES('fixture-verifier','fixture-code',1000010)"); e != nil {
+		t.Fatal(e)
+	}
+	// Also preserve pending request metadata if the independently reviewed
+	// migration 53 is present in the release train.
+	if _, present := old["00053_cli_device_requests.sql"]; present {
+		if _, e = db.Exec("UPDATE cli_device_logins SET requested_json='{}',review_session_hash='fixture-session',approved_minutes=30 WHERE verifier_hash='fixture-verifier'"); e != nil {
+			t.Fatal(e)
+		}
+	}
 	snapshot := func() map[string][][]any {
 		m := map[string][][]any{}
-		for _, table := range []string{"cards", "card_relations", "relation_groups", "relation_runs", "timed_actions", "resource_links", "resource_observations", "resource_confirmations", "resource_mappings"} {
+		for _, table := range []string{"cards", "card_relations", "relation_groups", "relation_runs", "timed_actions", "resource_links", "resource_observations", "resource_confirmations", "resource_mappings", "cli_device_logins"} {
 			rows, e := db.Query("SELECT * FROM " + table + " ORDER BY rowid")
 			if e != nil {
 				t.Fatal(e)
@@ -398,5 +408,79 @@ invalidate
 	}
 	if _, e = send(acl, "new"); !errors.Is(e, ErrScope) {
 		t.Fatal("revoked creator allowed", e)
+	}
+}
+
+func TestActionWebhookMetadataExpiryAndBlockingAction(t *testing.T) {
+	s, now := newStore(t)
+	p, _ := agent(t, s, "writer", "project:alpha")
+	peer, _ := agent(t, s, "peer", "project:alpha")
+	c, e := s.Put(p, Put{Title: "Agent route", Namespace: "project:alpha", ExternalID: "route", Tags: []string{"project:alpha"}, NextActor: NextAssignedAgent, Status: "blocked"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	rule := strings.Replace(webhookFixtureRule, "Target.SetNextActor(owner)", "Target.SetNextActor(assigned_agent)", 1)
+	in := ActionWebhookInput{CardID: c.ID, ExpectedRevision: c.Revision, EventID: "first", RuleText: rule, ExpiresMS: now.Add(time.Hour).UnixMilli()}
+	x, e := s.CreateActionWebhook(p, in)
+	if e != nil {
+		t.Fatal(e)
+	}
+	label := "Renamed callback"
+	expiry := now.Add(20 * time.Minute).UnixMilli()
+	edit := ActionWebhookMetadataInput{CardID: c.ID, HookID: x.HookID, ExpectedRevision: x.MetadataRevision, Label: &label, ExpiresMS: &expiry}
+	if _, err := s.db.Exec("UPDATE action_webhook_rules SET action_json='{}' WHERE id=?", x.RuleID); err == nil {
+		t.Fatal("database allowed issued action rewrite")
+	}
+	if _, err := s.db.Exec("UPDATE rule_triggers SET signing_key=zeroblob(32) WHERE id=?", x.HookID); err == nil {
+		t.Fatal("database allowed issued signing binding rewrite")
+	}
+	if _, e = s.UpdateActionWebhookMetadata(peer, edit); !errors.Is(e, ErrNotFound) {
+		t.Fatal("peer edited callback", e)
+	}
+	updated, e := s.UpdateActionWebhookMetadata(p, edit)
+	if e != nil || updated.MetadataRevision != x.MetadataRevision+1 || updated.RuleText != x.RuleText || updated.RuleRevision != x.RuleRevision || updated.ExpiresMS != expiry || updated.Label != label {
+		t.Fatal(updated, e)
+	}
+	if _, e = s.UpdateActionWebhookMetadata(p, edit); !errors.Is(e, ErrConflict) {
+		t.Fatal("stale metadata overwrote", e)
+	}
+	send := func(x ActionWebhookCreation, id string) (ActionWebhookRun, error) {
+		key, _ := hex.DecodeString(x.SigningSecret)
+		path := webhookPath + x.HookID
+		stamp := strconv.FormatInt(now.Unix(), 10)
+		body := []byte(`{}`)
+		return s.deliverActionWebhook(x.HookID, path, stamp, id, hex.EncodeToString(webhookSignature(key, path, stamp, id, body)), body, ActionWebhookDelivery{})
+	}
+	if r, e := send(x, "route"); e != nil || r.Outcome != "applied" || r.CardStatus != "inbox" {
+		t.Fatal(r, e)
+	}
+	if c = relationGet(t, s, c.ID); c.NextActor != NextAssignedAgent || c.Assignment == nil || c.Assignment.AgentID != p.ID {
+		t.Fatal(c)
+	}
+	// A second rule must still respect unresolved required actions when closing.
+	if _, e = s.AppendEventWithMetadata(p, c.ID, "Unresolved work", false, nil, "open-action", PostMetadata{Kind: CommentAction}); e != nil {
+		t.Fatal(e)
+	}
+	c = relationGet(t, s, c.ID)
+	in.ExpectedRevision = c.Revision
+	in.EventID = "close"
+	in.RuleText = "when\n - Webhook()\nif\n - Target: Status(inbox)\nthen\n - Target.SetStatus(done)"
+	closeRule, e := s.CreateActionWebhook(p, in)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if r, e := send(closeRule, "close"); e != nil || r.Outcome != "open_actions" || r.AppliedCount != 0 || r.CardRevision != c.Revision {
+		t.Fatal(r, e)
+	}
+	if got := relationGet(t, s, c.ID); got.Status != "inbox" || got.Revision != c.Revision {
+		t.Fatal("rejected action mutated card", got)
+	}
+	*now = now.Add(2 * time.Hour)
+	if _, e = send(closeRule, "expired"); !errors.Is(e, ErrScope) {
+		t.Fatal("expired callback accepted", e)
+	}
+	future := now.Add(time.Hour).UnixMilli()
+	if _, e = s.UpdateActionWebhookMetadata(owner, ActionWebhookMetadataInput{CardID: c.ID, HookID: closeRule.HookID, ExpectedRevision: closeRule.MetadataRevision, ExpiresMS: &future}); !errors.Is(e, ErrConflict) {
+		t.Fatal("expired callback revived", e)
 	}
 }
