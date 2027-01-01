@@ -74,7 +74,7 @@ func TestFooterChoicesCommitAndFreshOrigin(t *testing.T) {
 	}
 	pref(footerNext)
 	w := req("GET", originCardURL(a, o), nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `data-footer-mode="reply"`) || !strings.Contains(w.Body.String(), "Next in current search") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `data-footer-mode="reply"`) || !strings.Contains(w.Body.String(), "Next in current search") || !strings.Contains(w.Body.String(), `data-action-once aria-describedby="footer-remembered"> This time only`) || strings.Contains(w.Body.String(), `data-action-once checked`) {
 		t.Fatal(w.Code)
 	}
 	w = req("GET", originCardURL(b, o), nil)

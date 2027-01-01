@@ -32,7 +32,7 @@
 <option value="unchanged" {{if eq .SelectedReplyDisposition "unchanged"}}selected{{end}}>None — keep current queue</option>
 {{if .ScheduleSettings}}<option value="schedule" {{if eq .SelectedReplyDisposition "schedule"}}selected{{end}} {{if not .ReplyScheduleToken}}disabled{{end}} data-reply-schedule-option {{if .ReplyScheduleReason}}data-unavailable="true"{{end}}>Snooze — schedule return{{if .ReplyScheduleReason}} ({{.ReplyScheduleReason}}){{end}}</option>{{end}}
 </select></label>
-<div data-lock-controls hidden><label><input type="checkbox" data-action-once aria-describedby="footer-remembered"> This action only</label><span id="footer-remembered" data-lock-label>Session default: automatic</span></div>
+<div data-lock-controls hidden><label><input type="checkbox" data-action-once aria-describedby="footer-remembered"> This time only</label><span id="footer-remembered" data-lock-label>Session default: automatic</span></div>
 <span role="status" class="meta" data-disposition-indicator hidden></span>
 </div></div>
 <label>Then<select name="reply_navigation" title="Previous/next use the captured sort position. Top/bottom recheck live results after the action; if this card is still at that end, it stays selected.">
