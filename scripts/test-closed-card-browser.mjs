@@ -23,7 +23,7 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
  const check=async(suffix,value)=>waitDOM("document.querySelector('h1')?.textContent==="+JSON.stringify('Options fixture '+suffix)+"&&document.querySelector('#reply form')?.elements.reply_disposition.value==="+JSON.stringify(value),'choice or navigation mismatch '+suffix+' '+value);
  await open('A');
  await check('A','unchanged');
- assert.ok(await evaluate("document.querySelector('[data-footer-tab=options]').getAttribute('aria-selected')==='true'&&document.querySelector('[data-footer-reply-panel]').hidden"));
+ assert.ok(await evaluate("document.querySelector('[data-footer-tab=options]').getAttribute('aria-selected')==='true'&&document.querySelector('[data-footer-reply-panel]').hidden&&document.querySelector('select[name=reply_disposition]').getClientRects().length>0&&document.querySelector('select[name=reply_navigation]').getClientRects().length>0"));
  // Keyboard opens Reply, input focus and a shared selected action; switches
  // back without post/closure, and cancellation leaves both choice and draft.
  await evaluate("document.querySelector('[data-footer-tab=options]').focus()");
@@ -40,7 +40,7 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
  // committed on the first card; the next card restores the remembered disposition.
  await evaluate("document.querySelector('[data-action-once]').click()");
  await choose('unchanged','next');
- assert.ok(await evaluate("document.querySelector('[data-disposition-indicator]').textContent.includes('None · this action only')&&document.querySelector('[data-lock-label]').textContent.includes('Close')"));
+ assert.ok(await evaluate("document.querySelector('[data-action-once]').checked&&document.querySelector('[data-lock-label]').textContent.includes('Close')"));
  await commit();await check('B','complete');
  assert.ok(await evaluate("!document.querySelector('[data-action-once]').checked"));
  // Toggle on/off must preserve remembered choice; switching tabs must not

@@ -758,8 +758,9 @@ import {createLiveConnection} from "./live-connection.mjs";
   const onceToggle=f.querySelector("[data-action-once]");
   onceToggle.checked=Boolean(state.once);
   onceToggle.disabled=retry||Boolean(attempt);
-  const indicator=f.querySelector("[data-disposition-indicator]"),caption=unavailable||footerName(f,footerChoice(f))+(state.once?" · this action only · "+l:"");
-  if(indicator.textContent!==caption)indicator.textContent=caption;
+  const indicator=f.querySelector("[data-disposition-indicator]");
+  if(indicator.textContent!==unavailable)indicator.textContent=unavailable;
+  indicator.hidden=!unavailable;
   const picker=f.querySelector("[data-reply-agent-picker]");if(picker)picker.hidden=disp.value!=="queue_agent";
   if(attempt){const alert=f.querySelector("[data-option-error]");if(attempt.error&&alert.textContent!==attempt.error)alert.textContent=attempt.error;if(attempt.error)alert.hidden=false;const p=attempt.params;option.textContent="Retry "+optionSubmitLabel(p.reply_disposition,p.reply_navigation,Boolean(p.reply_schedule_token),root.dataset.hasNext==="true",root.dataset.hasPrevious==="true");primary.disabled=true;}
   else if(!f.dataset.replySubmitting&&!f.dataset.optionSubmitting&&!f.dataset.replyPreviewing){
