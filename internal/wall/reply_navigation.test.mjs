@@ -13,20 +13,22 @@ test("label describes reply disposition and independent navigation without promi
 });
 
 import {createFooterChoiceModel,optionSubmitLabel} from './templates/reply-navigation.mjs';
-test('one-shot may disable or override a locked disposition without changing it',()=>{
- const none={disposition:'unchanged',agent:''},close={disposition:'complete',agent:''};
+test('session choice is sticky; explicit override is independent and consumed',()=>{
+ const none={disposition:'unchanged',agent:''},close={disposition:'complete',agent:''},snooze={disposition:'schedule',agent:''};
  const m=createFooterChoiceModel();assert.deepEqual(m.effective(none),none);
- m.choose(close);assert.deepEqual(m.effective(none),close);
- assert.equal(m.lock(close),true);assert.deepEqual(m.effective(none),close);
- m.choose(none);assert.deepEqual(m.effective(none),none);assert.deepEqual(m.snapshot().locked,close);
+ m.choose(close);assert.deepEqual(m.snapshot().sticky,close);
  m.consume();assert.deepEqual(m.effective(none),close);
- m.choose({disposition:'queue_agent',agent:'writer'});m.unlock();assert.equal(m.effective(none).agent,'writer');
- m.consume();assert.deepEqual(m.effective(none),none);
- assert.equal(m.lock({disposition:'schedule',agent:''}),false);
+ m.override(close);m.choose(none);assert.deepEqual(m.effective(none),none);assert.deepEqual(m.snapshot().sticky,close);
+ const r=createFooterChoiceModel(m.snapshot());assert.deepEqual(r.effective(none),none); // retry or same-card refresh
+ r.consume();assert.deepEqual(r.effective(none),close);
+ r.override(close);r.choose(none);r.cancelOverride();assert.deepEqual(r.effective(none),close);
+ r.choose(snooze);assert.deepEqual(r.snapshot().once,snooze);assert.deepEqual(r.snapshot().sticky,close);
+ r.consume();assert.deepEqual(r.effective(none),close);
+ r.choose(none);r.consume();assert.deepEqual(r.effective(close),none);
 });
-test('lock preserves explicit destination and separate direction on restoration',()=>{
- const m=createFooterChoiceModel();
- m.lock({disposition:'queue_agent',agent:'writer-a'});m.choose({disposition:'queue_agent',agent:'writer-b'});m.direction('previous');
+test('remembered destination, override and separate direction survive restoration; legacy locks migrate',()=>{
+ const m=createFooterChoiceModel({locked:{disposition:'queue_agent',agent:'writer-a'}});
+ m.override({disposition:'queue_agent',agent:'writer-a'});m.choose({disposition:'queue_agent',agent:'writer-b'});m.direction('previous');
  const r=createFooterChoiceModel(m.snapshot());assert.equal(r.effective({disposition:'unchanged',agent:''}).agent,'writer-b');
  r.consume();assert.equal(r.effective({disposition:'unchanged',agent:''}).agent,'writer-a');assert.equal(r.snapshot().navigation,'previous');
  assert.equal(optionSubmitLabel('complete','next',false,false,true),'Close card & back to search');
