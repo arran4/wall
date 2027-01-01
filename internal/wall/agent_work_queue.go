@@ -30,6 +30,8 @@ type WorkQueueCard struct {
 	TriagePending bool   `json:"triage_pending,omitempty"`
 	CanClaim      bool   `json:"can_claim,omitempty"`
 	StatusReason  string `json:"status_reason,omitempty"`
+	WaitingKind   string `json:"waiting_kind,omitempty"`
+	RoutingIssue  string `json:"routing_issue,omitempty"`
 	DueMS         int64  `json:"due_ms,omitempty"`
 }
 
@@ -84,7 +86,7 @@ func (s *Store) GetWorkQueue(p Principal, in WorkQueueArgs, write bool) (WorkQue
 		}
 		result.NextOffset = pg.NextOffset
 		for _, c := range pg.Cards {
-			entry := WorkQueueCard{ID: c.ID, Title: c.Title, URL: c.URL, Revision: c.Revision, Status: c.Status, NextActor: c.NextActor, UpdatedMS: c.Updated, StatusReason: c.StatusReason, CanClaim: write && c.CanClaim}
+			entry := WorkQueueCard{ID: c.ID, Title: c.Title, URL: c.URL, Revision: c.Revision, Status: c.Status, NextActor: c.NextActor, UpdatedMS: c.Updated, StatusReason: c.StatusReason, WaitingKind: c.WaitingKind, RoutingIssue: c.RoutingIssue, CanClaim: write && c.CanClaim}
 			entry.TriagePending = c.Assignment != nil && c.Assignment.Pending
 			if c.Schedule != nil {
 				entry.DueMS = c.Schedule.DueMS
@@ -123,7 +125,7 @@ func (s *Store) GetWorkQueue(p Principal, in WorkQueueArgs, write bool) (WorkQue
 }
 
 func (a *App) registerWorkQueueTool(srv *mcp.Server, p Principal, write bool) {
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_work_queue", Annotations: readToolHints(), Description: "Poll your agent's actionable Inbox, assigned active capture/triage and eligible first-available offers in one read-only call. Compact cards contain current IDs, URLs and revisions, not discussions. A capture may also be actionable; triage it first, never process twice. Read full cards before acting and claim offers atomically. Optional include_waiting adds only your assigned Blocked/Scheduled for occasional review, not work to claim. Each view has its own next_offset; these continue the live sorted list, not a frozen snapshot. write_available=false means no writes or claims are available. No assignment, read acknowledgement, or mutation."}, func(_ context.Context, _ *mcp.CallToolRequest, v WorkQueueArgs) (*mcp.CallToolResult, WorkQueue, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_work_queue", Annotations: readToolHints(), Description: "Poll your agent's actionable Inbox, assigned active capture/triage and eligible first-available offers in one read-only call. Compact cards contain current IDs, URLs and revisions, not discussions. A capture may also be actionable; triage it first, never process twice. Read full cards before acting and claim offers atomically. Optional include_waiting adds only your assigned Blocked/Scheduled for occasional review, including existing waiting_kind and scoped routing_issue, not work to claim. Each view has its own next_offset; these continue the live sorted list, not a frozen snapshot. write_available=false means no writes or claims are available. No assignment, read acknowledgement, or mutation."}, func(_ context.Context, _ *mcp.CallToolRequest, v WorkQueueArgs) (*mcp.CallToolResult, WorkQueue, error) {
 		x, e := a.store.GetWorkQueue(p, v, write)
 		fix := func(pg *WorkQueuePage) {
 			if pg != nil {

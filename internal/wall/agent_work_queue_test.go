@@ -22,7 +22,7 @@ func TestAgentWorkQueueAndCompactGuidanceMCP(t *testing.T) {
 	p, token := agent(t, s, "worker", "project:compact")
 	peer, _ := agent(t, s, "peer", "project:compact")
 	outsider, _ := agent(t, s, "elsewhere", "project:foreign")
-	_, readerToken, e := s.AddAgent("reader", []string{"project:compact"}, false)
+	_, readerToken, e := s.AddAgent("reader", []string{"project:compact"}, true)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -76,12 +76,24 @@ func TestAgentWorkQueueAndCompactGuidanceMCP(t *testing.T) {
 	}
 	blocked := put(p, "Own blocked", "inbox", NextAssignedAgent)
 	bstate := "blocked"
-	reason := "Waiting for CI"
-	blocked, e = s.Update(p, Update{ID: blocked.ID, Status: &bstate, StatusReason: reason, ExpectedRevision: &blocked.Revision})
+	reason := "Waiting for external reply"
+	waitKind := WaitingExternalReply
+	blocked, e = s.Update(p, Update{ID: blocked.ID, Status: &bstate, StatusReason: reason, WaitingKind: &waitKind, ExpectedRevision: &blocked.Revision, EventID: "typed-wait"})
 	if e != nil {
 		t.Fatal(e)
 	}
 	_ = put(peer, "Peer blocked", "blocked", NextNone)
+	legacyWait := put(reader, "Reader blocked", "inbox", NextAssignedAgent)
+	legacyWait, e = s.Update(reader, Update{ID: legacyWait.ID, Status: &bstate, StatusReason: "Legacy unclassified wait", ExpectedRevision: &legacyWait.Revision})
+	if e != nil {
+		t.Fatal(e)
+	}
+	// A real permission change can make an existing own assignment
+	// ineligible without inferring a typed reason or changing its revision.
+	if _, e = s.db.Exec("UPDATE agents SET can_write=0 WHERE id=?", reader.ID); e != nil {
+		t.Fatal(e)
+	}
+
 	scheduled := put(p, "Own scheduled", "inbox", NextAssignedAgent)
 	due := now.Add(time.Hour).UnixMilli()
 	receipt, e := s.ScheduleCard(p, ScheduleInput{CardID: scheduled.ID, ExpectedRevision: scheduled.Revision, EventID: "schedule-synthetic", DueMS: due, Action: RelationAction{Status: "inbox"}})
@@ -181,10 +193,10 @@ func TestAgentWorkQueueAndCompactGuidanceMCP(t *testing.T) {
 		}
 		return false
 	}
-	if !contains(q.Actionable, first.ID) || !contains(q.Actionable, second.ID) || !reflect.DeepEqual(ids(q.Capture), []string{capture.ID}) || !reflect.DeepEqual(ids(q.Claimable), []string{offer.ID}) || !reflect.DeepEqual(ids(*q.Blocked), []string{blocked.ID}) || !reflect.DeepEqual(ids(*q.Scheduled), []string{scheduled.ID}) || q.Blocked.Cards[0].StatusReason != reason || q.Scheduled.Cards[0].DueMS != due || !q.Claimable.Cards[0].CanClaim {
+	if !contains(q.Actionable, first.ID) || !contains(q.Actionable, second.ID) || !reflect.DeepEqual(ids(q.Capture), []string{capture.ID}) || !reflect.DeepEqual(ids(q.Claimable), []string{offer.ID}) || !reflect.DeepEqual(ids(*q.Blocked), []string{blocked.ID}) || !reflect.DeepEqual(ids(*q.Scheduled), []string{scheduled.ID}) || q.Blocked.Cards[0].StatusReason != reason || q.Blocked.Cards[0].WaitingKind != WaitingExternalReply || q.Blocked.Cards[0].RoutingIssue != "" || q.Scheduled.Cards[0].DueMS != due || q.Scheduled.Cards[0].WaitingKind != "" || !q.Claimable.Cards[0].CanClaim {
 		t.Fatal(q)
 	}
-	if strings.Contains(string(b), "Peer") || strings.Contains(string(b), "Out of scope") || strings.Contains(string(b), "Fixture body") {
+	if strings.Contains(string(b), "Peer") || strings.Contains(string(b), "Out of scope") || strings.Contains(string(b), "Fixture body") || strings.Contains(string(b), "Reader blocked") || strings.Contains(string(b), "assigned_agent_not_eligible") {
 		t.Fatal("unneeded content or wrong scope", string(b))
 	}
 	legacyCalls := 0
@@ -236,7 +248,7 @@ func TestAgentWorkQueueAndCompactGuidanceMCP(t *testing.T) {
 		reject("wall_get_work_queue", args)
 	}
 	var read WorkQueue
-	if e = json.Unmarshal(call(readClient, "wall_get_work_queue", map[string]any{"include_waiting": true}), &read); e != nil || read.WriteAvailable || len(read.Claimable.Cards) != 0 || len(read.Capture.Cards) != 1 || len(read.Actionable.Cards) != 0 {
+	if e = json.Unmarshal(call(readClient, "wall_get_work_queue", map[string]any{"include_waiting": true}), &read); e != nil || read.WriteAvailable || len(read.Claimable.Cards) != 0 || len(read.Capture.Cards) != 1 || len(read.Actionable.Cards) != 0 || read.Blocked == nil || len(read.Blocked.Cards) != 1 || read.Blocked.Cards[0].ID != legacyWait.ID || read.Blocked.Cards[0].WaitingKind != WaitingUnknown || read.Blocked.Cards[0].RoutingIssue != "assigned_agent_not_eligible" || read.Blocked.Cards[0].Revision != legacyWait.Revision {
 		t.Fatal(read, e)
 	}
 	if before != snapshot() {
