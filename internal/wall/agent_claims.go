@@ -187,6 +187,9 @@ func (s *Store) sendReplyToAgent(tx *sql.Tx, before Card, agentID string) error 
 	if !ok {
 		return fmt.Errorf("%w: selected agent is no longer eligible", ErrConflict)
 	}
+	if before.NextActor == NextAssignedAgent && before.Assignment != nil && before.Assignment.AgentID == agentID && !before.ClaimPending {
+		return nil
+	}
 	pending := false
 	if before.Assignment != nil && before.Assignment.AgentID == agentID {
 		// Keep the existing valid access anchor, and its triage state.
@@ -315,6 +318,15 @@ func (s *Store) cancelClaimOffer(id string, revision int64) error {
 	if e = enrichCard(tx, owner, &c); e != nil {
 		return e
 	}
+	if e = s.cancelClaimOfferTx(tx, c); e != nil {
+		return e
+	}
+	return tx.Commit()
+}
+
+// Shared transactional cancellation, including restoration of an eligible prior assignee.
+func (s *Store) cancelClaimOfferTx(tx *sql.Tx, c Card) error {
+	id := c.ID
 	prior, ok, e := getClaimOffer(tx, id)
 	if e != nil {
 		return e
@@ -344,10 +356,7 @@ func (s *Store) cancelClaimOffer(id string, revision int64) error {
 	if e = clearClaimOffer(tx, id); e != nil {
 		return e
 	}
-	if e = s.finishClaimRoute(tx, owner, c, NextOwner); e != nil {
-		return e
-	}
-	return tx.Commit()
+	return s.finishClaimRoute(tx, owner, c, NextOwner)
 }
 func (a *App) cancelAgentClaim(w http.ResponseWriter, r *http.Request, s Session) {
 	revision, e := strconv.ParseInt(r.PostForm.Get("expected_revision"), 10, 64)

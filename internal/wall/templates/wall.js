@@ -710,7 +710,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  function footerChoice(form){return {disposition:form.elements.reply_disposition.value,agent:form.elements.reply_disposition.value==="queue_agent"?form.elements.reply_agent.value:""}}
  function footerName(form,choice){
   if(!choice)return "None";
-  const base={unchanged:"None",complete:"Close",queue_agent:"Send",schedule:"Snooze"}[choice.disposition]||"None";
+  const base={unchanged:"None",complete:"Close",queue_agent:"Send",queue_owner:"Move to my queue",queue_none:"No pending action",schedule:"Snooze"}[choice.disposition]||"None";
   if(choice.disposition!=="queue_agent")return base;
   const agent=[...form.elements.reply_agent.options].find(o=>o.value===choice.agent);
   return choice.agent==="first_available"||!choice.agent?"Send to first available on this card":base+" to "+(agent&&!agent.disabled?agent.textContent.trim():"saved recipient");
@@ -771,7 +771,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
     f.elements.reply_agent.value="";
    }else if(!selected){
     unavailable=footerName(f,desired)+" unavailable; choose another action.";
-    disp.value="unchanged";
+    disp.value=[...disp.options].some(o=>o.value===desired.disposition)?desired.disposition:"unchanged";
    }else{
     if(disp.value!==desired.disposition&&f.elements.reply_schedule_token)f.elements.reply_schedule_token.value="";
     disp.value=desired.disposition;
@@ -790,7 +790,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   const indicator=f.querySelector("[data-disposition-indicator]");
   if(indicator.textContent!==unavailable)indicator.textContent=unavailable;
   indicator.hidden=!unavailable;
-  f.dataset.footerRecipientBlocked=String(Boolean(unavailable&&desired.disposition==="queue_agent"));
+  f.dataset.footerRecipientBlocked=String(Boolean(unavailable));
   const picker=f.querySelector("[data-reply-agent-picker]");if(picker)picker.hidden=disp.value!=="queue_agent";
   if(attempt){const alert=f.querySelector("[data-option-error]");if(attempt.error&&alert.textContent!==attempt.error)alert.textContent=attempt.error;if(attempt.error)alert.hidden=false;const p=attempt.params;option.textContent="Retry "+optionSubmitLabel(p.reply_disposition,p.reply_navigation,Boolean(p.reply_schedule_token),root.dataset.hasNext==="true",root.dataset.hasPrevious==="true");primary.disabled=true;}
   else if(!f.dataset.replySubmitting&&!f.dataset.optionSubmitting&&!f.dataset.replyPreviewing&&f.dataset.uploading!=="true"){
@@ -827,7 +827,16 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   const root=f.closest("#reply"),options=root?.dataset.footerMode==="options";
   const button=footerButton(f,options?"[data-options-submit]":"[data-reply-submit]");
   if(options&&footerAttempt&&footerAttempt.card===main()?.dataset.card)return;
-  const actionLabel=confirmed=>options?optionSubmitLabel(disposition,f.elements.reply_navigation?.value,confirmed,root.dataset.hasNext==="true",root.dataset.hasPrevious==="true"):replySubmitLabel(disposition,f.elements.reply_navigation?.value,confirmed);
+  // The destination is explicit/sticky, but the button describes its actual
+  // effect on this card. A same-queue route is a no-op, not another handoff.
+  let labelDisposition=disposition;
+  if(root?.dataset.currentClaim!=="true"&&root?.dataset.currentNextActor==="owner"&&disposition==="queue_owner")labelDisposition="unchanged";
+  if(root?.dataset.currentClaim!=="true"&&root?.dataset.currentNextActor==="none"&&disposition==="queue_none")labelDisposition="unchanged";
+  if(root?.dataset.currentClaim!=="true"&&root?.dataset.currentNextActor==="assigned_agent"&&disposition==="queue_agent"){
+   const recipient=f.elements.reply_agent.value,eligible=[...f.elements.reply_agent.options].filter(o=>o.value&&o.value!=="first_available"&&!o.disabled);
+   if(recipient===root.dataset.currentAgent||(recipient==="first_available"&&eligible.length===1&&eligible[0].value===root.dataset.currentAgent))labelDisposition="unchanged";
+  }
+  const actionLabel=confirmed=>options?optionSubmitLabel(labelDisposition,f.elements.reply_navigation?.value,confirmed,root.dataset.hasNext==="true",root.dataset.hasPrevious==="true"):replySubmitLabel(labelDisposition,f.elements.reply_navigation?.value,confirmed);
   if(!active){const label=actionLabel(false);if(button.textContent!==label)button.textContent=label}
   if(!panel)return;
   panel.hidden=!active;
@@ -962,7 +971,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   if(f.matches('form[action="/logout"]')){try{sessionStorage.removeItem(queueReturnKey())}catch{};drafts.clearAll();dirtyForms.clear();dirty=false;return}
   if(globalCapture?.form===f&&(!preserveReply()||(otherDirty(f)&&!confirm("Discard other unsaved edits and open the new card?")))){e.preventDefault();return}
   if(f.matches("form[data-reply]")&&(f.closest("#reply")?.dataset.footerMode==="options"||e.submitter?.hasAttribute("data-options-submit"))){e.preventDefault();await submitOptions(f);return}
-  if(f.matches("form[data-reply]")&&f.dataset.footerRecipientBlocked==="true"){e.preventDefault();note("Choose an eligible recipient or another action.");return}
+  if(f.matches("form[data-reply]")&&f.dataset.footerRecipientBlocked==="true"){e.preventDefault();note("Choose an available action or eligible recipient.");return}
   if(f.matches("form[data-reply]")&&footerAttempt&&footerAttempt.card===main()?.dataset.card){e.preventDefault();note("Retry the pending Options action before posting.");return}
   if(f.matches("form[data-reply]")&&f.elements.reply_disposition.value==="schedule"&&!f.elements.reply_schedule_token.value){
    e.preventDefault();await previewReplySchedule(f);return;

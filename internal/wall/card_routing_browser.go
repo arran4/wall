@@ -87,18 +87,6 @@ func (s *Store) sendCard(id string, revision int64, destination, agentID string)
 	if destination != "agent" && agentID != "" {
 		return ErrInvalid
 	}
-	if destination == NextOwner {
-		current, e := s.Get(owner, id, 0, 1)
-		if e != nil {
-			return e
-		}
-		if current.Card.Revision != revision || current.Card.Status != "inbox" {
-			return ErrConflict
-		}
-		if current.Card.ClaimPending {
-			return s.cancelClaimOffer(id, revision)
-		}
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, e := s.db.Begin()
@@ -121,21 +109,9 @@ func (s *Store) sendCard(id string, revision int64, destination, agentID string)
 		if agentID == "" {
 			return ErrInvalid
 		}
-		if agentID != firstAvailableAgent && c.NextActor == NextAssignedAgent && c.Assignment != nil && c.Assignment.AgentID == agentID && !c.ClaimPending {
-			eligible, err := eligibleReplyAgents(tx, id)
-			if err != nil {
-				return err
-			}
-			if _, ok := eligible[agentID]; !ok {
-				return ErrScope
-			}
-			return nil
-		}
 		e = s.sendReplyToAgent(tx, c, agentID)
 	case NextOwner, NextNone:
-		if e = clearClaimOffer(tx, id); e == nil {
-			e = s.finishClaimRoute(tx, owner, c, destination)
-		}
+		e = s.routeOwnerOrNoneTx(tx, c, destination)
 	default:
 		return ErrInvalid
 	}
@@ -144,6 +120,25 @@ func (s *Store) sendCard(id string, revision int64, destination, agentID string)
 	}
 	return tx.Commit()
 }
+
+// routeOwnerOrNoneTx is used by direct header routing, reply and Options.
+// A currently selected queue without an outstanding offer is a genuine no-op.
+func (s *Store) routeOwnerOrNoneTx(tx *sql.Tx, c Card, destination string) error {
+	if destination != NextOwner && destination != NextNone {
+		return ErrInvalid
+	}
+	if c.ClaimPending && destination == NextOwner {
+		return s.cancelClaimOfferTx(tx, c)
+	}
+	if c.NextActor == destination && !c.ClaimPending {
+		return nil
+	}
+	if e := clearClaimOffer(tx, c.ID); e != nil {
+		return e
+	}
+	return s.finishClaimRoute(tx, owner, c, destination)
+}
+
 func (a *App) editAgentPreference(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
 	revision, e := strconv.ParseInt(r.PostForm.Get("expected_revision"), 10, 64)
@@ -240,4 +235,32 @@ func (d pageData) CanDirectSend() bool {
 	}
 	choices := d.ReplyAgentChoices()
 	return d.Card.NextActor != NextAssignedAgent || d.Card.Assignment == nil || len(choices) != 1 || choices[0].AgentID != d.Card.Assignment.AgentID
+}
+
+func (d pageData) ReplyOwnerQueueLabel() string {
+	if d.Card.NextActor == NextOwner && !d.Card.ClaimPending {
+		return "Keep in my queue"
+	}
+	return "Move to my queue"
+}
+func (d pageData) ReplyNoneQueueLabel() string {
+	if d.Card.NextActor == NextNone && !d.Card.ClaimPending {
+		return "Keep no pending action"
+	}
+	return "No pending action"
+}
+func (d pageData) ReplyAgentQueueLabel() string {
+	if d.Card.NextActor == NextAssignedAgent && d.Card.Assignment != nil {
+		if !d.CanDirectSend() && d.ReplySendReason() == "" {
+			return "Keep in current agent queue"
+		}
+		return "Send to agent queue (choose recipient)"
+	}
+	return "Send to agent queue"
+}
+func (d pageData) ReplyOwnerQueueReason() string {
+	if d.Card.Status != "inbox" {
+		return "Return the card to Inbox explicitly first."
+	}
+	return ""
 }

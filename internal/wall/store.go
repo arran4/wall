@@ -1593,6 +1593,10 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		route = meta.ReplySchedule.Actor
 	} else if meta.ReplyDisposition == ReplyQueueAgent {
 		route = NextAssignedAgent
+	} else if meta.ReplyDisposition == ReplyQueueOwner {
+		route = NextOwner
+	} else if meta.ReplyDisposition == ReplyQueueNone {
+		route = NextNone
 	} else if route == "" && !private && meta.ReplyDisposition == "" {
 		route, e = defaultOwnerReplyDestination(tx, p, card, meta)
 		if e != nil {

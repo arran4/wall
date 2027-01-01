@@ -39,6 +39,30 @@ export async function testStickyRecipients({base,path,send,evaluate,waitDOM,subm
  assert.equal(await evaluate("document.querySelector('[data-options-submit]').disabled"),true,'empty recipient policy remained executable');
  await evaluate("(()=>{const f=document.querySelector('#reply form');f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));})()");
  assert.equal(await evaluate("document.querySelector('[data-options-submit]').disabled"),false,'explicit None could not clear unavailable policy');
+ // Card B was sent to its named writer. Verify context changes both modes
+ // through the real footer; a move without comment must not manufacture one.
+ await send('Page.navigate',{url:base+b});
+ await waitDOM("document.querySelector('#reply[data-enhanced=true]')&&document.querySelector('[data-next-actor=assigned_agent]')",'agent-queued fixture missing');
+ const pickContext=async(disposition,reply)=>{
+  await evaluate(`(()=>{const f=document.querySelector('#reply form'),t=document.querySelector('[data-with-reply]');if(t.checked!==${reply})t.click();f.elements.reply_disposition.value=${JSON.stringify(disposition)};f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='stay';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ };
+ assert.equal(await evaluate("document.querySelector('#reply option[value=queue_owner]').textContent"),"Move to my queue");
+ assert.equal(await evaluate("document.querySelector('#reply option[value=queue_agent]').textContent"),"Keep in current agent queue");
+ await pickContext("queue_owner",true);
+ await evaluate("document.querySelector('#reply form').elements.body.value='Owner will handle this';document.querySelector('#reply form').requestSubmit()");
+ await waitDOM("document.querySelector('[data-next-actor=owner]')&&document.body.textContent.includes('Owner will handle this')&&document.querySelector('#reply option[value=queue_owner]')?.textContent==='Keep in my queue'",'reply and owner route did not commit together');
+ const count=await evaluate("document.querySelectorAll('.thread [id^=post-]').length");
+ await choose(named,'stay',false);
+ await evaluate("document.querySelector('[data-options-submit]').click()");
+ await waitDOM("document.querySelector('[data-next-actor=assigned_agent]')&&document.querySelector('#reply option[value=queue_owner]')?.textContent==='Move to my queue'",'standalone agent route failed');
+ await pickContext("queue_owner",false);
+ await evaluate("document.querySelector('[data-options-submit]').click()");
+ await waitDOM("document.querySelector('[data-next-actor=owner]')&&document.querySelector('#reply option[value=queue_owner]')?.textContent==='Keep in my queue'",'standalone owner route failed');
+ assert.equal(await evaluate("document.querySelectorAll('.thread [id^=post-]').length"),count,'standalone route manufactured a comment');
+ await pickContext("queue_none",false);
+ await evaluate("document.querySelector('[data-options-submit]').click()");
+ await waitDOM("document.querySelector('[data-next-actor=none]')&&document.querySelector('#reply option[value=queue_none]')?.textContent==='Keep no pending action'",'explicit no-pending route failed');
+ assert.equal(await evaluate("document.querySelectorAll('.thread [id^=post-]').length"),count,'no-pending route manufactured a comment');
  await send('Page.navigate',{url:base+path});
  await waitDOM('location.pathname==='+JSON.stringify(path)+"&&document.readyState==='complete'",'routing fixture restore failed');
 }
