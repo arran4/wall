@@ -87,7 +87,8 @@ func TestClosedInboxPresetMigrationPreservesCustomFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := append([]QueueShortcut(nil), rows...)
-	want[1].Search, want[1].Revision = fixedQuery, 6
+	// Migration 50 first removes Closed; migration 52 then restricts the active Inbox.
+	want[1].Search, want[1].Revision = fixedQuery, 7
 	want[4].Search = fixedQuery
 	if got := read("a"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v, want %#v", got, want)
