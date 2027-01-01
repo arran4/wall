@@ -126,7 +126,7 @@ export function installAttachmentEditor(root=document){
 }
 function submitDirectAttachmentEditor(form){
  const progress=form.querySelector("[data-attachment-progress]"),data=new FormData(form);
- const controls=Array.from(form.querySelectorAll("button,input,textarea,select")).filter(v=>!v.disabled);
+ const controls=Array.from(form.elements).filter(v=>v.matches("button,input,textarea,select")&&!v.disabled);
  form.dataset.uploading="true";controls.forEach(v=>v.disabled=true);
  progress.hidden=false;progress.removeAttribute("value");tell(form,"Uploading attachments...");
  return new Promise((resolve,reject)=>{
@@ -191,7 +191,7 @@ async function submitStagedAttachmentEditor(form,files){
  const reply=form.hasAttribute("data-reply");
  const cardID=new URL(form.action).pathname.match(/^\/cards\/([^/]+)\/(?:posts|evidence|reference)$/)?.[1]||"";
  const progress=form.querySelector("[data-attachment-progress]"),cancel=form.querySelector("[data-cancel-upload]");
- const controls=Array.from(form.querySelectorAll("button,input,textarea,select")).filter(v=>!v.disabled&&v!==cancel);
+ const controls=Array.from(form.elements).filter(v=>v.matches("button,input,textarea,select")&&!v.disabled&&v!==cancel);
  form.dataset.uploading="true";controls.forEach(v=>v.disabled=true);progress.hidden=false;
  const controller=new AbortController();
  let cancelled=false;

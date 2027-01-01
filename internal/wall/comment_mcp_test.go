@@ -87,6 +87,24 @@ func TestCommentKindsMCPAndRenderedProvenance(t *testing.T) {
 	if e = json.Unmarshal(raw, &receipt); e != nil || receipt.Outcome != "superseded" || receipt.FollowUpPostURL != base+postURL(card.ID, replacement.ID) {
 		t.Fatal(receipt, e)
 	}
+	atomicArgs := map[string]any{"kind": "action", "body": "Atomic replacement", "event_id": "atomic-replacement", "supersedes_post_ids": []int64{replacement.ID}, "supersede_reason": "Corrected procedure"}
+	atomic := appendPost(atomicArgs)
+	if atomic.Done || len(atomic.SupersededPostIDs) != 1 || atomic.SupersededPostIDs[0] != replacement.ID {
+		t.Fatal(atomic)
+	}
+	if replay := appendPost(atomicArgs); replay.ID != atomic.ID {
+		t.Fatal(replay)
+	}
+	call("wall_append_post", map[string]any{"id": card.ID, "kind": "action", "body": "Bad supersession", "event_id": "bad-atomic", "supersedes_post_ids": []int64{atomic.ID, summary.ID}, "supersede_reason": "Invalid target"}, true)
+	thread, e := s.Get(owner, card.ID, 0, 100)
+	if e != nil || thread.Card.OpenActions != 1 {
+		t.Fatal(thread, e)
+	}
+	for _, p := range thread.Posts {
+		if p.ID == replacement.ID && (p.ResolutionOutcome != "superseded" || p.FollowUpPostID != atomic.ID) {
+			t.Fatal(p)
+		}
+	}
 	req := httptest.NewRequest(http.MethodGet, card.URL, nil)
 	req.AddCookie(&http.Cookie{Name: "wall_session", Value: ownerToken})
 	w := httptest.NewRecorder()

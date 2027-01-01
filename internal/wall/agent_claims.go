@@ -167,12 +167,21 @@ func (s *Store) finishClaimRoute(tx *sql.Tx, p Principal, before Card, nextActor
 }
 
 func (s *Store) sendReplyToAgent(tx *sql.Tx, before Card, agentID string) error {
-	if agentID == firstAvailableAgent {
-		return s.openClaimOffer(tx, before)
-	}
 	agents, e := eligibleReplyAgents(tx, before.ID)
 	if e != nil {
 		return e
+	}
+	if agentID == firstAvailableAgent {
+		switch len(agents) {
+		case 0:
+			return fmt.Errorf("%w: First available requires an eligible agent", ErrConflict)
+		case 1:
+			for id := range agents {
+				agentID = id
+			}
+		default:
+			return s.openClaimOffer(tx, before)
+		}
 	}
 	tag, ok := agents[agentID]
 	if !ok {

@@ -46,3 +46,20 @@ test('live search ends are independent of disposition and survive restoration',(
  assert.equal(replySubmitLabel('schedule','bottom',false),'Preview exact wake time');
  assert.equal(replySubmitLabel('schedule','bottom',true),'Reply, snooze & bottom of search');
 });
+
+import {resolveFooterAgent} from './templates/reply-navigation.mjs';
+test('generic routing is card-relative and named destinations never silently change',()=>{
+ const generic={disposition:'queue_agent',agent:'first_available'};
+ const m=createFooterChoiceModel({locked:{disposition:'queue_agent',agent:''}});
+ assert.deepEqual(m.effective(null),generic);
+ for(const eligible of [['first_available','a'],['first_available','b','c']]){
+   assert.deepEqual(resolveFooterAgent(m.effective(null),eligible),{agent:'first_available',error:''});
+ }
+ assert.match(resolveFooterAgent(generic,[]).error,/No eligible/);
+ m.choose({disposition:'queue_agent',agent:'a'});
+ assert.match(resolveFooterAgent(m.effective(null),['first_available','b']).error,/Saved recipient unavailable/);
+ m.override(generic);
+ assert.equal(resolveFooterAgent(m.effective(null),['first_available','b']).agent,'first_available');
+ m.consume();
+ assert.equal(m.effective(null).agent,'a');
+});

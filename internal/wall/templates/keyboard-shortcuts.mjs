@@ -25,8 +25,8 @@ export function installKeyboardShortcuts(doc=document){
  doc.addEventListener("keydown",e=>{
   const target=e.target;
   const form=target?.closest?.("form[data-reply]");
-  const composer=form?.closest("[data-disposition-tabs]");
-  const button=form?.querySelector("[data-reply-submit]");
+  const composer=form?.closest("[data-disposition-controls]");
+  const button=form?.closest("[data-wall-frame=card-footer]")?.querySelector("[data-reply-submit]");
   const replyReady=Boolean(form&&composer?.dataset.footerMode==="reply"&&
    target===form.elements.body&&button&&!button.hidden&&!button.matches(":disabled")&&
    !form.dataset.replySubmitting&&!form.dataset.optionSubmitting&&!form.dataset.replyPreviewing&&

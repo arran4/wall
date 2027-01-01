@@ -13,7 +13,14 @@ export function replySubmitLabel(disposition,navigation,confirmed=false){
 const picks=new Set(["unchanged","complete","queue_agent","schedule"]);
 const directions=new Set(["stay","next","previous","top","bottom","back"]);
 const validChoice=c=>c&&picks.has(c.disposition)&&typeof c.agent==="string"&&c.agent.length<=160;
-const copy=c=>c&&{disposition:c.disposition,agent:c.agent};
+const copy=c=>c&&{disposition:c.disposition,agent:c.disposition==="queue_agent"&&!c.agent?"first_available":c.agent};
+// Pure policy resolution: only explicitly selected named recipients are sticky identities.
+export function resolveFooterAgent(choice,eligible){
+ if(choice.disposition!=="queue_agent")return {agent:"",error:""};
+ const agent=choice.agent||"first_available";
+ if(eligible.includes(agent))return {agent,error:""};
+ return {agent:"",error:agent==="first_available"?"No eligible writing agent on this card. Choose another action.":"Saved recipient unavailable on this card. Choose an eligible recipient or another action."};
+}
 export function createFooterChoiceModel(saved={}){
  const remembered=saved.sticky??saved.locked;
  let sticky=validChoice(remembered)&&remembered.disposition!=="schedule"?copy(remembered):null;
