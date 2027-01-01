@@ -279,7 +279,6 @@ type Put struct {
 type Update struct {
 	Prerequisites    *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
 	StatusReason     string                   `json:"status_reason,omitempty"`
-	WaitingKind      *string                  `json:"waiting_kind,omitempty" jsonschema:"Optional explicit blocked classification: external_reply, access_or_capability, agent_unavailable, manual_other, or unknown to clear. Requires status blocked and nonempty status_reason. Omission preserves current classification."`
 	NextActor        *string                  `json:"next_actor,omitempty"`
 	ExpectedRevision *int64                   `json:"expected_revision,omitempty"`
 	EventID          string                   `json:"event_id,omitempty"`
@@ -290,6 +289,7 @@ type Update struct {
 	Tags             *[]string                `json:"tags,omitempty"`
 	Labels           *[]string                `json:"labels,omitempty"`
 	DeferUntil       *int64                   `json:"defer_until_ms,omitempty"`
+	WaitingKind      *string                  `json:"waiting_kind,omitempty" jsonschema:"Optional explicit blocked classification: external_reply, access_or_capability, agent_unavailable, manual_other, or unknown to clear. Requires status blocked and nonempty status_reason. Omission preserves current classification."`
 }
 type ImageInput struct {
 	Name string
