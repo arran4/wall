@@ -158,7 +158,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  const forkOpen=()=>Boolean(forkDialog()?.open);
  let forkTrigger=null,forkSubmitting=false,editor=null,globalCapture=null,captureLoading=false,parentPreview=null,parentLoading=false;
  function closeEditor(reset=true){
-  if(!editor||editor.submitting)return;
+  if(!editor||editor.submitting||(reset&&editor.content.querySelector("[data-status-submitting=true]")))return;
   const {details,summary,dialog,content,ruleCleanup,returnFocus,queueConflict}=editor;editor=null;ruleCleanup?.();
   const schedule=content.querySelector("[data-schedule-preview]");if(schedule){content.querySelector("[data-schedule-confirm]")?.remove();schedule.hidden=false;const err=schedule.querySelector("[data-schedule-error]");if(err)err.textContent="";}
   if(reset)for(const f of content.querySelectorAll("form")){f.reset();dirtyForms.delete(f);const sharing=f.querySelector("[data-sharing-search]");if(sharing){sharing.setCustomValidity("");f.elements.selection.value="";f.elements.snapshot.value="";for(const button of f.querySelectorAll("button[name=action]"))button.disabled=true;f.querySelector("[data-sharing-preview]").textContent="Choose a connection to review every agent covered by its exact tag.";} for(const error of f.querySelectorAll("[data-card-edit-error]")){error.hidden=true;error.textContent=""}}
@@ -174,7 +174,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   if(!summary||editor||forkOpen()||typeof HTMLDialogElement==="undefined"||!HTMLDialogElement.prototype.showModal)return;
   e.preventDefault();
   const details=summary.parentElement,dialog=document.createElement("dialog"),heading=document.createElement("h2"),content=document.createElement("div"),cancel=document.createElement("button");
-  dialog.className="wall-editor-dialog";dialog.setAttribute("aria-labelledby","wall-editor-title");heading.id="wall-editor-title";heading.textContent=details.hasAttribute("data-sharing-editor")?"Access / Sharing":summary.hasAttribute("aria-label")&&details.hasAttribute("data-queue-row-menu")?summary.getAttribute("aria-label"):summary.textContent.trim();
+  dialog.className="wall-editor-dialog";dialog.setAttribute("aria-labelledby","wall-editor-title");heading.id="wall-editor-title";heading.textContent=details.hasAttribute("data-card-schedule-editor")?"Snooze / Schedule":details.hasAttribute("data-sharing-editor")?"Access / Sharing":summary.hasAttribute("aria-label")&&details.hasAttribute("data-queue-row-menu")?summary.getAttribute("aria-label"):summary.textContent.trim();
   if(details.hasAttribute("data-comment-menu")){const post=details.closest(".post")?.closest("[id^=post-]");if(post)heading.textContent+=" · #"+post.id.slice(5)}
   cancel.type="button";cancel.className="dialog-close";cancel.textContent="Close";
   details.open=true;for(const node of [...details.childNodes])if(node!==summary)content.append(node);
@@ -334,7 +334,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  }
  function captureReasons(root=document){for(const form of root.querySelectorAll('form[action="/cards"]'))captureReason(form)}
  function setScheduleNavigation(menu,mode){
-  const f=menu?.querySelector("[data-route-schedule] form[data-schedule-preview]");
+  const f=menu?.querySelector("form[data-schedule-preview]");
   if(!f?.elements.schedule_navigation)return;
   f.elements.schedule_navigation.value=mode;
   const notice=f.querySelector("[data-schedule-next-notice]");if(notice)notice.hidden=mode!=="next";
@@ -380,7 +380,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  document.addEventListener("input",e=>{if(["status_reason","blocker_source"].includes(e.target.name)){const f=e.target.closest("[data-status-form]");if(f)statusReason(f)}});
  document.addEventListener("change",e=>{
   const form=e.target.closest("[data-status-form]");
-  if(form){if(e.target.name==="status")setScheduleNavigation(form.closest("[data-status-editor]"),"stay");clearStatusError(form);statusReason(form)}
+  if(form){clearStatusError(form);statusReason(form);if(e.target.name==="status"&&e.target.value==="route_schedule"&&main()?.querySelector("[data-card-schedule-editor]"))setTimeout(()=>{if(form.isConnected&&form.elements.status.value==="route_schedule")openCardSchedule("stay",form.closest("[data-status-editor]")?.querySelector(":scope > summary"))},0)}
  });
  document.addEventListener("invalid",e=>{
   const form=e.target.closest("[data-status-form]");
@@ -1330,9 +1330,17 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  }
  document.addEventListener("click",e=>{const edit=e.target.closest("[data-schedule-edit]"),local=edit?.closest("[data-route-schedule]");if(edit&&(editor?.content.contains(edit)||local)){e.preventDefault();edit.closest("[data-schedule-confirm]").remove();const form=(local||editor.content).querySelector("[data-schedule-preview]");form.hidden=false;form.querySelector("select").focus()}});
  document.addEventListener("click",e=>{const button=e.target.closest("[data-close-card-menu]");if(button){e.preventDefault();closeCardMenu(button.closest("details.card-menu"))}});
+ function openCardSchedule(mode,returnFocus){
+  const details=main()?.querySelector("[data-card-schedule-editor]"),summary=details?.querySelector(":scope > summary");
+  if(!summary||editor||forkOpen())return;
+  const statusMenu=main()?.querySelector(".card-header [data-status-editor]");if(statusMenu?.open)closeCardMenu(statusMenu);
+  summary.click();if(editor?.details===details){editor.returnFocus=returnFocus||statusMenu?.querySelector(":scope > summary");setScheduleNavigation(details,mode);}
+ }
+ document.addEventListener("click",e=>{const trigger=e.target.closest("[data-open-card-schedule]");if(!trigger)return;e.preventDefault();openCardSchedule("stay",trigger.closest("[data-status-editor]")?.querySelector(":scope > summary"))});
  document.addEventListener("click",e=>{
   const trigger=e.target.closest("[data-open-routing]");if(!trigger)return;
-  e.preventDefault();trigger.closest(".card-actions-menu,.footer-menu")?.removeAttribute("open");
+  e.preventDefault();const launcher=trigger.closest(".card-actions-menu,.footer-menu");launcher?.removeAttribute("open");
+  if(trigger.dataset.openRouting==="route_schedule"&&main()?.querySelector("[data-card-schedule-editor]")){openCardSchedule(trigger.hasAttribute("data-snooze-next")?"next":"stay",launcher?.querySelector(":scope > summary"));return;}
   queueMicrotask(()=>{
    const menu=main()?.querySelector(".card-header [data-status-editor]"),form=menu?.querySelector("[data-status-form]");
    if(!menu||!form)return;menu.open=true;
