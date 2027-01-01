@@ -52,7 +52,7 @@ func queueViewSearch(view, search string) (string, error) {
 		if e != nil {
 			return "", e
 		}
-		return withCardSort(combineSearchParts(q, `NOT(status("done"))`, `OR(actionfor("owner") attentionfor("owner"))`), order), nil
+		return withCardSort(combineSearchParts(q, `status("inbox")`, `OR(actionfor("owner") attentionfor("owner"))`), order), nil
 	case "agent-queues":
 		return addCardSearchTerm(search, "actionfor", NextAssignedAgent, false)
 	case "unread":
@@ -305,7 +305,7 @@ func queueButtonHelp(q string) string {
 	if e != nil {
 		return "Open this saved filter"
 	}
-	for _, v := range []struct{ view, help string }{{"inbox", "Owner's actionable Inbox and pending notices on non-closed cards"}, {"agent-queues", "Actionable Inbox cards routed to active assigned agents"}, {"triage", "Cards with an assignment pending triage"}} {
+	for _, v := range []struct{ view, help string }{{"inbox", "Active Inbox cards with owner work or pending directed notices"}, {"agent-queues", "Actionable Inbox cards routed to active assigned agents"}, {"triage", "Cards with an assignment pending triage"}} {
 		query, _ := queueViewSearch(v.view, "")
 		pred, sort, e := canonicalCardSearch(query)
 		if e == nil && t == pred && order == sort {

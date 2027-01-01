@@ -10,9 +10,9 @@
 {{if eq .Card.Status "scheduled"}}<option disabled selected value="">Scheduled (current)</option>{{end}}
 <option value="inbox" {{if eq .Card.Status "inbox"}}selected{{end}}>Inbox lifecycle (keep current routing)</option>
 {{if eq .Card.Status "inbox"}}
-<option value="route_owner">My Inbox</option>
-{{if .CanDirectSend}}<option value="route_agent">Send to agent queue</option>{{end}}
-<option value="route_none">No pending action</option>
+<option value="route_owner">{{.ReplyOwnerQueueLabel}}</option>
+{{if .CanDirectSend}}<option value="route_agent">{{.ReplyAgentQueueLabel}}</option>{{end}}
+<option value="route_none">{{.ReplyNoneQueueLabel}}</option>
 {{end}}
 {{if and (eq .View "card") (not (terminalStatus .Card.Status)) (ne .Card.Status "hold")}}<option value="route_schedule" data-route-schedule-option disabled>Snooze / Schedule</option>{{end}}
 <option value="blocked" {{if eq .Card.Status "blocked"}}selected{{end}}>Blocked</option>
@@ -41,7 +41,7 @@
 {{if gt (len .ReplyAgentChoices) 0}}<option value="first_available" {{if eq .Card.PreferredAgent "first_available"}}selected{{end}}>First available</option>{{end}}
 {{range .ReplyAgentChoices}}<option value="{{.AgentID}}" {{if eq $.Card.PreferredAgent .AgentID}}selected{{end}}>{{$.AgentChoiceLabel .}}</option>{{end}}
 </select></label><p class="meta">This only changes the suggested agent for a future send. It does not modify current ownership, access tags, claim offers or the queue.</p><button>Save preference</button></form>{{if and .Card.Assignment .Card.Assignment.Pending .Card.Assignment.Reachable}}<form method="post" action="/cards/{{.Card.ID}}/assignment" data-async data-routing-preference>{{template "card-revision.gohtml" .}}<input type="hidden" name="assignment" value="{{.Card.Assignment.Value}}"><button name="action" value="complete">Mark triaged</button></form>{{end}}</details>
-{{if or (eq .Card.Status "scheduled") (and (not (terminalStatus .Card.Status)) (ne .Card.Status "hold"))}}<div data-route-schedule>{{template "schedule-fields" .}}</div>{{end}}
+{{if or (eq .Card.Status "scheduled") (and (not (terminalStatus .Card.Status)) (ne .Card.Status "hold"))}}{{if eq .Card.Status "scheduled"}}<button type="button" data-open-card-schedule>Manage schedule</button>{{end}}{{end}}
 {{if .Card.ClaimPending}}<form method="post" action="/cards/{{.Card.ID}}/claim/cancel" data-async>{{template "card-revision.gohtml" .}}<button>Cancel offer &amp; return to my Inbox</button></form>{{end}}{{end}}
 {{if and (ne .View "card") (not (terminalStatus .Card.Status)) (ne .Card.Status "hold") (ne .Card.Status "scheduled")}}<details class="card-menu schedule-action" data-dialog-editor><summary>Snooze / Schedule</summary><div class="card-popover">{{template "schedule-fields" .}}</div></details>{{end}}
 </div></details>

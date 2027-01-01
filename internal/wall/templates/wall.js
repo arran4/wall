@@ -158,7 +158,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  const forkOpen=()=>Boolean(forkDialog()?.open);
  let forkTrigger=null,forkSubmitting=false,editor=null,globalCapture=null,captureLoading=false,parentPreview=null,parentLoading=false;
  function closeEditor(reset=true){
-  if(!editor||editor.submitting)return;
+  if(!editor||editor.submitting||(reset&&editor.content.querySelector("[data-status-submitting=true]")))return;
   const {details,summary,dialog,content,ruleCleanup,returnFocus,queueConflict}=editor;editor=null;ruleCleanup?.();
   const schedule=content.querySelector("[data-schedule-preview]");if(schedule){content.querySelector("[data-schedule-confirm]")?.remove();schedule.hidden=false;const err=schedule.querySelector("[data-schedule-error]");if(err)err.textContent="";}
   if(reset)for(const f of content.querySelectorAll("form")){f.reset();dirtyForms.delete(f);const sharing=f.querySelector("[data-sharing-search]");if(sharing){sharing.setCustomValidity("");f.elements.selection.value="";f.elements.snapshot.value="";for(const button of f.querySelectorAll("button[name=action]"))button.disabled=true;f.querySelector("[data-sharing-preview]").textContent="Choose a connection to review every agent covered by its exact tag.";} for(const error of f.querySelectorAll("[data-card-edit-error]")){error.hidden=true;error.textContent=""}}
@@ -174,7 +174,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   if(!summary||editor||forkOpen()||typeof HTMLDialogElement==="undefined"||!HTMLDialogElement.prototype.showModal)return;
   e.preventDefault();
   const details=summary.parentElement,dialog=document.createElement("dialog"),heading=document.createElement("h2"),content=document.createElement("div"),cancel=document.createElement("button");
-  dialog.className="wall-editor-dialog";dialog.setAttribute("aria-labelledby","wall-editor-title");heading.id="wall-editor-title";heading.textContent=details.hasAttribute("data-sharing-editor")?"Access / Sharing":summary.hasAttribute("aria-label")&&details.hasAttribute("data-queue-row-menu")?summary.getAttribute("aria-label"):summary.textContent.trim();
+  dialog.className="wall-editor-dialog";dialog.setAttribute("aria-labelledby","wall-editor-title");heading.id="wall-editor-title";heading.textContent=details.hasAttribute("data-card-schedule-editor")?"Snooze / Schedule":details.hasAttribute("data-sharing-editor")?"Access / Sharing":summary.hasAttribute("aria-label")&&details.hasAttribute("data-queue-row-menu")?summary.getAttribute("aria-label"):summary.textContent.trim();
   if(details.hasAttribute("data-comment-menu")){const post=details.closest(".post")?.closest("[id^=post-]");if(post)heading.textContent+=" · #"+post.id.slice(5)}
   cancel.type="button";cancel.className="dialog-close";cancel.textContent="Close";
   details.open=true;for(const node of [...details.childNodes])if(node!==summary)content.append(node);
@@ -334,7 +334,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  }
  function captureReasons(root=document){for(const form of root.querySelectorAll('form[action="/cards"]'))captureReason(form)}
  function setScheduleNavigation(menu,mode){
-  const f=menu?.querySelector("[data-route-schedule] form[data-schedule-preview]");
+  const f=menu?.querySelector("form[data-schedule-preview]");
   if(!f?.elements.schedule_navigation)return;
   f.elements.schedule_navigation.value=mode;
   const notice=f.querySelector("[data-schedule-next-notice]");if(notice)notice.hidden=mode!=="next";
@@ -380,7 +380,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  document.addEventListener("input",e=>{if(["status_reason","blocker_source"].includes(e.target.name)){const f=e.target.closest("[data-status-form]");if(f)statusReason(f)}});
  document.addEventListener("change",e=>{
   const form=e.target.closest("[data-status-form]");
-  if(form){if(e.target.name==="status")setScheduleNavigation(form.closest("[data-status-editor]"),"stay");clearStatusError(form);statusReason(form)}
+  if(form){clearStatusError(form);statusReason(form);if(e.target.name==="status"&&e.target.value==="route_schedule"&&main()?.querySelector("[data-card-schedule-editor]"))setTimeout(()=>{if(form.isConnected&&form.elements.status.value==="route_schedule")openCardSchedule("stay",form.closest("[data-status-editor]")?.querySelector(":scope > summary"))},0)}
  });
  document.addEventListener("invalid",e=>{
   const form=e.target.closest("[data-status-form]");
@@ -710,7 +710,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  function footerChoice(form){return {disposition:form.elements.reply_disposition.value,agent:form.elements.reply_disposition.value==="queue_agent"?form.elements.reply_agent.value:""}}
  function footerName(form,choice){
   if(!choice)return "None";
-  const base={unchanged:"None",complete:"Close",queue_agent:"Send",schedule:"Snooze"}[choice.disposition]||"None";
+  const base={unchanged:"None",complete:"Close",queue_agent:"Send",queue_owner:"Move to my queue",queue_none:"No pending action",schedule:"Snooze"}[choice.disposition]||"None";
   if(choice.disposition!=="queue_agent")return base;
   const agent=[...form.elements.reply_agent.options].find(o=>o.value===choice.agent);
   return choice.agent==="first_available"||!choice.agent?"Send to first available on this card":base+" to "+(agent&&!agent.disabled?agent.textContent.trim():"saved recipient");
@@ -771,7 +771,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
     f.elements.reply_agent.value="";
    }else if(!selected){
     unavailable=footerName(f,desired)+" unavailable; choose another action.";
-    disp.value="unchanged";
+    disp.value=[...disp.options].some(o=>o.value===desired.disposition)?desired.disposition:"unchanged";
    }else{
     if(disp.value!==desired.disposition&&f.elements.reply_schedule_token)f.elements.reply_schedule_token.value="";
     disp.value=desired.disposition;
@@ -790,7 +790,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   const indicator=f.querySelector("[data-disposition-indicator]");
   if(indicator.textContent!==unavailable)indicator.textContent=unavailable;
   indicator.hidden=!unavailable;
-  f.dataset.footerRecipientBlocked=String(Boolean(unavailable&&desired.disposition==="queue_agent"));
+  f.dataset.footerRecipientBlocked=String(Boolean(unavailable));
   const picker=f.querySelector("[data-reply-agent-picker]");if(picker)picker.hidden=disp.value!=="queue_agent";
   if(attempt){const alert=f.querySelector("[data-option-error]");if(attempt.error&&alert.textContent!==attempt.error)alert.textContent=attempt.error;if(attempt.error)alert.hidden=false;const p=attempt.params;option.textContent="Retry "+optionSubmitLabel(p.reply_disposition,p.reply_navigation,Boolean(p.reply_schedule_token),root.dataset.hasNext==="true",root.dataset.hasPrevious==="true");primary.disabled=true;}
   else if(!f.dataset.replySubmitting&&!f.dataset.optionSubmitting&&!f.dataset.replyPreviewing&&f.dataset.uploading!=="true"){
@@ -827,7 +827,16 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   const root=f.closest("#reply"),options=root?.dataset.footerMode==="options";
   const button=footerButton(f,options?"[data-options-submit]":"[data-reply-submit]");
   if(options&&footerAttempt&&footerAttempt.card===main()?.dataset.card)return;
-  const actionLabel=confirmed=>options?optionSubmitLabel(disposition,f.elements.reply_navigation?.value,confirmed,root.dataset.hasNext==="true",root.dataset.hasPrevious==="true"):replySubmitLabel(disposition,f.elements.reply_navigation?.value,confirmed);
+  // The destination is explicit/sticky, but the button describes its actual
+  // effect on this card. A same-queue route is a no-op, not another handoff.
+  let labelDisposition=disposition;
+  if(root?.dataset.currentClaim!=="true"&&root?.dataset.currentNextActor==="owner"&&disposition==="queue_owner")labelDisposition="unchanged";
+  if(root?.dataset.currentClaim!=="true"&&root?.dataset.currentNextActor==="none"&&disposition==="queue_none")labelDisposition="unchanged";
+  if(root?.dataset.currentClaim!=="true"&&root?.dataset.currentNextActor==="assigned_agent"&&disposition==="queue_agent"){
+   const recipient=f.elements.reply_agent.value,eligible=[...f.elements.reply_agent.options].filter(o=>o.value&&o.value!=="first_available"&&!o.disabled);
+   if(recipient===root.dataset.currentAgent||(recipient==="first_available"&&eligible.length===1&&eligible[0].value===root.dataset.currentAgent))labelDisposition="unchanged";
+  }
+  const actionLabel=confirmed=>options?optionSubmitLabel(labelDisposition,f.elements.reply_navigation?.value,confirmed,root.dataset.hasNext==="true",root.dataset.hasPrevious==="true"):replySubmitLabel(labelDisposition,f.elements.reply_navigation?.value,confirmed);
   if(!active){const label=actionLabel(false);if(button.textContent!==label)button.textContent=label}
   if(!panel)return;
   panel.hidden=!active;
@@ -962,7 +971,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   if(f.matches('form[action="/logout"]')){try{sessionStorage.removeItem(queueReturnKey())}catch{};drafts.clearAll();dirtyForms.clear();dirty=false;return}
   if(globalCapture?.form===f&&(!preserveReply()||(otherDirty(f)&&!confirm("Discard other unsaved edits and open the new card?")))){e.preventDefault();return}
   if(f.matches("form[data-reply]")&&(f.closest("#reply")?.dataset.footerMode==="options"||e.submitter?.hasAttribute("data-options-submit"))){e.preventDefault();await submitOptions(f);return}
-  if(f.matches("form[data-reply]")&&f.dataset.footerRecipientBlocked==="true"){e.preventDefault();note("Choose an eligible recipient or another action.");return}
+  if(f.matches("form[data-reply]")&&f.dataset.footerRecipientBlocked==="true"){e.preventDefault();note("Choose an available action or eligible recipient.");return}
   if(f.matches("form[data-reply]")&&footerAttempt&&footerAttempt.card===main()?.dataset.card){e.preventDefault();note("Retry the pending Options action before posting.");return}
   if(f.matches("form[data-reply]")&&f.elements.reply_disposition.value==="schedule"&&!f.elements.reply_schedule_token.value){
    e.preventDefault();await previewReplySchedule(f);return;
@@ -1330,12 +1339,23 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  }
  document.addEventListener("click",e=>{const edit=e.target.closest("[data-schedule-edit]"),local=edit?.closest("[data-route-schedule]");if(edit&&(editor?.content.contains(edit)||local)){e.preventDefault();edit.closest("[data-schedule-confirm]").remove();const form=(local||editor.content).querySelector("[data-schedule-preview]");form.hidden=false;form.querySelector("select").focus()}});
  document.addEventListener("click",e=>{const button=e.target.closest("[data-close-card-menu]");if(button){e.preventDefault();closeCardMenu(button.closest("details.card-menu"))}});
+ function openCardSchedule(mode,returnFocus){
+  const details=main()?.querySelector("[data-card-schedule-editor]"),summary=details?.querySelector(":scope > summary");
+  if(!summary||editor||forkOpen())return;
+  const statusMenu=main()?.querySelector(".card-header [data-status-editor]");if(statusMenu?.open)closeCardMenu(statusMenu);
+  summary.click();if(editor?.details===details){editor.returnFocus=returnFocus||statusMenu?.querySelector(":scope > summary");setScheduleNavigation(details,mode);}
+ }
+ document.addEventListener("click",e=>{const trigger=e.target.closest("[data-open-card-schedule]");if(!trigger)return;e.preventDefault();openCardSchedule("stay",trigger.closest("[data-status-editor]")?.querySelector(":scope > summary"))});
  document.addEventListener("click",e=>{
   const trigger=e.target.closest("[data-open-routing]");if(!trigger)return;
-  e.preventDefault();trigger.closest(".card-actions-menu,.footer-menu")?.removeAttribute("open");
+  e.preventDefault();const launcher=trigger.closest(".card-actions-menu,.footer-menu");launcher?.removeAttribute("open");
+  if(trigger.dataset.openRouting==="route_schedule"&&main()?.querySelector("[data-card-schedule-editor]")){openCardSchedule(trigger.hasAttribute("data-snooze-next")?"next":"stay",launcher?.querySelector(":scope > summary"));return;}
   queueMicrotask(()=>{
    const menu=main()?.querySelector(".card-header [data-status-editor]"),form=menu?.querySelector("[data-status-form]");
    if(!menu||!form)return;menu.open=true;
+   // Keep a single contextual routing editor and make it visible even from footer commands.
+   if(trigger.dataset.openRouting!=="preference"){const pref=menu.querySelector(".routing-preference");if(pref)pref.open=false;}
+   menu.querySelector(":scope > summary")?.scrollIntoView({block:"nearest",inline:"nearest"});
    if(trigger.dataset.openRouting==="preference"){const pref=menu.querySelector(".routing-preference");if(pref){pref.open=true;pref.querySelector("select")?.focus({preventScroll:true})}}
    else {form.elements.status.value=trigger.dataset.openRouting;statusReason(form);if(trigger.dataset.openRouting==="route_schedule"){const local=menu.querySelector("[data-route-schedule]");local?.querySelector("[data-schedule-confirm]")?.remove();const preview=local?.querySelector("[data-schedule-preview]");if(preview)preview.hidden=false;setScheduleNavigation(menu,trigger.hasAttribute("data-snooze-next")?"next":"stay")}form.elements.status.focus({preventScroll:true})}
   });
@@ -1356,6 +1376,9 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  },true);
  document.addEventListener("click",e=>{
   for(const menu of main()?.querySelectorAll("[data-local-menu][open]")||[]){
+   // A trusted routing click can run its queued microtask before this document listener.
+   // Do not treat the very click that opens the status editor as an outside dismissal.
+   if(menu.matches("[data-status-editor]")&&e.target.closest("[data-open-routing]"))continue;
    if(menu.contains(e.target)||menu.querySelector("[data-comment-submitting=true],[data-status-submitting=true],[data-context-submitting=true]")||(menu.hasAttribute("data-comment-menu")&&((e.target.closest("[data-comment-menu-bottom],[data-comment-resolution-open]")&&menu.closest(".post")===e.target.closest(".post"))||[...dirtyForms].some(f=>menu.contains(f)))))continue;
    menu.open=false;
   }

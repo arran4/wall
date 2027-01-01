@@ -63,3 +63,15 @@ test('generic routing is card-relative and named destinations never silently cha
  m.consume();
  assert.equal(m.effective(null).agent,'a');
 });
+
+test('contextual owner and no-pending routes preserve stable session values and temporary overrides',()=>{
+ const mine={disposition:'queue_owner',agent:''},none={disposition:'queue_none',agent:''};
+ const m=createFooterChoiceModel();m.choose(mine);m.override(none);
+ assert.deepEqual(createFooterChoiceModel(m.snapshot()).effective(null),none);
+ m.consume();assert.deepEqual(m.effective(null),mine);
+ assert.deepEqual(resolveFooterAgent(mine,[]),{agent:'',error:''});
+ assert.equal(replySubmitLabel('queue_owner','stay'),'Reply & move to my queue');
+ assert.equal(replySubmitLabel('queue_owner','next'),'Reply, move to my queue & next');
+ assert.equal(optionSubmitLabel('queue_owner','stay'),'Move to my queue');
+ assert.equal(optionSubmitLabel('queue_none','next'),'No pending action & next');
+});
