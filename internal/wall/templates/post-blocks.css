@@ -30,3 +30,20 @@
 .markdown-body table{table-layout:auto}
 .markdown-body th,.markdown-body td{overflow-wrap:normal;word-break:normal}
 .markdown-body td:first-child{width:auto;font-weight:inherit}
+
+/* Let dense card content breathe on large displays without widening the
+   rest of the application. :has follows the current main element even when
+   navigation replaces it with a WebSocket/HTML fragment. */
+@media (min-width:1440px){
+ body:has(>main:is([id^="wall-card:"],#wall-parent-context)) > :is(header,main,footer,#updates){
+  max-width:clamp(1100px,80vw,1800px)
+ }
+ main:is([id^="wall-card:"],#wall-parent-context) :is(.card-tabs,.footer-actions,.site-breadcrumb){
+  max-width:none
+ }
+ /* Keep reading measure independent of the discussion panel. Tables, code
+    blocks, and attachment controls remain free to use its full width. */
+ main:is([id^="wall-card:"],#wall-parent-context) .post-body > :is(p,h1,h2,h3,h4,h5,h6,ul,ol,dl,blockquote,.body){
+  max-inline-size:96ch
+ }
+}
