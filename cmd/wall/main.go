@@ -153,7 +153,9 @@ func run(args []string) error {
 		defer close(timerDone)
 		app.RunTimedActions(ctx)
 	}()
-	defer func() { stop(); <-pruneDone; <-timerDone }()
+	eventDone := make(chan struct{})
+	go func() { defer close(eventDone); app.RunOutboundEvents(ctx) }()
+	defer func() { stop(); <-pruneDone; <-timerDone; <-eventDone }()
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)

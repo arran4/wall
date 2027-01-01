@@ -89,6 +89,7 @@ type Principal struct {
 var owner = Principal{"owner", "Owner", true}
 
 type Store struct {
+	outboundMu   sync.Mutex
 	maxPostBytes atomic.Int64
 	disk         *diskGate
 	diskPath     string
@@ -978,13 +979,13 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	if e = recordStatusTransition(tx, Card{}, Card{ID: id, Status: v.Status, Revision: 1}, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner}, now); e != nil {
 		return c, e
 	}
-	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
-		return c, e
-	}
 	if assignment != nil {
 		if _, e = tx.Exec("INSERT INTO card_assignments(card_id,agent_id,tag,pending) VALUES(?,?,?,?)", id, assignment.AgentID, assignment.Tag, assignment.Pending); e != nil {
 			return c, e
 		}
+	}
+	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
+		return c, e
 	}
 	var metadataPost int64
 	if body != "" || len(files) > 0 || len(v.browserCaptureStages) > 0 {

@@ -43,6 +43,7 @@ type App struct {
 	nextLogin    time.Time
 }
 type pageData struct {
+	EventSubscriptions                                                []EventSubscriptionView
 	MetadataHistory                                                   MetadataHistory
 	MetadataBefore                                                    int64
 	EvidencePage                                                      CardEvidencePage
@@ -459,6 +460,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/done", a.action(a.done))
 	m.HandleFunc("POST /agents", a.action(a.newAgent))
 	m.HandleFunc("POST /agents/{id}/revoke", a.action(a.revoke))
+	m.HandleFunc("POST /agents/events/{id}/revoke", a.action(a.revokeEventSubscriptionBrowser))
 	m.HandleFunc("POST /agents/{id}/edit", a.action(a.editAgent))
 	m.HandleFunc("POST /agents/{id}/primary-tag", a.action(a.setAgentPrimaryTag))
 	m.HandleFunc("POST /agents/{id}/rename", a.action(a.renameAgent))
@@ -1026,7 +1028,12 @@ func (a *App) drawAgents(w http.ResponseWriter, r *http.Request, s Session, toke
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x, Token: token, OAuthTags: tags, Error: message})
+	events, e := a.store.eventSubscriptions(owner)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x, Token: token, OAuthTags: tags, Error: message, EventSubscriptions: events})
 }
 func splitTags(s string) []string {
 	if strings.TrimSpace(s) == "" {

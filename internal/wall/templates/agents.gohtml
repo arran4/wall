@@ -42,3 +42,10 @@
 {{else}}<span class="meta">Retained for history</span>{{end}}
 </td></tr>{{else}}<tr><td colspan="5">No agents yet.</td></tr>{{end}}
 </tbody></table></section>
+
+<section class="panel agent-management"><h2>Outbound event subscriptions (Beta)</h2>
+<p class="meta">Optional verified agent wake notifications. Revoking a subscription does not change card access or assignment. Callback paths and signing secrets are never displayed.</p>
+<table><thead><tr><th>Agent / subscription</th><th>Event scope</th><th>Callback host</th><th>Expiration</th><th>Last delivery</th><th>Action</th></tr></thead><tbody>
+{{range .EventSubscriptions}}<tr><td>{{.AgentID}}<p class="meta">{{.ID}}</p></td><td>{{.Name}}{{if .CardID}}<p><a href="/cards/{{.CardID}}">{{.CardID}}</a></p>{{else}}<p>Own actionable queue</p>{{end}}</td><td>{{.CallbackHost}}</td><td>{{time .ExpiresMS $.Timezone}}</td><td>{{.LastOutcome}}</td><td><form method="post" action="/agents/events/{{.ID}}/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Revoke subscription</button></form></td></tr>
+{{else}}<tr><td colspan="6">No active event subscriptions.</td></tr>{{end}}
+</tbody></table></section>
