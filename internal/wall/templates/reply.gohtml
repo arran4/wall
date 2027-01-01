@@ -14,6 +14,13 @@
 {{template "attachment-fields.gohtml" .}}
 <datalist id="post-label-catalog">{{range .PostLabelCatalog}}<option value="{{.}}"></option>{{end}}</datalist>
 <label>Comment labels (optional)<input name="post_labels" data-chip-editor="workflow" list="post-label-catalog" value="{{.ReplyLabels}}" placeholder="question, review, report"></label>
+<details class="reply-supersedes" data-supersede-reply{{if .ReplySupersedes}} open{{end}}><summary>Supersedes earlier action(s) (optional)</summary>
+<p class="meta">Use when this reply replaces obsolete instructions. The new comment stays actionable; selected old actions are marked <strong>Superseded</strong>, not completed, only if this reply saves successfully.</p>
+<label>Supersedes post IDs<input name="supersedes_post_ids" maxlength="2200" value="{{.ReplySupersedes}}" placeholder="e.g. 1601, 1603" aria-describedby="supersedes-help"></label>
+<p id="supersedes-help" class="meta">Enter one or more open action IDs, separated by commas. Or choose from the suggestions below.</p>
+{{if .SupersedeChoices}}<div class="supersede-reply-choices" aria-label="Open action suggestions">{{range .SupersedeChoices}}<button type="button" data-supersede-reply-add="{{.ID}}" hidden title="{{.Author}} · {{.Excerpt}}">#{{.ID}} · {{.Excerpt}}</button>{{end}}</div>{{end}}
+<label>Reason for replacing selected actions<input name="supersede_reason" maxlength="2000" value="{{.ReplySupersedeReason}}" placeholder="Corrected command replaces the obsolete instructions"></label>
+</details>
 <details class="reply-advanced"><summary>Advanced reply settings</summary><label>Comment role<select name="post_kind"><option value="information" {{if eq .ReplyKind "information"}}selected{{end}}>Information / progress</option><option value="action" {{if eq .ReplyKind "action"}}selected{{end}}>Actionable step</option><option value="legacy" {{if eq .ReplyKind "legacy"}}selected{{end}}>Unclassified (manual)</option></select></label><p class="meta">Choose a role only if the reply is a new task or needs explicit classification. Labels are independent.</p></details>
 </div></details>
 <div data-footer-common-panel>

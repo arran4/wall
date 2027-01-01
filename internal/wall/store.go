@@ -181,6 +181,7 @@ type Post struct {
 	ScriptJobID             string          `json:"script_job_id,omitempty"`
 	AttentionPending        bool            `json:"-"`
 	Labels                  []string        `json:"labels,omitempty"`
+	SupersededPostIDs       []int64         `json:"superseded_post_ids,omitempty"` // Append receipt, not a mutable projection.
 	CardRevision            int64           `json:"card_revision,omitempty"`
 	ScheduleTimerID         string          `json:"schedule_timer_id,omitempty"`
 	CardStatus              string          `json:"card_status,omitempty"`
@@ -1502,6 +1503,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		return out, e
 	}
 	skipAck := ack.AcknowledgePriorPosts != nil && !*ack.AcknowledgePriorPosts
+	meta.allowSupersession = recordReceipt
 	meta, refs, done, e := normalizePostMetadata(p, private, eventID, meta)
 	if e != nil {
 		return out, e
@@ -1525,7 +1527,9 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		Labels              []string              `json:",omitempty"`
 		ReplySchedule       *scheduleConfirmation `json:",omitempty"`
 		ReplyAgent          string                `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention, meta.Labels, meta.ReplySchedule, meta.ReplyAgent})
+		SupersedesPostIDs   []int64               `json:",omitempty"`
+		SupersedeReason     string                `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention, meta.Labels, meta.ReplySchedule, meta.ReplyAgent, meta.SupersedesPostIDs, meta.SupersedeReason})
 	if e != nil {
 		return out, e
 	}
@@ -1538,6 +1542,15 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 				out.DisplayAuthor, err = canonicalAgentLabel(tx, out.Actor, out.Author)
 			}
 			return out, err
+		}
+	}
+	for _, old := range meta.SupersedesPostIDs {
+		var valid bool
+		if e = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM posts p LEFT JOIN post_done d ON d.post_id=p.id WHERE p.card_id=? AND p.id=? AND p.private=0 AND p.kind='action' AND d.post_id IS NULL)", id, old).Scan(&valid); e != nil {
+			return out, e
+		}
+		if !valid {
+			return out, errSupersedeSelection
 		}
 	}
 	if meta.ReplyAgent != "" && meta.ReplyDisposition != ReplyQueueAgent {
@@ -1682,6 +1695,25 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 			return out, e
 		}
 	}
+	// The replacement and all resolutions are committed by the same transaction.
+	// Validate targets before appending, then write audit history using the actual
+	// new post ID. Routing/rule effects run only after the complete operation.
+	for _, old := range meta.SupersedesPostIDs {
+		if old >= pid {
+			return out, ErrInvalid
+		}
+		changed, err := writePostResolutionOutcome(tx, p, old, true, now, meta.SupersedeReason, "superseded", pid)
+		if err != nil {
+			return out, err
+		}
+		if !changed {
+			return out, ErrConflict
+		}
+		if e = recordChange(tx, id, "post_resolved", old, "", ""); e != nil {
+			return out, e
+		}
+	}
+	out.SupersededPostIDs = meta.SupersedesPostIDs
 	if meta.ReplyDisposition != "" {
 		if out.ScheduleTimerID, e = s.applyReplyDisposition(tx, p, id, meta); e != nil {
 			return out, e

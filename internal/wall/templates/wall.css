@@ -247,3 +247,6 @@ main[data-card-sticky] :is([id^="post-"],[id^="rule-"],#reply){scroll-margin-top
 .own-post-cue{display:inline-block;padding:0 4px;border:1px solid #8eb2a7;border-radius:3px;background:#d4e7df;color:#185647;font-size:.78em;font-weight:700;white-space:nowrap}
 
 .word-query-suggestions{position:fixed;z-index:50;max-width:calc(100vw - 16px);max-height:40vh;overflow:auto;padding:.3rem;background:white;color:var(--text);border:1px solid var(--border);border-radius:3px;box-shadow:0 3px 9px #15365a33}.word-query-suggestions button{display:block;width:100%;text-align:left;background:white;color:inherit;white-space:normal;margin:.15rem 0}.word-query-suggestions button:focus{outline:2px solid currentColor}.word-query-suggestions[hidden]{display:none}
+
+/* Explicit task resolution and replacement selection. */
+button[data-comment-resolution-open]{cursor:pointer;text-align:left;font:inherit;}button[data-comment-resolution-open]::after{content:" ▾";} .supersede-reply-choices{display:flex;flex-wrap:wrap;gap:.35rem;max-height:12rem;overflow:auto;margin:.5rem 0}.supersede-reply-choices button{max-width:100%;white-space:normal;text-align:left}.supersede-reply-choices button[aria-pressed=true]{outline:2px solid currentColor;font-weight:bold}.reply-supersedes{margin:.5rem 0}.reply-supersedes input{width:100%;min-width:0}

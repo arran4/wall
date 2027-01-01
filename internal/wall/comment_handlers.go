@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 type discussionPostView struct {
@@ -49,7 +50,23 @@ func discussionPageURL(id string, after int64, anchor string) string {
 
 func formPostMetadata(r *http.Request) PostMetadata {
 	done := r.FormValue("post_done") == "1"
-	return PostMetadata{Kind: r.FormValue("post_kind"), Labels: splitTags(r.FormValue("post_labels")), Done: &done, ResolutionEvidence: r.FormValue("post_evidence")}
+	meta := PostMetadata{Kind: r.FormValue("post_kind"), Labels: splitTags(r.FormValue("post_labels")), Done: &done, ResolutionEvidence: r.FormValue("post_evidence"), SupersedeReason: r.FormValue("supersede_reason")}
+	if raw := strings.TrimSpace(r.FormValue("supersedes_post_ids")); raw != "" {
+		// Choosing a replacement explicitly means this reply is a new action,
+		// including when JavaScript is disabled and the role editor is hidden.
+		meta.Kind = CommentAction
+		for _, token := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+			n, e := strconv.ParseInt(token, 10, 64)
+			if e != nil {
+				n = -1
+			}
+			meta.SupersedesPostIDs = append(meta.SupersedesPostIDs, n)
+		}
+		if len(meta.SupersedesPostIDs) == 0 {
+			meta.SupersedesPostIDs = []int64{-1}
+		}
+	}
+	return meta
 }
 func (a *App) postKind(w http.ResponseWriter, r *http.Request, s Session) {
 	id := r.PathValue("id")
@@ -189,4 +206,36 @@ func (a *App) replacementPage(w http.ResponseWriter, r *http.Request, s Session)
 	}
 	v := replacementView{CardID: id, PostID: postID, DiscussionAfter: after, Before: before, NextBefore: next, Choices: choices, OriginToken: origin}
 	a.draw(w, r, pageData{View: "replacement", Title: "Supersede comment", CSRF: s.CSRF, Replacement: &v})
+}
+
+// List bounded suggestions for the reply editor independently of the current
+// discussion page. Older IDs can be entered manually and are revalidated in
+// the transaction. Do not expose private or resolved comments.
+func (s *Store) supersedeReplyChoices(p Principal, id string) ([]replacementChoice, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !p.Owner {
+		return nil, ErrScope
+	}
+	if _, e := s.get(p, id); e != nil {
+		return nil, e
+	}
+	rows, e := s.db.Query("SELECT p.id,p.created,p.author,substr(p.body,1,140) FROM posts p LEFT JOIN post_done d ON d.post_id=p.id WHERE p.card_id=? AND p.private=0 AND p.kind='action' AND d.post_id IS NULL ORDER BY p.id DESC LIMIT 50", id)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	var choices []replacementChoice
+	for rows.Next() {
+		var c replacementChoice
+		if e = rows.Scan(&c.ID, &c.Created, &c.Author, &c.Excerpt); e != nil {
+			return nil, e
+		}
+		c.Excerpt = strings.Join(strings.Fields(c.Excerpt), " ")
+		if c.Excerpt == "" {
+			c.Excerpt = "(Attachment-only action)"
+		}
+		choices = append(choices, c)
+	}
+	return choices, rows.Err()
 }

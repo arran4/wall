@@ -195,6 +195,12 @@ func (a *App) replyFail(w http.ResponseWriter, r *http.Request, s Session, after
 		status = http.StatusConflict
 		message = "Resolve the remaining actionable comments before completing this card."
 	}
+	if errors.Is(err, errSupersedeFields) {
+		message = "Enter distinct open action IDs and a reason for this unresolved replacement reply. No actions were superseded."
+	}
+	if errors.Is(err, errSupersedeSelection) {
+		message = "A selected action is unavailable, no longer open, or not on this card. Review the selection before retrying; no actions were superseded."
+	}
 	if errors.Is(err, ErrPostBodyLimit) {
 		status = http.StatusRequestEntityTooLarge
 		message = fmt.Sprintf("Comment text exceeds the configured maximum of %d UTF-8 bytes. Your draft is retained.", a.cfg.MaxPostBytes)
@@ -233,7 +239,8 @@ func (a *App) replyFail(w http.ResponseWriter, r *http.Request, s Session, after
 	if len(files) > 0 {
 		notice = "For privacy, browsers cannot restore selected files after a full page navigation. Select the same files again before retrying."
 	}
-	data := pageData{View: "error", Title: http.StatusText(status), Error: message, ErrorStatus: status, CSRF: s.CSRF, Card: thread.Card, AssignmentChoices: choices, DiscussionAfter: after, ReplyEventID: event, ReplyExpectedRevision: revision, ReplyBody: r.FormValue("body"), ReplyLabels: r.FormValue("post_labels"), ReplyKind: r.FormValue("post_kind"), ReplyDisposition: r.FormValue("reply_disposition"), ReplyAgent: r.FormValue("reply_agent"), ReplyNavigation: r.FormValue("reply_navigation"), ReplyFileNotice: notice, ReplyRetryURL: discussionPageURL(id, after, "reply")}
+	data := pageData{View: "error", Title: http.StatusText(status), Error: message, ErrorStatus: status, CSRF: s.CSRF, Card: thread.Card, AssignmentChoices: choices, DiscussionAfter: after, ReplyEventID: event, ReplyExpectedRevision: revision, ReplyBody: r.FormValue("body"), ReplyLabels: r.FormValue("post_labels"), ReplySupersedes: r.FormValue("supersedes_post_ids"), ReplySupersedeReason: r.FormValue("supersede_reason"), ReplyKind: r.FormValue("post_kind"), ReplyDisposition: r.FormValue("reply_disposition"), ReplyAgent: r.FormValue("reply_agent"), ReplyNavigation: r.FormValue("reply_navigation"), ReplyFileNotice: notice, ReplyRetryURL: discussionPageURL(id, after, "reply")}
+	data.SupersedeChoices, _ = a.store.supersedeReplyChoices(owner, id)
 	if token := r.FormValue("reply_schedule_token"); token != "" {
 		if c, e := verifySchedule(a.store.db, token); e == nil && c.CardID == id && c.Revision == revision {
 			data.ReplySchedule = &c

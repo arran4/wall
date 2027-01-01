@@ -3,7 +3,7 @@ import {stagedReplyFiles,restoreReplyFiles} from "./attachment-editor.mjs";
 
 // Only editable reply values. Never persist auth/CSRF, a form action, or a
 // revision/event for a draft that has not actually been submitted.
-const fields=["body","post_labels","post_kind","reply_disposition","reply_navigation","reply_agent","reply_schedule_token","preference_version","due_preset","due_local","return_status","return_actor"];
+const fields=["body","post_labels","post_kind","supersedes_post_ids","supersede_reason","reply_disposition","reply_navigation","reply_agent","reply_schedule_token","preference_version","due_preset","due_local","return_status","return_actor"];
 const limit=524288;
 function takeFields(form){
  const out={};
@@ -77,6 +77,7 @@ export function createSessionDrafts(getMain,tab,notify){
    }
    control.value=value;if(control.dataset.chipEditor)control.dispatchEvent(new Event("wall:restore-chip"));
   }
+  if(v.fields.supersedes_post_ids)form.querySelector("[data-supersede-reply]")?.setAttribute("open","");
   if(v.attempt){
    form.elements.reply_event.value=v.attempt.event;
    form.elements.reply_revision.value=v.attempt.revision;
@@ -108,7 +109,7 @@ export function createSessionDrafts(getMain,tab,notify){
  function prepareReplyAgain(form){
   if(!saveReply(form))return false;
   const k=replyKey(form),v=read(k);if(!validDraft(v)||!v.attempt)return false;
-  const values={body:v.fields.body||"",post_labels:v.fields.post_labels||"",post_kind:v.fields.post_kind||"information",reply_disposition:"unchanged",reply_navigation:"stay"};
+  const values={body:v.fields.body||"",post_labels:v.fields.post_labels||"",post_kind:v.fields.post_kind||"information",supersedes_post_ids:v.fields.supersedes_post_ids||"",supersede_reason:v.fields.supersede_reason||"",reply_disposition:"unchanged",reply_navigation:"stay"};
   return write(k,{fields:values,files:v.files,staged:v.staged});
  }
  function clearReply(form,discard=false){

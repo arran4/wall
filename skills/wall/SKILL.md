@@ -168,3 +168,7 @@ credentials confined to local files. It does not touch normal Wall data and
 cleans its disposable state on normal exit. Never use production content,
 production tokens, or a public listener for this purpose. A screenshot is one
 possible output; the scenario exists for reusable semantic application state.
+
+## Reconcile obsolete action posts
+
+When replacing instructions, read the current discussion and identify which open public action posts are obsolete. Prefer one authorized MCP `wall_append_post` with `kind=action`, `supersedes_post_ids` (old action IDs), `supersede_reason` and a stable `event_id`. Check the receipt and leave the new action unresolved. This is distinct from completion or owner-authorized skipping. For older servers or an already-posted replacement, use `wall_set_post_done` with `outcome=superseded`, `follow_up_post_id` and evidence, never falsely complete the old step. Reconcile obsolete instructions on every meaningful follow-up. Existing append-only CLI credentials are intentionally not authorized to resolve old actions; use the scoped MCP or owner web UI.

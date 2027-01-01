@@ -77,3 +77,7 @@ See [MCP integration](mcp.md) for supported tools and authentication.
 - Connect ChatGPT/Dot, Gemini or another compatible client using [Working with AI assistants](agents.md).
 - Explore a disposable synthetic example in [Explore and demonstrate Wall safely](demonstration.md).
 - See [Message formatting](message-formatting.md), [External resource actions](resources.md), and the detailed [CLI](cli.md) and [MCP](mcp.md) references as needed.
+
+### Replace obsolete instructions
+
+The comment’s **Open / Done / Skipped / Superseded** state opens its resolution menu; the Actionable role chip instead changes classification. When writing a replacement reply, expand **Supersedes earlier action(s)**, select or enter the old open action IDs and record the reason. Saving creates a new unresolved action and marks the selected actions superseded (not completed), together. The ellipsis menu still allows linking an already-posted replacement. The append-only result CLI cannot change task resolution; use the authorized browser or MCP editor.

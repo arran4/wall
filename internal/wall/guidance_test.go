@@ -174,7 +174,7 @@ func TestGuidanceOwnerFormsAndMCP(t *testing.T) {
 		}
 		return g
 	}
-	if g := get(); g.Owner != nil || g.EffectiveRevision != defaultGuidanceVersion || g.DefaultVersion != "wall-basics-v17" {
+	if g := get(); g.Owner != nil || g.EffectiveRevision != defaultGuidanceVersion || g.DefaultVersion != "wall-basics-v18" {
 		t.Fatal(g)
 	} else {
 		for _, phrase := range []string{"general project and task tracking", "project:<human-readable-id>", "repo:owner/repository", "flexible conventions, not fixed types", "indefinite manual parking", "Never invent a wake date", "Abandoned means the owner intentionally stops", "never terminalize a transient error", "simple ungrouped tasks need no project label", "Keep agent-only work and internal notes out of the owner's actionable inbox", "normal prose", "owner_attention=true", "meaningful task-related owner input arrives outside Wall", "Every time you revisit", "sudo -v", "exact machine/host, repository", "self-contained, copy-pasteable verification", "observed independent evidence", "one concrete question", "Do not mark it completed from the failed attempt"} {

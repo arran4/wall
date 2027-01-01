@@ -215,7 +215,7 @@ func TestOwnerCommentClassificationAndRuleCannotPrematurelyComplete(t *testing.T
 }
 
 func TestDefaultGuidanceRequiresObservedCompletion(t *testing.T) {
-	for _, phrase := range []string{"independently checked", "not completion", "equivalent new action", "outcome=superseded", "failed attempt is not successful completion", "read acknowledgment never resolves", "creation timestamp", "never infer", "different action", "summary", "never closes the card or changes the next actor", "at each work session or poll", "pick up eligible/promoted work unprompted", "atomically set next_actor=owner", "repeat an already-pending question"} {
+	for _, phrase := range []string{"supersedes_post_ids", "supersede_reason", "independently checked", "not completion", "equivalent new action", "outcome=superseded", "failed attempt is not successful completion", "read acknowledgment never resolves", "creation timestamp", "never infer", "different action", "summary", "never closes the card or changes the next actor", "at each work session or poll", "pick up eligible/promoted work unprompted", "atomically set next_actor=owner", "repeat an already-pending question"} {
 		if !strings.Contains(strings.ToLower(defaultGuidance), strings.ToLower(phrase)) {
 			t.Fatalf("missing built-in guidance: %s", phrase)
 		}

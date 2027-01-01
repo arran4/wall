@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/arran4/wall/internal/db/sqlc"
@@ -18,6 +19,8 @@ const (
 )
 
 var ErrOpenActions = fmt.Errorf("%w: unresolved actionable comments", ErrConflict)
+var errSupersedeFields = fmt.Errorf("%w: superseding requires a new unresolved public action, stable event, distinct IDs and reason", ErrInvalid)
+var errSupersedeSelection = fmt.Errorf("%w: selected replacement targets must be unresolved public actions on this discussion", ErrInvalid)
 
 type PostMetadata struct {
 	// ReplyDisposition is browser-owner-only. MCP uses the existing typed routing.
@@ -34,6 +37,9 @@ type PostMetadata struct {
 	SourceRefs            []string
 	Done                  *bool
 	ResolutionEvidence    string
+	SupersedesPostIDs     []int64
+	SupersedeReason       string
+	allowSupersession     bool // Only the event-based append transaction may resolve prior posts.
 }
 
 func normalizePostMetadata(p Principal, private bool, eventID string, meta PostMetadata) (PostMetadata, string, bool, error) {
@@ -89,6 +95,20 @@ func normalizePostMetadata(p Principal, private bool, eventID string, meta PostM
 	}
 	if kind == CommentAction && done && !p.Owner && meta.ResolutionEvidence == "" {
 		return meta, "", false, fmt.Errorf("%w: verified completion evidence is required", ErrInvalid)
+	}
+
+	meta.SupersedeReason = strings.TrimSpace(meta.SupersedeReason)
+	if len(meta.SupersedesPostIDs) != 0 || meta.SupersedeReason != "" {
+		if !meta.allowSupersession || private || kind != CommentAction || done || eventID == "" || len(meta.SupersedesPostIDs) == 0 || len(meta.SupersedesPostIDs) > 100 || meta.SupersedeReason == "" || len(meta.SupersedeReason) > 2000 {
+			return meta, "", false, errSupersedeFields
+		}
+		meta.SupersedesPostIDs = slices.Clone(meta.SupersedesPostIDs)
+		slices.Sort(meta.SupersedesPostIDs)
+		for i, id := range meta.SupersedesPostIDs {
+			if id <= 0 || i > 0 && id == meta.SupersedesPostIDs[i-1] {
+				return meta, "", false, errSupersedeFields
+			}
+		}
 	}
 
 	refs := "[]"

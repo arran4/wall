@@ -110,7 +110,7 @@ func TestCommentActionMenuHasSingleAllowedFormSetAndUniqueIDs(t *testing.T) {
 				if strings.Contains(out.String(), "data-comment-resolution") {
 					t.Fatal("non-action acquired artificial task state")
 				}
-			} else if !strings.Contains(out.String(), `data-comment-resolution`) || !strings.Contains(out.String(), ">"+expectedResolution+"</span>") {
+			} else if !strings.Contains(out.String(), `data-comment-resolution`) || !strings.Contains(out.String(), ">"+expectedResolution+"</button>") {
 				t.Fatal("missing independent task resolution", out.String())
 			}
 			if tc.post.ResolutionOutcome == "superseded" && !strings.Contains(out.String(), "Replacement #43") {
