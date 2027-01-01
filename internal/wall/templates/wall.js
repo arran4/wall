@@ -54,7 +54,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  observeCardChrome();
  let explicitPostAnchor="";
  function openPostAnchor(){
-  const hash=location.hash;explicitPostAnchor=hash;if(hash==="#reply"){const composer=document.querySelector("#reply");if(composer)setFooterTab(composer,"reply");return}if(/^#rule-[0-9]+$/.test(hash)){document.getElementById(hash.slice(1))?.scrollIntoView({block:"nearest"});return}if(!/^#post-[0-9]+$/.test(hash))return;
+  const hash=location.hash;explicitPostAnchor=hash;if(hash==="#reply"){const composer=document.querySelector("#reply");if(composer)setFooterMode(composer,"reply");return}if(/^#rule-[0-9]+$/.test(hash)){document.getElementById(hash.slice(1))?.scrollIntoView({block:"nearest"});return}if(!/^#post-[0-9]+$/.test(hash))return;
   const post=document.getElementById(hash.slice(1));
   if(post?.matches("details.resolved-post"))post.open=true;
   post?.scrollIntoView({block:"nearest"});
@@ -251,7 +251,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  }
  refreshComposeLink();refreshQueueReturn();
  function replyError(f,message){
-  const composer=f.closest("#reply");if(composer)setFooterTab(composer,"reply");const alert=f.querySelector("[data-reply-error]");alert.textContent=message;alert.hidden=false;
+  const composer=f.closest("#reply");if(composer)setFooterMode(composer,"reply");const alert=f.querySelector("[data-reply-error]");alert.textContent=message;alert.hidden=false;
   f.querySelector("[data-reply-recovery]").hidden=false;note(message);
  }
  document.addEventListener("click",async e=>{
@@ -291,7 +291,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    // including staged File objects; never submit or select a route here.
    ++generation;pending=null;
    if(!replace(html,false))throw Error("Could not open the latest card.");
-   const current=replyForm();setFooterTab(current.closest("#reply"),"reply");
+   const current=replyForm();setFooterMode(current.closest("#reply"),"reply");
    const alert=current.querySelector("[data-reply-draft-status]");alert.hidden=false;alert.textContent="Previous attempt was not saved. Review the latest card and choose the reply disposition again. Nothing was submitted. "+alert.textContent;
    current.elements.body.focus({preventScroll:true});syncOrigin();subscription();
   }catch(error){if(f.isConnected)replyError(f,error.message)}
@@ -644,7 +644,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    closeEditor();
   }
   const commentMenu=reply.closest("[data-comment-menu]");if(commentMenu?.open){if([...dirtyForms].some(f=>commentMenu.contains(f))&&!confirm("Discard unfinished comment action?"))return;closeCardMenu(commentMenu)}
-  const composer=target.closest("#reply");if(composer)setFooterTab(composer,"reply");target.focus();target.scrollIntoView({block:"nearest"});
+  const composer=target.closest("#reply");if(composer)setFooterMode(composer,"reply");target.focus();target.scrollIntoView({block:"nearest"});
  });
  document.addEventListener("click",e=>{
   const trigger=e.target.closest("a[data-fork-trigger]");
@@ -675,7 +675,8 @@ import {createLiveConnection} from "./live-connection.mjs";
  },true);
  const footerStoreKey=()=>"wall.disposition:"+tab+":"+(main()?.dataset.draftScope||"");
  let footerScope="",footerState=createFooterChoiceModel(),footerStateKey="",footerAttempt=null,footerReady=false,footerCard="";
- const footerRoot=()=>main()?.querySelector("[data-disposition-tabs]");
+ const footerRoot=()=>main()?.querySelector("[data-disposition-controls]");
+ const footerButton=(form,selector)=>form.closest("[data-wall-frame=card-footer]")?.querySelector(selector);
  function footerSaved(){
   try{const v=JSON.parse(sessionStorage.getItem(footerStoreKey())||"null");return v||{}}catch{return {}}
  }
@@ -691,12 +692,12 @@ import {createLiveConnection} from "./live-connection.mjs";
   const agent=[...form.elements.reply_agent.options].find(o=>o.value===choice.agent);
   return base+" to "+(agent?.textContent.trim()||"unavailable agent");
  }
- function setFooterTab(root,mode,focus=false){
+ function setFooterMode(root,mode){
   if(!root)return;
   const form=root.querySelector("form[data-reply]");
-  if(!form||form.dataset.replySubmitting==="true"||form.dataset.optionSubmitting==="true"||form.dataset.replyPreviewing)return;
+  if(!form)return;
+  if(form.dataset.replySubmitting==="true"||form.dataset.optionSubmitting==="true"||form.dataset.replyPreviewing||form.dataset.uploading==="true"){root.querySelector("[data-with-reply]").checked=root.dataset.footerMode==="reply";return;}
   root.dataset.footerMode=mode;
-  if(focus)root.querySelector('[data-footer-tab="'+mode+'"]')?.focus({preventScroll:true});
   syncFooter();
  }
  function syncFooter(){
@@ -719,15 +720,14 @@ import {createLiveConnection} from "./live-connection.mjs";
    f.dataset.footerInitialized="true";f.dataset.footerReplyDefault=f.elements.reply_disposition.value;
    f.dataset.footerReplyAgent=f.elements.reply_agent.value;
   }
-  root.dataset.enhanced="true";root.querySelector("[data-footer-tabs]").hidden=false;
+  root.dataset.enhanced="true";root.querySelector("[data-with-reply-control]").hidden=false;
   const attempt=footerAttempt&&footerAttempt.card===main()?.dataset.card?footerAttempt:null;
   if(attempt)root.dataset.footerMode="options";
   const mode=root.dataset.footerMode==="reply"?"reply":"options",reply=mode==="reply";
   const panel=root.querySelector("[data-footer-reply-panel]");
   panel.hidden=!reply;panel.open=reply;
-  root.querySelector("[data-footer-options-panel]").hidden=reply;
-  for(const t of root.querySelectorAll("[data-footer-tab]")){const active=t.dataset.footerTab===mode;t.setAttribute("aria-selected",String(active));t.tabIndex=active?0:-1}
-  const primary=f.querySelector("[data-reply-submit]"),option=f.querySelector("[data-options-submit]");
+  const toggle=root.querySelector("[data-with-reply]");toggle.checked=reply;toggle.disabled=Boolean(attempt)||f.dataset.replySubmitting==="true"||f.dataset.optionSubmitting==="true"||Boolean(f.dataset.replyPreviewing)||f.dataset.uploading==="true";
+  const primary=footerButton(f,"[data-reply-submit]"),option=footerButton(f,"[data-options-submit]");
   primary.hidden=!reply;option.hidden=reply;
   const retry=Boolean(f.dataset.replyRestoredAttempt==="true"||f.dataset.replyAttempted==="true"||f.dataset.replySubmitting==="true"||root.dataset.replyRetry==="true");
   const state=footerState.snapshot(),disp=f.elements.reply_disposition;
@@ -765,7 +765,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   indicator.hidden=!unavailable;
   const picker=f.querySelector("[data-reply-agent-picker]");if(picker)picker.hidden=disp.value!=="queue_agent";
   if(attempt){const alert=f.querySelector("[data-option-error]");if(attempt.error&&alert.textContent!==attempt.error)alert.textContent=attempt.error;if(attempt.error)alert.hidden=false;const p=attempt.params;option.textContent="Retry "+optionSubmitLabel(p.reply_disposition,p.reply_navigation,Boolean(p.reply_schedule_token),root.dataset.hasNext==="true",root.dataset.hasPrevious==="true");primary.disabled=true;}
-  else if(!f.dataset.replySubmitting&&!f.dataset.optionSubmitting&&!f.dataset.replyPreviewing){
+  else if(!f.dataset.replySubmitting&&!f.dataset.optionSubmitting&&!f.dataset.replyPreviewing&&f.dataset.uploading!=="true"){
    primary.disabled=false;
    option.disabled=retry||Boolean(f.dataset.optionNeedsRefresh);
   }
@@ -773,16 +773,8 @@ import {createLiveConnection} from "./live-connection.mjs";
   if(attempt){option.disabled=Boolean(f.dataset.optionSubmitting);if(reply)primary.disabled=true;}
   if(retry&&!reply){option.disabled=true;option.textContent="Resolve attempted reply first";}
  }
- document.addEventListener("click",e=>{
-  const root=e.target.closest("[data-disposition-tabs]"),f=root?.querySelector("form[data-reply]");if(!f)return;
-  const tabButton=e.target.closest("[data-footer-tab]");if(tabButton){e.preventDefault();setFooterTab(root,tabButton.dataset.footerTab,true);return}
-
- });
- document.addEventListener("keydown",e=>{
-  const t=e.target.closest("[data-footer-tab]");if(!t||!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;
-  e.preventDefault();const mode=e.key==="Home"?"options":e.key==="End"?"reply":t.dataset.footerTab==="options"?"reply":"options";setFooterTab(t.closest("#reply"),mode,true);
- });
  document.addEventListener("change",e=>{
+  if(e.target.matches("[data-with-reply]")){setFooterMode(e.target.closest("#reply"),e.target.checked?"reply":"options");return;}
   const f=e.target.closest("form[data-reply]");if(!f||f.dataset.replyRestoredAttempt==="true"||f.dataset.replyAttempted==="true"||footerAttempt&&footerAttempt.card===main()?.dataset.card)return;
   if(e.target.matches("[data-action-once]")){
    if(e.target.checked)footerState.override(footerChoice(f));else footerState.cancelOverride();
@@ -805,7 +797,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   const panel=f.querySelector("[data-reply-schedule]");
   const active=disposition==="schedule";
   const root=f.closest("#reply"),options=root?.dataset.footerMode==="options";
-  const button=f.querySelector(options?"[data-options-submit]":"[data-reply-submit]");
+  const button=footerButton(f,options?"[data-options-submit]":"[data-reply-submit]");
   if(options&&footerAttempt&&footerAttempt.card===main()?.dataset.card)return;
   const actionLabel=confirmed=>options?optionSubmitLabel(disposition,f.elements.reply_navigation?.value,confirmed,root.dataset.hasNext==="true",root.dataset.hasPrevious==="true"):replySubmitLabel(disposition,f.elements.reply_navigation?.value,confirmed);
   if(!active){const label=actionLabel(false);if(button.textContent!==label)button.textContent=label}
@@ -832,7 +824,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  async function previewReplySchedule(f){
   if(f.dataset.replyPreviewing)return;
   f.dataset.replyPreviewing="true";if(f.closest("#reply")?.dataset.footerMode==="reply"){dirty=true;dirtyForms.add(f)}
-  const options=f.closest("#reply")?.dataset.footerMode==="options";const button=f.querySelector(options?"[data-options-submit]":"[data-reply-submit]");button.disabled=true;
+  const options=f.closest("#reply")?.dataset.footerMode==="options";const button=footerButton(f,options?"[data-options-submit]":"[data-reply-submit]");button.disabled=true;
   try{
    const fields=new URLSearchParams({csrf:f.elements.csrf.value,expected_revision:options?f.elements.option_revision.value:f.elements.reply_revision.value});
    for(const k of ["preference_version","due_preset","due_local","return_status","return_actor"])fields.set(k,f.elements[k].value);
@@ -904,7 +896,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    footerAttempt={card,params};footerPersist();
   }
   const attempt=footerAttempt;
-  f.dataset.optionSubmitting="true";liveSubmitting.add(f);f.querySelector("[data-options-submit]").disabled=true;
+  f.dataset.optionSubmitting="true";liveSubmitting.add(f);footerButton(f,"[data-options-submit]").disabled=true;
   try{
    const body=new URLSearchParams({...attempt.params,csrf:f.elements.csrf.value});
    const response=await fetch("/cards/"+card+"/options",{method:"POST",body,credentials:"same-origin",headers:{"X-Wall-Options":"1"}});

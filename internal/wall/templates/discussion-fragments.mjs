@@ -30,7 +30,7 @@ function queueNavSkeleton(node){
 function rememberFrame(node){
  snapshots.set(node,signatureOf(node));
  if(node.dataset.wallFrame==="queue-nav")queueNavSkeletons.set(node,queueNavSkeleton(node));
- if(["header","heading","pills","access-group","workflow-label-group","card-evidence"].includes(node.dataset.wallFrame))
+ if(["header","heading","pills","access-group","workflow-label-group","card-evidence","card-footer"].includes(node.dataset.wallFrame))
   for(const child of node.children)rememberFrame(child);
 }
 
@@ -136,17 +136,17 @@ function applyKeyed(parent, incoming, old, fresh, force, nested = new Map(), anc
    }
   }
   if(!inspect&&chosen===node && prior?.tagName==="ARTICLE" && prior.hasAttribute?.("data-owner-attention") && node.tagName==="DETAILS")node.open=true;
-  if(!inspect&&id==="reply"&&chosen===node&&(prior?.hasAttribute("data-disposition-tabs")&&node.hasAttribute("data-disposition-tabs")||prior?.tagName==="DETAILS"&&node.tagName==="DETAILS")&&!force.has("reply")){
+  if(!inspect&&id==="reply"&&chosen===node&&(prior?.hasAttribute("data-disposition-controls")&&node.hasAttribute("data-disposition-controls")||prior?.tagName==="DETAILS"&&node.tagName==="DETAILS")&&!force.has("reply")){
    if(node.tagName==="DETAILS")node.open=prior.open||node.open;else node.dataset.footerMode=prior.dataset.footerMode||node.dataset.footerMode;
    const active=prior.ownerDocument?.activeElement;
    if(active&&prior.contains(active)){
-    const focused=active.dataset.footerTab?node.querySelector('[data-footer-tab="'+active.dataset.footerTab+'"]'):active.name?node.querySelector("form[data-reply]")?.elements.namedItem(active.name):null;
+    const focused=active.hasAttribute("data-with-reply")?node.querySelector("[data-with-reply]"):active.name?node.querySelector("form[data-reply]")?.elements.namedItem(active.name):null;
     if(focused)restoreReplyFocus=()=>{focused.focus({preventScroll:true});if(typeof active.selectionStart==="number"&&focused.setSelectionRange)focused.setSelectionRange(active.selectionStart,active.selectionEnd)};
    }
   }
   if(!inspect)snapshots.set(chosen, signature);
   if(!inspect&&chosen===node&&id==="queue-nav")queueNavSkeletons.set(node,queueNavSkeleton(node));
-  if(!inspect&&chosen===node&&["header","heading","pills","access-group","workflow-label-group","card-evidence"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
+  if(!inspect&&chosen===node&&["header","heading","pills","access-group","workflow-label-group","card-evidence","card-footer"].includes(node.dataset.wallFrame))for(const descendant of node.children)rememberFrame(descendant);
   desired.push(chosen);keep.add(chosen);
  }
  // Inspect exactly the same selection and ordering plan without mutating DOM,
@@ -193,7 +193,9 @@ export function patchDiscussion(current,next,forceFrames = [],anchor = "",preser
  if(header)nested.set("header",header);
  const evidence=nestedFrame("card-evidence",old.get("card-evidence"),fresh.get("card-evidence"));
  if(evidence)nested.set("card-evidence",evidence);
- if(preserveFrames.some(id=>!old.has(id)||!fresh.has(id)))return false;
+ const footer=nestedFrame("card-footer",old.get("card-footer"),fresh.get("card-footer"));
+ if(footer)nested.set("card-footer",footer);
+ if(preserveFrames.some(id=>!(old.has(id)&&fresh.has(id))&&!(footer?.old.has(id)&&footer?.fresh.has(id))))return false;
  applyKeyed(current,next,old,fresh,new Set(forceFrames),nested,anchor,new Set(preserveFrames),preserveSearch,inspect);
  if(inspect)return true;
  // Origin hydration is a same-card refresh, not a new view. Copy its

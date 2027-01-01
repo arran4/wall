@@ -32,10 +32,10 @@ export async function testKeyboardShortcutsBrowser({base,path,send,evaluate,wait
  await evaluate("document.querySelector('a[href="+JSON.stringify(a)+"]').click()");
  await waitDOM("location.pathname==="+JSON.stringify(a)+"&&document.querySelector('#reply[data-enhanced]')","shortcut card navigation failed");
  // Outside the message field Ctrl+Enter is not a post or an Options action.
- await evaluate("document.querySelector('[data-footer-tab=options]').focus()");
+ await evaluate("document.querySelector('[data-with-reply]').focus()");
  await controlEnter();
  assert.equal(await evaluate("document.querySelectorAll('.thread > [id^=post-]').length"),1);
- await evaluate("document.querySelector('[data-footer-tab=reply]').click();const f=document.querySelector('#reply form');f.elements.body.focus()");
+ await evaluate("((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));const f=document.querySelector('#reply form');f.elements.body.focus()");
  await question();
  assert.equal(await evaluate("document.querySelector('#reply textarea[name=body]').value"),"?");
  assert.equal(await evaluate("Boolean(document.querySelector('#wall-keyboard-shortcuts[open]'))"),false);

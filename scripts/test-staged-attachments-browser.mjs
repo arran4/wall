@@ -9,7 +9,7 @@ export async function testStagedAttachmentsBrowser({base,send,evaluate,waitDOM})
     await evaluate(`(()=>{const f=document.querySelector(${JSON.stringify(selector)});
       f.dataset.directTransferBytes='65536';
       if(f.elements.body){f.elements.body.value=${JSON.stringify(body)};f.elements.body.setSelectionRange(f.elements.body.value.length,f.elements.body.value.length);}
-      if(f.elements.reply_disposition){f.closest('#reply').querySelector('[data-footer-tab=reply]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='stay';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));}
+      if(f.elements.reply_disposition){((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='stay';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));}
       const dt=new DataTransfer();
       dt.items.add(new File(['A'.repeat(90000)],${JSON.stringify(prefix+'-a.log')},{type:'text/plain'}));
       dt.items.add(new File(['B'.repeat(90000)],${JSON.stringify(prefix+'-b.log')},{type:'text/plain'}));

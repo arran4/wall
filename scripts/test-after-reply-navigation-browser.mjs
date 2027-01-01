@@ -20,7 +20,7 @@ export async function testAfterReplyNavigation({base,path,send,evaluate,waitDOM,
  // Live boundary modes work in Options without a mutation and do not
  // bounce away when the selected card is still the boundary.
  const chooseBoundary=async (mode,expected)=>{
-  await evaluate(`(()=>{const f=document.querySelector('#reply form');f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value=${JSON.stringify(mode)};f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));f.querySelector('[data-options-submit]').click()})()`);
+  await evaluate(`(()=>{const f=document.querySelector('#reply form');const t=document.querySelector('[data-with-reply]');if(t.checked)t.click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value=${JSON.stringify(mode)};f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()`);
   await waitDOM(`location.pathname===${JSON.stringify(expected)}&&location.search===''&&!document.querySelector('#reply form')?.dataset.optionSubmitting`,'live boundary did not reach the expected clean card');
  };
  const updatedSearch='=AND(Label("nav-fixture-244"),Status(inbox)) OrderBy(updated,desc)';
@@ -33,14 +33,14 @@ export async function testAfterReplyNavigation({base,path,send,evaluate,waitDOM,
  await chooseBoundary('bottom',c);
  await chooseBoundary('bottom',c);
  await open(b);
- await evaluate("(()=>{const f=document.querySelector('#reply form');f.closest('#reply').querySelector('[data-footer-tab=reply]').click();f.elements.body.value='Verified complete; advance';f.elements.reply_disposition.value='complete';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
+ await evaluate("(()=>{const f=document.querySelector('#reply form');((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));f.elements.body.value='Verified complete; advance';f.elements.reply_disposition.value='complete';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
  await waitDOM("document.querySelector('[data-reply-submit]').textContent==='Reply, close card & next'",'combined reply action label missing');
  // The operation is routed only after a valid save receipt.
  await evaluate("document.querySelector('#reply form').requestSubmit()");
  await waitDOM("location.pathname==="+JSON.stringify(c)+"&&document.querySelector('h1')?.textContent==='Nav244 C'&&!new URL(location.href).searchParams.has('origin')",'close-and-next did not preserve clean contextual navigation');
  await open(a);
  const preview=async()=>{
-  await evaluate("(()=>{const f=document.querySelector('#reply form');f.elements.reply_disposition.value='schedule';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));f.elements.due_preset.value='custom';f.elements.due_preset.dispatchEvent(new Event('change',{bubbles:true}));f.elements.due_local.value='2035-01-02T14:37';f.elements.return_actor.value='owner';f.querySelector('[data-options-submit]').click()})()");
+  await evaluate("(()=>{const f=document.querySelector('#reply form');const t=document.querySelector('[data-with-reply]');if(t.checked)t.click();f.elements.reply_disposition.value='schedule';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));f.elements.due_preset.value='custom';f.elements.due_preset.dispatchEvent(new Event('change',{bubbles:true}));f.elements.due_local.value='2035-01-02T14:37';f.elements.return_actor.value='owner';document.querySelector('[data-options-submit]').click()})()");
   await waitDOM("document.querySelector('[data-reply-schedule-confirm]:not([hidden])')&&document.querySelector('[data-options-submit]').textContent==='Snooze & next'&&location.pathname==="+JSON.stringify(a),'preview moved before timer receipt');
  };
  await preview();
@@ -56,7 +56,7 @@ export async function testAfterReplyNavigation({base,path,send,evaluate,waitDOM,
  // selecting bottom returns the same now-empty search, not another queue.
  await open(c);
  await chooseBoundary('top',c);
- await evaluate("(()=>{const f=document.querySelector('#reply form');f.elements.reply_disposition.value='complete';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='bottom';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));f.querySelector('[data-options-submit]').click()})()");
+ await evaluate("(()=>{const f=document.querySelector('#reply form');const t=document.querySelector('[data-with-reply]');if(t.checked)t.click();f.elements.reply_disposition.value='complete';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='bottom';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
  await waitDOM("location.pathname==='/'&&new URL(location.href).searchParams.get('q')==="+JSON.stringify(search),'empty live boundary did not return to the same search');
  await send('Page.navigate',{url:base+path});
  await waitDOM("location.pathname==="+JSON.stringify(path)+"&&document.readyState==='complete'",'failed to restore native fixture page');
