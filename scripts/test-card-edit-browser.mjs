@@ -8,13 +8,14 @@ export async function testCardEditBrowser({base,send,evaluate,waitDOM,submit}) {
   await waitDOM("location.pathname.startsWith('/cards/')&&document.querySelector('h1').textContent==='Edit sections browser fixture'",'fixture create failed');
   const path=await evaluate('location.pathname');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Description').click()");
-  await waitDOM("document.querySelector('[data-wall-frame=card-reference] details[data-dialog-editor]')",'reference tab absent');
-  await evaluate("document.querySelector('[data-wall-frame=card-reference] details[data-dialog-editor] summary').click()");
+  await waitDOM("location.search.includes('tab=reference')&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('[data-wall-frame=card-reference]:not(.long-card-description-preview) details[data-dialog-editor]')",'full Description tab absent');
+  await evaluate("document.querySelector('[data-wall-frame=card-reference]:not(.long-card-description-preview) details[data-dialog-editor] summary').click()");
   await waitDOM("document.querySelector('.wall-editor-dialog:modal')",'reference modal missing');
   await submit(path+'/reference',{description:'Original description',body:'Shared note must survive basic edit'});
-  await waitDOM("!document.querySelector('.wall-editor-dialog')&&document.querySelector('[data-card-reference-body]').textContent.includes('Shared note must survive basic edit')",'shared note not saved');
+  await waitDOM("!document.querySelector('.wall-editor-dialog')&&location.search.includes('tab=reference')&&document.querySelector('[data-wall-frame=card-reference]:not(.long-card-description-preview) [data-card-reference-body]')?.textContent.includes('Shared note must survive basic edit')",'shared note not saved');
   const openEdit=async()=>{
-    await evaluate("document.querySelector('.card-actions-menu').open=true;document.querySelector('[data-card-edit]>summary').click()");
+    await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.card-actions-menu [data-card-edit]>summary')",'full edit controls not initialized');
+    await evaluate("document.querySelector('.card-actions-menu').open=true;document.querySelector('.card-actions-menu [data-card-edit]>summary').click()");
     await waitDOM("document.querySelector('.wall-editor-dialog:modal form[data-card-basic-edit]')",'full edit popup missing');
   };
   await openEdit();
@@ -46,6 +47,6 @@ export async function testCardEditBrowser({base,send,evaluate,waitDOM,submit}) {
   await evaluate("(()=>{const section=[...document.querySelectorAll('.wall-editor-dialog .card-edit-section')].find(s=>s.querySelector('input[name=labels]'));const input=section.querySelector('.chip-entry input');input.value='review';input.dispatchEvent(new Event('input',{bubbles:true}));section.querySelector('.chip-entry button').click();section.querySelector('form').requestSubmit();return true})()");
   await waitDOM("!document.querySelector('.wall-editor-dialog')&&Array.from(document.querySelectorAll('.card-header .workflow-label-group [data-wall-frame^=pill-workflow-] > summary')).some(e=>e.textContent.trim()==='review')&&document.querySelector('.card-header .access-group').textContent.includes('pilot:editor')",'workflow label changed access or did not save');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Description').click()");
-  await waitDOM("document.querySelector('[data-card-reference-body]')?.textContent.includes('Shared note must survive basic edit')&&document.querySelector('.card-description').textContent==='Updated short description'",'shared note lost during independent edits');
+  await waitDOM("location.search.includes('tab=reference')&&document.querySelector('[data-wall-frame=card-reference]:not(.long-card-description-preview) [data-card-reference-body]')?.textContent.includes('Shared note must survive basic edit')&&document.querySelector('.card-description').textContent==='Updated short description'",'shared note lost during independent edits');
   console.log('Native compact card editor atomic details, stale draft retention, multiple featured links and independent labels/access passed');
 }
