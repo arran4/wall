@@ -6,7 +6,7 @@ A rule connects two Wall cards. When the **source** newly meets its conditions, 
 
 1. Open the card's **Rules** tab (linked card actions).
 2. Choose whether the other card is the prerequisite or the dependent. Select the other card by its Wall ID or URL, or use the search picker if available.
-3. Write or edit a rule. Presets, where available, populate the same rule text as the editor; they do not create a separate kind of action.
+3. Write or edit a rule. Templates populate the same rule text as the editor; they do not create a separate kind of action. A new template starts with an explicit one-application expiry. You can choose a different lifetime, including Repeats. Editing an existing rule or switching templates preserves its chosen expiry.
 4. Check the direction, source condition, target guard and destination before saving. A newly saved rule does not run on historical events.
 5. Inspect the rule's current conditions and last outcome. Disable or replace it if the dependency changes.
 
@@ -54,7 +54,7 @@ The recognized statuses are:
 
 The older `deferred` value means `hold`, not a fixed scheduled date. Skipped is a whole-discussion waiver, not success. An individually skipped comment is separate from card status.
 
-Conditions are intentionally limited to status and workflow labels. Access tags, text, links (including `Link.Host`), read state, assignments and other search-only fields cannot be evaluated in a rule. Workflow labels do not grant access; matching or changing them cannot expose cards.
+Conditions are intentionally limited to status and workflow labels. Access tags, text and whole-word search predicates, links (including `Link.Host`), read state, assignments and other search-only fields cannot be evaluated in a rule. Workflow labels do not grant access; matching or changing them cannot expose cards.
 
 ## Action reference
 
@@ -147,9 +147,15 @@ The compiler stores ordinary linked edges with a shared group identity and actio
 
 The discussion readback contains group ID, member rule IDs, canonical URLs, current status, matched conditions and release/override history indicators. Member rules in the granular view are the same edges. An owner may customize a member's condition in the rule editor; shared action changes require a group replacement. Use `operation:"replace"` with `group_id`, complete membership and current revisions, or `operation:"clear"` to remove that group only. Clearing leaves the current workflow status alone; choose a route explicitly. Omission preserves rules. For creation, use the stable external identity and event ID (batch uses its item receipt). Manual state/assignment changes invalidate pending release, and source reopening after release shows review evidence without undoing the dependent's independent work. A standard reference URL is not a dependency.
 
-## Optional automatic invalidation
+## Rule lifetime and expiry
 
-Linked-card rules are recurring by default. To permanently retire a rule on a real transition, add an optional `invalidate` section after `then`:
+The trigger and conditions decide whether an action is eligible; the lifetime decides whether the rule is still enabled. A temporarily false condition does not disable a rule. A later matching source transition may fire an enabled rule. An expired rule never automatically reactivates. Disabled is a separate, manual state.
+
+New dependency templates explicitly include `AppliedCount() >= 1` (Once). Choose Repeats for a deliberately recurring rule; a manually authored rule without an expiry clause remains recurring. Existing saved rules keep their original behavior, and editing conditions or a template does not silently change its lifetime. There is no migration for the applied count: it comes from the existing committed run history for the current rule ID. Replacing a rule creates a new generation with its own count; earlier history remains accessible.
+
+### Optional automatic invalidation
+
+To permanently retire a rule, add an optional expiry (`invalidate`) section after `then`:
 
 ```wall-rule
 if
@@ -161,4 +167,34 @@ invalidate
  - Target.NoLongerMatches()
 ```
 
-The target's own successful transition from blocked to Inbox applies the action and then invalidates the rule in the same transaction. Other explicit clauses are `AfterApplied()` (only a changed, successful action), `Source.NoLongerMatches()`, and `Source: query` or `Target: query` (newly matches). Any clause can invalidate; within a query use existing Boolean operators. Guard-loss clauses require a nonempty corresponding guard. An already-false guard or already-true alternate query at creation is not an event. Revoked or out-of-scope rules cannot mutate or invalidate. Group members cannot independently invalidate because this would compromise all-required prerequisites. The original rule and run history remain, with an invalidation timestamp, reason and triggering revision; later conditions never re-enable it.
+The rule's own successful change from blocked to Inbox applies the action and then expires the rule in the same transaction. Guard loss is a true-to-false transition, not simply a test that the target is currently false. For example, a target initially not matching can later become eligible; it is not expired just because the initial guard is false.
+
+Other expiry clauses:
+
+| Clause | Meaning |
+| --- | --- |
+| `AppliedCount() >= 1` | Once: expire after the first committed successful changed action |
+| `AppliedCount() >= 3` | Expire after three such applications |
+| `AfterApplied()` | Compatible spelling of once; old rules are unchanged |
+| `Source.NoLongerMatches()` | Source guard transitions from true to false |
+| `Target.NoLongerMatches()` | Target guard transitions from true to false |
+| `Source: Status(failed)` | Additional source predicate newly matches |
+| `Target: Label(cancelled)` | Additional target predicate newly matches |
+
+Only a positive integer threshold with `>=` is supported. No-op/unchanged, guard denial, scope denial, rejected action, rolled-back transactions and event replays do not consume applications. Count one committed changed action, even if the action changes several labels/fields. The count is evaluated after recording the successful action, before cascading; both the run and expiry commit atomically. Owner and authorized creator see the count and last outcome; counts are not shared with other agents. No separate scheduler, arbitrary time condition, or automatic rearm is implied.
+
+Multiple expiry clauses are alternatives (OR), and within an endpoint query use the existing Boolean operators. For a two-use dependency which also expires when a cancellation label newly appears:
+
+```wall-rule
+if
+ - Source: Status(done)
+ - Target: Status(blocked)
+then
+ - Target.SetStatus(inbox)
+ - Target.SetNextActor(assigned_agent)
+invalidate
+ - AppliedCount() >= 2
+ - Target: Label(cancelled)
+```
+
+An already-false guard or already-true alternate query at creation is not an event. A target guard changing without a source event does not retroactively fire the action. Guard-loss clauses require a nonempty corresponding guard. Revoked or out-of-scope rules cannot mutate or expire via an unauthorized event. Prerequisite group members cannot expire independently because this would compromise all-required prerequisites; the group itself has a shared one-time release barrier. External resource state actions retain their own documented verified-state trigger. The original rule and run history remain, with expiry time, reason and triggering revision; later conditions never re-enable it.

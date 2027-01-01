@@ -2,7 +2,7 @@
 Usage: wall <subcommand>
 
 Subcommands:
-{{ $maxSize := 5 }}{{ if .Recursive }}{{ $maxSize = 17 }}{{ end }}
+{{ $maxSize := 10 }}{{ if .Recursive }}{{ $maxSize = 19 }}{{ end }}
     {{formatHelpRow $maxSize "agent" ""}}
 {{- if .Recursive}}
     {{formatHelpRow $maxSize "agent auth" ""}}
@@ -11,6 +11,11 @@ Subcommands:
     {{formatHelpRow $maxSize "agent auth status" "Verify the selected agent/card grant and expiry, never print the secret."}}
     {{formatHelpRow $maxSize "agent post" ""}}
     {{formatHelpRow $maxSize "agent post add" "Append an informational agent-authored post and optional files on its exact granted card."}}
+{{- end}}
+    {{formatHelpRow $maxSize "attachment" ""}}
+{{- if .Recursive}}
+    {{formatHelpRow $maxSize "attachment download" "Download one attachment atomically, without overwriting."}}
+    {{formatHelpRow $maxSize "attachment list" "List visible attachments on a card."}}
 {{- end}}
     {{formatHelpRow $maxSize "auth" ""}}
 {{- if .Recursive}}
@@ -21,6 +26,14 @@ Subcommands:
     {{formatHelpRow $maxSize "post" ""}}
 {{- if .Recursive}}
     {{formatHelpRow $maxSize "post add" "Append an owner comment with optional files."}}
+{{- end}}
+    {{formatHelpRow $maxSize "scenario" ""}}
+{{- if .Recursive}}
+    {{formatHelpRow $maxSize "scenario apply" "Create a new private demo data directory."}}
+    {{formatHelpRow $maxSize "scenario list" "List embedded executable scenarios."}}
+    {{formatHelpRow $maxSize "scenario serve" "Serve a disposable, populated loopback instance."}}
+    {{formatHelpRow $maxSize "scenario show" "Show the scenario description and named operations."}}
+    {{formatHelpRow $maxSize "scenario validate" "Validate and replay in a disposable store."}}
 {{- end}}
     {{formatHelpRow $maxSize "skill" ""}}
 {{- if .Recursive}}

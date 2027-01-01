@@ -14,7 +14,8 @@ export function zoomAround(scale,x,y,factor,px=0,py=0) {
 export function quarterTurn(turns, delta) {return ((turns+delta)%4+4)%4}
 export function fitImageScale(viewWidth,viewHeight,width,height,turns=0){
  if(turns%2)[width,height]=[height,width];
- return Math.min(1,viewWidth/(width||1),viewHeight/(height||1));
+ if(!width||!height||!viewWidth||!viewHeight)return 1;
+ return Math.min(32,viewWidth/width,viewHeight/height);
 }
 export function measurePointers(pointers) {
  const p=[...pointers.values()];
@@ -100,7 +101,9 @@ export function installImageViewer(doc) {
  }
  for(const b of dialog.querySelectorAll("[data-image-action]"))b.addEventListener("click",()=>act(b.dataset.imageAction));
  stage.addEventListener("wheel",e=>{e.preventDefault();const r=stage.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.0015),e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)},{passive:false});
- stage.addEventListener("pointerdown",e=>{if(e.pointerType==="mouse"&&e.button!==0)return;stage.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});gesture=measurePointers(pointers)});
+ stage.addEventListener("pointerdown",e=>{if(e.pointerType==="mouse"&&e.button!==0)return;
+  // Panning is a pointer gesture, not native text/drag selection.
+  e.preventDefault();stage.focus({preventScroll:true});stage.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});gesture=measurePointers(pointers)});
  stage.addEventListener("pointermove",e=>{
   if(!pointers.has(e.pointerId))return;
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});const next=measurePointers(pointers);
@@ -118,6 +121,9 @@ export function installImageViewer(doc) {
   if(delta){e.preventDefault();x+=delta[0];y+=delta[1];fitMode=false;transform()}
  });
  dialog.addEventListener("close",()=>{if(dialog.open)return;generation++;pointers.clear();gesture=null;image.removeAttribute("src");restoreViewerFocus(doc,dialog,trigger);trigger=null});
- window.addEventListener("resize",()=>{if(dialog.open&&fitMode)reset(true)});
+ // The available stage also changes when the toolbar or footer wraps.
+ const refit=()=>{if(dialog.open&&fitMode&&image.naturalWidth)reset(true)};
+ if(typeof ResizeObserver!=="undefined")new ResizeObserver(refit).observe(stage);
+ else window.addEventListener("resize",refit);
 }
 

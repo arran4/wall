@@ -40,6 +40,22 @@ export async function testQueryTrayBrowser({base,send,evaluate,waitDOM}) {
  await waitDOM("new URL(location.href).searchParams.get('q')==='Synthetic browser discussion' && document.querySelector('.queue').textContent.includes('Synthetic browser discussion')","newer live search missing");
  await evaluate("window.searchSocket.onmessage=window.searchOriginal;window.searchHeld.forEach(e=>window.searchOriginal.call(window.searchSocket,e));true");
  assert.ok(await evaluate("document.querySelector('.queue').textContent.includes('Synthetic browser discussion')&&document.querySelector('input[name=q]').value==='Synthetic browser discussion'"),"late older result replaced the current queue");
+ // The word completion, visual condition picker and live WSS queue share the parser.
+ await evaluate("document.querySelector('input[name=q]').focus();document.querySelector('input[name=q]').value='=W';document.querySelector('input[name=q]').setSelectionRange(2,2);document.querySelector('input[name=q]').dispatchEvent(new Event('input',{bubbles:true}))");
+ await waitDOM("document.querySelector('.word-query-suggestions button')?.textContent.startsWith('Word(')",'Word suggestion missing');
+ await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown',windowsVirtualKeyCode:40});
+ await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowDown',code:'ArrowDown',windowsVirtualKeyCode:40});
+ await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+ await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+ await waitDOM("document.querySelector('input[name=q]').value==='=Word(cat)'",'Keyboard completion missing');
+ await set('=Word(discussions)');
+ await waitDOM("new URL(location.href).searchParams.get('q')==='=Word(discussions)' && document.querySelector('.queue').textContent.includes('Synthetic browser discussion')",'Word plural did not use live queue');
+ await set('=ExactWord(discussions)');
+ await waitDOM("new URL(location.href).searchParams.get('q')==='=ExactWord(discussions)' && !document.querySelector('.queue').textContent.includes('Synthetic browser discussion')",'ExactWord unexpectedly expanded plural');
+ await evaluate("(()=>{const f=document.querySelector('form[data-query-compose]'),field=f.querySelector('[data-formula-field]');field.value='exactword';field.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
+ await waitDOM("document.querySelector('[data-formula-help]').textContent.includes('not cats')",'ExactWord operand help missing');
+ await set('=Word(discussions)');
+ await waitDOM("new URL(location.href).searchParams.get('q')==='=Word(discussions)' && document.querySelector('.queue').textContent.includes('Synthetic browser discussion')",'Word recovery failed');
  await set("=Unknown(");
  await waitDOM("document.querySelector('[data-live-search-status]').textContent.includes('Previous results retained')","invalid search did not report inline");
  assert.ok(await evaluate("document.querySelector('input[name=q]').value==='=Unknown('&&document.querySelector('.queue').textContent.includes('Synthetic browser discussion')"),"invalid input destroyed valid prior results");

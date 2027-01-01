@@ -31,8 +31,9 @@ func TestRuleEditorPresetsAndScopedCandidates(t *testing.T) {
 		t.Fatal(e)
 	}
 	for _, preset := range (pageData{}).RulePresets() {
-		c, g, a, e := parseRuleDSL(preset.Text)
-		if e != nil || formatRuleDSL(c, g, a) != preset.Text || rulePrototype(c, g, a) != preset.Title {
+		var lifetime RelationInvalidation
+		c, g, a, e := parseRuleDSL(preset.Text, &lifetime)
+		if e != nil || lifetime.AppliedLimit != 1 || formatRuleDSL(c, g, a, &lifetime) != preset.Text || rulePrototype(c, g, a) != preset.Title {
 			t.Fatal(preset, e)
 		}
 		c.Queries = append(c.Queries, `NOT Label("hold")`)

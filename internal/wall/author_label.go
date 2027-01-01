@@ -60,6 +60,19 @@ func (a Agent) VisibleAgentID() string { return visibleAgentID(a.ID) }
 
 func (a Agent) DisplayLabel() string { return agentDisplayLabel(a) }
 
+// CommentAuthorName is a UI-only projection for the fixed author position.
+// Preserve the complete canonical attribution in DisplayAuthor for MCP and audit.
+func (p Post) CommentAuthorName() string {
+	if p.Actor == owner.ID {
+		return p.DisplayAuthor
+	}
+	return strings.TrimPrefix(p.DisplayAuthor, "agent:")
+}
+
+func (p Post) IsAgentAuthor() bool { return p.Actor != owner.ID }
+
+func (a Agent) CommentAuthorName() string { return strings.TrimPrefix(a.DisplayLabel(), "agent:") }
+
 // Resolve the current descriptive name only after the caller has checked
 // visibility of the attributed record. Stored Author and Actor are audit values,
 // never changed by display-name or access-tag administration.

@@ -159,3 +159,114 @@ func TestRelationInvalidationTransactionRollback(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestRelationAppliedCountLimit(t *testing.T) {
+	s, _ := newStore(t)
+	a := relationPut(t, s, "source", "inbox")
+	b := relationPut(t, s, "target", "inbox")
+	r := relationAdd(t, s, Relation{SourceID: a.ID, TargetID: b.ID, Condition: Condition{Status: "done"}, Action: RelationAction{Status: "inbox"}, Invalidation: &RelationInvalidation{AppliedLimit: 2}})
+	done, inbox, blocked := "done", "inbox", "blocked"
+	check := func(want int64, active bool, outcome string) RelationView {
+		t.Helper()
+		v := invalidationView(t, s, a.ID, r.ID)
+		if v.AppliedCount == nil || *v.AppliedCount != want || v.Enabled != active || v.LastOutcome != outcome {
+			t.Fatalf("count/expiry: %+v, want %d / %t / %s", v, want, active, outcome)
+		}
+		return v
+	}
+	check(0, true, "")
+	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &done})
+	check(0, true, "unchanged")
+	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked})
+	a = relationUpdate(t, s, owner, Update{ID: a.ID, Status: &inbox})
+	rev := a.Revision
+	event := Update{ID: a.ID, Status: &done, ExpectedRevision: &rev, EventID: "count-first"}
+	relationUpdate(t, s, owner, event)
+	check(1, true, "applied")
+	relationUpdate(t, s, owner, event)
+	check(1, true, "applied")
+	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked})
+	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &inbox})
+	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &done})
+	expired := check(2, false, "applied")
+	if expired.InvalidatedReason != "applied_count_reached" || expired.InvalidatedAt == 0 {
+		t.Fatal(expired)
+	}
+	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked})
+	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &inbox})
+	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &done})
+	check(2, false, "applied")
+	if relationGet(t, s, b.ID).Status != "blocked" {
+		t.Fatal("expired rule was reactivated")
+	}
+}
+
+func TestRelationAppliedCountSyntax(t *testing.T) {
+	var policy RelationInvalidation
+	text := agentRuleText + "\ninvalidate\n - AppliedCount() >= 3\n - Target.NoLongerMatches()"
+	c, g, a, err := parseRuleDSL(text, &policy)
+	if err != nil || policy.AppliedLimit != 3 || !policy.TargetLosesGuard || !strings.Contains(formatRuleDSL(c, g, a, &policy), "AppliedCount() >= 3") {
+		t.Fatal(policy, err)
+	}
+	for _, clause := range []string{"AppliedCount() >= 0", "AppliedCount() > 1", "AppliedCount() >= -1", "AppliedCount() >= 1.5", "AppliedCount() >= 9223372036854775808", "AppliedCount() >= 1\n - AppliedCount() >= 2", "AfterApplied()\n - AppliedCount() >= 1", "AppliedCount() >= 1\n - AfterApplied()"} {
+		if _, _, _, err := parseRuleDSL(agentRuleText+"\ninvalidate\n - "+clause, &policy); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("accepted %q: %v", clause, err)
+		}
+	}
+}
+
+func TestRelationAppliedCountRollback(t *testing.T) {
+	s, _ := newStore(t)
+	a := relationPut(t, s, "source", "inbox")
+	b := relationPut(t, s, "target", "blocked")
+	r := relationAdd(t, s, Relation{SourceID: a.ID, TargetID: b.ID, Condition: Condition{Status: "done"}, Action: RelationAction{Status: "inbox"}, Invalidation: &RelationInvalidation{AppliedLimit: 1}})
+	if _, err := s.db.Exec(`CREATE TRIGGER reject_count_expiry BEFORE UPDATE OF invalidated_at ON card_relations WHEN NEW.invalidated_at IS NOT NULL BEGIN SELECT RAISE(ABORT,'test count expiry rollback'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	done := "done"
+	if _, err := s.Update(owner, Update{ID: a.ID, Status: &done}); err == nil {
+		t.Fatal("expected expiry transaction rollback")
+	}
+	v := invalidationView(t, s, a.ID, r.ID)
+	if v.AppliedCount == nil || *v.AppliedCount != 0 || !v.Enabled || v.LastOutcome != "" || relationGet(t, s, b.ID).Status != "blocked" || relationGet(t, s, a.ID).Status != "inbox" {
+		t.Fatal(v)
+	}
+}
+
+func TestRelationAppliedCountScopeAndAlternative(t *testing.T) {
+	s, _ := newStore(t)
+	p, _ := agent(t, s, "alpha", "project:alpha")
+	peer, _ := agent(t, s, "peer", "project:alpha")
+	a := relationPut(t, s, "source", "inbox", "project:alpha")
+	b := relationPut(t, s, "target", "blocked", "project:alpha")
+	r, e := s.CreateAgentRelation(p, AgentRelationInput{SourceID: a.ID, TargetID: b.ID, SourceRevision: a.Revision, TargetRevision: b.Revision, EventID: "count-scope", RuleText: agentRuleText + "\ninvalidate\n - AppliedCount() >= 2\n - Target.NoLongerMatches()"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	rows, e := s.ListRelations(peer, a.ID)
+	if e != nil || len(rows.Relations) != 1 || rows.Relations[0].AppliedCount != nil {
+		t.Fatal(rows, e)
+	}
+	rows, e = s.ListRelations(p, a.ID)
+	if e != nil || len(rows.Relations) != 1 || rows.Relations[0].AppliedCount == nil || *rows.Relations[0].AppliedCount != 0 {
+		t.Fatal(rows, e)
+	}
+	if e = s.Revoke(p.ID); e != nil {
+		t.Fatal(e)
+	}
+	done := "done"
+	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &done})
+	v := invalidationView(t, s, a.ID, r.ID)
+	if !v.Enabled || v.AppliedCount == nil || *v.AppliedCount != 0 || v.LastOutcome != "scope_denied" {
+		t.Fatal(v)
+	}
+	// Owner rule: target guard loss is an alternative to the two-run limit.
+	c := relationPut(t, s, "second source", "inbox")
+	d := relationPut(t, s, "second target", "blocked")
+	rr := relationAdd(t, s, Relation{SourceID: c.ID, TargetID: d.ID, Condition: Condition{Status: "done"}, TargetCondition: Condition{Status: "blocked"}, Action: RelationAction{Status: "inbox"}, Invalidation: &RelationInvalidation{AppliedLimit: 2, TargetLosesGuard: true}})
+	relationUpdate(t, s, owner, Update{ID: c.ID, Status: &done})
+	v = invalidationView(t, s, c.ID, rr.ID)
+	if v.Enabled || *v.AppliedCount != 1 || v.InvalidatedReason != "target_condition_lost" {
+		t.Fatal(v)
+	}
+}

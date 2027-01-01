@@ -1,8 +1,11 @@
 package wall
 
 import (
+	"bytes"
+	"golang.org/x/net/html"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -59,7 +62,10 @@ func TestUserHelpPublicReadOnlyRoutes(t *testing.T) {
 		path, title, link string
 	}{
 		{"/help", "Getting started with Wall", "/help/rules"},
-		{"/help/rules", "Status(blocked) OR Status(scheduled)", helpSite + "resources.html"},
+		{"/help/rules", "Status(blocked) OR Status(scheduled)", "/help/resources"},
+		{"/help/workflows", "Workflows and best practices", "/help/rules"},
+		{"/help/agents", "Working with AI assistants", "/help/mcp#oauth-connection-chatgpt-and-compatible-scoped-clients"},
+		{"/help/demonstration", "Explore and demonstrate Wall safely", "/help/images/demo-rules.png"},
 	} {
 		w := httptest.NewRecorder()
 		a.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
@@ -90,4 +96,88 @@ func TestUserHelpPublicReadOnlyRoutes(t *testing.T) {
 		t.Fatalf("Rules editor missing reference link: %d", w.Code)
 	}
 
+}
+
+func TestBundledHelpNavigationImagesAndAnchors(t *testing.T) {
+	s, _ := newStore(t)
+	a, err := NewApp(s, Config{BaseURL: "https://example.test", CookieSecure: true, BootstrapToken: "synthetic-help-bootstrap-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := a.Handler()
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+	type helpPage struct {
+		ids   map[string]bool
+		links []string
+	}
+	pages := map[string]helpPage{}
+	for _, doc := range helpDocuments {
+		w := get(doc.Path)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d", doc.Path, w.Code)
+		}
+		root, err := html.Parse(w.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := helpPage{ids: map[string]bool{}}
+		var visit func(*html.Node)
+		visit = func(n *html.Node) {
+			if id := nodeAttr(n, "id"); id != "" {
+				page.ids[id] = true
+			}
+			if n.Type == html.ElementNode && n.Data == "a" {
+				page.links = append(page.links, nodeAttr(n, "href"))
+			}
+			if n.Type == html.ElementNode && n.Data == "img" {
+				src := nodeAttr(n, "src")
+				if !strings.HasPrefix(src, "/help/images/") || nodeAttr(n, "alt") == "" {
+					t.Fatalf("%s: non-bundled or undescribed documentation image %s", doc.Path, src)
+				}
+				img := get(src)
+				if img.Code != http.StatusOK || img.Header().Get("Content-Type") != "image/png" || !bytes.HasPrefix(img.Body.Bytes(), []byte("\x89PNG\r\n\x1a\n")) {
+					t.Fatalf("invalid bundled documentation image %s", src)
+				}
+			}
+			for child := n.FirstChild; child != nil; child = child.NextSibling {
+				visit(child)
+			}
+		}
+		visit(root)
+		pages[doc.Path] = page
+	}
+	for path, page := range pages {
+		for _, link := range page.links {
+			u, err := url.Parse(link)
+			if err != nil {
+				t.Fatalf("%s: malformed link %s", path, link)
+			}
+			if u.IsAbs() || u.Host != "" || u.Path == "/" {
+				continue
+			}
+			target := u.Path
+			if target == "" {
+				target = path
+			}
+			other, ok := pages[target]
+			if !ok || u.Fragment != "" && !other.ids[u.Fragment] {
+				t.Fatalf("%s: unresolved installed help link %s", path, link)
+			}
+		}
+	}
+	for _, missing := range []string{"/help/unknown", "/help/images/wall.sqlite", "/help/images/secret.png"} {
+		if w := get(missing); w.Code != http.StatusNotFound {
+			t.Fatalf("unrecognized documentation path %s: %d", missing, w.Code)
+		}
+	}
+	if w := get("/assets/user-help.css"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), ".help-body") {
+		t.Fatal("help stylesheet unavailable")
+	}
+	if !strings.Contains(get("/help/rules").Body.String(), "data-post-copy") {
+		t.Fatal("rule examples lost copy controls")
+	}
 }

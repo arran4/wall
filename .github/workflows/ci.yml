@@ -234,10 +234,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Install Markdown renderer
+      - name: Install Hugo
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pandoc
+          set -euo pipefail
+          archive="$RUNNER_TEMP/hugo.tar.gz"
+          curl --fail --location --retry 3 https://github.com/gohugoio/hugo/releases/download/v0.147.9/hugo_0.147.9_linux-amd64.tar.gz -o "$archive"
+          echo "96d367bc839b170cfc34470e41844594f4b7846a39e87850b2cb1f8c81b0d11b  $archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/hugo-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/hugo-bin" hugo
+          echo "$RUNNER_TEMP/hugo-bin" >> "$GITHUB_PATH"
       - run: bash scripts/build-docs.sh "$RUNNER_TEMP/wall-pages"
       - name: Upload Pages artifact
         if: ${{ needs.route.outputs.pages == 'true' }}

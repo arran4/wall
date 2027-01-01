@@ -574,7 +574,9 @@ try {
   console.log('Native paste/drop, unique staged references and attachment upload passed');
 
   await evaluate(`(() => {
-    const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'),c=>c.charCodeAt(0));
+    const canvas=document.createElement('canvas');canvas.width=662;canvas.height=936;
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,662,936);ctx.fillStyle='#123456';ctx.fillRect(30,30,602,876);
+    const bytes=Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),c=>c.charCodeAt(0));
     const form=document.querySelector('#reply form'),transfer=new DataTransfer();
     transfer.items.add(new File([bytes],'preview.png',{type:'image/png'}));
     form.closest('#reply').querySelector('[data-footer-tab=reply]').click();form.elements.attachment.files=transfer.files;form.elements.attachment.dispatchEvent(new Event('change',{bubbles:true}));form.elements.body.value='Synthetic image preview';form.requestSubmit();
@@ -595,6 +597,22 @@ try {
   await evaluate("window.viewerTrigger=document.querySelector('.post [data-wall-view-image]');window.viewerTrigger.click()");
   await waitDOM("document.querySelector('#wall-image-viewer:modal') && document.querySelector('#wall-image-viewer img').naturalWidth>0", 'image viewer did not open');
   assert.ok(await evaluate("new URL(document.querySelector('[data-image-download]').href).search==='?download=1'"));
+  // Real viewport and pointer input, including leaving the stage over the title.
+  await send('Emulation.setDeviceMetricsOverride',{width:2048,height:1608,deviceScaleFactor:1,mobile:false});
+  await waitDOM(`(()=>{const d=document.querySelector('#wall-image-viewer'),s=d.querySelector('.image-stage'),i=s.querySelector('img'),r=i.getBoundingClientRect();return d.getBoundingClientRect().width>1900&&d.getBoundingClientRect().height>1500&&r.height>1300&&Math.abs(r.height-s.clientHeight)<2&&Math.abs(r.width/r.height-662/936)<.005})()`,'large portrait did not fit/upscale to the stage');
+  const drag=await evaluate(`(()=>{const d=document.querySelector('#wall-image-viewer'),s=d.querySelector('.image-stage').getBoundingClientRect(),t=d.querySelector('strong').getBoundingClientRect();getSelection().removeAllRanges();return {x:s.x+s.width/2,y:s.y+s.height/2,tx:t.x+20,ty:t.y+t.height/2}})()`);
+  await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,x:drag.x,y:drag.y});
+  await send('Input.dispatchMouseEvent',{type:'mouseMoved',button:'left',buttons:1,x:drag.tx,y:drag.ty});
+  await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,clickCount:1,x:drag.tx,y:drag.ty});
+  assert.ok(await evaluate("getSelection().toString()==='' && document.activeElement===document.querySelector('.image-stage') && !document.querySelector('.image-stage img').style.transform.startsWith('translate(0px,0px)')"),'panning selected text, failed to move, or lost keyboard focus');
+  const manualTransform=await evaluate("document.querySelector('.image-stage img').style.transform");
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:780,deviceScaleFactor:1,mobile:false});
+  await waitDOM("document.querySelector('#wall-image-viewer').getBoundingClientRect().width<390",'mobile viewer exceeded viewport');
+  assert.equal(await evaluate("document.querySelector('.image-stage img').style.transform"),manualTransform,'resize reset manual pan');
+  await evaluate("document.querySelector('[data-image-action=fit]').click()");
+  await waitDOM(`(()=>{const d=document.querySelector('#wall-image-viewer'),s=d.querySelector('.image-stage'),r=s.querySelector('img').getBoundingClientRect();return r.width<=s.clientWidth+1&&r.height<=s.clientHeight+1&&Math.abs(r.width/r.height-662/936)<.005&&Math.min(Math.abs(r.width-s.clientWidth),Math.abs(r.height-s.clientHeight))<2})()`,'mobile image did not fit responsively');
+  await send('Emulation.clearDeviceMetricsOverride');
+
   await evaluate("document.querySelector('[data-image-action=actual]').click();document.querySelector('[data-image-action=in]').click()");
   await waitDOM("document.querySelector('[data-image-status]').textContent.includes('125%')",'viewer zoom failed');
   await evaluate("document.querySelector('[data-image-action=rotate-right]').click()");

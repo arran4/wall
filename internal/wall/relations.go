@@ -63,6 +63,7 @@ type RelationView struct {
 	TargetMatches  bool            `json:"target_matches"`
 	SourceChips    []ConditionChip `json:"source_chips"`
 	TargetChips    []ConditionChip `json:"target_chips"`
+	AppliedCount   *int64          `json:"applied_count,omitempty"`
 	LastOutcome    string          `json:"last_outcome,omitempty"`
 	RuleText       string          `json:"rule_text"`
 }
@@ -529,6 +530,13 @@ func (s *Store) ListRelations(p Principal, cardID string) (RelationList, error) 
 		// A creator who still sees both endpoints can inspect its own rule's
 		// outcome without exposing other creators' audit records to peers.
 		if p.Owner || r.CreatorID == p.ID {
+			if r.GroupID == "" {
+				count, err := relationAppliedCount(s.db, r.ID)
+				if err != nil {
+					return out, err
+				}
+				v.AppliedCount = &count
+			}
 			e = s.db.QueryRow("SELECT outcome FROM relation_runs WHERE rule_id=? ORDER BY source_revision DESC LIMIT 1", r.ID).Scan(&v.LastOutcome)
 			if e != nil && !errors.Is(e, sql.ErrNoRows) {
 				return out, e
@@ -548,6 +556,14 @@ func actionLabels(c Card, a RelationAction) ([]string, error) {
 }
 
 type cardTransition struct{ before, after Card }
+
+// Only committed changed actions count. Within the initiating transaction
+// the newly inserted run is visible, and rollback removes that run as well.
+func relationAppliedCount(q cardQueryer, id int64) (int64, error) {
+	var count int64
+	e := q.QueryRow("SELECT count(*) FROM relation_runs WHERE rule_id=? AND outcome='applied'", id).Scan(&count)
+	return count, e
+}
 
 // applyRelations runs in the initiating card update transaction. Each actual
 // false-to-true transition is considered once per rule/source revision. A
@@ -636,9 +652,23 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 			if _, e = tx.Exec("INSERT INTO relation_runs(rule_id,source_revision,target_revision,outcome,created) VALUES(?,?,?,?,?)", r.ID, event.after.Revision, target.Revision, outcome, s.stamp()); e != nil {
 				return e
 			}
-			if outcome == "applied" && r.Invalidation != nil && r.Invalidation.AfterApplied {
-				if e = s.invalidateRelation(tx, r, target, "after_applied"); e != nil {
-					return e
+			if outcome == "applied" && r.Invalidation != nil {
+				reason := ""
+				if r.Invalidation.AfterApplied {
+					reason = "after_applied"
+				} else if r.Invalidation.AppliedLimit > 0 {
+					count, err := relationAppliedCount(tx, r.ID)
+					if err != nil {
+						return err
+					}
+					if count >= r.Invalidation.AppliedLimit {
+						reason = "applied_count_reached"
+					}
+				}
+				if reason != "" {
+					if e = s.invalidateRelation(tx, r, target, reason); e != nil {
+						return e
+					}
 				}
 			}
 			if cascade != nil {

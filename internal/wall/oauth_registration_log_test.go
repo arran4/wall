@@ -30,12 +30,17 @@ func TestOAuthRegistrationDiagnostics(t *testing.T) {
 		detail, class string
 	}{
 		{"exact", map[string]any{"redirect_uris": []string{museCallback}}, 201, "", ""},
+		{"api exact", map[string]any{"redirect_uris": []string{museAPICallback}}, 201, "", ""},
+		{"both exact", map[string]any{"redirect_uris": []string{museCallback, museAPICallback}}, 201, "", ""},
 		{"duplicate", map[string]any{"redirect_uris": []string{museCallback, museCallback}}, 201, "", ""},
 		{"same family", map[string]any{"redirect_uris": []string{callback, "https://chatgpt.com/connector/oauth/PRIVATE-PATH"}}, 201, "", ""},
 		{"mixed", map[string]any{"redirect_uris": []string{museCallback, callback}}, 400, "mixed_callback_families", "chatgpt_allowed"},
 		{"extra", map[string]any{"redirect_uris": []string{museCallback, "https://PRIVATE-HOST.example/PRIVATE-PATH?secret=PRIVATE-QUERY#PRIVATE-FRAGMENT"}}, 400, "callback_not_allowed", "other_host"},
-		{"near", map[string]any{"redirect_uris": []string{museCallback + "?secret=PRIVATE-QUERY"}}, 400, "callback_not_allowed", "muse_not_exact"},
+		{"near", map[string]any{"redirect_uris": []string{museCallback + "?secret=PRIVATE-QUERY"}}, 400, "callback_not_allowed", "muse_legacy_path_not_exact"},
+		{"api near", map[string]any{"redirect_uris": []string{museAPICallback + "?secret=PRIVATE-QUERY"}}, 400, "callback_not_allowed", "muse_api_path_not_exact"},
 		{"bad method", map[string]any{"redirect_uris": []string{museCallback}, "token_endpoint_auth_method": "PRIVATE-METHOD"}, 400, "auth_method", "muse_exact"},
+		{"api bad method", map[string]any{"redirect_uris": []string{museAPICallback}, "token_endpoint_auth_method": "PRIVATE-METHOD"}, 400, "auth_method", "muse_api_exact"},
+		{"unknown muse path", map[string]any{"redirect_uris": []string{"https://agent.meta.ai/PRIVATE-PATH?secret=PRIVATE-QUERY"}}, 400, "callback_not_allowed", "muse_not_exact"},
 		{"bad scope", map[string]any{"redirect_uris": []string{museCallback}, "scope": "wall:read offline_access PRIVATE-SCOPE"}, 400, "scope", "muse_exact"},
 		{"bad grant", map[string]any{"redirect_uris": []string{museCallback}, "grant_types": []string{"PRIVATE-GRANT"}}, 400, "grant_type", "muse_exact"},
 		{"bad response", map[string]any{"redirect_uris": []string{museCallback}, "response_types": []string{"PRIVATE-RESPONSE"}}, 400, "response_type", "muse_exact"},

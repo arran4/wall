@@ -19,7 +19,7 @@
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="revision" value="{{.Group.Revision}}">
 <label>Name<input name="name" required maxlength="120" value="{{.Group.Name}}"></label>
 <label>Kind<input name="kind" maxlength="80" value="{{.Group.Kind}}"></label>
-<label>Card query<input name="query" required value="{{.Group.Query}}"></label>
+<label>Card query<input name="query" data-word-query required value="{{.Group.Query}}"></label>
 <label>Working notes label<input name="note_label" value="{{.Group.NoteLabel}}"></label>
 <label>Share group using existing access tag<input name="share_tag" value="{{.Group.ShareTag}}"></label>
 <button>Save group</button></form></details>

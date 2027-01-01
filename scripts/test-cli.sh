@@ -66,8 +66,35 @@ second=$(jq -r '.attachments[1].url' "$scratch/post.json")
 [ "$(curl -fsS -b "$cookie" "$second")" = 'second file' ]
 curl -fsS -b "$cookie" "$base/cards/$card" >"$scratch/card.html"
 grep -Fq 'via CLI' "$scratch/card.html"
+if "$bin" attachment list "$base/cards/$card" >/dev/null 2>&1; then
+  echo 'Append-only CLI could list attachments' >&2; exit 1
+fi
 "$bin" auth logout --hostname "$base"
 if "$bin" auth status --hostname "$base" >/dev/null 2>&1; then
   echo 'CLI remained signed in after revocation' >&2; exit 1
 fi
-echo 'PASS: compiled Wall CLI login, scoped multipart append/replay, attachment bytes, owner attribution, logout'
+# Existing append credential must remain append-only after upgrade.
+sleep 1.1
+curl -fsS -b "$cookie" -H "Origin: $base" --data-urlencode "csrf=$csrf" \
+  --data-urlencode 'name=CLI read smoke fixture' --data-urlencode 'scope=card' \
+  --data-urlencode "card_id=$card" --data-urlencode 'days=30' --data-urlencode 'permission=read' \
+  --data-urlencode 'current=synthetic-cli-password-123' "$base/account/cli-tokens" >"$scratch/read-issued.html"
+token=$(grep -Eo 'wall_cli_[0-9a-f]{64}' "$scratch/read-issued.html"|head -1)
+[ "${#token}" = 73 ]
+printf '%s\n' "$token" | "$bin" auth login --hostname "$base" --with-token >"$scratch/read-identity.json"
+unset token
+jq -e '.scope==["attachment:read"]' "$scratch/read-identity.json" >/dev/null
+"$bin" attachment list "$base/cards/$card" >"$scratch/list.json"
+aid=$(jq -er --arg id "$(jq -r '.attachments[0].id' "$scratch/post.json")" '.evidence[]|select(.id==$id)|.id' "$scratch/list.json")
+sum=$(sha256sum "$scratch/first.log"|cut -d ' ' -f1)
+"$bin" attachment download --output "$scratch/download.log" --sha256 "$sum" "$base/cards/$card" "$aid" >"$scratch/download.json"
+jq -e --arg id "$aid" --arg sum "$sum" '.attachment_id==$id and .sha256==$sum and .size_bytes==10' "$scratch/download.json" >/dev/null
+cmp "$scratch/first.log" "$scratch/download.log"
+if "$bin" attachment download --output "$scratch/download.log" "$base/cards/$card" "$aid" >/dev/null 2>&1; then
+  echo 'CLI overwrote an existing destination' >&2; exit 1
+fi
+if "$bin" post add --body-file "$scratch/body.md" --event-id cli-read-denied "$base/cards/$card" >/dev/null 2>&1; then
+  echo 'Read-only CLI appended a comment' >&2; exit 1
+fi
+"$bin" auth logout --hostname "$base"
+echo 'PASS: compiled Wall CLI login, scoped multipart append/replay, attachment listing/download, read-only scope, exact digest, no overwrite, owner attribution, logout'

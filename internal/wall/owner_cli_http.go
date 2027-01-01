@@ -33,6 +33,8 @@ func (a *App) cliRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/cli/identity", a.cliIdentity)
 	m.HandleFunc("POST /api/v1/cli/revoke", a.cliRevoke)
 	m.HandleFunc("POST /api/v1/cli/cards/{id}/posts", a.cliPost)
+	m.HandleFunc("GET /api/v1/cli/cards/{id}/attachments", a.cliAttachments)
+	m.HandleFunc("GET /api/v1/cli/cards/{id}/attachments/{attachment}", a.cliDownload)
 }
 
 func (a *App) createCLIToken(w http.ResponseWriter, r *http.Request, s Session) {
@@ -50,7 +52,7 @@ func (a *App) createCLIToken(w http.ResponseWriter, r *http.Request, s Session) 
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	_, token, err := a.store.issueCLI(s, r.PostForm.Get("current"), r.PostForm.Get("factor"), r.PostForm.Get("name"), strings.TrimSpace(r.PostForm.Get("card_id")), scope == "all", days)
+	_, token, err := a.store.issueCLI(s, r.PostForm.Get("current"), r.PostForm.Get("factor"), r.PostForm.Get("name"), strings.TrimSpace(r.PostForm.Get("card_id")), scope == "all", days, r.PostForm.Get("permission"))
 	if err != nil {
 		a.browserFail(w, r, err)
 		return
@@ -105,7 +107,7 @@ func (a *App) cliIdentity(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	oauthJSON(w, 200, map[string]any{"origin": a.cfg.BaseURL, "tenant_id": a.cfg.TenantID, "account": a.store.AccountName(), "scope": []string{"post:append"}, "credential": v})
+	oauthJSON(w, 200, map[string]any{"origin": a.cfg.BaseURL, "tenant_id": a.cfg.TenantID, "account": a.store.AccountName(), "scope": v.scopes(), "credential": v})
 }
 
 func (a *App) cliRevoke(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +128,7 @@ func (a *App) cliPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	card := r.PathValue("id")
-	if v.CardID != "" && v.CardID != card {
+	if !v.canAppend() || (v.CardID != "" && v.CardID != card) {
 		cliAPIError(w, 403, "scope_denied")
 		return
 	}
