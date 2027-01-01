@@ -161,6 +161,8 @@ input[type=checkbox][name=post_done]{width:auto}
    JS measures the two keyed frames and enables this only when they fit. */
 main[data-card-sticky] .card-header{position:sticky;top:0;z-index:21;margin-bottom:0}
 main[data-card-sticky] .card-tabs{position:sticky;top:var(--card-header-height);z-index:20;background:#dce4ed}
+/* Keep only the open global account menu above sticky card chrome; native dialogs stay in the top layer. */
+body>header .account-menu[open]{z-index:22}
 main[data-card-sticky] :is([id^="post-"],[id^="rule-"],#reply){scroll-margin-top:calc(var(--card-context-height) + 8px)}
 
 .featured-reference-list {display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin:.25rem 0;}
