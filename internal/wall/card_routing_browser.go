@@ -49,8 +49,8 @@ func (s *Store) setAgentPreference(id string, revision int64, preferred string) 
 			return e
 		}
 		if preferred == firstAvailableAgent {
-			if len(candidates) < 2 {
-				return fmt.Errorf("%w: first available requires multiple eligible writers", ErrConflict)
+			if len(candidates) == 0 {
+				return fmt.Errorf("%w: first available requires an eligible writer", ErrConflict)
 			}
 		} else if _, ok := candidates[preferred]; !ok {
 			return ErrScope

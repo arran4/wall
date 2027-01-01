@@ -6,7 +6,7 @@ import {installWordQuerySuggestions} from "./word-query.mjs";
 import {installShortcutEditor} from "./shortcut-editor.mjs";
 import {installBulkRead} from "./bulk-read.mjs";
 import {createSessionDrafts} from "./session-drafts.mjs";
-import {replySubmitLabel,optionSubmitLabel,createFooterChoiceModel} from "./reply-navigation.mjs";
+import {replySubmitLabel,optionSubmitLabel,createFooterChoiceModel,resolveFooterAgent} from "./reply-navigation.mjs";
 import {splitCardOrigin,originHistory,historyOrigin,fragmentHeaders,queueReturnDestination} from "./queue-origin.mjs";
 import {installCardCopy} from "./card-copy.mjs";
 import { installImageViewer } from "./image-viewer.mjs";
@@ -690,7 +690,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   const base={unchanged:"None",complete:"Close",queue_agent:"Send",schedule:"Snooze"}[choice.disposition]||"None";
   if(choice.disposition!=="queue_agent")return base;
   const agent=[...form.elements.reply_agent.options].find(o=>o.value===choice.agent);
-  return base+" to "+(agent?.textContent.trim()||"unavailable agent");
+  return choice.agent==="first_available"||!choice.agent?"Send to first available on this card":base+" to "+(agent&&!agent.disabled?agent.textContent.trim():"saved recipient");
  }
  function setFooterMode(root,mode){
   if(!root)return;
@@ -741,14 +741,18 @@ import {createLiveConnection} from "./live-connection.mjs";
   let unavailable="";
   if(!retry&&!attempt){
    const selected=[...disp.options].find(o=>o.value===desired.disposition&&!o.disabled);
-   const agent=[...f.elements.reply_agent.options].find(o=>o.value===desired.agent&&!o.disabled);
-   if(!selected||(desired.disposition==="queue_agent"&&(!desired.agent||!agent))){
-    unavailable=footerName(f,desired)+" unavailable; this action keeps the queue.";
+   const route=resolveFooterAgent(desired,[...f.elements.reply_agent.options].filter(o=>o.value&&!o.disabled).map(o=>o.value));
+   if(desired.disposition==="queue_agent"&&(!selected||route.error)){
+    unavailable=route.error||"Sending is unavailable on this card. Choose another action.";
+    disp.value="queue_agent";
+    f.elements.reply_agent.value="";
+   }else if(!selected){
+    unavailable=footerName(f,desired)+" unavailable; choose another action.";
     disp.value="unchanged";
    }else{
     if(disp.value!==desired.disposition&&f.elements.reply_schedule_token)f.elements.reply_schedule_token.value="";
     disp.value=desired.disposition;
-    if(desired.disposition==="queue_agent")f.elements.reply_agent.value=desired.agent;
+    if(desired.disposition==="queue_agent")f.elements.reply_agent.value=route.agent;
    }
    const nav=f.elements.reply_navigation,requested=state.navigation||(reply?"stay":root.dataset.searchContext?"next":"stay");
    if([...nav.options].some(o=>o.value===requested&&!o.disabled))nav.value=requested;
@@ -763,11 +767,12 @@ import {createLiveConnection} from "./live-connection.mjs";
   const indicator=f.querySelector("[data-disposition-indicator]");
   if(indicator.textContent!==unavailable)indicator.textContent=unavailable;
   indicator.hidden=!unavailable;
+  f.dataset.footerRecipientBlocked=String(Boolean(unavailable&&desired.disposition==="queue_agent"));
   const picker=f.querySelector("[data-reply-agent-picker]");if(picker)picker.hidden=disp.value!=="queue_agent";
   if(attempt){const alert=f.querySelector("[data-option-error]");if(attempt.error&&alert.textContent!==attempt.error)alert.textContent=attempt.error;if(attempt.error)alert.hidden=false;const p=attempt.params;option.textContent="Retry "+optionSubmitLabel(p.reply_disposition,p.reply_navigation,Boolean(p.reply_schedule_token),root.dataset.hasNext==="true",root.dataset.hasPrevious==="true");primary.disabled=true;}
   else if(!f.dataset.replySubmitting&&!f.dataset.optionSubmitting&&!f.dataset.replyPreviewing&&f.dataset.uploading!=="true"){
-   primary.disabled=false;
-   option.disabled=retry||Boolean(f.dataset.optionNeedsRefresh);
+   primary.disabled=f.dataset.footerRecipientBlocked==="true";
+   option.disabled=retry||Boolean(f.dataset.optionNeedsRefresh)||f.dataset.footerRecipientBlocked==="true";
   }
   prepareReplySchedule(f);
   if(attempt){option.disabled=Boolean(f.dataset.optionSubmitting);if(reply)primary.disabled=true;}
@@ -783,7 +788,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   if(!["reply_disposition","reply_agent","reply_navigation"].includes(e.target.name))return;
   // An unavailable destination cannot silently inherit a different agent.
   if(e.target.name==="reply_navigation")footerState.direction(e.target.value);
-  else {if(e.target.name==="reply_disposition"&&f.elements.reply_disposition.value==="queue_agent"&&!f.elements.reply_agent.value){const valid=[...f.elements.reply_agent.options].filter(o=>o.value&&!o.disabled);if(valid.length===1)f.elements.reply_agent.value=valid[0].value;}footerState.choose(footerChoice(f))}
+  else {if(e.target.name==="reply_disposition"&&f.elements.reply_disposition.value==="queue_agent"&&!f.elements.reply_agent.value){const valid=[...f.elements.reply_agent.options].filter(o=>o.value&&!o.disabled);if(valid.some(o=>o.value==="first_available"))f.elements.reply_agent.value="first_available";}footerState.choose(footerChoice(f))}
   footerPersist();syncFooter();
  });
  document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav],a[data-wall-origin]");if(e.defaultPrevented||!a||a.matches("[data-supersede-load]")||(a.target&&a.target!=="_self")||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(!canLeave())return;const menu=a.closest("details.account-menu");if(menu)menu.open=false;if(editor)closeEditor();navigate(a.href,true,true,true,[],a.dataset.wallOrigin)});
@@ -885,7 +890,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  async function submitOptions(f){
   if(f.dataset.optionSubmitting||f.dataset.replySubmitting||uploading()||f.dataset.replyRestoredAttempt==="true"||f.dataset.replyAttempted==="true")return;
   const root=f.closest("#reply"),card=main()?.dataset.card;
-  if(!card||f.dataset.optionNeedsRefresh)return;
+  if(!card||f.dataset.optionNeedsRefresh||f.dataset.footerRecipientBlocked==="true")return;
   if(footerAttempt&&footerAttempt.card!==card){optionsError(f,"Review the pending Options action on its original card before starting another.");return}
   if(!footerAttempt&&f.elements.reply_disposition.value==="schedule"&&!f.elements.reply_schedule_token.value){await previewReplySchedule(f);return}
   if(otherDirty(f)&&!confirm("Discard other unfinished edits and continue?"))return;
@@ -934,6 +939,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   if(f.matches('form[action="/logout"]')){try{sessionStorage.removeItem(queueReturnKey())}catch{};drafts.clearAll();dirtyForms.clear();dirty=false;return}
   if(globalCapture?.form===f&&(!preserveReply()||(otherDirty(f)&&!confirm("Discard other unsaved edits and open the new card?")))){e.preventDefault();return}
   if(f.matches("form[data-reply]")&&(f.closest("#reply")?.dataset.footerMode==="options"||e.submitter?.hasAttribute("data-options-submit"))){e.preventDefault();await submitOptions(f);return}
+  if(f.matches("form[data-reply]")&&f.dataset.footerRecipientBlocked==="true"){e.preventDefault();note("Choose an eligible recipient or another action.");return}
   if(f.matches("form[data-reply]")&&footerAttempt&&footerAttempt.card===main()?.dataset.card){e.preventDefault();note("Retry the pending Options action before posting.");return}
   if(f.matches("form[data-reply]")&&f.elements.reply_disposition.value==="schedule"&&!f.elements.reply_schedule_token.value){
    e.preventDefault();await previewReplySchedule(f);return;

@@ -73,8 +73,8 @@ func validateReplyDisposition(q cardQueryer, p Principal, card Card, meta PostMe
 			return e
 		}
 		if meta.ReplyAgent == firstAvailableAgent {
-			if len(agents) < 2 {
-				return fmt.Errorf("%w: First available requires two eligible agents", ErrConflict)
+			if len(agents) == 0 {
+				return fmt.Errorf("%w: First available requires an eligible agent", ErrConflict)
 			}
 			return nil
 		}

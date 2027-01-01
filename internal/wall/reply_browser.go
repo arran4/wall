@@ -105,11 +105,8 @@ func (d pageData) SelectedReplyAgent() string {
 		return d.Card.PreferredAgent
 	}
 	choices := d.ReplyAgentChoices()
-	if len(choices) > 1 {
+	if len(choices) > 0 {
 		return firstAvailableAgent
-	}
-	if len(choices) == 1 {
-		return choices[0].AgentID
 	}
 	return ""
 }
@@ -128,7 +125,7 @@ func (d pageData) ReplyAgentAvailable() bool {
 		return true // Exact legacy retry, without a newly chosen agent.
 	}
 	if choice == firstAvailableAgent {
-		return len(d.ReplyAgentChoices()) > 1
+		return len(d.ReplyAgentChoices()) > 0
 	}
 	for _, c := range d.ReplyAgentChoices() {
 		if c.AgentID == choice {
