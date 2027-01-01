@@ -101,3 +101,17 @@ func TestCanonicalAgentLabelDoesNotTrustHistoricalAuthor(t *testing.T) {
 		t.Fatalf("malformed historical ID exposed: %q, %v", got, err)
 	}
 }
+
+func TestCommentAuthorNameProjection(t *testing.T) {
+	for _, tc := range []struct{ actor, canonical, name string }{
+		{"agent-id", "agent:ChatGPT", "ChatGPT"},
+		{"agent-id", "agent:Owner", "Owner"},
+		{"agent-id", "agent:01234567890123456789", "01234567890123456789"},
+		{owner.ID, "agent:Owner", "agent:Owner"},
+	} {
+		post := Post{Actor: tc.actor, DisplayAuthor: tc.canonical}
+		if got := post.CommentAuthorName(); got != tc.name || post.DisplayAuthor != tc.canonical {
+			t.Errorf("comment author = %q; canonical = %q", got, post.DisplayAuthor)
+		}
+	}
+}

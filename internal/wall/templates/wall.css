@@ -97,6 +97,20 @@ input[type=checkbox][name=post_done]{width:auto}
 /* Descriptive names wrap within the existing metadata rail. IDs remain selectable and copyable on demand. */
 .post aside{min-width:0;overflow-wrap:anywhere}.agent-display-name,.comment-history-heading,.agent-identity code{overflow-wrap:anywhere;min-width:0}.agent-identity{max-width:100%;font-size:12px}.agent-identity code{display:block;margin:4px 0;user-select:all}.agent-identity [data-post-copy]{display:none;inline-size:5.8rem}.has-post-block-controls .agent-identity [data-post-copy]{display:inline-block}
 
+/* Only the name is clipped: reserve room for the actions menu and keep
+   provenance and the full author/ID in a native, keyboard/touch disclosure. */
+.post aside .comment-author{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 4px;min-width:0;max-width:100%}
+.comment-meta-heading>.comment-author{flex:1 1 0}
+.comment-author-role{grid-column:1/-1;font-size:.8em;font-weight:600;color:#56687e}
+.comment-author-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.comment-author-full-name{overflow-wrap:anywhere;margin:4px 0;font-weight:600}
+.comment-history-author{display:inline-block;max-width:min(18rem,55%);vertical-align:bottom;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:640px){
+ .post aside .comment-meta-heading{flex:1 1 100%;max-width:100%}
+ .post aside .comment-author-details[open]{flex:1 1 100%}
+}
+
+
 /* Expanded query tray stays anchored to the compact query bar. */
 .queue-query-options.query-tray{width:min(440px,85vw);max-height:65vh;overflow:auto;padding:.7rem}
 .query-tray section,.query-tray details{border-bottom:1px solid var(--border);padding:.4rem 0}
