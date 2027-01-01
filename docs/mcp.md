@@ -282,11 +282,21 @@ Omitting kind preserves legacy manual comment behavior. The owner can explicitly
 
 Use `wall_schedule_card` when a real future instant is known, with the current
 card revision, a stable event ID, an absolute `due_ms` and a typed `action`.
-The persisted action specifies the return status and, when appropriate, the
-next actor. Rescheduling replaces the prior pending timer atomically; an
-identical request is safe to retry. A blocked card cannot be woken into the
-inbox by a timer alone. The card remains scheduled and in need of owner review
-if a condition, assignment or permission changes before execution.
+The persisted action specifies the return status and next actor. For a simple
+self-follow-up, use `action: {"status":"inbox"}` without `next_actor`: an
+owner call returns to the owner's queue, and an eligible assigned agent's call
+returns to that same agent's queue, even if the card was previously routed to
+the owner. For example, schedule a short follow-up when waiting for a known CI
+run rather than hand routine monitoring to the owner. A writer without the
+current eligible assignment must explicitly select a permitted destination;
+omission cannot claim work or silently hand it to the owner. Explicit routes
+remain supported with the existing authorization rules. Non-Inbox returns
+preserve the current route when omitted. Rescheduling replaces the prior
+pending timer atomically; an identical request is safe to retry. Existing
+stored timers are unchanged. A blocked card cannot be woken into the inbox by
+a timer alone. A self-scheduled agent wake also requires the same eligible
+assignee at execution. The card remains scheduled and in need of owner review
+if a required condition, assignment or permission is no longer valid.
 
 Use `wall_cancel_schedule` to remove a pending timer and restore its guarded workflow destination without executing scheduled label changes, or set
 `return_now:true` to execute the complete stored action immediately. If the

@@ -28,6 +28,11 @@ func (d pageData) ScheduleActor() string {
 	if d.Card.Schedule != nil && d.Card.Schedule.ReturnActor != "" {
 		return d.Card.Schedule.ReturnActor
 	}
+	// The browser is an owner session. A new simple Inbox snooze is a
+	// personal follow-up, not an implicit handoff to the card's assignee.
+	if d.Card.Schedule == nil && d.Card.Status == "inbox" {
+		return NextOwner
+	}
 	return d.Card.NextActor
 }
 func (d pageData) DefaultScheduleLocal() string {

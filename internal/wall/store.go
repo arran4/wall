@@ -1187,12 +1187,17 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 				return c, ErrConflict
 			}
 			var cond Condition
+			var requiredAssignee string
 			if before.Status == "scheduled" {
 				timer, err := pendingTimer(tx, c.ID)
 				if err != nil {
 					return c, ErrConflict
 				}
 				action, cond = timer.Action, timer.Condition
+				requiredAssignee = timer.requiredAssignee
+				if e = validateTimedAssignee(tx, c.ID, timer); e != nil {
+					return c, e
+				}
 			}
 			if e = checkScheduleAuthority(p, action); e != nil {
 				return c, e
@@ -1206,7 +1211,7 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 			if e = cancelPendingTimer(tx, c.ID, "rescheduled by legacy API", s.stamp()); e != nil {
 				return c, e
 			}
-			if _, e = appendTimer(tx, p, c.ID, *v.DeferUntil, s.stamp(), cond, action); e != nil {
+			if _, e = appendTimerWithAssignee(tx, p, c.ID, *v.DeferUntil, s.stamp(), cond, action, requiredAssignee); e != nil {
 				return c, e
 			}
 			c.Status = "scheduled"
