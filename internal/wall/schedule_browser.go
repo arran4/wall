@@ -104,11 +104,17 @@ func verifySchedule(q cardQueryer, token string) (scheduleConfirmation, error) {
 	return c, nil
 }
 func (a *App) previewSchedule(w http.ResponseWriter, r *http.Request, s Session) {
-	for _, key := range []string{"expected_revision", "due_preset", "due_local", "return_status", "return_actor", "preference_version"} {
+	for _, key := range []string{"expected_revision", "due_preset", "return_status", "return_actor", "preference_version"} {
 		if len(r.PostForm[key]) != 1 {
 			a.browserFail(w, r, ErrInvalid)
 			return
 		}
+	}
+	// The enhanced picker disables its custom date field when a preset is selected.
+	// Accept omission for presets, but custom mode still needs exactly one value.
+	if n := len(r.PostForm["due_local"]); n > 1 || (r.PostForm.Get("due_preset") == "custom" && n != 1) {
+		a.browserFail(w, r, ErrInvalid)
+		return
 	}
 	revision, e := strconv.ParseInt(r.PostForm.Get("expected_revision"), 10, 64)
 	if e != nil || revision < 1 {
