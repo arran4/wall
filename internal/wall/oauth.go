@@ -82,9 +82,12 @@ func chatGPTOAuthRedirect(raw string) bool {
 	return e == nil && u.Scheme == "https" && u.Host == "chatgpt.com" && u.User == nil && u.Fragment == "" && u.RawQuery == "" && u.RawPath == "" && u.Opaque == "" && (u.Path == "/connector_platform_oauth_redirect" || legacyCallback.MatchString(u.Path))
 }
 
-const museCallback = "https://agent.meta.ai/connect/hatch/oauth/callback"
+const (
+	museCallback    = "https://agent.meta.ai/connect/hatch/oauth/callback"
+	museAPICallback = "https://agent.meta.ai/api/hatch/oauth/callback"
+)
 
-func museOAuthRedirect(raw string) bool { return raw == museCallback }
+func museOAuthRedirect(raw string) bool { return raw == museCallback || raw == museAPICallback }
 
 func oauthRedirectProvider(raw string) string {
 	switch {
@@ -171,7 +174,7 @@ func (a *App) registerOAuth(w http.ResponseWriter, r *http.Request) {
 				reason = "callback_not_allowed"
 			}
 			a.logRegistrationRejection(w, submitted, 400, "invalid_redirect_uri", reason)
-			oauthJSON(w, 400, map[string]string{"error": "invalid_redirect_uri", "error_description": "Register only a supported callback family: ChatGPT connector callbacks, Gemini Google redirect callbacks, or the exact Muse callback " + museCallback + ". HTTP loopback callbacks are allowed only on loopback HTTP Wall installations. Do not mix callback families."})
+			oauthJSON(w, 400, map[string]string{"error": "invalid_redirect_uri", "error_description": "Register only a supported callback family: ChatGPT connector callbacks, Gemini Google redirect callbacks, or either exact Muse callback " + museCallback + " or " + museAPICallback + ". HTTP loopback callbacks are allowed only on loopback HTTP Wall installations. Do not mix callback families."})
 			return
 		}
 	}
