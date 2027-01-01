@@ -855,8 +855,8 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   for(const button of panel.querySelectorAll("[data-header-navigation]")){
    const nav=button.dataset.headerNavigation;
    button.disabled=blocked||!context||(nav==="previous"&&!hasPrevious);
-   if(nav==="previous")button.textContent=hasPrevious?"Previous":"Previous (no previous match)";
-   if(nav==="next")button.textContent=hasNext?"Next":"Next (back to search)";
+   const label=nav==="previous"?(hasPrevious?"Previous":"Previous (no previous match)"):nav==="next"?(hasNext?"Next":"Next (back to search)"):"";
+   if(label&&button.textContent!==label)button.textContent=label;
   }
   route.disabled=blocked;agent.disabled=blocked;
   panel.querySelector("[data-header-agent-picker]").hidden=route.value!=="queue_agent";
@@ -866,16 +866,18 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
    // If the explicit route already holds, label it as a no-op rather than
    // promise another handoff. The guarded server still validates the choice.
    const label=choice?optionSubmitLabel(actualOptionDisposition(panel,choice.disposition,choice.agent,agent.options),nav,false,hasNext,hasPrevious):nav==="next"?"Apply & next":"Apply";
-   button.textContent=label;
+   if(button.textContent!==label)button.textContent=label;
   }
   const schedule=panel.querySelector("[data-header-schedule-next]");
   schedule.disabled=blocked||!context;
   const status=panel.querySelector("[data-header-option-status]");
-  status.textContent=attempt&&attempt.source!=="header"?"Retry the pending Options action in the footer.":retry?"Resolve the attempted reply in the footer first.":!context?"Open a card from a search to navigate its results.":"";
-  status.hidden=!status.textContent;
+  const message=attempt&&attempt.source!=="header"?"Retry the pending Options action in the footer.":retry?"Resolve the attempted reply in the footer first.":!context?"Open a card from a search to navigate its results.":"";
+  if(status.textContent!==message)status.textContent=message;
+  status.hidden=!message;
   const alert=panel.querySelector("[data-header-option-error]"),footerAlert=f.querySelector("[data-option-error]");
-  alert.textContent=attempt?.source==="header"?(attempt.error||""):f.dataset.headerOptionsError==="true"?footerAlert.textContent:"";
-  alert.hidden=!alert.textContent;
+  const error=attempt?.source==="header"?(attempt.error||""):f.dataset.headerOptionsError==="true"?footerAlert.textContent:"";
+  if(alert.textContent!==error)alert.textContent=error;
+  alert.hidden=!error;
   const reset=panel.querySelector("[data-header-option-reset]");reset.hidden=!(f.dataset.optionNeedsRefresh&&f.dataset.headerOptionsError==="true");reset.disabled=busy;
   const retryButton=panel.querySelector("[data-header-option-retry]");
   retryButton.hidden=attempt?.source!=="header";retryButton.disabled=busy;

@@ -1427,7 +1427,7 @@ try {
     await clickCardControl('.card-actions-menu>summary');
     await waitDOM("document.querySelector('.card-actions-menu').open",'Actions popout did not open with a pointer');
     assert.ok(await evaluate("(()=>{const pop=document.querySelector('.card-actions-menu>div'),r=pop.getBoundingClientRect(),b=[...pop.querySelectorAll(':scope > button[data-open-routing]')].map(e=>e.getBoundingClientRect());return r.left>=0&&r.right<=innerWidth+1&&b.every((v,i)=>v.left>=r.left&&v.right<=r.right&&(i===0||v.top>=b[i-1].bottom-1))})()"),'routing buttons must be separate rows within the popout');
-    await clickCardControl('.card-actions-menu button[data-open-routing='+mode+']');
+    await clickCardControl('.card-actions-menu>div>button[data-open-routing='+mode+']');
   }
   await openActions('preference');
   await waitDOM("document.querySelector('[data-status-editor][open] .routing-preference[open] select[name=preferred_agent]')",'preference picker did not remain open');
@@ -1455,6 +1455,16 @@ try {
   await clickCardControl('[data-card-schedule-editor] .dialog-close');
   await waitDOM("!document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal')",'snooze cancel did not close');
   assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.status,'inbox','opening/cancelling snooze changed status');
+  // The distinct new header schedule-and-next command uses the same modal
+  // but selects the next mode. Scroll the long command section independently.
+  await clickCardControl('.card-actions-menu>summary');
+  await waitDOM("document.querySelector('.card-actions-menu').open",'Actions did not reopen after cancelling ordinary snooze');
+  await clickCardControl('.card-actions-menu [data-header-schedule-next]');
+  await waitDOM("document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal [data-schedule-preview]')?.elements.schedule_navigation.value==='next'",'header snooze-and-next did not open exact next-mode modal');
+  await clickCardControl('[data-card-schedule-editor] .dialog-close');
+  await waitDOM("!document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal')",'snooze-and-next cancel did not close');
+  assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.status,'inbox','opening/cancelling snooze-and-next changed status');
+
   await openActions('route_agent');
   await waitDOM("document.querySelector('[data-status-editor][open] select[name=status]')?.value==='route_agent'&&!document.querySelector('[data-route-agent-fields]').hidden",'direct handoff picker did not reveal eligible writers');
   assert.ok(await evaluate("document.querySelector('[data-wall-frame=next-actor-display]').dataset.nextActor==='owner'"),'opening send picker routed work prematurely');

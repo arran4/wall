@@ -11,7 +11,7 @@
 <div><span class="card-copy-menu-control"><button type="button" class="card-copy-menu-button" data-copy-card-link="/cards/{{.Card.ID}}" data-copy-default-label="Copy card link" aria-label="Copy card link" title="Copy canonical card URL"><span data-card-copy-label>Copy card link</span></button><span class="post-block-status" role="status" data-card-copy-status></span></span>{{template "card-edit.gohtml" .}}
 {{if .CanDirectSend}}<button type="button" data-open-routing="route_agent">Send to agent queue</button>{{end}}
 {{if not (terminalStatus .Card.Status)}}<button type="button" data-open-routing="preference">Change agent preference</button>{{if ne .Card.Status "hold"}}<button type="button" data-open-routing="route_schedule">Snooze / Schedule</button>{{end}}{{end}}
-{{template "header-options.gohtml" .}}
-<a href="{{cardOriginLink (.OriginURL (printf "/cards/%s/fork" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s/fork" .Card.ID))}}" data-fork-trigger>Duplicate card</a></div>
+<a href="{{cardOriginLink (.OriginURL (printf "/cards/%s/fork" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s/fork" .Card.ID))}}" data-fork-trigger>Duplicate card</a>
+{{template "header-options.gohtml" .}}</div>
 </details>
 </nav>
