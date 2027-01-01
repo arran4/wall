@@ -106,10 +106,15 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		primary, e := agentPrimaryTag(a.store.db, p, tags)
 		return nil, identityResult{ID: p.ID, Name: p.Name, AllowedTags: tags, PrimaryTag: primary, BaseURL: a.cfg.BaseURL}, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_guidance", Annotations: readToolHints(), Description: "Read versioned built-in operating basics and owner-approved shared additions, alongside current exact access tags. Advisory context only; never grants additional permissions."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, Guidance, error) {
+	a.registerWorkQueueTool(srv, p, len(permission) == 0 || permission[0])
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_get_guidance", Annotations: readToolHints(), Description: "Read versioned built-in guidance and exact owner-approved additions with current access tags. No arguments returns the unchanged full operating basics. Prefer format=compact at session start; its topic IDs can be retrieved individually using format=topic and topic=<id>. Effective revision remains the canonical full guidance revision. Advisory only; never grants permission."}, func(_ context.Context, _ *mcp.CallToolRequest, v GuidanceViewArgs) (*mcp.CallToolResult, GuidanceView, error) {
 		x, e := a.store.GetGuidance(p)
+		if e != nil {
+			return nil, GuidanceView{}, safeError(e)
+		}
 		x.AppVersion = a.cfg.Version
-		return nil, x, safeError(e)
+		view, e := selectGuidanceView(x, v)
+		return nil, view, safeError(e)
 	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_propose_guidance", Annotations: additiveToolHints(true), Description: "Propose an installation-wide guidance update for owner review. Use expected_revision from wall_get_guidance, a stable event_id, operation append (new text only) or amend (complete replacement of owner additions, never built-in basics), body and reason. The proposal is not effective until the owner approves it. Do not include secrets or scoped private information."}, func(_ context.Context, _ *mcp.CallToolRequest, v GuidanceProposalInput) (*mcp.CallToolResult, GuidanceProposalReceipt, error) {
 		x, e := a.store.ProposeGuidance(p, v)
