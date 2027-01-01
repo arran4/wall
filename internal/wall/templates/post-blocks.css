@@ -44,6 +44,7 @@
  /* Keep reading measure independent of the discussion panel. Tables, code
     blocks, and attachment controls remain free to use its full width. */
  main:is([id^="wall-card:"],#wall-parent-context) .post-body > :is(p,h1,h2,h3,h4,h5,h6,ul,ol,dl,blockquote,.body){
-  max-inline-size:96ch
+  /* ch varies with installed fonts; retain an em-derived physical cap. */
+  max-inline-size:min(96ch,54rem)
  }
 }

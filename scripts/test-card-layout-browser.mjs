@@ -47,7 +47,7 @@ async function testWideCardLayout({base,send,evaluate,waitDOM,submit}){
   const q=s=>document.querySelector(s), w=e=>Math.round(e.getBoundingClientRect().width);
   const main=q('main'), p=q('.post-body>p'), table=q('.markdown-table-scroll'), block=q('.post-block');
   return {main:w(main),header:w(q('body>header')),footer:w(q('body>footer')),tabs:w(q('.card-tabs')),
-   prose:w(p),table:w(table),code:w(block),page:document.documentElement.scrollWidth,client:document.documentElement.clientWidth};
+   prose:w(p),rootFont:parseFloat(getComputedStyle(document.documentElement).fontSize),table:w(table),code:w(block),page:document.documentElement.scrollWidth,client:document.documentElement.clientWidth};
  })()`);
  const standard=await read();
  assert.equal(standard.main,1100);
@@ -67,11 +67,17 @@ async function testWideCardLayout({base,send,evaluate,waitDOM,submit}){
   const size=await read();
   measurements.push(size);
   assert.ok(size.main>=1500&&size.main<=1800&&size.header===size.main&&size.footer===size.main&&size.tabs===size.main-24,JSON.stringify(size));
-  assert.ok(size.table>standard.table+300&&size.code>standard.code+300&&size.prose<size.table&&size.prose<=standard.prose+20,JSON.stringify({standard,size}));
+  assert.ok(size.table>standard.table+300&&size.code>standard.code+300&&size.prose<size.table&&size.prose<=standard.prose+20&&size.prose<=size.rootFont*54+1,JSON.stringify({standard,size}));
   assert.equal(size.page,size.client,JSON.stringify(size));
   await shot('wide-'+width);
  }
  assert.ok(measurements[1].main>measurements[0].main);
+ // The available system font differs across platforms. Simulate wider glyphs
+ // to exercise the independent rem cap as well as the ch reading measure.
+ await evaluate("document.querySelector('.post-body>p').style.fontFamily='monospace';document.querySelector('.post-body>p').style.fontSize='20px';true");
+ const wideGlyphs=await read();
+ assert.ok(wideGlyphs.prose<=wideGlyphs.rootFont*54+1&&wideGlyphs.prose<wideGlyphs.table,JSON.stringify(wideGlyphs));
+ await evaluate("document.querySelector('.post-body>p').removeAttribute('style');true");
  await send('Emulation.setDeviceMetricsOverride',{...viewport,width:390,height:844});
  await waitDOM('innerWidth===390','phone viewport not applied');
  const phone=await read();
