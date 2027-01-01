@@ -16,7 +16,11 @@ export async function testNavigationContextBrowser({base,send,evaluate,waitDOM,s
  await evaluate("Array.from(document.querySelectorAll('.queue a[data-nav]')).find(a=>a.textContent==='Navigation context fixture B').click()");
  const next='document.querySelector(\'.footer-actions\')?.dataset.nextUrl';
  await waitDOM(`location.pathname===${JSON.stringify(ids.B)}&&${next}===${JSON.stringify(ids.C)}`,'middle card next not C');
- assert.equal(await evaluate("document.querySelector('#reply').dataset.footerMode"),"options",'Options defaults before Reply');
+ assert.equal(await evaluate("document.querySelector('#reply').dataset.footerMode"),"reply",'With reply defaults checked');
+ assert.ok(await evaluate("(()=>{const c=document.querySelector('[data-with-reply]'),f=document.querySelector('#reply form'),b=document.querySelector('[data-reply-submit]'),n=document.querySelector('.footer-actions');return c.checked&&b.form===f&&Math.abs(b.getBoundingClientRect().top-n.getBoundingClientRect().top)<30&&document.querySelectorAll('[data-with-reply]').length===1})()"),'shared desktop footer and default checkbox');
+ await evaluate("document.querySelector('[data-with-reply]').click()");
+ assert.ok(await evaluate("!document.querySelector('[data-with-reply]').checked&&document.querySelector('[data-footer-reply-panel]').hidden&&!document.querySelector('[data-options-submit]').hidden&&!document.querySelector('.footer-actions').hidden"),'action-only footer should retain navigation');
+ await evaluate("document.querySelector('[data-with-reply]').click()");
  // Keep a live unsent reply intact when changing only its search context.
  await evaluate(`(()=>{const f=document.querySelector('#reply form');window.navigationDraft=f;f.elements.body.value='unsent navigation draft';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-navigation-context-menu]>summary').click();return true})()`);
  await evaluate("document.querySelector('[data-navigation-context] button[value=reverse]').click()");

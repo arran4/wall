@@ -11,15 +11,15 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
     const open=async()=>{
         await waitDOM("Boolean(document.querySelector('.card-actions-menu [data-open-routing=route_schedule]'))","schedule control missing");
         await evaluate("document.querySelector('.card-actions-menu').open=true;document.querySelector('[data-open-routing=route_schedule]').click()");
-        await waitDOM("document.querySelector('[data-status-editor][open] [data-route-schedule]:not([hidden]) form[action$=\"/schedule/preview\"]')&&!document.querySelector('.wall-editor-dialog:modal')",'schedule not local');
+        await waitDOM("document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal form[action$=\"/schedule/preview\"]')",'schedule modal did not open');
     };
     const status=async value=>waitDOM("document.querySelector('.state-pill')?.classList.contains("+JSON.stringify(value)+")",'timed status did not become '+value);
     const timerPreview=fields=>submit(path+'/schedule/preview',{return_actor:'owner',return_status:'inbox',...fields});
-    const confirmation='[data-status-editor][open] [data-route-schedule] [data-schedule-confirm], .wall-editor-dialog:modal [data-schedule-confirm]';
+    const confirmation='.wall-editor-dialog:modal [data-schedule-confirm]';
     const timerSubmit=async fields=>{await timerPreview(fields);await waitDOM("document.querySelector("+JSON.stringify(confirmation)+")?.querySelector('code')",'exact schedule preview missing');const shown=await evaluate("document.querySelector("+JSON.stringify(confirmation)+").querySelector('strong').textContent");assert.ok(await evaluate("document.querySelector("+JSON.stringify(confirmation)+").querySelector('code').textContent.endsWith('Z')"));await submit(path+'/schedule',{});return shown};
     const cancel=async value=>{
         await open();
-        await evaluate("document.querySelector('[data-status-editor][open] [data-route-schedule] button[value="+JSON.stringify(value)+"]').click()");
+        await evaluate("document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal button[value="+JSON.stringify(value)+"]').click()");
         await status('inbox');
     };
     await navigate('/settings/timezone');
@@ -36,20 +36,20 @@ export async function testTimedBrowser({base,path,send,evaluate,waitDOM,submit})
     await waitDOM("location.pathname==='/settings/schedule-shortcuts' && document.readyState==='complete' && window.__wallTimedShortcutBeforeSave!==true && Array.from(document.querySelectorAll('fieldset legend')).some(e=>e.textContent==='Native eight hours')",'saved shortcut missing');
     await navigate(path);
     await open();
-    const elapsed=await evaluate("Array.from(document.querySelector('[data-status-editor][open] [data-route-schedule] select[name=due_preset]').options).find(o=>o.textContent.startsWith('Native eight hours')).value");
-    assert.ok(await evaluate(`(()=>{const f=document.querySelector('[data-status-editor][open] [data-route-schedule] form[data-schedule-preview]'),picker=f.querySelector('[data-wake-picker]'),custom=picker.querySelector('[data-custom-wake]'),input=f.elements.due_local,select=f.elements.due_preset;input.value='2035-01-02T14:37';const switchTo=k=>{select.value=k;select.dispatchEvent(new Event('change',{bubbles:true}))};switchTo(${JSON.stringify(elapsed)});const presetOK=custom.hidden&&input.disabled&& !new FormData(f).has('due_local');switchTo('custom');return presetOK&&!custom.hidden&&!input.disabled&&input.value==='2035-01-02T14:37'})()`),'preset must hide irrelevant custom time and retain typed value');
+    const elapsed=await evaluate("Array.from(document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal select[name=due_preset]').options).find(o=>o.textContent.startsWith('Native eight hours')).value");
+    assert.ok(await evaluate(`(()=>{const f=document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal form[data-schedule-preview]'),picker=f.querySelector('[data-wake-picker]'),custom=picker.querySelector('[data-custom-wake]'),input=f.elements.due_local,select=f.elements.due_preset;input.value='2035-01-02T14:37';const switchTo=k=>{select.value=k;select.dispatchEvent(new Event('change',{bubbles:true}))};switchTo(${JSON.stringify(elapsed)});const presetOK=custom.hidden&&input.disabled&& !new FormData(f).has('due_local');switchTo('custom');return presetOK&&!custom.hidden&&!input.disabled&&input.value==='2035-01-02T14:37'})()`),'preset must hide irrelevant custom time and retain typed value');
     const before=Date.now();await timerPreview({due_preset:elapsed,due_local:''});
-    await waitDOM("document.querySelector('[data-status-editor][open] [data-route-schedule] [data-schedule-confirm] code')",'elapsed preview missing');
-    const absolute=await evaluate("document.querySelector('[data-status-editor][open] [data-route-schedule] [data-schedule-confirm] code').textContent");
+    await waitDOM("document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal [data-schedule-confirm] code')",'elapsed preview missing');
+    const absolute=await evaluate("document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal [data-schedule-confirm] code').textContent");
     const due=Date.parse(absolute);assert.ok(due>=before+8*3600000&&due<=Date.now()+8*3600000,'elapsed must be eight exact hours at preview');
-    await delay(1100);assert.equal(await evaluate("document.querySelector('[data-status-editor][open] [data-route-schedule] [data-schedule-confirm] code').textContent"),absolute,'preview changed while open');
+    await delay(1100);assert.equal(await evaluate("document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal [data-schedule-confirm] code').textContent"),absolute,'preview changed while open');
     await submit(path+'/schedule',{});await status('scheduled');await cancel('cancel');
     await open();
     await timerSubmit({due_preset:'custom',due_local:'2035-01-02T14:37'});
     await status('scheduled');
     await waitDOM("document.querySelector('[data-wall-frame=wake-display]')?.textContent.includes('2035-01-02 14:37')",'precise local wake time missing');
     await open();
-    const tomorrow=await evaluate("Array.from(document.querySelector('[data-status-editor][open] [data-route-schedule] select[name=due_preset]').options).find(o=>o.textContent.startsWith('Tomorrow')).value");
+    const tomorrow=await evaluate("Array.from(document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal select[name=due_preset]').options).find(o=>o.textContent.startsWith('Tomorrow')).value");
     assert.match(tomorrow,/^\d+$/);
     const shown=await timerSubmit({due_preset:tomorrow,due_local:''});
     await waitDOM("document.querySelector('[data-wall-frame=wake-display]')?.textContent.includes("+JSON.stringify(shown.slice(0,16))+")",'reschedule preset failed');

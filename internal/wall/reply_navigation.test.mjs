@@ -46,3 +46,32 @@ test('live search ends are independent of disposition and survive restoration',(
  assert.equal(replySubmitLabel('schedule','bottom',false),'Preview exact wake time');
  assert.equal(replySubmitLabel('schedule','bottom',true),'Reply, snooze & bottom of search');
 });
+
+import {resolveFooterAgent} from './templates/reply-navigation.mjs';
+test('generic routing is card-relative and named destinations never silently change',()=>{
+ const generic={disposition:'queue_agent',agent:'first_available'};
+ const m=createFooterChoiceModel({locked:{disposition:'queue_agent',agent:''}});
+ assert.deepEqual(m.effective(null),generic);
+ for(const eligible of [['first_available','a'],['first_available','b','c']]){
+   assert.deepEqual(resolveFooterAgent(m.effective(null),eligible),{agent:'first_available',error:''});
+ }
+ assert.match(resolveFooterAgent(generic,[]).error,/No eligible/);
+ m.choose({disposition:'queue_agent',agent:'a'});
+ assert.match(resolveFooterAgent(m.effective(null),['first_available','b']).error,/Saved recipient unavailable/);
+ m.override(generic);
+ assert.equal(resolveFooterAgent(m.effective(null),['first_available','b']).agent,'first_available');
+ m.consume();
+ assert.equal(m.effective(null).agent,'a');
+});
+
+test('contextual owner and no-pending routes preserve stable session values and temporary overrides',()=>{
+ const mine={disposition:'queue_owner',agent:''},none={disposition:'queue_none',agent:''};
+ const m=createFooterChoiceModel();m.choose(mine);m.override(none);
+ assert.deepEqual(createFooterChoiceModel(m.snapshot()).effective(null),none);
+ m.consume();assert.deepEqual(m.effective(null),mine);
+ assert.deepEqual(resolveFooterAgent(mine,[]),{agent:'',error:''});
+ assert.equal(replySubmitLabel('queue_owner','stay'),'Reply & move to my queue');
+ assert.equal(replySubmitLabel('queue_owner','next'),'Reply, move to my queue & next');
+ assert.equal(optionSubmitLabel('queue_owner','stay'),'Move to my queue');
+ assert.equal(optionSubmitLabel('queue_none','next'),'No pending action & next');
+});

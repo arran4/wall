@@ -19,20 +19,22 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
   await waitDOM("location.pathname==="+JSON.stringify(cards[suffix])+"&&document.querySelector('#reply[data-enhanced]')",'options origin missing');
  }
  const choose=async(disposition,navigation)=>evaluate(`(()=>{const f=document.querySelector('#reply form');f.elements.reply_disposition.value=${JSON.stringify(disposition)};f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value=${JSON.stringify(navigation)};f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
- const commit=()=>evaluate("document.querySelector('[data-options-submit]').click()");
+ const commit=()=>evaluate("((t)=>{if(t.checked)t.click()})(document.querySelector('[data-with-reply]'));document.querySelector('[data-options-submit]').click()");
  const check=async(suffix,value)=>waitDOM("document.querySelector('h1')?.textContent==="+JSON.stringify('Options fixture '+suffix)+"&&document.querySelector('#reply form')?.elements.reply_disposition.value==="+JSON.stringify(value),'choice or navigation mismatch '+suffix+' '+value);
  await open('A');
  await check('A','unchanged');
- assert.ok(await evaluate("document.querySelector('[data-footer-tab=options]').getAttribute('aria-selected')==='true'&&document.querySelector('[data-footer-reply-panel]').hidden&&document.querySelector('select[name=reply_disposition]').getClientRects().length>0&&document.querySelector('select[name=reply_navigation]').getClientRects().length>0"));
- // Keyboard opens Reply, input focus and a shared selected action; switches
- // back without post/closure, and cancellation leaves both choice and draft.
- await evaluate("document.querySelector('[data-footer-tab=options]').focus()");
- await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
- await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
+ assert.ok(await evaluate("document.querySelector('[data-with-reply]').checked&&!document.querySelector('[data-footer-reply-panel]').hidden&&document.querySelector('select[name=reply_disposition]').getClientRects().length>0&&document.querySelector('select[name=reply_navigation]').getClientRects().length>0"));
+ // Native checkbox toggles by Space; the shared editor and footer remain stable.
+ await evaluate("document.querySelector('[data-with-reply]').focus()");
+ await send('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',windowsVirtualKeyCode:32});
+ await send('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32});
+ await waitDOM("!document.querySelector('[data-with-reply]').checked&&document.querySelector('[data-footer-reply-panel]').hidden",'keyboard uncheck failed');
+ await send('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',windowsVirtualKeyCode:32});
+ await send('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32});
  await waitDOM("document.querySelector('#reply').dataset.footerMode==='reply'&&!document.querySelector('[data-footer-reply-panel]').hidden",'keyboard Reply failed');
  await evaluate("(()=>{const f=document.querySelector('#reply form');window.optionsDraft=f;f.elements.body.value='Unsent options draft';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
  await choose('complete','next');
- await evaluate("document.querySelector('[data-footer-tab=options]').click()");
+ await evaluate("((t)=>{if(t.checked!==false)t.click()})(document.querySelector('[data-with-reply]'))");
  assert.ok(await evaluate("document.querySelector('[data-options-submit]').textContent==='Close card & next'&&document.querySelector('[data-lock-label]').textContent.includes('Close')"));
  await evaluate("window.confirm=()=>false;document.querySelector('[data-options-submit]').click();window.confirm=()=>true");
  assert.ok(await evaluate("document.querySelector('#reply form')===window.optionsDraft&&window.optionsDraft.elements.body.value==='Unsent options draft'&&document.querySelector('.state-pill.inbox')"));
@@ -51,14 +53,14 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
  await check('B','complete');
  await evaluate("document.querySelector('[data-action-once]').click()");
  // Actual response is lost after an Options close commits. Retry exactly.
- await evaluate(`(()=>{window.oldOptionsFetch=window.fetch;window.fetch=async(...args)=>{if(args[1]?.headers?.['X-Wall-Options']==='1'){window.fetch=window.oldOptionsFetch;const r=await window.oldOptionsFetch(...args);if(r.status!==204)throw Error('fixture did not commit');throw Error('synthetic lost Options receipt')}return window.oldOptionsFetch(...args)};document.querySelector('[data-options-submit]').click();return true})()`);
+ await evaluate(`(()=>{const t=document.querySelector('[data-with-reply]');if(t.checked)t.click();window.oldOptionsFetch=window.fetch;window.fetch=async(...args)=>{if(args[1]?.headers?.['X-Wall-Options']==='1'){window.fetch=window.oldOptionsFetch;const r=await window.oldOptionsFetch(...args);if(r.status!==204)throw Error('fixture did not commit');throw Error('synthetic lost Options receipt')}return window.oldOptionsFetch(...args)};document.querySelector('[data-options-submit]').click();return true})()`);
  await waitDOM("document.querySelector('[data-option-error]').textContent.includes('synthetic lost Options receipt')&&document.querySelector('[data-options-submit]').textContent.includes('Retry')",'lost options receipt did not retain exact retry');
  assert.equal(await evaluate('location.pathname'),cards.B);
  assert.ok(await evaluate("document.querySelector('[data-action-once]').checked"));
  await commit();await check('C','complete');
  // Reply tab uses the same remembered disposition and navigation, posts atomically;
  // standalone close did not create a comment.
- await evaluate("document.querySelector('[data-footer-tab=reply]').click();const f=document.querySelector('#reply form');f.elements.body.value='Verified close from shared Reply';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));");
+ await evaluate("((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));const f=document.querySelector('#reply form');f.elements.body.value='Verified close from shared Reply';f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));");
  assert.ok(await evaluate("document.querySelector('[data-reply-submit]').textContent==='Reply, close card & next'"));
  await evaluate("document.querySelector('[data-reply-submit]').click()");
  await check('D','complete');

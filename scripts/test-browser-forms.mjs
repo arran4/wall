@@ -12,9 +12,13 @@ import {testNavigationContextBrowser} from './test-navigation-context-browser.mj
 import {testLiveReconnectBrowser} from './test-live-reconnect-browser.mjs';
 import {testRelationshipCount} from './test-relationship-count-browser.mjs';
 import {testLocalCommentPills} from './test-local-comment-pills-browser.mjs';
+import {testAtomicSupersede} from './test-atomic-supersede-browser.mjs';
 import {testIntegrityBrowser} from './test-integrity-browser.mjs';
 import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
 import {testStatusPopout} from './test-status-popout-browser.mjs';
+import {testCrossTabReadPush} from './test-cross-tab-read-push-browser.mjs';
+import {testCardTitleCounter} from './test-card-title-counter-browser.mjs';
+import {testStickyRecipients} from './test-sticky-recipients-browser.mjs';
 import {testAfterReplyNavigation} from './test-after-reply-navigation-browser.mjs';
 import {testKeyboardShortcutsBrowser} from './test-keyboard-shortcuts-browser.mjs';
 import {testQueryActionLinks} from './test-query-action-links-browser.mjs';
@@ -28,6 +32,7 @@ import {testBulkReadBrowser} from "./test-bulk-read-browser.mjs";
 import {testQueueRowActions} from './test-queue-row-actions-browser.mjs';
 import {testActivityLeaseBrowser} from './test-activity-lease-browser.mjs';
 
+import {testAccountMenuLayer} from './test-account-menu-layer-browser.mjs';
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
 import {testMarkdownTable} from './test-markdown-table-browser.mjs';
 import {testHumanAuthorBrowser} from './test-human-author-browser.mjs';
@@ -107,7 +112,7 @@ async function submit(path, fields) {
   const selector = 'form[action="'+path+'"]';
   await waitDOM('Boolean(document.querySelector('+JSON.stringify(selector)+'))', 'form missing: '+path);
   await evaluate(`(() => {
-    const forms=[...document.querySelectorAll(${JSON.stringify(selector)})];const form=forms.find(f=>f.closest("dialog:modal"))||forms.find(f=>f.getClientRects().length>0)||forms.find(f=>!f.closest("[data-card-edit]"))||forms[0];if(form.matches("[data-reply]"))form.closest("#reply")?.querySelector("[data-footer-tab=reply]")?.click();
+    const forms=[...document.querySelectorAll(${JSON.stringify(selector)})];const form=forms.find(f=>f.closest("dialog:modal"))||forms.find(f=>f.getClientRects().length>0)||forms.find(f=>!f.closest("[data-card-edit]"))||forms[0];if(form.matches("[data-reply]"))((t)=>{if(t&&!t.checked)t.click()})(document.querySelector("[data-with-reply]"));
     let submitter;
     for (const [name,value] of Object.entries(${JSON.stringify(fields)})) {
       const button=[...form.querySelectorAll('button[name]')].find(b=>b.name===name&&b.value===value);if(button){submitter=button;continue;}
@@ -296,10 +301,13 @@ try {
   await testLiveReconnectBrowser({base,path,send,evaluate,waitDOM,submit});
   await testRelationshipCount({base,path,send,evaluate,waitDOM,submit});
   await testLocalCommentPills({base,path,send,evaluate,waitDOM,submit});
+  await testAtomicSupersede({base,path,send,evaluate,waitDOM,submit});
   await testStatusPopout({base,path,send,evaluate,waitDOM,submit});
   await testAfterReplyNavigation({base,path,send,evaluate,waitDOM,submit});
+  await testStickyRecipients({base,path,send,evaluate,waitDOM,submit});
   await testKeyboardShortcutsBrowser({base,path,send,evaluate,waitDOM,submit});
   await testQueryActionLinks({base,path,send,evaluate,waitDOM,submit});
+  await testAccountMenuLayer({base,path,send,evaluate,waitDOM,submit});
   await testCardReferenceBrowser({path,evaluate,waitDOM,submit});
   await testCardEvidenceBrowser({path,send,evaluate,waitDOM,submit});
   await evaluate("document.querySelector('.card-pills .state-pill').click()");
@@ -341,7 +349,7 @@ try {
   // A real rejected CSRF request, misleading 2xx/login-shaped response,
   // and lost acknowledgement after a real committed POST must not discard
   // the editor or duplicate a reply when its stable event is retried.
-  await evaluate(`(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=reply]').click();
+  await evaluate(`(()=>{const f=document.querySelector('#reply form');((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));
     window.replyProofForm=f;window.replyProofCSRF=f.elements.csrf.value;
     window.replyProofEvent=f.elements.reply_event.value;
     f.elements.body.value='Reply receipt recovery proof';
@@ -375,7 +383,7 @@ try {
   await waitDOM("location.search.includes('tab=reference') && document.querySelector('#reply form')",'saved attempted reply did not navigate without discard prompt');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
   await waitDOM("document.querySelector('[data-wall-frame=thread]') && document.querySelector('#reply form')?.elements.body.value==='Reply receipt recovery proof' && document.querySelector('#reply form').elements.reply_event.value===window.replyProofEvent",'attempted receipt draft not restored on return');
-  await evaluate("window.replyProofForm=document.querySelector('#reply form');document.querySelector('[data-footer-tab=reply]').click();window.replyProofForm.requestSubmit();true");
+  await evaluate("window.replyProofForm=document.querySelector('#reply form');((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));window.replyProofForm.requestSubmit();true");
   await waitDOM("document.querySelector('#reply form')!==window.replyProofForm&&[...document.querySelectorAll('.thread > [id^=post-]')].filter(p=>p.textContent.includes('Reply receipt recovery proof')).length===1",'exact retry duplicated reply or failed to replace saved editor');
   console.log('Native reply draft survives rejection/ambiguous response/lost receipt; exact retry saves once');
   const completionFixture=await send('Runtime.evaluate',{expression:`(async()=>{
@@ -397,7 +405,7 @@ try {
   const schedulePath=scheduleFixture.result.value;
   await send('Page.navigate',{url:base+schedulePath});
   await waitDOM("document.querySelector('[data-reply-schedule-option]')?.disabled===false",'reply schedule option did not enhance');
-  await evaluate(`(()=>{const f=document.querySelector('#reply form');f.closest('#reply').querySelector('[data-footer-tab=reply]').click();
+  await evaluate(`(()=>{const f=document.querySelector('#reply form');((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));
     window.scheduleForm=f;window.scheduleEvent=f.elements.reply_event.value;
     f.elements.body.value='Check status at the confirmed wake time';
     f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
@@ -448,7 +456,7 @@ try {
   await send('Page.navigate',{url:base+completionPath});
   await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.state-pill.done')&&document.querySelector('#reply form')",'return from reply schedule fixture failed');
 
-  await evaluate(`(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=reply]').click();window.longReplyForm=f;window.longReplyEvent=f.elements.reply_event.value;
+  await evaluate(`(()=>{const f=document.querySelector('#reply form');((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));window.longReplyForm=f;window.longReplyEvent=f.elements.reply_event.value;
     f.elements.body.value='漢'.repeat(40000);f.elements.body.dispatchEvent(new Event('input',{bubbles:true}));
     f.elements.post_labels.value='question, review';f.elements.reply_disposition.value='unchanged';f.requestSubmit();return true;})()`);
   await waitDOM("document.querySelector('[data-reply-error]')?.textContent.includes('UTF-8 bytes')",'long Unicode rejection missing byte-specific feedback');
@@ -556,7 +564,7 @@ try {
 
   // Paste and drop arbitrary files, then resolve the two unique references.
   await evaluate(`(() => {
-    const textarea=document.querySelector('#reply textarea');textarea.closest("#reply").querySelector("[data-footer-tab=reply]").click();
+    const textarea=document.querySelector('#reply textarea');((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));
     textarea.value='Synthetic staged draft';textarea.focus();textarea.setSelectionRange(textarea.value.length,textarea.value.length);
     const transfer=new DataTransfer();transfer.items.add(new File(['first'],'report.txt',{type:'text/plain'}));
     textarea.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
@@ -567,7 +575,7 @@ try {
   await waitDOM("document.querySelector('#reply input[name=attachment]').files.length===2 && document.querySelector('#reply textarea').value.includes('attachment:report%20%282%29.txt')",'editor did not stage duplicate files uniquely');
   assert.equal(await evaluate("document.querySelector('#reply input[name=attachment]').files[1].name"),'report (2).txt');
   assert.ok(await evaluate("document.querySelector('[data-attachment-status]').textContent.includes('not uploaded')"));
-  await evaluate("document.querySelector('[data-footer-tab=reply]').click();document.querySelector('#reply form').requestSubmit()");
+  await evaluate("((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));document.querySelector('#reply form').requestSubmit()");
   await waitDOM("document.querySelectorAll('.markdown-body a[href^=\"/attachments/\"]').length>=2 && document.body.textContent.includes('Synthetic staged draft')",'staged files did not become authorized attachment links');
   const downloaded=await send('Runtime.evaluate',{expression:`Promise.all(Array.from(document.querySelectorAll('.markdown-body a[href^="/attachments/"]')).map(a=>fetch(a.href).then(r=>r.text())))`,awaitPromise:true,returnByValue:true});
   assert.deepEqual(downloaded.result.value.sort(),['first','second']);
@@ -579,7 +587,7 @@ try {
     const bytes=Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),c=>c.charCodeAt(0));
     const form=document.querySelector('#reply form'),transfer=new DataTransfer();
     transfer.items.add(new File([bytes],'preview.png',{type:'image/png'}));
-    form.closest('#reply').querySelector('[data-footer-tab=reply]').click();form.elements.attachment.files=transfer.files;form.elements.attachment.dispatchEvent(new Event('change',{bubbles:true}));form.elements.body.value='Synthetic image preview';form.requestSubmit();
+    ((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));form.elements.attachment.files=transfer.files;form.elements.attachment.dispatchEvent(new Event('change',{bubbles:true}));form.elements.body.value='Synthetic image preview';form.requestSubmit();
   })()`);
   await waitDOM("document.querySelector('.post [data-wall-view-image]')", 'authorized attachment not equipped for viewer');
   await send('Page.addScriptToEvaluateOnNewDocument',{source:`{
@@ -704,7 +712,7 @@ try {
   const childPath=await evaluate('location.pathname');
   await waitDOM("document.querySelector('#reply textarea') && document.querySelector('a[data-parent-context]') && window.historyProofSockets?.some(s=>s.readyState===1)",'child context trigger/live socket not ready');
   await evaluate(`(() => {
-    const input=document.querySelector('#reply textarea');document.querySelector('[data-footer-tab=reply]').click();input.value='Child draft during parent preview';input.dispatchEvent(new Event('input',{bubbles:true}));
+    const input=document.querySelector('#reply textarea');((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));input.value='Child draft during parent preview';input.dispatchEvent(new Event('input',{bubbles:true}));
     window.parentContextTrigger=document.querySelector('a[data-parent-context]');window.parentContextTrigger.click();
   })()`);
   await waitDOM("document.querySelector('#parent-context-dialog')?.matches(':modal') && document.querySelector('[data-context-post=\""+commentID+"\"]')",'read-only parent modal not rendered');
@@ -721,7 +729,7 @@ try {
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await waitDOM("!document.querySelector('#parent-context-dialog') && document.activeElement===window.parentContextTrigger",'parent context close did not restore focus');
   assert.equal(await evaluate("document.querySelector('#reply textarea').value"),'Child draft during parent preview');
-  await evaluate("document.querySelector('[data-footer-tab=reply]').click();document.querySelector('#reply form').requestSubmit()");
+  await evaluate("((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));document.querySelector('#reply form').requestSubmit()");
   await waitDOM("document.querySelector('.thread').textContent.includes('Child draft during parent preview') && document.querySelector('#reply textarea').value===''",'child reply after preview was lost');
   await send('Page.navigate',{url:base+childPath+'/parent-context'});
   await waitDOM("document.querySelector('main[data-wall]')?.id==='wall-parent-context' && document.querySelector('[data-context-post=\""+commentID+"\"]')",'standalone parent context fallback missing');
@@ -776,7 +784,7 @@ try {
   await evaluate("const f=document.querySelector('.wall-editor-dialog:modal form');f.elements.featured.checked=false;f.requestSubmit()");
   await waitDOM("!document.querySelector('.wall-editor-dialog:modal')&&!document.querySelector('[data-wall-frame=featured-references] a[href=\"https://example.test/synthetic/invoice\"]')&&document.querySelector('[data-wall-frame=references] a[href=\"https://example.test/synthetic/invoice\"]')",'demoting featured link removed or retained wrong data');
   await evaluate("document.querySelector('.card-tabs a[href*=\"tab=relationships\"]').click()");
-  await waitDOM("document.querySelector('[data-wall-frame=relationships]') && document.body.textContent.includes('Synthetic fallback fork') && !document.querySelector('[data-wall-frame=thread]') && document.querySelector('#reply[data-footer-mode=options] [data-footer-reply-panel]').hidden",'relationships tab did not show visible fork without discussion clutter');
+  await waitDOM("document.querySelector('[data-wall-frame=relationships]') && document.body.textContent.includes('Synthetic fallback fork') && !document.querySelector('[data-wall-frame=thread]') && !document.querySelector('#reply[data-footer-mode=reply] [data-footer-reply-panel]').hidden",'relationships tab did not show visible fork without discussion clutter');
 
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
   await waitDOM("document.querySelector('[data-wall-frame=thread]') && document.querySelector('#reply')",'return to parent discussion failed');
@@ -784,7 +792,7 @@ try {
 
   await waitDOM("document.querySelector('.card-tabs [aria-current=page]').textContent==='Comments' && !document.querySelector('[data-wall-frame=rules]') && !document.querySelector('[data-wall-frame=external]')",'secondary panels crowd discussion');
   await evaluate("document.querySelector('.card-tabs a[href*=\"tab=rules\"]').click()");
-  await waitDOM("new URL(location.href).searchParams.get('tab')==='rules' && document.querySelector('[data-wall-frame=rules]') && !document.querySelector('[data-wall-frame=thread]') && document.querySelector('#reply[data-footer-mode=options] [data-footer-reply-panel]').hidden",'rules tab did not replace discussion view');
+  await waitDOM("new URL(location.href).searchParams.get('tab')==='rules' && document.querySelector('[data-wall-frame=rules]') && !document.querySelector('[data-wall-frame=thread]') && !document.querySelector('#reply[data-footer-mode=reply] [data-footer-reply-panel]').hidden",'rules tab did not replace discussion view');
   await waitDOM("window.wallFragments.some(v=>v.path.includes('tab=rules'))",'previous rules subscription frame did not arrive');
   await evaluate("document.querySelector('.card-tabs a[href*=\"tab=external\"]').click()");
   await waitDOM("new URL(location.href).searchParams.get('tab')==='external' && document.querySelector('[data-wall-frame=external]')",'external tab did not render');
@@ -1059,15 +1067,15 @@ try {
   const actualOrigin=JSON.parse(Buffer.from(captured,'base64url').toString('utf8'));
   for(const field of ['q','p','i','k'])assert.equal(actualOrigin[field],expectedOrigin[field],`draft fixture lost captured origin (${field})`);
   assert.ok(actualOrigin.t>0,'origin opening timestamp not recorded');
-  const draftEvent=await evaluate(`(()=>{const f=document.querySelector('#reply form'),t=f.elements.body;document.querySelector('[data-footer-tab=reply]').click();t.value='Unsent card B draft';t.dispatchEvent(new Event('input',{bubbles:true}));f.elements.post_labels.value='review, proof';f.elements.post_labels.dispatchEvent(new Event('input',{bubbles:true}));t.setSelectionRange(t.value.length,t.value.length);const d=new DataTransfer();d.items.add(new File(['draft bytes'],'saved-draft.txt',{type:'text/plain'}));t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));return f.elements.reply_event.value})()`);
-  await evaluate("(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=options]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
+  const draftEvent=await evaluate(`(()=>{const f=document.querySelector('#reply form'),t=f.elements.body;((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));t.value='Unsent card B draft';t.dispatchEvent(new Event('input',{bubbles:true}));f.elements.post_labels.value='review, proof';f.elements.post_labels.dispatchEvent(new Event('input',{bubbles:true}));t.setSelectionRange(t.value.length,t.value.length);const d=new DataTransfer();d.items.add(new File(['draft bytes'],'saved-draft.txt',{type:'text/plain'}));t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));return f.elements.reply_event.value})()`);
+  await evaluate("(()=>{const f=document.querySelector('#reply form');((t)=>{if(t.checked!==false)t.click()})(document.querySelector('[data-with-reply]'));f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
   try{
     await waitDOM("document.querySelector('h1').textContent==='Origin fixture C' && document.querySelector('#reply form').elements.body.value==='' && !new URL(location.href).searchParams.has('origin')",'per-card draft crossed into another card');
   }catch(error){
     console.error('Synthetic draft navigation state',await evaluate(`JSON.stringify({title:document.querySelector('h1')?.textContent,origin:document.querySelector('main[data-wall]')?.dataset.origin,hasDraft:Boolean(document.querySelector('#reply form')?.elements.body.value),queryOriginInURL:new URL(location.href).searchParams.has('origin'),updates:document.querySelector('#updates')?.textContent})`));
     throw error;
   }
-  await evaluate("(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=options]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='previous';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
+  await evaluate("(()=>{const f=document.querySelector('#reply form');((t)=>{if(t.checked!==false)t.click()})(document.querySelector('[data-with-reply]'));f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='previous';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
   await waitDOM("document.querySelector('h1').textContent==='Origin fixture B' && document.querySelector('#reply form').elements.body.value.includes('Unsent card B draft') && document.querySelector('#reply form').elements.attachment.files[0]?.name==='saved-draft.txt' && document.querySelector('#reply form').elements.post_labels.value==='review, proof'",'SPA reply draft/labels/files were lost');
   assert.notEqual(await evaluate("document.querySelector('#reply form').elements.reply_event.value"),draftEvent,'unsent draft reused stale event');
   // File contents must stay in memory, never browser storage. Force a
@@ -1077,7 +1085,7 @@ try {
   await send('Page.reload');
   await waitDOM("document.querySelector('#reply form')?.dataset.replyDraftMissing==='true' && document.querySelector('[data-reply-draft-status]')?.textContent.includes('saved-draft.txt') && document.querySelector('#reply form').elements.attachment.files.length===0",'lost file warning not restored');
   expectedReloadWarning=false;
-  await evaluate("document.querySelector('[data-footer-tab=reply]').click();document.querySelector('#reply form').requestSubmit()");
+  await evaluate("((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));document.querySelector('#reply form').requestSubmit()");
   await waitDOM("document.querySelector('[data-reply-draft-status]').textContent.includes('Select the same saved files')",'missing-file draft permitted submission');
   await evaluate(`(()=>{const t=document.querySelector('#reply textarea'),d=new DataTransfer();d.items.add(new File(['draft bytes'],'saved-draft.txt',{type:'text/plain'}));t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}));})()`);
   await waitDOM("document.querySelector('#reply form').elements.attachment.files.length===1 && document.querySelector('#reply textarea').value.split('attachment:saved-draft.txt').length===2 && !document.querySelector('#reply form').dataset.replyDraftMissing",'file reselection duplicated references or remained missing');
@@ -1102,9 +1110,9 @@ try {
   assert.equal(await evaluate("history.state.wallOrigin"),captured,'status mutation lost stable origin');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
   await waitDOM("document.querySelector('[aria-label=\"Originating queue\"]') && history.state.wallOrigin==="+JSON.stringify(captured),'tab lost originating context');
-  await evaluate("(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=options]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
+  await evaluate("(()=>{const f=document.querySelector('#reply form');((t)=>{if(t.checked!==false)t.click()})(document.querySelector('[data-with-reply]'));f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
   await waitDOM("document.querySelector('h1').textContent==='Origin fixture C'",'next did not follow original sorted query after state move');
-  await evaluate("(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=options]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='previous';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
+  await evaluate("(()=>{const f=document.querySelector('#reply form');((t)=>{if(t.checked!==false)t.click()})(document.querySelector('[data-with-reply]'));f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='previous';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
   await waitDOM("document.querySelector('h1').textContent==='Origin fixture A'",'previous did not skip moved card');
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Back to')).click()");
   await waitDOM("location.pathname==='/' && document.querySelector('input[name=q]').value==="+JSON.stringify(originQuery)+" && !document.body.textContent.includes('Origin fixture B')",'back did not return fresh original queue');
@@ -1210,7 +1218,7 @@ try {
   await waitDOM("!document.querySelector('#global-capture-dialog')",'collection compose cancel failed');
   await evaluate("Array.from(document.querySelectorAll('.queue td:first-child a')).find(a=>a.textContent==='Collection fixture A').click()");
   await waitDOM("document.querySelector('h1').textContent==='Collection fixture A' && document.querySelector('[aria-label=\"Originating queue\"]')",'collection origin missing');
-  await evaluate("(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=options]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
+  await evaluate("(()=>{const f=document.querySelector('#reply form');((t)=>{if(t.checked!==false)t.click()})(document.querySelector('[data-with-reply]'));f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
   await waitDOM("document.querySelector('h1').textContent==='Collection fixture B'",'collection next did not stay within exact label');
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Back to')).click()");
   await waitDOM("location.pathname==="+JSON.stringify(collectionURL)+" && document.querySelector('input[name=q]').value==="+JSON.stringify(collQuery),'collection back lost query');
@@ -1392,6 +1400,7 @@ try {
     const response=await fetch(base+'/mcp',{method:'POST',headers:{Authorization:'Bearer '+exchanged.access_token,'Content-Type':'application/json',Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-06-18'},body:JSON.stringify({jsonrpc:'2.0',id:++rpcID,method:'tools/call',params:{name,arguments:args}})});
     assert.equal(response.status,200);const result=await response.json();assert.ok(!result.error&&!result.result?.isError,JSON.stringify(result));return result.result.structuredContent;
   };
+  await testCardTitleCounter({base,path,port,send,evaluate,waitDOM,waitFor,observedFrames,mcpCall});
   // Genuine OAuth-assigned work, not tag inference or owner impersonation.
   const replyAgentCard=await mcpCall('wall_upsert_card',{title:'Native reply agent queue',namespace:'pilot:browser',external_id:'native-reply-agent-queue',tags:['pilot:browser'],next_actor:'owner',initial_kind:'action',initial_post:'Owner review first'});
   const replyAgentPath='/cards/'+replyAgentCard.id;
@@ -1405,9 +1414,46 @@ try {
   const directAgentCard=await mcpCall('wall_upsert_card',{title:'Native direct agent queue',namespace:'pilot:browser',external_id:'native-direct-agent-queue',tags:['pilot:browser'],next_actor:'owner',initial_kind:'action',initial_post:'Review and continue'});
   await send('Page.navigate',{url:base+'/cards/'+directAgentCard.id});
   await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.card-actions-menu button[data-open-routing=route_agent]')",'direct handoff missing for assigned active writer');
-  await evaluate("document.querySelector('.card-actions-menu>summary').click()");
-  await waitDOM("document.querySelector('.card-actions-menu').open",'direct handoff menu not open');
-  await evaluate("document.querySelector('.card-actions-menu button[data-open-routing=route_agent]').click()");
+  // Trusted pointer input is essential here: .click() inside Runtime.evaluate
+  // batches listener microtasks differently from a native pointer event.
+  async function clickCardControl(selector){
+    const point=await evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)throw Error('Missing '+${JSON.stringify(selector)});el.scrollIntoView({block:'nearest',inline:'nearest'});const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;if(!el.contains(document.elementFromPoint(x,y)))throw Error('Obscured '+${JSON.stringify(selector)});return {x,y}})()`);
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...point});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,clickCount:1,...point});
+  }
+  async function openActions(mode){
+    await clickCardControl('.card-actions-menu>summary');
+    await waitDOM("document.querySelector('.card-actions-menu').open",'Actions popout did not open with a pointer');
+    assert.ok(await evaluate("(()=>{const pop=document.querySelector('.card-actions-menu>div'),r=pop.getBoundingClientRect(),b=[...pop.querySelectorAll(':scope > button[data-open-routing]')].map(e=>e.getBoundingClientRect());return r.left>=0&&r.right<=innerWidth+1&&b.every((v,i)=>v.left>=r.left&&v.right<=r.right&&(i===0||v.top>=b[i-1].bottom-1))})()"),'routing buttons must be separate rows within the popout');
+    await clickCardControl('.card-actions-menu button[data-open-routing='+mode+']');
+  }
+  await openActions('preference');
+  await waitDOM("document.querySelector('[data-status-editor][open] .routing-preference[open] select[name=preferred_agent]')",'preference picker did not remain open');
+  assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.next_actor,'owner','opening preference routed work');
+  await evaluate(`(()=>{const s=document.querySelector('.routing-preference select[name=preferred_agent]');s.value=${JSON.stringify(directAgentCard.assignment.agent_id)};s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+  await clickCardControl('.routing-preference form[data-routing-preference] button');
+  await waitDOM("!document.querySelector('[data-status-editor][open]')",'preference did not save');
+  assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.next_actor,'owner','saving preference routed work');
+  await openActions('preference');
+  assert.equal(await evaluate("document.querySelector('.routing-preference select[name=preferred_agent]').value"),directAgentCard.assignment.agent_id,'preference not persisted');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('[data-status-editor][open]')",'preference did not cancel');
+  await clickCardControl('.card-actions-menu>summary');
+  await clickCardControl('.card-actions-menu a[data-fork-trigger]');
+  await waitDOM("document.querySelector('#fork-dialog:modal input[name=title]')",'Duplicate card does not open editable confirmation');
+  assert.ok(await evaluate("(()=>{const f=document.querySelector('#fork-dialog input[name=title]');f.value='Unsubmitted duplicate preview';return !f.disabled&&!f.readOnly&&f.value==='Unsubmitted duplicate preview'})()"),'Duplicate title is not editable');
+  await clickCardControl('#fork-dialog [data-fork-cancel]');
+  await waitDOM("!document.querySelector('#fork-dialog:modal')",'Duplicate cancel did not close');
+  assert.equal(await evaluate("location.pathname"),'/cards/'+directAgentCard.id,'Duplicate cancel navigated or created');
+  // Duplicate leaves Actions open on some browser paths; dismiss it without confirming.
+  await evaluate("document.querySelector('.card-actions-menu').open=false");
+  await openActions('route_schedule');
+  await waitDOM("document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal [data-schedule-preview]')",'snooze modal did not open');
+  await clickCardControl('[data-card-schedule-editor] .dialog-close');
+  await waitDOM("!document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal')",'snooze cancel did not close');
+  assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.status,'inbox','opening/cancelling snooze changed status');
+  await openActions('route_agent');
   await waitDOM("document.querySelector('[data-status-editor][open] select[name=status]')?.value==='route_agent'&&!document.querySelector('[data-route-agent-fields]').hidden",'direct handoff picker did not reveal eligible writers');
   assert.ok(await evaluate("document.querySelector('[data-wall-frame=next-actor-display]').dataset.nextActor==='owner'"),'opening send picker routed work prematurely');
   await submit(directAgentCard.id?'/cards/'+directAgentCard.id+'/update':'',{status:'route_agent',send_agent:directAgentCard.assignment.agent_id});
@@ -1417,7 +1463,24 @@ try {
   assert.equal(directThread.card.status,'inbox');
   assert.equal(directThread.card.open_actions,1);
   assert.equal(directThread.posts.length,1);
-  console.log('Native real OAuth assignment, reply-and-agent and direct agent queue guard passed');
+  await clickCardControl('.card-header [data-status-editor]>summary');
+  await evaluate("(()=>{const s=document.querySelector('[data-status-editor][open] select[name=status]');s.value='route_schedule';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
+  await waitDOM("document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal [data-schedule-preview]')",'status selector did not open snooze modal');
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:780,deviceScaleFactor:1,mobile:false});
+  assert.ok(await evaluate("(()=>{const r=document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.width>=330})()"),'narrow schedule modal is clipped or smaller than expected');
+  await send('Emulation.clearDeviceMetricsOverride');
+  await evaluate("(()=>{const f=document.querySelector('[data-card-schedule-editor] [data-schedule-preview]');const s=f.elements.due_preset;s.value=[...s.options].find(o=>o.textContent.startsWith('Tomorrow 9am')).value;s.dispatchEvent(new Event('change',{bubbles:true}));f.elements.return_actor.value='owner';return true})()");
+  assert.ok(await evaluate("document.querySelector('[data-card-schedule-editor] [data-wake-picker]').textContent.includes('Australia/Melbourne')"),'expected Melbourne schedule context');
+  await clickCardControl('[data-card-schedule-editor] [data-schedule-preview] button:not([type=reset])');
+  await waitDOM("document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal [data-schedule-confirm]')",'exact wake preview failed');
+  assert.ok(await evaluate("document.querySelector('[data-card-schedule-editor] [data-schedule-confirm] strong').textContent.includes('09:00:00')"),'Tomorrow preset was not 9am');
+  assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.status,'inbox','preview mutated schedule before confirmation');
+  await clickCardControl('[data-route-schedule] [data-schedule-confirm] button');
+  await waitDOM("document.querySelector('.state-pill.scheduled')",'snooze confirm did not schedule');
+  const scheduled=(await mcpCall('wall_get_card',{id:directAgentCard.id})).card;
+  assert.equal(scheduled.status,'scheduled','schedule not persisted');
+  assert.equal(scheduled.schedule.return_actor,'owner','return queue changed');
+  console.log('Native trusted pointer Actions menu: vertical rows, preference save, duplicate cancel, direct agent queue, snooze preview/confirm passed');
   await send('Page.navigate',{url:base+path});
   await waitDOM("document.querySelector('#reply form') && document.readyState==='complete'",'history folding fixture missing');
   const agentPost=async(body,kind='information')=>mcpCall('wall_append_post',{id:path.split('/').at(-1),body,kind,event_id:'history:'+body});
@@ -1450,6 +1513,8 @@ try {
   await waitDOM(`document.getElementById(${JSON.stringify(ownerID)})?.matches('details.history-post[open]')`,'explicit permalink failed to expand paginated history');
   assert.ok(await evaluate("document.querySelector('[data-wall-frame=thread]') && document.getElementById("+JSON.stringify(ownerID)+")"),'deep-link lost historical post');
   console.log('Native owner history runs, real MCP agent boundaries, WSS expansion, unresolved action and paginated anchor passed');
+
+  await testCrossTabReadPush({base,path,port,send,evaluate,waitDOM,waitFor,observedFrames,mcpCall});
 
   // New counts are a subset of unread, not an alias. Test actual live MCP
   // creation/first opening/later reply against the named saved pilot filter.

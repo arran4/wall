@@ -6,7 +6,7 @@ import {installWordQuerySuggestions} from "./word-query.mjs";
 import {installShortcutEditor} from "./shortcut-editor.mjs";
 import {installBulkRead} from "./bulk-read.mjs";
 import {createSessionDrafts} from "./session-drafts.mjs";
-import {replySubmitLabel,optionSubmitLabel,createFooterChoiceModel} from "./reply-navigation.mjs";
+import {replySubmitLabel,optionSubmitLabel,createFooterChoiceModel,resolveFooterAgent} from "./reply-navigation.mjs";
 import {splitCardOrigin,originHistory,historyOrigin,fragmentHeaders,queueReturnDestination} from "./queue-origin.mjs";
 import {installCardCopy} from "./card-copy.mjs";
 import { installImageViewer } from "./image-viewer.mjs";
@@ -19,9 +19,29 @@ import {installScheduleFields} from "./schedule-fields.mjs";
 import {installKeyboardShortcuts} from "./keyboard-shortcuts.mjs";
 import {installActivityExpiry} from "./activity-lease.mjs";
 import {createLiveConnection} from "./live-connection.mjs";
+import {createCardTitleCounter} from "./card-title-counter.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
  if(!status()||location.pathname==="/oauth/consent")return;
+ const titleCounter=createCardTitleCounter();
+ const tabActive=()=>document.visibilityState==="visible"&&document.hasFocus();
+ function observeCardTitle(snapshot){
+  const card=snapshot?.hasAttribute("data-other-post-count")?snapshot.dataset.card:"";
+  titleCounter.observe(card,Number(snapshot?.dataset.otherPostCount),tabActive());
+ }
+ function renderCardTitle(view=main()){
+  if(view)document.title=titleCounter.title(view.dataset.title||"");
+ }
+ function syncCardTitle(view=main()){
+  observeCardTitle(view);renderCardTitle(view);
+ }
+ function acknowledgeCardTitle(){
+  if(tabActive()){titleCounter.acknowledge();renderCardTitle()}
+ }
+ syncCardTitle();
+ window.addEventListener("focus",acknowledgeCardTitle);
+ document.addEventListener("visibilitychange",acknowledgeCardTitle);
+ window.addEventListener("pageshow",acknowledgeCardTitle);
  installActivityExpiry();
  installKeyboardShortcuts(document);
  const tab=typeof history.state?.wallTab==="string"&&/^[a-f0-9]{32}$/.test(history.state.wallTab)?history.state.wallTab:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
@@ -54,7 +74,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  observeCardChrome();
  let explicitPostAnchor="";
  function openPostAnchor(){
-  const hash=location.hash;explicitPostAnchor=hash;if(hash==="#reply"){const composer=document.querySelector("#reply");if(composer)setFooterTab(composer,"reply");return}if(/^#rule-[0-9]+$/.test(hash)){document.getElementById(hash.slice(1))?.scrollIntoView({block:"nearest"});return}if(!/^#post-[0-9]+$/.test(hash))return;
+  const hash=location.hash;explicitPostAnchor=hash;if(hash==="#reply"){const composer=document.querySelector("#reply");if(composer)setFooterMode(composer,"reply");return}if(/^#rule-[0-9]+$/.test(hash)){document.getElementById(hash.slice(1))?.scrollIntoView({block:"nearest"});return}if(!/^#post-[0-9]+$/.test(hash))return;
   const post=document.getElementById(hash.slice(1));
   if(post?.matches("details.resolved-post"))post.open=true;
   post?.scrollIntoView({block:"nearest"});
@@ -138,7 +158,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  const forkOpen=()=>Boolean(forkDialog()?.open);
  let forkTrigger=null,forkSubmitting=false,editor=null,globalCapture=null,captureLoading=false,parentPreview=null,parentLoading=false;
  function closeEditor(reset=true){
-  if(!editor||editor.submitting)return;
+  if(!editor||editor.submitting||(reset&&editor.content.querySelector("[data-status-submitting=true]")))return;
   const {details,summary,dialog,content,ruleCleanup,returnFocus,queueConflict}=editor;editor=null;ruleCleanup?.();
   const schedule=content.querySelector("[data-schedule-preview]");if(schedule){content.querySelector("[data-schedule-confirm]")?.remove();schedule.hidden=false;const err=schedule.querySelector("[data-schedule-error]");if(err)err.textContent="";}
   if(reset)for(const f of content.querySelectorAll("form")){f.reset();dirtyForms.delete(f);const sharing=f.querySelector("[data-sharing-search]");if(sharing){sharing.setCustomValidity("");f.elements.selection.value="";f.elements.snapshot.value="";for(const button of f.querySelectorAll("button[name=action]"))button.disabled=true;f.querySelector("[data-sharing-preview]").textContent="Choose a connection to review every agent covered by its exact tag.";} for(const error of f.querySelectorAll("[data-card-edit-error]")){error.hidden=true;error.textContent=""}}
@@ -154,7 +174,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   if(!summary||editor||forkOpen()||typeof HTMLDialogElement==="undefined"||!HTMLDialogElement.prototype.showModal)return;
   e.preventDefault();
   const details=summary.parentElement,dialog=document.createElement("dialog"),heading=document.createElement("h2"),content=document.createElement("div"),cancel=document.createElement("button");
-  dialog.className="wall-editor-dialog";dialog.setAttribute("aria-labelledby","wall-editor-title");heading.id="wall-editor-title";heading.textContent=details.hasAttribute("data-sharing-editor")?"Access / Sharing":summary.hasAttribute("aria-label")&&details.hasAttribute("data-queue-row-menu")?summary.getAttribute("aria-label"):summary.textContent.trim();
+  dialog.className="wall-editor-dialog";dialog.setAttribute("aria-labelledby","wall-editor-title");heading.id="wall-editor-title";heading.textContent=details.hasAttribute("data-card-schedule-editor")?"Snooze / Schedule":details.hasAttribute("data-sharing-editor")?"Access / Sharing":summary.hasAttribute("aria-label")&&details.hasAttribute("data-queue-row-menu")?summary.getAttribute("aria-label"):summary.textContent.trim();
   if(details.hasAttribute("data-comment-menu")){const post=details.closest(".post")?.closest("[id^=post-]");if(post)heading.textContent+=" · #"+post.id.slice(5)}
   cancel.type="button";cancel.className="dialog-close";cancel.textContent="Close";
   details.open=true;for(const node of [...details.childNodes])if(node!==summary)content.append(node);
@@ -251,7 +271,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  }
  refreshComposeLink();refreshQueueReturn();
  function replyError(f,message){
-  const composer=f.closest("#reply");if(composer)setFooterTab(composer,"reply");const alert=f.querySelector("[data-reply-error]");alert.textContent=message;alert.hidden=false;
+  const composer=f.closest("#reply");if(composer)setFooterMode(composer,"reply");const alert=f.querySelector("[data-reply-error]");alert.textContent=message;alert.hidden=false;
   f.querySelector("[data-reply-recovery]").hidden=false;note(message);
  }
  document.addEventListener("click",async e=>{
@@ -291,7 +311,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    // including staged File objects; never submit or select a route here.
    ++generation;pending=null;
    if(!replace(html,false))throw Error("Could not open the latest card.");
-   const current=replyForm();setFooterTab(current.closest("#reply"),"reply");
+   const current=replyForm();setFooterMode(current.closest("#reply"),"reply");
    const alert=current.querySelector("[data-reply-draft-status]");alert.hidden=false;alert.textContent="Previous attempt was not saved. Review the latest card and choose the reply disposition again. Nothing was submitted. "+alert.textContent;
    current.elements.body.focus({preventScroll:true});syncOrigin();subscription();
   }catch(error){if(f.isConnected)replyError(f,error.message)}
@@ -314,7 +334,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  }
  function captureReasons(root=document){for(const form of root.querySelectorAll('form[action="/cards"]'))captureReason(form)}
  function setScheduleNavigation(menu,mode){
-  const f=menu?.querySelector("[data-route-schedule] form[data-schedule-preview]");
+  const f=menu?.querySelector("form[data-schedule-preview]");
   if(!f?.elements.schedule_navigation)return;
   f.elements.schedule_navigation.value=mode;
   const notice=f.querySelector("[data-schedule-next-notice]");if(notice)notice.hidden=mode!=="next";
@@ -360,7 +380,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  document.addEventListener("input",e=>{if(["status_reason","blocker_source"].includes(e.target.name)){const f=e.target.closest("[data-status-form]");if(f)statusReason(f)}});
  document.addEventListener("change",e=>{
   const form=e.target.closest("[data-status-form]");
-  if(form){if(e.target.name==="status")setScheduleNavigation(form.closest("[data-status-editor]"),"stay");clearStatusError(form);statusReason(form)}
+  if(form){clearStatusError(form);statusReason(form);if(e.target.name==="status"&&e.target.value==="route_schedule"&&main()?.querySelector("[data-card-schedule-editor]"))setTimeout(()=>{if(form.isConnected&&form.elements.status.value==="route_schedule")openCardSchedule("stay",form.closest("[data-status-editor]")?.querySelector(":scope > summary"))},0)}
  });
  document.addEventListener("invalid",e=>{
   const form=e.target.closest("[data-status-form]");
@@ -469,7 +489,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   // The origin links and cards are server-generated for the query actually
   // applied. Drop only the old search draft after a successful read-only result.
   drafts.clearSearch(from);searchNote(request.form,"");cancelSearch();++generation;pending=null;
-  document.title=fresh.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());syncFooter();
+  syncCardTitle(fresh);refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());syncFooter();
   subscription();note("");
  }
  async function fallbackSearch(request){
@@ -514,7 +534,7 @@ import {createLiveConnection} from "./live-connection.mjs";
     if(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor,preserveFrames)){note("Comment saved. Your reply draft is retained; finish or discard it before refreshing.");return false}
   }else if(!incremental||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames)&&!patchCatalogue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}
   observeCardChrome();
-  document.title=next.dataset.title+" · Wall";refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());if(preserveFrames.length||live){for(const f of dirtyForms)if(!f.isConnected)dirtyForms.delete(f);restoreDrafts(oldReply,wasDirty);dirty=dirty||liveSubmitting.size>0;}else{dirtyForms.clear();restoreDrafts(oldReply,wasDirty);}
+  syncCardTitle(next);refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());if(preserveFrames.length||live){for(const f of dirtyForms)if(!f.isConnected)dirtyForms.delete(f);restoreDrafts(oldReply,wasDirty);dirty=dirty||liveSubmitting.size>0;}else{dirtyForms.clear();restoreDrafts(oldReply,wasDirty);}
   if(live&&searchForm()&&searchForm()!==oldSearch)drafts.restoreSearch(searchForm(),route());
   pending=null;note("");observePresentedPosts();return true;
  }
@@ -567,6 +587,9 @@ import {createLiveConnection} from "./live-connection.mjs";
   if(!validPending(event))return;
   const next=new DOMParser().parseFromString(event.html,"text/html").querySelector("main[data-wall]");
   if(!next){pending=null;clearLiveNotice();note("Cannot refresh this view live. Reload when ready.");return}
+  // Count an authorized snapshot even when an affected draft or selection
+  // delays applying it. The existing DOM/read state is left untouched.
+  observeCardTitle(next);renderCardTitle();
   if(sameServerFragment(main(),next)){pending=null;clearLiveNotice();return}
   // The shared Options/Reply model is synchronized after applying the same
   // incoming server frame inspected by the affected-fragment planner.
@@ -644,7 +667,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    closeEditor();
   }
   const commentMenu=reply.closest("[data-comment-menu]");if(commentMenu?.open){if([...dirtyForms].some(f=>commentMenu.contains(f))&&!confirm("Discard unfinished comment action?"))return;closeCardMenu(commentMenu)}
-  const composer=target.closest("#reply");if(composer)setFooterTab(composer,"reply");target.focus();target.scrollIntoView({block:"nearest"});
+  const composer=target.closest("#reply");if(composer)setFooterMode(composer,"reply");target.focus();target.scrollIntoView({block:"nearest"});
  });
  document.addEventListener("click",e=>{
   const trigger=e.target.closest("a[data-fork-trigger]");
@@ -675,7 +698,8 @@ import {createLiveConnection} from "./live-connection.mjs";
  },true);
  const footerStoreKey=()=>"wall.disposition:"+tab+":"+(main()?.dataset.draftScope||"");
  let footerScope="",footerState=createFooterChoiceModel(),footerStateKey="",footerAttempt=null,footerReady=false,footerCard="";
- const footerRoot=()=>main()?.querySelector("[data-disposition-tabs]");
+ const footerRoot=()=>main()?.querySelector("[data-disposition-controls]");
+ const footerButton=(form,selector)=>form.closest("[data-wall-frame=card-footer]")?.querySelector(selector);
  function footerSaved(){
   try{const v=JSON.parse(sessionStorage.getItem(footerStoreKey())||"null");return v||{}}catch{return {}}
  }
@@ -686,17 +710,17 @@ import {createLiveConnection} from "./live-connection.mjs";
  function footerChoice(form){return {disposition:form.elements.reply_disposition.value,agent:form.elements.reply_disposition.value==="queue_agent"?form.elements.reply_agent.value:""}}
  function footerName(form,choice){
   if(!choice)return "None";
-  const base={unchanged:"None",complete:"Close",queue_agent:"Send",schedule:"Snooze"}[choice.disposition]||"None";
+  const base={unchanged:"None",complete:"Close",queue_agent:"Send",queue_owner:"Move to my queue",queue_none:"No pending action",schedule:"Snooze"}[choice.disposition]||"None";
   if(choice.disposition!=="queue_agent")return base;
   const agent=[...form.elements.reply_agent.options].find(o=>o.value===choice.agent);
-  return base+" to "+(agent?.textContent.trim()||"unavailable agent");
+  return choice.agent==="first_available"||!choice.agent?"Send to first available on this card":base+" to "+(agent&&!agent.disabled?agent.textContent.trim():"saved recipient");
  }
- function setFooterTab(root,mode,focus=false){
+ function setFooterMode(root,mode){
   if(!root)return;
   const form=root.querySelector("form[data-reply]");
-  if(!form||form.dataset.replySubmitting==="true"||form.dataset.optionSubmitting==="true"||form.dataset.replyPreviewing)return;
+  if(!form)return;
+  if(form.dataset.replySubmitting==="true"||form.dataset.optionSubmitting==="true"||form.dataset.replyPreviewing||form.dataset.uploading==="true"){root.querySelector("[data-with-reply]").checked=root.dataset.footerMode==="reply";return;}
   root.dataset.footerMode=mode;
-  if(focus)root.querySelector('[data-footer-tab="'+mode+'"]')?.focus({preventScroll:true});
   syncFooter();
  }
  function syncFooter(){
@@ -719,15 +743,14 @@ import {createLiveConnection} from "./live-connection.mjs";
    f.dataset.footerInitialized="true";f.dataset.footerReplyDefault=f.elements.reply_disposition.value;
    f.dataset.footerReplyAgent=f.elements.reply_agent.value;
   }
-  root.dataset.enhanced="true";root.querySelector("[data-footer-tabs]").hidden=false;
+  root.dataset.enhanced="true";root.querySelector("[data-with-reply-control]").hidden=false;
   const attempt=footerAttempt&&footerAttempt.card===main()?.dataset.card?footerAttempt:null;
   if(attempt)root.dataset.footerMode="options";
   const mode=root.dataset.footerMode==="reply"?"reply":"options",reply=mode==="reply";
   const panel=root.querySelector("[data-footer-reply-panel]");
   panel.hidden=!reply;panel.open=reply;
-  root.querySelector("[data-footer-options-panel]").hidden=reply;
-  for(const t of root.querySelectorAll("[data-footer-tab]")){const active=t.dataset.footerTab===mode;t.setAttribute("aria-selected",String(active));t.tabIndex=active?0:-1}
-  const primary=f.querySelector("[data-reply-submit]"),option=f.querySelector("[data-options-submit]");
+  const toggle=root.querySelector("[data-with-reply]");toggle.checked=reply;toggle.disabled=Boolean(attempt)||f.dataset.replySubmitting==="true"||f.dataset.optionSubmitting==="true"||Boolean(f.dataset.replyPreviewing)||f.dataset.uploading==="true";
+  const primary=footerButton(f,"[data-reply-submit]"),option=footerButton(f,"[data-options-submit]");
   primary.hidden=!reply;option.hidden=reply;
   const retry=Boolean(f.dataset.replyRestoredAttempt==="true"||f.dataset.replyAttempted==="true"||f.dataset.replySubmitting==="true"||root.dataset.replyRetry==="true");
   const state=footerState.snapshot(),disp=f.elements.reply_disposition;
@@ -741,14 +764,18 @@ import {createLiveConnection} from "./live-connection.mjs";
   let unavailable="";
   if(!retry&&!attempt){
    const selected=[...disp.options].find(o=>o.value===desired.disposition&&!o.disabled);
-   const agent=[...f.elements.reply_agent.options].find(o=>o.value===desired.agent&&!o.disabled);
-   if(!selected||(desired.disposition==="queue_agent"&&(!desired.agent||!agent))){
-    unavailable=footerName(f,desired)+" unavailable; this action keeps the queue.";
-    disp.value="unchanged";
+   const route=resolveFooterAgent(desired,[...f.elements.reply_agent.options].filter(o=>o.value&&!o.disabled).map(o=>o.value));
+   if(desired.disposition==="queue_agent"&&(!selected||route.error)){
+    unavailable=route.error||"Sending is unavailable on this card. Choose another action.";
+    disp.value="queue_agent";
+    f.elements.reply_agent.value="";
+   }else if(!selected){
+    unavailable=footerName(f,desired)+" unavailable; choose another action.";
+    disp.value=[...disp.options].some(o=>o.value===desired.disposition)?desired.disposition:"unchanged";
    }else{
     if(disp.value!==desired.disposition&&f.elements.reply_schedule_token)f.elements.reply_schedule_token.value="";
     disp.value=desired.disposition;
-    if(desired.disposition==="queue_agent")f.elements.reply_agent.value=desired.agent;
+    if(desired.disposition==="queue_agent")f.elements.reply_agent.value=route.agent;
    }
    const nav=f.elements.reply_navigation,requested=state.navigation||(reply?"stay":root.dataset.searchContext?"next":"stay");
    if([...nav.options].some(o=>o.value===requested&&!o.disabled))nav.value=requested;
@@ -763,26 +790,19 @@ import {createLiveConnection} from "./live-connection.mjs";
   const indicator=f.querySelector("[data-disposition-indicator]");
   if(indicator.textContent!==unavailable)indicator.textContent=unavailable;
   indicator.hidden=!unavailable;
+  f.dataset.footerRecipientBlocked=String(Boolean(unavailable));
   const picker=f.querySelector("[data-reply-agent-picker]");if(picker)picker.hidden=disp.value!=="queue_agent";
   if(attempt){const alert=f.querySelector("[data-option-error]");if(attempt.error&&alert.textContent!==attempt.error)alert.textContent=attempt.error;if(attempt.error)alert.hidden=false;const p=attempt.params;option.textContent="Retry "+optionSubmitLabel(p.reply_disposition,p.reply_navigation,Boolean(p.reply_schedule_token),root.dataset.hasNext==="true",root.dataset.hasPrevious==="true");primary.disabled=true;}
-  else if(!f.dataset.replySubmitting&&!f.dataset.optionSubmitting&&!f.dataset.replyPreviewing){
-   primary.disabled=false;
-   option.disabled=retry||Boolean(f.dataset.optionNeedsRefresh);
+  else if(!f.dataset.replySubmitting&&!f.dataset.optionSubmitting&&!f.dataset.replyPreviewing&&f.dataset.uploading!=="true"){
+   primary.disabled=f.dataset.footerRecipientBlocked==="true";
+   option.disabled=retry||Boolean(f.dataset.optionNeedsRefresh)||f.dataset.footerRecipientBlocked==="true";
   }
   prepareReplySchedule(f);
   if(attempt){option.disabled=Boolean(f.dataset.optionSubmitting);if(reply)primary.disabled=true;}
   if(retry&&!reply){option.disabled=true;option.textContent="Resolve attempted reply first";}
  }
- document.addEventListener("click",e=>{
-  const root=e.target.closest("[data-disposition-tabs]"),f=root?.querySelector("form[data-reply]");if(!f)return;
-  const tabButton=e.target.closest("[data-footer-tab]");if(tabButton){e.preventDefault();setFooterTab(root,tabButton.dataset.footerTab,true);return}
-
- });
- document.addEventListener("keydown",e=>{
-  const t=e.target.closest("[data-footer-tab]");if(!t||!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;
-  e.preventDefault();const mode=e.key==="Home"?"options":e.key==="End"?"reply":t.dataset.footerTab==="options"?"reply":"options";setFooterTab(t.closest("#reply"),mode,true);
- });
  document.addEventListener("change",e=>{
+  if(e.target.matches("[data-with-reply]")){setFooterMode(e.target.closest("#reply"),e.target.checked?"reply":"options");return;}
   const f=e.target.closest("form[data-reply]");if(!f||f.dataset.replyRestoredAttempt==="true"||f.dataset.replyAttempted==="true"||footerAttempt&&footerAttempt.card===main()?.dataset.card)return;
   if(e.target.matches("[data-action-once]")){
    if(e.target.checked)footerState.override(footerChoice(f));else footerState.cancelOverride();
@@ -791,7 +811,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   if(!["reply_disposition","reply_agent","reply_navigation"].includes(e.target.name))return;
   // An unavailable destination cannot silently inherit a different agent.
   if(e.target.name==="reply_navigation")footerState.direction(e.target.value);
-  else {if(e.target.name==="reply_disposition"&&f.elements.reply_disposition.value==="queue_agent"&&!f.elements.reply_agent.value){const valid=[...f.elements.reply_agent.options].filter(o=>o.value&&!o.disabled);if(valid.length===1)f.elements.reply_agent.value=valid[0].value;}footerState.choose(footerChoice(f))}
+  else {if(e.target.name==="reply_disposition"&&f.elements.reply_disposition.value==="queue_agent"&&!f.elements.reply_agent.value){const valid=[...f.elements.reply_agent.options].filter(o=>o.value&&!o.disabled);if(valid.some(o=>o.value==="first_available"))f.elements.reply_agent.value="first_available";}footerState.choose(footerChoice(f))}
   footerPersist();syncFooter();
  });
  document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav],a[data-wall-origin]");if(e.defaultPrevented||!a||a.matches("[data-supersede-load]")||(a.target&&a.target!=="_self")||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(!canLeave())return;const menu=a.closest("details.account-menu");if(menu)menu.open=false;if(editor)closeEditor();navigate(a.href,true,true,true,[],a.dataset.wallOrigin)});
@@ -805,9 +825,18 @@ import {createLiveConnection} from "./live-connection.mjs";
   const panel=f.querySelector("[data-reply-schedule]");
   const active=disposition==="schedule";
   const root=f.closest("#reply"),options=root?.dataset.footerMode==="options";
-  const button=f.querySelector(options?"[data-options-submit]":"[data-reply-submit]");
+  const button=footerButton(f,options?"[data-options-submit]":"[data-reply-submit]");
   if(options&&footerAttempt&&footerAttempt.card===main()?.dataset.card)return;
-  const actionLabel=confirmed=>options?optionSubmitLabel(disposition,f.elements.reply_navigation?.value,confirmed,root.dataset.hasNext==="true",root.dataset.hasPrevious==="true"):replySubmitLabel(disposition,f.elements.reply_navigation?.value,confirmed);
+  // The destination is explicit/sticky, but the button describes its actual
+  // effect on this card. A same-queue route is a no-op, not another handoff.
+  let labelDisposition=disposition;
+  if(root?.dataset.currentClaim!=="true"&&root?.dataset.currentNextActor==="owner"&&disposition==="queue_owner")labelDisposition="unchanged";
+  if(root?.dataset.currentClaim!=="true"&&root?.dataset.currentNextActor==="none"&&disposition==="queue_none")labelDisposition="unchanged";
+  if(root?.dataset.currentClaim!=="true"&&root?.dataset.currentNextActor==="assigned_agent"&&disposition==="queue_agent"){
+   const recipient=f.elements.reply_agent.value,eligible=[...f.elements.reply_agent.options].filter(o=>o.value&&o.value!=="first_available"&&!o.disabled);
+   if(recipient===root.dataset.currentAgent||(recipient==="first_available"&&eligible.length===1&&eligible[0].value===root.dataset.currentAgent))labelDisposition="unchanged";
+  }
+  const actionLabel=confirmed=>options?optionSubmitLabel(labelDisposition,f.elements.reply_navigation?.value,confirmed,root.dataset.hasNext==="true",root.dataset.hasPrevious==="true"):replySubmitLabel(labelDisposition,f.elements.reply_navigation?.value,confirmed);
   if(!active){const label=actionLabel(false);if(button.textContent!==label)button.textContent=label}
   if(!panel)return;
   panel.hidden=!active;
@@ -832,7 +861,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  async function previewReplySchedule(f){
   if(f.dataset.replyPreviewing)return;
   f.dataset.replyPreviewing="true";if(f.closest("#reply")?.dataset.footerMode==="reply"){dirty=true;dirtyForms.add(f)}
-  const options=f.closest("#reply")?.dataset.footerMode==="options";const button=f.querySelector(options?"[data-options-submit]":"[data-reply-submit]");button.disabled=true;
+  const options=f.closest("#reply")?.dataset.footerMode==="options";const button=footerButton(f,options?"[data-options-submit]":"[data-reply-submit]");button.disabled=true;
   try{
    const fields=new URLSearchParams({csrf:f.elements.csrf.value,expected_revision:options?f.elements.option_revision.value:f.elements.reply_revision.value});
    for(const k of ["preference_version","due_preset","due_local","return_status","return_actor"])fields.set(k,f.elements[k].value);
@@ -893,7 +922,7 @@ import {createLiveConnection} from "./live-connection.mjs";
  async function submitOptions(f){
   if(f.dataset.optionSubmitting||f.dataset.replySubmitting||uploading()||f.dataset.replyRestoredAttempt==="true"||f.dataset.replyAttempted==="true")return;
   const root=f.closest("#reply"),card=main()?.dataset.card;
-  if(!card||f.dataset.optionNeedsRefresh)return;
+  if(!card||f.dataset.optionNeedsRefresh||f.dataset.footerRecipientBlocked==="true")return;
   if(footerAttempt&&footerAttempt.card!==card){optionsError(f,"Review the pending Options action on its original card before starting another.");return}
   if(!footerAttempt&&f.elements.reply_disposition.value==="schedule"&&!f.elements.reply_schedule_token.value){await previewReplySchedule(f);return}
   if(otherDirty(f)&&!confirm("Discard other unfinished edits and continue?"))return;
@@ -904,7 +933,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    footerAttempt={card,params};footerPersist();
   }
   const attempt=footerAttempt;
-  f.dataset.optionSubmitting="true";liveSubmitting.add(f);f.querySelector("[data-options-submit]").disabled=true;
+  f.dataset.optionSubmitting="true";liveSubmitting.add(f);footerButton(f,"[data-options-submit]").disabled=true;
   try{
    const body=new URLSearchParams({...attempt.params,csrf:f.elements.csrf.value});
    const response=await fetch("/cards/"+card+"/options",{method:"POST",body,credentials:"same-origin",headers:{"X-Wall-Options":"1"}});
@@ -942,6 +971,7 @@ import {createLiveConnection} from "./live-connection.mjs";
   if(f.matches('form[action="/logout"]')){try{sessionStorage.removeItem(queueReturnKey())}catch{};drafts.clearAll();dirtyForms.clear();dirty=false;return}
   if(globalCapture?.form===f&&(!preserveReply()||(otherDirty(f)&&!confirm("Discard other unsaved edits and open the new card?")))){e.preventDefault();return}
   if(f.matches("form[data-reply]")&&(f.closest("#reply")?.dataset.footerMode==="options"||e.submitter?.hasAttribute("data-options-submit"))){e.preventDefault();await submitOptions(f);return}
+  if(f.matches("form[data-reply]")&&f.dataset.footerRecipientBlocked==="true"){e.preventDefault();note("Choose an available action or eligible recipient.");return}
   if(f.matches("form[data-reply]")&&footerAttempt&&footerAttempt.card===main()?.dataset.card){e.preventDefault();note("Retry the pending Options action before posting.");return}
   if(f.matches("form[data-reply]")&&f.elements.reply_disposition.value==="schedule"&&!f.elements.reply_schedule_token.value){
    e.preventDefault();await previewReplySchedule(f);return;
@@ -977,7 +1007,7 @@ import {createLiveConnection} from "./live-connection.mjs";
    const preserveReply=Boolean(local&&[...dirtyForms].some(other=>other.matches("form[data-reply]")));
    if([...dirtyForms].some(other=>other!==f&&!(local&&other.matches("form[data-reply]")))&&!confirm("Discard other unsaved edits and apply this comment action?"))return;
    const menu=f.closest("[data-comment-menu],[data-comment-label-editor],[data-comment-role-editor]"),post=f.closest(".post")?.closest("[id^=post-]"),postID=post?.id;
-   const labelEditor=Boolean(menu?.hasAttribute("data-comment-label-editor")),actionMenu=Boolean(menu?.hasAttribute("data-comment-menu")),bottomMenu=actionMenu&&commentAnchor(menu)?.matches("[data-comment-menu-bottom]");
+   const labelEditor=Boolean(menu?.hasAttribute("data-comment-label-editor")),actionMenu=Boolean(menu?.hasAttribute("data-comment-menu")),bottomMenu=actionMenu&&commentAnchor(menu)?.matches("[data-comment-menu-bottom]"),resolutionMenu=actionMenu&&commentAnchor(menu)?.matches("[data-comment-resolution-open]");
    const index=menu&&post?Array.from(post.querySelectorAll("[data-comment-menu]")).indexOf(menu):0;
    const active=editor?.details===menu?editor:null;
    let alert=f.querySelector("[data-comment-error]")||local?.querySelector("[data-comment-error]")||active?.dialog.querySelector("[data-comment-error]");
@@ -998,7 +1028,7 @@ import {createLiveConnection} from "./live-connection.mjs";
     await navigate(dest.href,dest.href!==location.href,true,false,postID?[postID]:[],f.elements.origin?.value,preserveReply?["reply"]:[]);
     const fresh=postID&&document.getElementById(postID);
     if(fresh){
-     const target=fresh.matches("details:not([open])")?fresh.querySelector(":scope > summary"):labelEditor?fresh.querySelector("[data-comment-label-editor] > summary"):actionMenu?fresh.querySelector(bottomMenu?"[data-comment-menu-bottom]:not([hidden])":"[data-comment-menu] > summary")||fresh.querySelector("[data-comment-menu] > summary"):local?fresh.querySelector("[data-comment-role-editor] > summary"):fresh.querySelectorAll("[data-comment-menu] > summary")[Math.max(0,index)];
+     const target=fresh.matches("details:not([open])")?fresh.querySelector(":scope > summary"):labelEditor?fresh.querySelector("[data-comment-label-editor] > summary"):actionMenu?fresh.querySelector(resolutionMenu?"[data-comment-resolution-open]":bottomMenu?"[data-comment-menu-bottom]:not([hidden])":"[data-comment-menu] > summary")||fresh.querySelector("[data-comment-menu] > summary"):local?fresh.querySelector("[data-comment-role-editor] > summary"):fresh.querySelectorAll("[data-comment-menu] > summary")[Math.max(0,index)];
      target?.focus();
     }
    }catch(error){if(alert){alert.textContent=error.message;alert.hidden=false}note(error.message)}
@@ -1234,6 +1264,11 @@ import {createLiveConnection} from "./live-connection.mjs";
  }
  function commentMenuUpdate(){for(const menu of main()?.querySelectorAll("[data-comment-menu][open]")||[])placeCommentMenu(menu)}
  function commentMenuReady(){
+  for(const choice of main()?.querySelectorAll("[data-supersede-reply-add]")||[]){
+   choice.hidden=false;
+   const ids=choice.closest("form")?.elements.supersedes_post_ids.value.split(/[,\s]+/).filter(Boolean)||[];
+   choice.setAttribute("aria-pressed",String(ids.includes(choice.dataset.supersedeReplyAdd)));
+  }
   for(const body of observedComments)if(!body.isConnected){commentBodySizes?.unobserve(body);observedComments.delete(body)}
   for(const post of main()?.querySelectorAll(".post")||[]){
    const b=post.querySelector("[data-comment-menu-bottom]"),body=post.querySelector(":scope > div");
@@ -1249,16 +1284,34 @@ import {createLiveConnection} from "./live-connection.mjs";
  commentMenuReady();
  window.addEventListener("resize",()=>{commentMenuReady();commentMenuUpdate()});
  window.addEventListener("scroll",commentMenuUpdate,true);
+ document.addEventListener("input",e=>{
+  const input=e.target.closest("input[name=supersedes_post_ids]");
+  if(!input)return;
+  const f=input.form;
+  if(input.value.trim()&&f.elements.post_kind.value!=="action"){f.elements.post_kind.value="action";f.elements.post_kind.dispatchEvent(new Event("change",{bubbles:true}))}
+  const ids=input.value.split(/[,\s]+/).filter(Boolean);
+  for(const c of f.querySelectorAll("[data-supersede-reply-add]"))c.setAttribute("aria-pressed",String(ids.includes(c.dataset.supersedeReplyAdd)));
+ });
  document.addEventListener("click",e=>{
-  const bottom=e.target.closest("[data-comment-menu-bottom]"),top=e.target.closest("[data-comment-menu] > summary");
-  if(bottom||top){
-   const trigger=bottom||top,menu=trigger.closest(".post")?.querySelector("[data-comment-menu]");
+  const bottom=e.target.closest("[data-comment-menu-bottom]"),top=e.target.closest("[data-comment-menu] > summary"),resolution=e.target.closest("[data-comment-resolution-open]");
+  if(bottom||top||resolution){
+   const trigger=bottom||top||resolution,menu=trigger.closest(".post")?.querySelector("[data-comment-menu]");
    if(!menu||editor||forkOpen())return;
    if(menu.open&&commentAnchor(menu)!==trigger){
-    e.preventDefault();commentAnchors.set(menu,trigger);placeCommentMenu(menu);menu.querySelector(".comment-action-options a")?.focus({preventScroll:true});return;
+    e.preventDefault();commentAnchors.set(menu,trigger);placeCommentMenu(menu);menu.querySelector(resolution?"[data-comment-resolution-first]":".comment-action-options a")?.focus({preventScroll:true});return;
    }
    commentAnchors.set(menu,trigger);
-   e.preventDefault();menu.open=!menu.open;if(menu.open){placeCommentMenu(menu);menu.querySelector(".comment-action-options a")?.focus({preventScroll:true})}else trigger.focus({preventScroll:true});
+   e.preventDefault();menu.open=!menu.open;if(menu.open){placeCommentMenu(menu);menu.querySelector(resolution?"[data-comment-resolution-first]":".comment-action-options a")?.focus({preventScroll:true})}else trigger.focus({preventScroll:true});
+   return;
+  }
+  const choice=e.target.closest("[data-supersede-reply-add]");
+  if(choice){
+   const f=choice.closest("form[data-reply]"),input=f?.elements.supersedes_post_ids;
+   if(input&&!input.disabled){
+    const values=input.value.split(/[,\s]+/).filter(Boolean),id=choice.dataset.supersedeReplyAdd;
+    const i=values.indexOf(id);if(i>=0)values.splice(i,1);else values.push(id);
+    input.value=values.join(", ");input.dispatchEvent(new Event("input",{bubbles:true}));input.focus();
+   }
    return;
   }
   const delegate=e.target.closest("[data-comment-menu-editor]");
@@ -1286,18 +1339,29 @@ import {createLiveConnection} from "./live-connection.mjs";
  }
  document.addEventListener("click",e=>{const edit=e.target.closest("[data-schedule-edit]"),local=edit?.closest("[data-route-schedule]");if(edit&&(editor?.content.contains(edit)||local)){e.preventDefault();edit.closest("[data-schedule-confirm]").remove();const form=(local||editor.content).querySelector("[data-schedule-preview]");form.hidden=false;form.querySelector("select").focus()}});
  document.addEventListener("click",e=>{const button=e.target.closest("[data-close-card-menu]");if(button){e.preventDefault();closeCardMenu(button.closest("details.card-menu"))}});
+ function openCardSchedule(mode,returnFocus){
+  const details=main()?.querySelector("[data-card-schedule-editor]"),summary=details?.querySelector(":scope > summary");
+  if(!summary||editor||forkOpen())return;
+  const statusMenu=main()?.querySelector(".card-header [data-status-editor]");if(statusMenu?.open)closeCardMenu(statusMenu);
+  summary.click();if(editor?.details===details){editor.returnFocus=returnFocus||statusMenu?.querySelector(":scope > summary");setScheduleNavigation(details,mode);}
+ }
+ document.addEventListener("click",e=>{const trigger=e.target.closest("[data-open-card-schedule]");if(!trigger)return;e.preventDefault();openCardSchedule("stay",trigger.closest("[data-status-editor]")?.querySelector(":scope > summary"))});
  document.addEventListener("click",e=>{
   const trigger=e.target.closest("[data-open-routing]");if(!trigger)return;
-  e.preventDefault();trigger.closest(".card-actions-menu,.footer-menu")?.removeAttribute("open");
+  e.preventDefault();const launcher=trigger.closest(".card-actions-menu,.footer-menu");launcher?.removeAttribute("open");
+  if(trigger.dataset.openRouting==="route_schedule"&&main()?.querySelector("[data-card-schedule-editor]")){openCardSchedule(trigger.hasAttribute("data-snooze-next")?"next":"stay",launcher?.querySelector(":scope > summary"));return;}
   queueMicrotask(()=>{
    const menu=main()?.querySelector(".card-header [data-status-editor]"),form=menu?.querySelector("[data-status-form]");
    if(!menu||!form)return;menu.open=true;
+   // Keep a single contextual routing editor and make it visible even from footer commands.
+   if(trigger.dataset.openRouting!=="preference"){const pref=menu.querySelector(".routing-preference");if(pref)pref.open=false;}
+   menu.querySelector(":scope > summary")?.scrollIntoView({block:"nearest",inline:"nearest"});
    if(trigger.dataset.openRouting==="preference"){const pref=menu.querySelector(".routing-preference");if(pref){pref.open=true;pref.querySelector("select")?.focus({preventScroll:true})}}
    else {form.elements.status.value=trigger.dataset.openRouting;statusReason(form);if(trigger.dataset.openRouting==="route_schedule"){const local=menu.querySelector("[data-route-schedule]");local?.querySelector("[data-schedule-confirm]")?.remove();const preview=local?.querySelector("[data-schedule-preview]");if(preview)preview.hidden=false;setScheduleNavigation(menu,trigger.hasAttribute("data-snooze-next")?"next":"stay")}form.elements.status.focus({preventScroll:true})}
   });
  });
  document.addEventListener("keydown",e=>{
-  const summary=e.target.closest("[data-local-menu] > summary,[data-comment-menu-bottom]");
+  const summary=e.target.closest("[data-local-menu] > summary,[data-comment-menu-bottom],[data-comment-resolution-open]");
   if(!summary||!["Enter"," "].includes(e.key)||e.repeat)return;
   e.preventDefault();summary.click();
  });
@@ -1305,13 +1369,17 @@ import {createLiveConnection} from "./live-connection.mjs";
   const menu=e.target;
   if(menu.matches?.("[data-comment-menu]")){
    menu.closest(".post")?.querySelector("[data-comment-menu-bottom]")?.setAttribute("aria-expanded",String(menu.open));
+   menu.closest(".post")?.querySelector("[data-comment-resolution-open]")?.setAttribute("aria-expanded",String(menu.open));
    if(menu.open){placeCommentMenu(menu);if(!menu.contains(document.activeElement))menu.querySelector(".comment-action-options a")?.focus({preventScroll:true})}
    else delete menu.dataset.positioned;
   }else if(menu.matches?.("[data-local-menu]")&&menu.open&&!menu.contains(document.activeElement))menu.querySelector(":scope > summary")?.focus();
  },true);
  document.addEventListener("click",e=>{
   for(const menu of main()?.querySelectorAll("[data-local-menu][open]")||[]){
-   if(menu.contains(e.target)||menu.querySelector("[data-comment-submitting=true],[data-status-submitting=true],[data-context-submitting=true]")||(menu.hasAttribute("data-comment-menu")&&((e.target.closest("[data-comment-menu-bottom]")&&menu.closest(".post")===e.target.closest(".post"))||[...dirtyForms].some(f=>menu.contains(f)))))continue;
+   // A trusted routing click can run its queued microtask before this document listener.
+   // Do not treat the very click that opens the status editor as an outside dismissal.
+   if(menu.matches("[data-status-editor]")&&e.target.closest("[data-open-routing]"))continue;
+   if(menu.contains(e.target)||menu.querySelector("[data-comment-submitting=true],[data-status-submitting=true],[data-context-submitting=true]")||(menu.hasAttribute("data-comment-menu")&&((e.target.closest("[data-comment-menu-bottom],[data-comment-resolution-open]")&&menu.closest(".post")===e.target.closest(".post"))||[...dirtyForms].some(f=>menu.contains(f)))))continue;
    menu.open=false;
   }
  });

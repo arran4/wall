@@ -1,7 +1,6 @@
 package wall
 
 import (
-	"errors"
 	"testing"
 )
 
@@ -137,11 +136,41 @@ func TestFirstAvailableCancelAndRevocation(t *testing.T) {
 		t.Fatal(got, e)
 	}
 	meta.ExpectedRevision = &got.Card.Revision
-	if _, e = s.appendBrowserReply(c.ID, "Only one eligible", "invalid", meta, nil, DefaultAttachmentLimits()); !errors.Is(e, ErrConflict) {
+	if _, e = s.appendBrowserReply(c.ID, "Only one eligible", "single", meta, nil, DefaultAttachmentLimits()); e != nil {
 		t.Fatal(e)
 	}
 	after, e := s.Get(owner, c.ID, 0, 100)
-	if e != nil || len(after.Posts) != len(got.Posts) || after.Card.Revision != got.Card.Revision {
+	if e != nil || len(after.Posts) != len(got.Posts)+1 || after.Card.Assignment == nil || after.Card.Assignment.AgentID != a.ID || after.Card.ClaimPending || after.Card.NextActor != NextAssignedAgent {
+		t.Fatal(after, e)
+	}
+}
+
+func TestFirstAvailableNoEligibleAndExplicitRecipient(t *testing.T) {
+	s, _ := newStore(t)
+	a, _ := agent(t, s, "first", "project:solo")
+	b, _ := agent(t, s, "second", "project:other")
+	c, e := s.PutWithInitialPostKind(a, Put{Title: "Solo", Namespace: "project:solo", ExternalID: "solo", Tags: []string{"project:solo"}, NextActor: NextOwner}, "Review", CommentAction)
+	if e != nil {
+		t.Fatal(e)
+	}
+	meta := PostMetadata{Kind: CommentInformation, ReplyDisposition: ReplyQueueAgent, ReplyAgent: b.ID, ExpectedRevision: &c.Revision}
+	if _, e = s.appendBrowserReply(c.ID, "wrong", "wrong-recipient", meta, nil, DefaultAttachmentLimits()); e == nil {
+		t.Fatal("explicit unavailable recipient rerouted")
+	}
+	if e = s.Revoke(a.ID); e != nil {
+		t.Fatal(e)
+	}
+	before, e := s.Get(owner, c.ID, 0, 100)
+	if e != nil {
+		t.Fatal(e)
+	}
+	meta.ReplyAgent = firstAvailableAgent
+	meta.ExpectedRevision = &before.Card.Revision
+	if _, e = s.appendBrowserReply(c.ID, "no agent", "empty", meta, nil, DefaultAttachmentLimits()); e == nil {
+		t.Fatal("empty routing accepted")
+	}
+	after, e := s.Get(owner, c.ID, 0, 100)
+	if e != nil || after.Card.Revision != before.Card.Revision || len(after.Posts) != len(before.Posts) {
 		t.Fatal(after, e)
 	}
 }

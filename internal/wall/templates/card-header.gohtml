@@ -7,6 +7,7 @@
 <p class="card-description" data-wall-frame="description">{{if .Card.Description}}{{.Card.Description}}{{else}}<a class="meta" data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=reference" .Card.ID))}}">+ Add short description</a>{{end}}</p>
 <div class="card-pills" aria-label="Card state" data-wall-frame="pills">
 {{template "status-pill.gohtml" .}}
+{{template "schedule.gohtml" .}}
 {{template "activity-lease.gohtml" .}}
 {{if .Card.OwnerAttention}}<a data-wall-frame="owner-notice" class="pill" data-nav href="{{cardOriginLink (.OriginURL .Card.OwnerAttentionPostURL)}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL .Card.OwnerAttentionPostURL)}}">Unread notice</a>{{end}}
 <span data-wall-frame="skipped-actions" {{if not .Card.SkippedActions}}hidden{{end}}>{{if .Card.SkippedActions}}<a data-nav class="pill" href="{{.QueuePredicateURL "postoutcome" "skipped" false}}">Skipped actions: {{.Card.SkippedActions}}</a>{{end}}</span>

@@ -74,7 +74,7 @@ export async function testGroupBrowser({base,send,evaluate,waitDOM,withHeldNavig
   assert.match(await evaluate("window.groupCopied"),/^https?:\/\/[^/]+\/cards\/[a-f0-9]{32}$/);
   await evaluate("document.querySelector('.queue-card-title a[data-nav]').click()");
   await waitDOM("document.querySelector('h1').textContent==='Saved group A' && document.querySelector('[aria-label=\"Originating queue\"]')",'saved-group card origin missing');
-  await evaluate("(()=>{const f=document.querySelector('#reply form');document.querySelector('[data-footer-tab=options]').click();f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
+  await evaluate("(()=>{const f=document.querySelector('#reply form');((t)=>{if(t.checked!==false)t.click()})(document.querySelector('[data-with-reply]'));f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='next';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-options-submit]').click()})()");
   await waitDOM("document.querySelector('h1').textContent==='Saved group B'",'group next included outsider');
   await evaluate("Array.from(document.querySelectorAll('[aria-label=\"Originating queue\"] a')).find(a=>a.textContent.startsWith('Back to')).click()");
   await waitDOM("location.pathname==="+groupPath+" && document.querySelector('input[name=q]').value==="+JSON.stringify(search),'group back lost filter');

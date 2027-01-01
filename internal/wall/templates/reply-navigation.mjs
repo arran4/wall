@@ -2,18 +2,25 @@
 export function replySubmitLabel(disposition,navigation,confirmed=false){
  if(disposition==="schedule"&&!confirmed)return "Preview exact wake time";
  const suffix={previous:" & previous",next:" & next",top:" & top of search",bottom:" & bottom of search",back:" & back to search"}[navigation]||"";
- if(!suffix)return disposition==="schedule"?"Post reply and schedule":disposition==="complete"?"Reply & close card":disposition==="queue_agent"?"Reply & send to agent":"Reply (keep current queue)";
- const prefix=disposition==="schedule"?"Reply, snooze":disposition==="complete"?"Reply, close card":disposition==="queue_agent"?"Reply, send to agent":"Reply";
+ if(!suffix)return disposition==="schedule"?"Post reply and schedule":disposition==="complete"?"Reply & close card":disposition==="queue_agent"?"Reply & send to agent":disposition==="queue_owner"?"Reply & move to my queue":disposition==="queue_none"?"Reply & clear pending queue":"Reply (keep current queue)";
+ const prefix=disposition==="schedule"?"Reply, snooze":disposition==="complete"?"Reply, close card":disposition==="queue_agent"?"Reply, send to agent":disposition==="queue_owner"?"Reply, move to my queue":disposition==="queue_none"?"Reply, clear pending queue":"Reply";
  return prefix+suffix;
 }
 
 // Explicit choices are remembered for this search session. A temporary
 // override preserves the remembered choice and is consumed on success or
 // departure from its card. Snooze is always temporary and requires a preview.
-const picks=new Set(["unchanged","complete","queue_agent","schedule"]);
+const picks=new Set(["unchanged","complete","queue_agent","queue_owner","queue_none","schedule"]);
 const directions=new Set(["stay","next","previous","top","bottom","back"]);
 const validChoice=c=>c&&picks.has(c.disposition)&&typeof c.agent==="string"&&c.agent.length<=160;
-const copy=c=>c&&{disposition:c.disposition,agent:c.agent};
+const copy=c=>c&&{disposition:c.disposition,agent:c.disposition==="queue_agent"&&!c.agent?"first_available":c.agent};
+// Pure policy resolution: only explicitly selected named recipients are sticky identities.
+export function resolveFooterAgent(choice,eligible){
+ if(choice.disposition!=="queue_agent")return {agent:"",error:""};
+ const agent=choice.agent||"first_available";
+ if(eligible.includes(agent))return {agent,error:""};
+ return {agent:"",error:agent==="first_available"?"No eligible writing agent on this card. Choose another action.":"Saved recipient unavailable on this card. Choose an eligible recipient or another action."};
+}
 export function createFooterChoiceModel(saved={}){
  const remembered=saved.sticky??saved.locked;
  let sticky=validChoice(remembered)&&remembered.disposition!=="schedule"?copy(remembered):null;
@@ -31,7 +38,7 @@ export function createFooterChoiceModel(saved={}){
 }
 export function optionSubmitLabel(disposition,navigation,confirmed=false,hasNext=true,hasPrevious=true){
  if(disposition==="schedule"&&!confirmed)return "Preview exact wake time";
- const action={complete:"Close card",queue_agent:"Send to agent",schedule:"Snooze",unchanged:""}[disposition]||"";
+ const action={complete:"Close card",queue_agent:"Send to agent",queue_owner:"Move to my queue",queue_none:"No pending action",schedule:"Snooze",unchanged:""}[disposition]||"";
  const direction={next:hasNext?"next":"back to search",previous:hasPrevious?"previous":"stay here",top:"top of search",bottom:"bottom of search",back:"back to search",stay:""}[navigation]||"";
  if(!action)return direction?direction[0].toUpperCase()+direction.slice(1):"Stay here";
  return action+(direction?" & "+direction:"");

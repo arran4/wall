@@ -11,6 +11,8 @@ import (
 
 const (
 	ReplyQueueAgent = "queue_agent"
+	ReplyQueueOwner = "queue_owner"
+	ReplyQueueNone  = "queue_none"
 	ReplyComplete   = "complete"
 	ReplyUnchanged  = "unchanged"
 	ReplySchedule   = "schedule"
@@ -58,6 +60,14 @@ func validateReplyDisposition(q cardQueryer, p Principal, card Card, meta PostMe
 		}
 		return checkSchedulePreference(q, *c)
 
+	case ReplyQueueOwner, ReplyQueueNone:
+		if !p.Owner {
+			return ErrScope
+		}
+		if card.Status != "inbox" {
+			return fmt.Errorf("%w: explicitly return this card to the inbox first", ErrConflict)
+		}
+		return nil
 	case ReplyQueueAgent:
 		if card.Status != "inbox" {
 			return fmt.Errorf("%w: explicitly return this card to the inbox first", ErrConflict)
@@ -73,8 +83,8 @@ func validateReplyDisposition(q cardQueryer, p Principal, card Card, meta PostMe
 			return e
 		}
 		if meta.ReplyAgent == firstAvailableAgent {
-			if len(agents) < 2 {
-				return fmt.Errorf("%w: First available requires two eligible agents", ErrConflict)
+			if len(agents) == 0 {
+				return fmt.Errorf("%w: First available requires an eligible agent", ErrConflict)
 			}
 			return nil
 		}
@@ -123,6 +133,12 @@ func (s *Store) applyReplyDisposition(tx *sql.Tx, p Principal, id string, meta P
 		c := meta.ReplySchedule
 		result, e := s.scheduleCardTx(tx, p, before, ScheduleInput{CardID: id, ExpectedRevision: c.Revision, DueMS: c.DueMS, Action: RelationAction{Status: c.Status, NextActor: c.Actor}})
 		return result.TimerID, e
+	}
+	if disposition == ReplyQueueOwner {
+		return "", s.routeOwnerOrNoneTx(tx, before, NextOwner)
+	}
+	if disposition == ReplyQueueNone {
+		return "", s.routeOwnerOrNoneTx(tx, before, NextNone)
 	}
 	if disposition == ReplyQueueAgent && meta.ReplyAgent != "" {
 		return "", s.sendReplyToAgent(tx, before, meta.ReplyAgent)
