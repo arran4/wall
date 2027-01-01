@@ -1067,6 +1067,13 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 		files = r.MultipartForm.File["attachment"]
 	}
 	v := Put{Title: r.FormValue("title"), Status: r.FormValue("status"), StatusReason: r.FormValue("status_reason"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}
+	if len(r.PostForm["waiting_kind"]) > 1 {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	if kind := r.PostForm.Get("waiting_kind"); kind != "" {
+		v.WaitingKind = &kind
+	}
 	var c Card
 	ids := r.PostForm["upload_id"]
 	if len(ids) > 0 {
@@ -1109,6 +1116,14 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	// Contextual Move to routes are explicit owner actions, not lifecycle
 	// status aliases. They share the same transaction as reply-and-send.
+	if len(r.PostForm["waiting_kind"]) > 1 {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	if kind := r.PostForm.Get("waiting_kind"); kind != "" && r.PostForm.Get("status") != "blocked" {
+		a.browserFail(w, r, fmt.Errorf("%w: waiting kind applies only to blocked status", ErrInvalid))
+		return
+	}
 	switch selected := r.PostForm.Get("status"); selected {
 	case "route_owner", "route_none", "route_agent":
 		if len(r.PostForm["status"]) != 1 || len(r.PostForm["send_agent"]) > 1 {
@@ -1132,7 +1147,7 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	if r.PostForm.Get("status") == "blocked" && strings.TrimSpace(r.PostForm.Get("blocker_source")) != "" {
-		if len(r.PostForm["blocker_source"]) != 1 || len(r.PostForm["blocker_return_actor"]) != 1 || strings.TrimSpace(r.PostForm.Get("status_reason")) != "" {
+		if len(r.PostForm["blocker_source"]) != 1 || len(r.PostForm["blocker_return_actor"]) != 1 || strings.TrimSpace(r.PostForm.Get("status_reason")) != "" || r.PostForm.Get("waiting_kind") != "" {
 			a.browserFail(w, r, fmt.Errorf("%w: choose a linked prerequisite or a manual reason", ErrInvalid))
 			return
 		}
@@ -1173,6 +1188,9 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		value := r.PostForm.Get("status")
 		v.Status = &value
 		v.StatusReason = r.PostForm.Get("status_reason")
+		if kind := r.PostForm.Get("waiting_kind"); kind != "" {
+			v.WaitingKind = &kind
+		}
 	}
 	if r.PostForm.Has("next_actor") {
 		value := r.PostForm.Get("next_actor")

@@ -286,15 +286,16 @@ type CardRelation struct {
 }
 
 type CardStatusHistory struct {
-	ID         int64
-	CardID     string
-	FromStatus string
-	ToStatus   string
-	Revision   int64
-	Actor      string
-	Source     string
-	Reason     string
-	Created    int64
+	ID          int64
+	CardID      string
+	FromStatus  string
+	ToStatus    string
+	Revision    int64
+	Actor       string
+	Source      string
+	Reason      string
+	Created     int64
+	WaitingKind sql.NullString
 }
 
 type ChangeCursorKey struct {

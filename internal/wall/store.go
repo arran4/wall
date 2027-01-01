@@ -133,6 +133,8 @@ type Card struct {
 	ReferenceRevision     int64           `json:"reference_revision"`
 	NextActor             string          `json:"next_actor"`
 	StatusReason          string          `json:"status_reason,omitempty"`
+	WaitingKind           string          `json:"waiting_kind,omitempty"`
+	RoutingIssue          string          `json:"routing_issue,omitempty"`
 	ID                    string          `json:"id"`
 	Title                 string          `json:"title"`
 	Status                string          `json:"status"`
@@ -263,6 +265,7 @@ type Put struct {
 	EventID                 string                   `json:"event_id,omitempty"`
 	Prerequisites           *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
 	StatusReason            string                   `json:"status_reason,omitempty"`
+	WaitingKind             *string                  `json:"waiting_kind,omitempty" jsonschema:"Optional explicit blocked classification: external_reply, access_or_capability, agent_unavailable, manual_other, or unknown to clear. Requires status blocked and nonempty status_reason. Omission preserves current classification."`
 	NextActor               string                   `json:"-"`
 	Title                   string                   `json:"title"`
 	Status                  string                   `json:"status,omitempty"`
@@ -276,6 +279,7 @@ type Put struct {
 type Update struct {
 	Prerequisites    *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
 	StatusReason     string                   `json:"status_reason,omitempty"`
+	WaitingKind      *string                  `json:"waiting_kind,omitempty" jsonschema:"Optional explicit blocked classification: external_reply, access_or_capability, agent_unavailable, manual_other, or unknown to clear. Requires status blocked and nonempty status_reason. Omission preserves current classification."`
 	NextActor        *string                  `json:"next_actor,omitempty"`
 	ExpectedRevision *int64                   `json:"expected_revision,omitempty"`
 	EventID          string                   `json:"event_id,omitempty"`
@@ -434,8 +438,13 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if c.Schedule != nil {
 		c.DeferUntil = c.Schedule.DueMS
 	}
-	if e = q.QueryRow("SELECT COALESCE((SELECT reason FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT 1),''),(SELECT created FROM card_status_history WHERE card_id=? AND to_status=? AND from_status<>to_status ORDER BY revision DESC LIMIT 1)", c.ID, c.ID, c.Status).Scan(&c.StatusReason, &c.StatusChanged); e != nil {
+	if e = q.QueryRow("SELECT COALESCE((SELECT reason FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT 1),''),(SELECT created FROM card_status_history WHERE card_id=? AND to_status=? AND from_status<>to_status ORDER BY revision DESC LIMIT 1),COALESCE((SELECT CASE WHEN to_status='blocked' THEN waiting_kind END FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT 1),'')", c.ID, c.ID, c.Status, c.ID).Scan(&c.StatusReason, &c.StatusChanged, &c.WaitingKind); e != nil {
 		return e
+	}
+	if c.Status != "blocked" {
+		c.WaitingKind = ""
+	} else if c.WaitingKind == "" {
+		c.WaitingKind = WaitingUnknown
 	}
 	if c.ActionCount, c.OpenActions, c.OpenLegacyComments, c.SkippedActions, e = countComments(q, c.ID); e != nil {
 		return e
@@ -443,6 +452,19 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if e = enrichAssignment(q, p, c); e != nil {
 		return e
 	}
+	c.RoutingIssue = ""
+	// Scope of the diagnostic is owner or visible own assignment. A visible
+	// shared card is never authority to reveal another assignment's eligibility.
+	if c.NextActor == NextAssignedAgent && (p.Owner || c.Assignment != nil && c.Assignment.AgentID == p.ID) {
+		_, eligible, err := actionAssignee(q, c.ID)
+		if err != nil {
+			return err
+		}
+		if !eligible {
+			c.RoutingIssue = "assigned_agent_not_eligible"
+		}
+	}
+
 	if e = enrichAgentPreference(q, p, c); e != nil {
 		return e
 	}
@@ -841,6 +863,9 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	} else if v.Status == "scheduled" {
 		return c, ErrInvalid
 	}
+	if e := validateWaitingKind(v.Status, v.StatusReason, v.WaitingKind); e != nil {
+		return c, e
+	}
 	if e := validateWorkflowStatus("", v.Status, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner}); e != nil {
 		return c, e
 	}
@@ -975,7 +1000,7 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 			return c, e
 		}
 	}
-	if e = recordStatusTransition(tx, Card{}, Card{ID: id, Status: v.Status, Revision: 1}, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner}, now); e != nil {
+	if e = recordStatusTransition(tx, Card{}, Card{ID: id, Status: v.Status, Revision: 1}, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner, WaitingKind: v.WaitingKind}, now); e != nil {
 		return c, e
 	}
 	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
@@ -1115,7 +1140,18 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 			return c, ErrInvalid
 		}
 	}
-	auth := workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner || c.Status == "done"}
+	auth := workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner || c.Status == "done", WaitingKind: v.WaitingKind}
+	if v.WaitingKind != nil {
+		if v.Status == nil || v.DeferUntil != nil {
+			return c, fmt.Errorf("%w: waiting_kind requires an explicit blocked status and no scheduling update", ErrInvalid)
+		}
+		if e = validateWaitingKind(*v.Status, v.StatusReason, v.WaitingKind); e != nil {
+			return c, e
+		}
+		if v.ExpectedRevision == nil || !p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0]) {
+			return c, fmt.Errorf("%w: waiting_kind requires expected_revision and a stable event_id for agent updates", ErrInvalid)
+		}
+	}
 	if v.Status != nil {
 		status := canonicalStatus(*v.Status)
 		if (ownerStatus(c.Status) || ownerStatus(status)) && c.Status != status && v.ExpectedRevision == nil {
@@ -1293,7 +1329,7 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		}
 	}
 	labelsChanged := !slices.Equal(labels, before.Labels)
-	blockerChanged := v.Status != nil && c.Status == "blocked" && before.Status == "blocked" && strings.TrimSpace(v.StatusReason) != "" && strings.TrimSpace(v.StatusReason) != before.StatusReason
+	blockerChanged := v.Status != nil && c.Status == "blocked" && before.Status == "blocked" && strings.TrimSpace(v.StatusReason) != "" && (strings.TrimSpace(v.StatusReason) != before.StatusReason || v.WaitingKind != nil && effectiveWaitingKind(before, c.Status, v.WaitingKind) != before.WaitingKind)
 	if blockerChanged && (v.ExpectedRevision == nil || !p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
 		return c, ErrInvalid
 	}

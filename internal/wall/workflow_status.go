@@ -41,6 +41,7 @@ type workflowStatusAuthority struct {
 	ExplicitReopen  bool
 	TimerEditorID   string
 	ManagedGroupID  string
+	WaitingKind     *string
 }
 
 // State transitions are checked with the initiating actor and the configured
@@ -97,7 +98,8 @@ func recordStatusTransition(tx *sql.Tx, before, after Card, reason string, auth 
 	}
 	// A corrected blocker reason is an audited update, not a resolved
 	// prerequisite. Other same-status mutations do not add status history.
-	blockerChanged := auth.Source == "manual" && after.Status == "blocked" && strings.TrimSpace(reason) != "" && strings.TrimSpace(reason) != before.StatusReason
+	kind := effectiveWaitingKind(before, after.Status, auth.WaitingKind)
+	blockerChanged := auth.Source == "manual" && after.Status == "blocked" && strings.TrimSpace(reason) != "" && (strings.TrimSpace(reason) != before.StatusReason || auth.WaitingKind != nil && kind != before.WaitingKind)
 	if before.Status == after.Status && !blockerChanged {
 		return nil
 	}
@@ -111,18 +113,19 @@ func recordStatusTransition(tx *sql.Tx, before, after Card, reason string, auth 
 			return e
 		}
 	}
-	_, e := tx.Exec("INSERT INTO card_status_history(card_id,from_status,to_status,revision,actor,source,reason,created) VALUES(?,?,?,?,?,?,?,?)", after.ID, before.Status, after.Status, after.Revision, auth.Actor.ID, auth.Source, strings.TrimSpace(reason), stamp)
+	_, e := tx.Exec("INSERT INTO card_status_history(card_id,from_status,to_status,revision,actor,source,reason,created,waiting_kind) VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''))", after.ID, before.Status, after.Status, after.Revision, auth.Actor.ID, auth.Source, strings.TrimSpace(reason), stamp, storedWaitingKind(kind))
 	return e
 }
 
 type StatusTransition struct {
-	From     string `json:"from"`
-	To       string `json:"to"`
-	Revision int64  `json:"revision"`
-	Actor    string `json:"actor"`
-	Source   string `json:"source"`
-	Reason   string `json:"reason,omitempty"`
-	Created  int64  `json:"created_ms"`
+	From        string `json:"from"`
+	To          string `json:"to"`
+	Revision    int64  `json:"revision"`
+	Actor       string `json:"actor"`
+	Source      string `json:"source"`
+	Reason      string `json:"reason,omitempty"`
+	WaitingKind string `json:"waiting_kind,omitempty"`
+	Created     int64  `json:"created_ms"`
 }
 
 func (s *Store) StatusHistory(p Principal, id string, limit int) ([]StatusTransition, error) {
@@ -137,7 +140,7 @@ func (s *Store) StatusHistory(p Principal, id string, limit int) ([]StatusTransi
 	if _, e := relationCard(s.db, p, id); e != nil {
 		return nil, e
 	}
-	rows, e := s.db.Query("SELECT from_status,to_status,revision,actor,source,reason,created FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT ?", id, limit)
+	rows, e := s.db.Query("SELECT from_status,to_status,revision,actor,source,reason,created,COALESCE(waiting_kind,'') FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT ?", id, limit)
 	if e != nil {
 		return nil, e
 	}
@@ -145,7 +148,7 @@ func (s *Store) StatusHistory(p Principal, id string, limit int) ([]StatusTransi
 	out := []StatusTransition{}
 	for rows.Next() {
 		var v StatusTransition
-		if e = rows.Scan(&v.From, &v.To, &v.Revision, &v.Actor, &v.Source, &v.Reason, &v.Created); e != nil {
+		if e = rows.Scan(&v.From, &v.To, &v.Revision, &v.Actor, &v.Source, &v.Reason, &v.Created, &v.WaitingKind); e != nil {
 			return nil, e
 		}
 		if !p.Owner && v.Actor != p.ID && v.Actor != owner.ID {
