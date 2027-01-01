@@ -1336,6 +1336,9 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   queueMicrotask(()=>{
    const menu=main()?.querySelector(".card-header [data-status-editor]"),form=menu?.querySelector("[data-status-form]");
    if(!menu||!form)return;menu.open=true;
+   // Keep a single contextual routing editor and make it visible even from footer commands.
+   if(trigger.dataset.openRouting!=="preference"){const pref=menu.querySelector(".routing-preference");if(pref)pref.open=false;}
+   menu.querySelector(":scope > summary")?.scrollIntoView({block:"nearest",inline:"nearest"});
    if(trigger.dataset.openRouting==="preference"){const pref=menu.querySelector(".routing-preference");if(pref){pref.open=true;pref.querySelector("select")?.focus({preventScroll:true})}}
    else {form.elements.status.value=trigger.dataset.openRouting;statusReason(form);if(trigger.dataset.openRouting==="route_schedule"){const local=menu.querySelector("[data-route-schedule]");local?.querySelector("[data-schedule-confirm]")?.remove();const preview=local?.querySelector("[data-schedule-preview]");if(preview)preview.hidden=false;setScheduleNavigation(menu,trigger.hasAttribute("data-snooze-next")?"next":"stay")}form.elements.status.focus({preventScroll:true})}
   });
@@ -1356,6 +1359,9 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  },true);
  document.addEventListener("click",e=>{
   for(const menu of main()?.querySelectorAll("[data-local-menu][open]")||[]){
+   // A trusted routing click can run its queued microtask before this document listener.
+   // Do not treat the very click that opens the status editor as an outside dismissal.
+   if(menu.matches("[data-status-editor]")&&e.target.closest("[data-open-routing]"))continue;
    if(menu.contains(e.target)||menu.querySelector("[data-comment-submitting=true],[data-status-submitting=true],[data-context-submitting=true]")||(menu.hasAttribute("data-comment-menu")&&((e.target.closest("[data-comment-menu-bottom],[data-comment-resolution-open]")&&menu.closest(".post")===e.target.closest(".post"))||[...dirtyForms].some(f=>menu.contains(f)))))continue;
    menu.open=false;
   }
