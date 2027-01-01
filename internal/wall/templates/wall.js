@@ -968,6 +968,8 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  });
  document.addEventListener("submit",async e=>{
   const f=e.target;
+  // Signing secrets are displayed once on a native no-store response. Never consume it via the fragment mutation handler.
+  if(f.matches("form[data-native-webhook-create]")){if(!preserveReply()||(otherDirty(f)&&!confirm("Discard other unsaved edits and create the callback?"))){e.preventDefault();return}dirtyForms.delete(f);dirty=dirtyForms.size>0;return}
   if(f.matches('form[action="/logout"]')){try{sessionStorage.removeItem(queueReturnKey())}catch{};drafts.clearAll();dirtyForms.clear();dirty=false;return}
   if(globalCapture?.form===f&&(!preserveReply()||(otherDirty(f)&&!confirm("Discard other unsaved edits and open the new card?")))){e.preventDefault();return}
   if(f.matches("form[data-reply]")&&(f.closest("#reply")?.dataset.footerMode==="options"||e.submitter?.hasAttribute("data-options-submit"))){e.preventDefault();await submitOptions(f);return}

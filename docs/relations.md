@@ -198,3 +198,44 @@ invalidate
 ```
 
 An already-false guard or already-true alternate query at creation is not an event. A target guard changing without a source event does not retroactively fire the action. Guard-loss clauses require a nonempty corresponding guard. Revoked or out-of-scope rules cannot mutate or expire via an unauthorized event. Prerequisite group members cannot expire independently because this would compromise all-required prerequisites; the group itself has a shared one-time release barrier. External resource state actions retain their own documented verified-state trigger. The original rule and run history remain, with expiry time, reason and triggering revision; later conditions never re-enable it.
+
+## Incoming signed action webhooks
+
+An action callback is a target-only rule triggered by a signed HTTP delivery, not an external resource observation. It uses the same checked status, next-actor and workflow-label actions. Register one from the card's Rules tab or `wall_create_action_webhook` after reviewing `wall_validate_action_webhook`. Example:
+
+```wall-webhook-rule
+when
+ - Webhook()
+if
+ - Target: Status(blocked)
+then
+ - Target.SetStatus(inbox)
+ - Target.SetNextActor(assigned_agent)
+invalidate
+ - AppliedCount() >= 1
+```
+
+`Webhook()` is unbound only at creation. Wall atomically allocates a rule ID and opaque hook ID, stores the guard and action and issues the callback URL and a 32-byte hex signing key. The canonical stored DSL names the bound hook. Validation allocates nothing. Agents must have the current write grant and assignment required by the action. Owner authorization does not bypass ordinary workflow guards. The secret is shown once (save it to the external sender's protected credential store). Retrying the creation with its stable event ID returns the same URL, not its key. If the secret was lost, revoke the callback and create a new one. Do not post keys or signing headers in comments or logs. The database and its backups contain secret verification material and must remain private.
+
+A webhook has an explicit finite expiry (up to 365 days). It is immutable after issue; revoke and recreate to change the action or scope. MCP creation optionally accepts an existing `rule_id` belonging to that same creator, exact card and identical immutable definition to issue another independent hook. The hooks share the rule lifetime and applied count, but each has its own key, URL, expiry, revocation and delivery-ID namespace. The Rules tab and `wall_list_action_webhooks` show IDs, definitions, expiry, applied count and recent authenticated receipts. Revocation retains history. Target-only invalidation clauses are supported, including `Target.NoLongerMatches()` and `AppliedCount() >= N`. Invalidated rules cannot apply again; identical, freshly signed delivery retries can recover their receipt until the credential expires or is revoked. Applied count counts only successful changed mutations, not repeated, rejected or no-op events. Existing source rules have the explicit database default `source_becomes_matching`; advance textual clients may use `when` followed by `- Source.BecomesMatching()`. Ordinary linked-card editing continues to accept implicit syntax. Group members still observe both matching and losing transitions to recalculate their barrier, not independent release actions.
+
+### Wire contract (generic action only)
+
+Send `POST` to the issued URL, using headers `X-Wall-Timestamp` (canonical Unix seconds), `X-Wall-Delivery` (stable identifier, 1–160 printable ASCII letters, digits, `.`, `_`, `:`, `-`), `X-Wall-Signature` (lowercase hexadecimal HMAC-SHA256). The five-minute freshness window allows clock skew. Canonical signature input is UTF-8, with newline separators and no trailing newline:
+
+```text
+wall-action-v1
+POST
+<exact URL path, including /t/tenant if issued>
+<timestamp header>
+<delivery header>
+<lowercase SHA256 hex of exact raw body bytes>
+```
+
+Use the decoded 32-byte key, not the literal hexadecimal text, as the HMAC key. No query string is accepted. Body is a JSON object at most 4096 bytes: `{}` or optional `expected_revision` (current Wall card revision) and `evidence_url` (HTTPS, no query, fragment or user info). The request cannot supply a status, target, route, action or rule. The target's guard and current scoped authority are evaluated inside the same database transaction as action, cascade and receipt. A stale supplied revision or guard mismatch is a recorded outcome, not a deferred action. A new delivery must have a new stable ID; exact retry with the same raw body and fresh signature returns the existing receipt, while reusing an ID for a different body returns 409. Unauthorized, expired or revoked credentials return a generic 401. Authenticated receipts contain delivery ID, outcome, guard result, card revision, card status, applied count and optional evidence. Keep evidence URLs free of credentials or private tokens. A successful HTTP 200 does not imply an action changed the card; inspect `outcome`.
+
+For example, using only a synthetic key with Go's standard HMAC implementation, sign the path and body as shown in the native `TestActionWebhookHTTPAndMCP` fixture. The external sender may be any authorized script capable of this format. GitHub/GitLab-native signed delivery formats and immediate external-resource verification checks are separate integrations, not implicitly supported by this generic callback. No credentials for those providers are required merely to create a Wall generic action webhook.
+
+### Compatibility
+
+The migration adds typed trigger rows for existing linked rules without rebuilding their definitions or replaying events, and retains rule/group IDs, invalidation state, applied-count history, timed actions and resource observations. Action callbacks do not fabricate a source card and do not alter existing schedules or resource verification. Scheduling and provider-specific wake-up triggers can share the typed trigger model in a later migration; do not change their current semantics or retire their physical state until separately verified.

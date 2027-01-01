@@ -40,6 +40,7 @@ import {testOwnerCommentEditBrowser} from './test-owner-comment-edit-browser.mjs
 import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
 import {testStagedAttachmentsBrowser} from './test-staged-attachments-browser.mjs';
 import {testRuleEditorBrowser} from './test-rule-editor-browser.mjs';
+import {testActionWebhookBrowser} from './test-action-webhook-browser.mjs';
 import {createHash,createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
@@ -1727,6 +1728,7 @@ try {
   console.log('Native two-tenant passkey isolation and revocation passed');
   await testStagedAttachmentsBrowser({base,send,evaluate,waitDOM});
   await testRuleEditorBrowser({base,send,evaluate,waitDOM,submit});
+  await testActionWebhookBrowser({base,send,evaluate,waitDOM,submit});
   await testMarkdownTable({base,send,evaluate,waitDOM,submit});
 
 
