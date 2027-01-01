@@ -1334,8 +1334,12 @@ try {
   await waitDOM("document.querySelector('input[name=q]').value.includes('tag(\"pilot:browser\")') && document.querySelector('input[name=q]')===window.queryPickerInput && window.queryPickerDocument===true",'unified picker navigated instead of editing formula');
   await evaluate("const f=document.querySelector('form[data-query-compose]');f.elements.field.value='created.before';f.elements.field.dispatchEvent(new Event('change',{bubbles:true}));f.querySelector('[data-query-day]').value='2099-12-31';f.querySelector('button[value=include]').click()");
   await waitDOM("document.querySelector('input[name=q]').value.includes('created.before') && document.querySelector('input[name=q]')===window.queryPickerInput && window.queryPickerDocument===true",'date helper did not append locally');
+  for(const [field,date] of [['unread.before','2000-01-01'],['unread.after','2099-12-31']]){
+    await evaluate(`(()=>{const f=document.querySelector('form[data-query-compose]');f.elements.field.value='${field}';f.elements.field.dispatchEvent(new Event('change',{bubbles:true}));f.querySelector('[data-query-day]').value='${date}';f.querySelector('button[value=exclude]').click()})()`);
+    await waitDOM(`document.querySelector('input[name=q]').value.includes('${field}') && document.querySelector('input[name=q]')===window.queryPickerInput`,'Unread date helper did not append locally');
+  }
   await evaluate("document.querySelector('form[data-query-compose] button:not([name])').click()");
-  await waitDOM("new URL(location.href).searchParams.get('q')?.includes('tag(\"pilot:browser\")') && new URL(location.href).searchParams.get('q')?.includes('created.before') && document.body.textContent.includes('Synthetic browser discussion')",'explicit Find did not apply composed filters');
+  await waitDOM("new URL(location.href).searchParams.get('q')?.includes('tag(\"pilot:browser\")') && new URL(location.href).searchParams.get('q')?.includes('created.before') && new URL(location.href).searchParams.get('q')?.includes('unread.before') && new URL(location.href).searchParams.get('q')?.includes('unread.after') && document.body.textContent.includes('Synthetic browser discussion')",'explicit Find did not apply composed filters');
   console.log('Native unified query picker passed');
   await testQueryTrayBrowser({base,send,evaluate,waitDOM});
   // Start authorization from a different loopback origin; verify the browser
