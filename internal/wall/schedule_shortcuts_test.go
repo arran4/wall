@@ -115,9 +115,21 @@ func TestScheduleShortcutSettingsAndConfirmation(t *testing.T) {
 	}
 	path := "/cards/" + c.ID + "/schedule"
 	form := url.Values{"csrf": {session.CSRF}, "expected_revision": {"1"}, "preference_version": {prefs.Version}, "due_preset": {"1"}, "due_local": {""}, "return_status": {"inbox"}, "return_actor": {"owner"}}
+	// A native enhanced preset disables due_local; FormData omits it.
+	form.Del("due_local")
 	now := *clock
 	w := req("POST", path+"/preview", form, true)
 	token := scheduleTokenFromResponse(t, w)
+	form["due_local"] = []string{"", ""}
+	if w := req("POST", path+"/preview", form, true); w.Code != http.StatusBadRequest {
+		t.Fatal("duplicate custom date on preset", w.Code)
+	}
+	form.Del("due_local")
+	form.Set("due_preset", "custom")
+	if w := req("POST", path+"/preview", form, true); w.Code != http.StatusBadRequest {
+		t.Fatal("missing custom date", w.Code)
+	}
+	form.Set("due_preset", "1")
 	conf, e := verifySchedule(s.db, token)
 	if e != nil || conf.DueMS != now.Add(8*time.Hour).UnixMilli() || !strings.Contains(w.Body.String(), conf.UTC()) {
 		t.Fatal(conf, e)
