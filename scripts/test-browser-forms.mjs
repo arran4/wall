@@ -1412,9 +1412,46 @@ try {
   const directAgentCard=await mcpCall('wall_upsert_card',{title:'Native direct agent queue',namespace:'pilot:browser',external_id:'native-direct-agent-queue',tags:['pilot:browser'],next_actor:'owner',initial_kind:'action',initial_post:'Review and continue'});
   await send('Page.navigate',{url:base+'/cards/'+directAgentCard.id});
   await waitDOM("document.readyState==='complete'&&document.documentElement.classList.contains('has-post-block-controls')&&document.querySelector('.card-actions-menu button[data-open-routing=route_agent]')",'direct handoff missing for assigned active writer');
-  await evaluate("document.querySelector('.card-actions-menu>summary').click()");
-  await waitDOM("document.querySelector('.card-actions-menu').open",'direct handoff menu not open');
-  await evaluate("document.querySelector('.card-actions-menu button[data-open-routing=route_agent]').click()");
+  // Trusted pointer input is essential here: .click() inside Runtime.evaluate
+  // batches listener microtasks differently from a native pointer event.
+  async function clickCardControl(selector){
+    const point=await evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)throw Error('Missing '+${JSON.stringify(selector)});el.scrollIntoView({block:'nearest',inline:'nearest'});const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;if(!el.contains(document.elementFromPoint(x,y)))throw Error('Obscured '+${JSON.stringify(selector)});return {x,y}})()`);
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...point});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,clickCount:1,...point});
+  }
+  async function openActions(mode){
+    await clickCardControl('.card-actions-menu>summary');
+    await waitDOM("document.querySelector('.card-actions-menu').open",'Actions popout did not open with a pointer');
+    assert.ok(await evaluate("(()=>{const pop=document.querySelector('.card-actions-menu>div'),r=pop.getBoundingClientRect(),b=[...pop.querySelectorAll(':scope > button[data-open-routing]')].map(e=>e.getBoundingClientRect());return r.left>=0&&r.right<=innerWidth+1&&b.every((v,i)=>v.left>=r.left&&v.right<=r.right&&(i===0||v.top>=b[i-1].bottom-1))})()"),'routing buttons must be separate rows within the popout');
+    await clickCardControl('.card-actions-menu button[data-open-routing='+mode+']');
+  }
+  await openActions('preference');
+  await waitDOM("document.querySelector('[data-status-editor][open] .routing-preference[open] select[name=preferred_agent]')",'preference picker did not remain open');
+  assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.next_actor,'owner','opening preference routed work');
+  await evaluate(`(()=>{const s=document.querySelector('.routing-preference select[name=preferred_agent]');s.value=${JSON.stringify(directAgentCard.assignment.agent_id)};s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+  await clickCardControl('.routing-preference form[data-routing-preference] button');
+  await waitDOM("!document.querySelector('[data-status-editor][open]')",'preference did not save');
+  assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.next_actor,'owner','saving preference routed work');
+  await openActions('preference');
+  assert.equal(await evaluate("document.querySelector('.routing-preference select[name=preferred_agent]').value"),directAgentCard.assignment.agent_id,'preference not persisted');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitDOM("!document.querySelector('[data-status-editor][open]')",'preference did not cancel');
+  await clickCardControl('.card-actions-menu>summary');
+  await clickCardControl('.card-actions-menu a[data-fork-trigger]');
+  await waitDOM("document.querySelector('#fork-dialog:modal input[name=title]')",'Duplicate card does not open editable confirmation');
+  assert.ok(await evaluate("(()=>{const f=document.querySelector('#fork-dialog input[name=title]');f.value='Unsubmitted duplicate preview';return !f.disabled&&!f.readOnly&&f.value==='Unsubmitted duplicate preview'})()"),'Duplicate title is not editable');
+  await clickCardControl('#fork-dialog [data-fork-cancel]');
+  await waitDOM("!document.querySelector('#fork-dialog:modal')",'Duplicate cancel did not close');
+  assert.equal(await evaluate("location.pathname"),'/cards/'+directAgentCard.id,'Duplicate cancel navigated or created');
+  // Duplicate leaves Actions open on some browser paths; dismiss it without confirming.
+  await evaluate("document.querySelector('.card-actions-menu').open=false");
+  await openActions('route_schedule');
+  await waitDOM("document.querySelector('[data-status-editor][open] select[name=status]')?.value==='route_schedule'&&!document.querySelector('[data-route-schedule]').hidden",'snooze editor did not remain open');
+  await clickCardControl('[data-route-schedule] [data-schedule-preview] button[type=reset]');
+  await waitDOM("!document.querySelector('[data-status-editor][open]')",'snooze cancel did not close');
+  assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.status,'inbox','opening/cancelling snooze changed status');
+  await openActions('route_agent');
   await waitDOM("document.querySelector('[data-status-editor][open] select[name=status]')?.value==='route_agent'&&!document.querySelector('[data-route-agent-fields]').hidden",'direct handoff picker did not reveal eligible writers');
   assert.ok(await evaluate("document.querySelector('[data-wall-frame=next-actor-display]').dataset.nextActor==='owner'"),'opening send picker routed work prematurely');
   await submit(directAgentCard.id?'/cards/'+directAgentCard.id+'/update':'',{status:'route_agent',send_agent:directAgentCard.assignment.agent_id});
@@ -1424,7 +1461,16 @@ try {
   assert.equal(directThread.card.status,'inbox');
   assert.equal(directThread.card.open_actions,1);
   assert.equal(directThread.posts.length,1);
-  console.log('Native real OAuth assignment, reply-and-agent and direct agent queue guard passed');
+  await openActions('route_schedule');
+  await waitDOM("document.querySelector('[data-status-editor][open] select[name=status]')?.value==='route_schedule'&&!document.querySelector('[data-route-schedule]').hidden",'snooze after handoff did not remain open');
+  await evaluate("(()=>{const f=document.querySelector('[data-route-schedule] [data-schedule-preview]');const s=f.elements.due_preset;if(s.options.length>1){s.selectedIndex=1;s.dispatchEvent(new Event('change',{bubbles:true}))}return true})()");
+  await clickCardControl('[data-route-schedule] [data-schedule-preview] button:not([type=reset])');
+  await waitDOM("document.querySelector('[data-status-editor][open] [data-schedule-confirm]')",'exact wake preview failed');
+  assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.status,'inbox','preview mutated schedule before confirmation');
+  await clickCardControl('[data-route-schedule] [data-schedule-confirm] button');
+  await waitDOM("document.querySelector('.state-pill.scheduled')",'snooze confirm did not schedule');
+  assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.status,'scheduled','schedule not persisted');
+  console.log('Native trusted pointer Actions menu: vertical rows, preference save, duplicate cancel, direct agent queue, snooze preview/confirm passed');
   await send('Page.navigate',{url:base+path});
   await waitDOM("document.querySelector('#reply form') && document.readyState==='complete'",'history folding fixture missing');
   const agentPost=async(body,kind='information')=>mcpCall('wall_append_post',{id:path.split('/').at(-1),body,kind,event_id:'history:'+body});
