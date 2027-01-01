@@ -23,6 +23,10 @@ Subcommands:
     {{formatHelpRow $maxSize "auth logout" "Revoke the credential and remove its local copy."}}
     {{formatHelpRow $maxSize "auth status" "Show the verified account and scope, not the secret."}}
 {{- end}}
+    {{formatHelpRow $maxSize "job" ""}}
+{{- if .Recursive}}
+    {{formatHelpRow $maxSize "job submit" "Submit one result with an ephemeral private grant without accessing any saved login."}}
+{{- end}}
     {{formatHelpRow $maxSize "post" ""}}
 {{- if .Recursive}}
     {{formatHelpRow $maxSize "post add" "Append an owner comment with optional files."}}
