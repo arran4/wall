@@ -88,12 +88,16 @@ export async function testHeaderOptions({base,path,send,evaluate,waitDOM,submit}
   assert.equal(await evaluate("document.querySelector('[data-header-navigation=next]').textContent"),"Next (back to search)");
   await click('[data-header-navigation=next]');
   await waitDOM("location.pathname==='/'&&new URL(location.href).searchParams.get('q')==="+JSON.stringify(query),"end-of-list returned to a different query");
-  // Context-free card: pure navigation disabled, but contextual routing stays available.
+  // A bare card URL has no explicit origin but the server deliberately
+  // anchors it in the default Inbox. Header must mirror this real fallback.
   await send('Page.navigate',{url:base+a});
-  await waitDOM("document.querySelector('[data-header-options]:not([hidden])')","context-free header unavailable");
+  await waitDOM("document.querySelector('[data-header-options]:not([hidden])')&&document.querySelector('#reply form')?.elements.origin.value","direct card fallback header unavailable");
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await openMenu();
-  assert.ok(await evaluate("[...document.querySelectorAll('[data-header-navigation]')].every(b=>b.disabled)"),"context-free navigation enabled");
+  assert.ok(await evaluate("(()=>{const f=document.querySelector('.footer-actions'),r=document.querySelector('#reply form'),p=document.querySelector('[data-header-navigation=previous]'),n=document.querySelector('[data-header-navigation=next]');return document.querySelector('.site-breadcrumb a').textContent==='Back to Inbox'&&r.elements.origin.value===document.querySelector('main').dataset.origin&&Boolean(f.dataset.searchContext)&&p.disabled===!f.dataset.previousUrl&&!n.disabled&&n.textContent===(f.dataset.nextUrl?'Next':'Next (back to search)')&&['top','bottom','back'].every(v=>!document.querySelector('[data-header-navigation='+v+']').disabled)})()"),"direct card header differs from the real default Inbox navigation");
+  const fallback=await evaluate("new URL(document.querySelector('.footer-actions').dataset.searchContext,location.href).pathname+new URL(document.querySelector('.footer-actions').dataset.searchContext,location.href).search");
+  await click('[data-header-navigation=back]');
+  await waitDOM("location.pathname+location.search==="+JSON.stringify(fallback),"mobile header Back did not return to the actual default Inbox");
  }finally{
   await send('Emulation.clearDeviceMetricsOverride');
   await send('Page.navigate',{url:base+path});
