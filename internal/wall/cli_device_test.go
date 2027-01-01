@@ -103,7 +103,7 @@ func TestCLIDeviceAuthorization(t *testing.T) {
 	if e := s.db.QueryRow("SELECT code_hash,verifier_hash FROM cli_device_logins").Scan(&codeHash, &verifierHash); e != nil || codeHash != hash(code) || verifierHash != hash(verifier) {
 		t.Fatal(e)
 	}
-	form := url.Values{"csrf": {session.CSRF}, "name": {"Desktop"}, "code": {code}, "current": {pass}, "scope": {"card"}, "card_id": {card.ID}, "days": {"30"}, "decision": {"approve"}}
+	form := url.Values{"csrf": {session.CSRF}, "name": {"Desktop"}, "code": {code}, "current": {pass}, "scope": {"card"}, "card_id": {card.ID}, "days": {"30"}, "permission": {"append"}, "decision": {"approve"}}
 	consent := func(origin string, browser bool) *httptest.ResponseRecorder {
 		a.nextLogin = time.Time{}
 		return request("POST", "/cli-login", form.Encode(), "application/x-www-form-urlencoded", origin, browser)
@@ -119,6 +119,14 @@ func TestCLIDeviceAuthorization(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	form.Set("csrf", session.CSRF)
+	if w := consent(base, true); w.Code != 400 {
+		t.Fatal("approval without lookup accepted", w.Code)
+	}
+	form.Set("decision", "lookup")
+	if w := consent(base, true); w.Code != 200 || !strings.Contains(w.Body.String(), "Step 2 of 2") {
+		t.Fatal("lookup failed", w.Code)
+	}
+	form.Set("decision", "approve")
 	form.Set("current", "wrong")
 	if w := consent(base, true); w.Code != 400 {
 		t.Fatal(w.Code)
@@ -155,6 +163,10 @@ func TestCLIDeviceAuthorization(t *testing.T) {
 	}
 	code, verifier = start()
 	form.Set("code", code)
+	form.Set("decision", "lookup")
+	if w := consent(base, true); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
 	form.Set("decision", "deny")
 	if w := consent(base, true); w.Code != 200 {
 		t.Fatal(w.Code)
@@ -265,7 +277,7 @@ func TestCLIDeviceMFAAndTenantBoundary(t *testing.T) {
 	}
 	code := challenge["user_code"].(string)
 	verifier := challenge["device_verifier"].(string)
-	form := url.Values{"csrf": {session.CSRF}, "code": {code}, "decision": {"approve"}, "current": {pass}, "name": {"Second CLI"}, "scope": {"all"}, "days": {"30"}}
+	form := url.Values{"csrf": {session.CSRF}, "code": {code}, "decision": {"approve"}, "current": {pass}, "name": {"Second CLI"}, "scope": {"all"}, "days": {"30"}, "permission": {"append"}}
 	consent := func(cookie string) *httptest.ResponseRecorder {
 		b.nextLogin = time.Time{}
 		return req("POST", prefix+"/cli-login", form.Encode(), cookie, false)
@@ -273,6 +285,11 @@ func TestCLIDeviceMFAAndTenantBoundary(t *testing.T) {
 	if w := consent(firstCookie); w.Code != 401 {
 		t.Fatal(w.Code)
 	}
+	form.Set("decision", "lookup")
+	if w := consent(cookie); w.Code != 200 {
+		t.Fatal("tenant review failed", w.Code)
+	}
+	form.Set("decision", "approve")
 	if w := consent(cookie); w.Code != 400 {
 		t.Fatal("missing MFA accepted", w.Code)
 	}
@@ -307,5 +324,66 @@ func TestCLIDeviceMFAAndTenantBoundary(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), tenant) || strings.Contains(w.Body.String(), out["token"]) {
 		t.Fatal("bearer tenant route", w.Code)
+	}
+}
+
+func TestTypedCLIDeviceRequestShortConsentAndNarrowing(t *testing.T) {
+	s, now := newStore(t)
+	const password = "synthetic-password-123"
+	if e := s.BootstrapAccount("fixture", password); e != nil {
+		t.Fatal(e)
+	}
+	_, session, e := s.LoginAccount("fixture", password)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c, e := s.Put(owner, Put{Title: "Requested card", Status: "inbox"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	request := cliDeviceDetails{Scope: "card", CardID: c.ID, Name: "Requested device", Permission: "append_read", Minutes: 60}
+	code, verifier, _, e := s.beginRequestedCLIDevice(&request)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.consentReviewedCLIDevice(session, code, "approve", "", "", request); e == nil {
+		t.Fatal("consent without review")
+	}
+	r, e := s.reviewCLIDevice(session, code)
+	if e != nil || r.CardTitle != "Requested card" || r.Requested == nil || *r.Requested != request {
+		t.Fatal(r, e)
+	}
+	wrong := request
+	wrong.Scope = "all"
+	wrong.CardID = ""
+	if e = s.consentReviewedCLIDevice(session, code, "approve", password, "", wrong); e == nil {
+		t.Fatal("widened card request")
+	}
+	wrong = request
+	wrong.Minutes = 720
+	if e = s.consentReviewedCLIDevice(session, code, "approve", "", "", wrong); e == nil {
+		t.Fatal("widened lifetime")
+	}
+	actual := request
+	actual.Minutes = 15
+	actual.Permission = "append"
+	actual.Name = "Reviewed name"
+	if e = s.consentReviewedCLIDevice(session, code, "approve", "", "", actual); e != nil {
+		t.Fatal(e)
+	}
+	token, state, e := s.exchangeCLIDevice(verifier)
+	if e != nil || state != "approved" {
+		t.Fatal(state, e)
+	}
+	grant, e := s.authenticateCLI(token)
+	if e != nil || grant.Name != actual.Name || grant.CardID != c.ID || grant.Permission != "append" || grant.Expires != now.Add(15*time.Minute).UnixMilli() {
+		t.Fatal(grant, e)
+	}
+	if _, state, e = s.exchangeCLIDevice(verifier); e != nil || state != "expired" {
+		t.Fatal("replay", state, e)
+	}
+	*now = now.Add(16 * time.Minute)
+	if _, e = s.authenticateCLI(token); e == nil {
+		t.Fatal("expired token")
 	}
 }

@@ -22,6 +22,13 @@ import {createLiveConnection} from "./live-connection.mjs";
 import {createCardTitleCounter} from "./card-title-counter.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
+ const deviceReview=document.querySelector("[data-cli-device-review]");
+ if(deviceReview){
+  const sync=()=>{const scope=deviceReview.elements.scope.value,minutes=Number(deviceReview.elements.lifetime_minutes.value),short=scope==="card"&&minutes>0&&minutes<=720;
+   const auth=deviceReview.querySelector("[data-cli-device-step-up]");auth.hidden=short;
+   for(const input of auth.querySelectorAll("input")){input.disabled=short;if(short)input.value=""}
+  };deviceReview.addEventListener("change",sync);sync();
+ }
  if(!status()||location.pathname==="/oauth/consent")return;
  const titleCounter=createCardTitleCounter();
  const tabActive=()=>document.visibilityState==="visible"&&document.hasFocus();
