@@ -119,7 +119,14 @@ credential.
    actionable steps. Apply current Wall guidance to any completion; verified
    action resolution and explicit card closure are different. Do not auto-close
    from a comment, mark everything read, or hand known blocked/CI work back to
-   the owner.
+   the owner. At the end of each work pass, keep only runnable work in
+   the agent Inbox. Explicitly close the verified overall objective; use
+   Blocked for a concrete prerequisite with check path, and Scheduled for a
+   genuine fixed future action. Only route an actual user action with both
+   current expected_revision and stable event_id. Occasionally review own
+   Blocked using `status=blocked, assigned=true` separately; inspect stale or
+   detector-less blockers and verify before reactivating. No extra reminder
+   cards or per-card owner acknowledgement.
 5. Use response card and post URLs for the intended result; avoid exposing
    ungranted private sources. Sanitise output before uploading: no tokens,
    password files, keys, private unrelated logs, or unseen account data.
