@@ -18,6 +18,11 @@ export async function testComposedFooter({base,path,send,evaluate,waitDOM,submit
  await waitDOM("document.querySelector('a[href="+JSON.stringify(a)+"]')",'composed queue missing');
  await evaluate("document.querySelector('a[href="+JSON.stringify(a)+"]').click()");
  await waitDOM('location.pathname==='+JSON.stringify(a)+'&&document.querySelector("[data-composed-actions]:not([hidden])")','composed controls missing');
+ for(const width of [1100,390]){
+  await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+  assert.ok(await evaluate("(()=>{const f=document.querySelector('[data-composed-actions]'),r=f.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&[...f.querySelectorAll('input')].every(i=>i.getBoundingClientRect().width<32)})()"),'composed controls overflowed or stretched to full width at '+width);
+ }
+ await send('Emulation.clearDeviceMetricsOverride');
  await evaluate('(()=>{const toggle=document.querySelector("[data-with-reply]");if(toggle.checked)toggle.click();document.querySelector("input[name=compose_route][value=queue_agent]").click();})()');
  const named=await evaluate('[...document.querySelector("#reply form").elements.reply_agent.options].find(o=>o.textContent.includes("Compose 383 writer")).value');
  await evaluate('(()=>{const f=document.querySelector("#reply form");f.elements.reply_agent.value='+JSON.stringify(named)+';f.elements.reply_agent.dispatchEvent(new Event("change",{bubbles:true}));document.querySelector(\'[data-rapid-nav][value="nav:next"]\').click();})()');
