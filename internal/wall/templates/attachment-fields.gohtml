@@ -1,1 +1,6 @@
-<label>Attachments ({{.AttachmentLimits.Description}})<input name="attachment" type="file" multiple></label><p class="meta" data-attachment-help>Paste or drop files in the message, or select files above. Where supported, Wall inserts Markdown references for staged files. Files upload only when you post.</p><ul data-staged-files hidden></ul><progress data-attachment-progress max="100" value="0" hidden></progress><p data-attachment-status role="status" aria-live="polite"></p><button type="button" data-cancel-upload hidden>Cancel upload</button>
+<label class="attachment-drop" data-attachment-drop>
+<span>Attachments</span>
+<span class="attachment-hint" data-attachment-help>Click to browse, paste or drop files here (or in the message). Files upload only when you post.</span>
+<span class="attachment-hint">{{.AttachmentLimits.Description}} Where supported, Wall inserts Markdown references for staged files.</span>
+<input name="attachment" type="file" multiple>
+</label><ul data-staged-files hidden></ul><progress data-attachment-progress max="100" value="0" hidden></progress><p data-attachment-status role="status" aria-live="polite"></p><button type="button" data-cancel-upload hidden>Cancel upload</button>
