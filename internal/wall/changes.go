@@ -196,7 +196,10 @@ func (s *Store) ListChanges(p Principal, f ChangeFilter) (ChangePage, error) {
 }
 func recordChange(tx *sql.Tx, cardID, kind string, postID int64, visibleActor, relatedCardID string) error {
 	_, e := tx.Exec("INSERT INTO card_changes(card_id,kind,post_id,visible_actor,related_card_id) VALUES(?,?,NULLIF(?,0),?,NULLIF(?,''))", cardID, kind, postID, visibleActor, relatedCardID)
-	return e
+	if e != nil {
+		return e
+	}
+	return recordOutboundChange(tx, cardID, kind, postID, visibleActor)
 }
 func scopedAgents(tx *sql.Tx, cardID string) (map[string]bool, error) {
 	rows, e := tx.Query("SELECT DISTINCT a.agent_id FROM agent_tags a JOIN agents g ON g.id=a.agent_id AND g.revoked=0 JOIN tags t ON t.tag=a.tag WHERE t.card_id=?", cardID)

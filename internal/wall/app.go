@@ -43,6 +43,7 @@ type App struct {
 	nextLogin    time.Time
 }
 type pageData struct {
+	EventSubscriptions                                                []EventSubscriptionView
 	MetadataHistory                                                   MetadataHistory
 	MetadataBefore                                                    int64
 	EvidencePage                                                      CardEvidencePage
@@ -79,6 +80,7 @@ type pageData struct {
 	LoginFactorRequired                                               bool
 	LoginUsername                                                     string
 	CLIGrants                                                         []cliGrant
+	CLIDeviceReview                                                   *cliDeviceReview
 	JobUploadGrants                                                   []JobUploadGrant
 	AgentCLIGrants                                                    []AgentCLIGrant
 	CLIAccessAvailable                                                bool
@@ -103,6 +105,8 @@ type pageData struct {
 	QueueOffset                                                       int
 	Prerequisites                                                     []PrerequisiteGroup
 	Relations                                                         []RelationView
+	ActionWebhooks                                                    []ActionWebhook
+	RulesCount                                                        int
 	Guidance                                                          Guidance
 	GuidanceProposals                                                 []GuidanceProposal
 	ErrorStatus                                                       int
@@ -338,6 +342,10 @@ func (a *App) Handler() http.Handler {
 	a.oauthRoutes(m)
 	a.cliRoutes(m)
 	a.jobUploadRoutes(m)
+	m.HandleFunc("POST "+webhookPath+"{hook}", a.actionWebhookDelivery)
+	m.HandleFunc("POST /cards/{id}/action-webhooks", a.action(a.createWebhookBrowser))
+	m.HandleFunc("POST /cards/{id}/action-webhooks/{hook}/revoke", a.action(a.revokeWebhookBrowser))
+	m.HandleFunc("POST /cards/{id}/action-webhooks/{hook}/metadata", a.action(a.updateWebhookBrowser))
 	a.agentCLIRoutes(m)
 	if a.installation != nil {
 		m.HandleFunc("GET /invitations", a.view(a.installation.invitesPage))
@@ -453,6 +461,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/done", a.action(a.done))
 	m.HandleFunc("POST /agents", a.action(a.newAgent))
 	m.HandleFunc("POST /agents/{id}/revoke", a.action(a.revoke))
+	m.HandleFunc("POST /agents/events/{id}/revoke", a.action(a.revokeEventSubscriptionBrowser))
 	m.HandleFunc("POST /agents/{id}/edit", a.action(a.editAgent))
 	m.HandleFunc("POST /agents/{id}/primary-tag", a.action(a.setAgentPrimaryTag))
 	m.HandleFunc("POST /agents/{id}/rename", a.action(a.renameAgent))
@@ -918,6 +927,20 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
+	var webhooks []ActionWebhook
+	var webhookCount int
+	if e = a.store.db.QueryRow("SELECT count(*) FROM action_webhook_rules WHERE target_id=?", x.Card.ID).Scan(&webhookCount); e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	if tab == "rules" {
+		webhooks, e = a.store.ListActionWebhooks(owner, x.Card.ID)
+		if e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+		a.webhookURLs(webhooks)
+	}
 	resources, e := a.store.ListResources(owner, ResourceFilter{CardID: x.Card.ID, Limit: 100})
 	if e != nil {
 		a.browserFail(w, r, e)
@@ -990,7 +1013,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{SupersedeChoices: supersedeChoices, PostLabelCatalog: postLabels, AttentionPostIDs: strings.Join(attentionIDs, ","), ReplyEventID: replyEvent, RuleCreateEventID: ruleEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), GroupOriginID: o.groupID(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, QueueBlockers: map[string][]queueBlocker{x.Card.ID: queueBlockersFrom(x.Card, x.Prerequisites, rules.Relations)}, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, OtherPostCount: x.OtherPostCount, Posts: x.Posts, MetadataHistory: x.MetadataHistory, MetadataBefore: metadataBefore, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	a.draw(w, r, pageData{SupersedeChoices: supersedeChoices, PostLabelCatalog: postLabels, AttentionPostIDs: strings.Join(attentionIDs, ","), ReplyEventID: replyEvent, RuleCreateEventID: ruleEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), GroupOriginID: o.groupID(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, QueueBlockers: map[string][]queueBlocker{x.Card.ID: queueBlockersFrom(x.Card, x.Prerequisites, rules.Relations)}, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, OtherPostCount: x.OtherPostCount, Posts: x.Posts, MetadataHistory: x.MetadataHistory, MetadataBefore: metadataBefore, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, ActionWebhooks: webhooks, RulesCount: len(rules.Relations) + webhookCount, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -1006,7 +1029,12 @@ func (a *App) drawAgents(w http.ResponseWriter, r *http.Request, s Session, toke
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x, Token: token, OAuthTags: tags, Error: message})
+	events, e := a.store.eventSubscriptions(owner)
+	if e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	a.draw(w, r, pageData{Title: "Agent access", View: "agents", CSRF: s.CSRF, Agents: x, Token: token, OAuthTags: tags, Error: message, EventSubscriptions: events})
 }
 func splitTags(s string) []string {
 	if strings.TrimSpace(s) == "" {

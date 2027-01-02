@@ -62,6 +62,7 @@ func conditionAtom(p *queryParser[conditionPredicate], t queryToken) (conditionP
 // One condition line belongs to exactly one endpoint. Source and target
 // expressions must remain separable so only source transitions trigger rules.
 func parseRuleDSL(text string, policy ...*RelationInvalidation) (Condition, Condition, RelationAction, error) {
+	text = stripDefaultRuleWhen(text)
 	var invalidation RelationInvalidation
 	var source, target Condition
 	var action RelationAction
@@ -156,7 +157,7 @@ func parseRuleDSL(text string, policy ...*RelationInvalidation) (Condition, Cond
 func parseTargetAction(bullet string, action *RelationAction) error {
 	tokens, e := tokenizeQuery(bullet, 8192, 256)
 	if e != nil || len(tokens) != 4 || tokens[0].quoted || tokens[1].quoted || tokens[1].text != "(" || tokens[3].quoted || tokens[3].text != ")" {
-		return fmt.Errorf("%w: %s", ErrInvalid, "expected Target.SetStatus(...), Target.SetNextActor(...), Target.StatusReason(...), Target.AddLabel(...) or Target.RemoveLabel(...)")
+		return fmt.Errorf("%w: %s", ErrInvalid, "expected Target.SetStatus(...), Target.SetNextActor(...), Target.StatusReason(...), Target.AddLabel(...), Target.RemoveLabel(...) or Target.EmitEvent(...)")
 	}
 	value := tokens[2].text
 	switch strings.ToLower(tokens[0].text) {
@@ -175,6 +176,11 @@ func parseTargetAction(bullet string, action *RelationAction) error {
 			return fmt.Errorf("%w: invalid next actor", ErrInvalid)
 		}
 		action.NextActor = value
+	case "target.emitevent":
+		if action.EmitEvent != "" || !tokens[2].quoted || value != eventCardActionable {
+			return fmt.Errorf("%w: unsupported or repeated event", ErrInvalid)
+		}
+		action.EmitEvent = value
 	case "target.addlabel", "target.removelabel":
 		if !tagRE.MatchString(value) || strings.HasPrefix(value, "defer:") {
 			return fmt.Errorf("%w: %s", ErrInvalid, "invalid workflow label")
@@ -185,7 +191,7 @@ func parseTargetAction(bullet string, action *RelationAction) error {
 			action.Remove = append(action.Remove, value)
 		}
 	default:
-		return fmt.Errorf("%w: %s", ErrInvalid, "unsupported action; only target status, next actor and workflow labels can change")
+		return fmt.Errorf("%w: %s", ErrInvalid, "unsupported action; only target status, next actor, workflow labels and registered contextual events are supported")
 	}
 	return nil
 }
@@ -249,6 +255,9 @@ func formatTargetActions(action RelationAction) []string {
 	}
 	for _, t := range action.Remove {
 		out = append(out, " - Target.RemoveLabel("+strconv.Quote(t)+")")
+	}
+	if action.EmitEvent != "" {
+		out = append(out, " - Target.EmitEvent("+strconv.Quote(action.EmitEvent)+")")
 	}
 	return out
 }

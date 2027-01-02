@@ -40,7 +40,7 @@ card=$(sed -n 's|^[Ll]ocation: /cards/\([a-f0-9]*\).*|\1|p' "$scratch/card-heade
 [ "${#card}" = 32 ]
 sleep 1.1
 export XDG_CONFIG_HOME="$scratch/config"
-"$bin" auth login --hostname "$base" --web --no-browser >"$scratch/identity.json" 2>"$scratch/device.log" &
+"$bin" auth login --hostname "$base" --web --no-browser --card "$base/cards/$card" --permission append --duration 1h --device-name "CLI web smoke" >"$scratch/identity.json" 2>"$scratch/device.log" &
 cli_pid=$!
 for _ in $(seq 1 40); do
   code=$(sed -n 's/.*enter code \([a-f0-9]*\)\..*/\1/p' "$scratch/device.log"|head -1)
@@ -50,10 +50,15 @@ done
 [ "${#code}" = 12 ]
 curl -fsS -b "$cookie" "$base/cli-login" >"$scratch/consent.html"
 grep -q 'Authorize Wall CLI' "$scratch/consent.html"
+curl -fsS -b "$cookie" -H "Origin: $base" --data-urlencode "csrf=$csrf" --data-urlencode "code=$code" --data-urlencode 'decision=lookup' "$base/cli-login" >"$scratch/review.html"
+grep -q 'Step 2 of 2' "$scratch/review.html"
+grep -q 'CLI web smoke' "$scratch/review.html"
+grep -q '1 hour (short)' "$scratch/review.html"
+
 curl -fsS -b "$cookie" -H "Origin: $base" --data-urlencode "csrf=$csrf" \
  --data-urlencode "code=$code" --data-urlencode 'name=CLI web smoke' \
- --data-urlencode 'scope=card' --data-urlencode "card_id=$card" --data-urlencode 'days=30' \
- --data-urlencode 'current=synthetic-cli-password-123' --data-urlencode 'decision=approve' "$base/cli-login" >"$scratch/complete.html"
+ --data-urlencode 'scope=card' --data-urlencode "card_id=$card" --data-urlencode 'lifetime_minutes=60' \
+ --data-urlencode 'permission=append' --data-urlencode 'decision=approve' "$base/cli-login" >"$scratch/complete.html"
 grep -q 'CLI decision recorded' "$scratch/complete.html"
 wait "$cli_pid"
 cli_pid=

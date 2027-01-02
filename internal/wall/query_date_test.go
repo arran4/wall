@@ -42,6 +42,8 @@ func TestDateQueriesAbsoluteAndLocal(t *testing.T) {
 		{`=Created.before("2026-12-29T01:00:00Z")`, "First"},
 		{`=Updated.after("2026-12-29T01:00:00Z")`, "First"},
 		{`Created.before("2026-12-29T12:00:00+11:00")`, "First"},
+		{`=Unread.before("2026-12-29T14:00:00.001+11:00")`, "First"},
+		{`=Unread.after("2026-12-29T02:59:59.999Z")`, "First"},
 	} {
 		page, e := s.List(p, Filter{Status: "all", Search: tc.q})
 		if e != nil || len(page.Cards) != 1 || page.Cards[0].Title != tc.title {
@@ -73,18 +75,42 @@ func TestDateQueriesAbsoluteAndLocal(t *testing.T) {
 	if e = json.Unmarshal(data, &page); e != nil || len(page.Cards) != 1 || page.Cards[0].ID != first.ID {
 		t.Fatal(page, e)
 	}
+	result, e = client.CallTool(ctx, &mcp.CallToolParams{Name: "wall_list_cards", Arguments: Filter{Status: "all", Search: `=Unread.after("2026-12-29T02:59:59.999Z")`}})
+	if e != nil || result.IsError {
+		t.Fatal(result, e)
+	}
+	data, e = json.Marshal(result.StructuredContent)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = json.Unmarshal(data, &page); e != nil || len(page.Cards) != 1 || page.Cards[0].ID != first.ID || page.Cards[0].ReadStateSince == nil || *page.Cards[0].ReadStateSince != now.UnixMilli() {
+		t.Fatal(page, e)
+	}
+	list, e := client.ListTools(ctx, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name == "wall_list_cards" && !strings.Contains(tool.Description, "Unread.before/after") {
+			t.Fatal("missing advertised unread date query")
+		}
+	}
 	for _, bad := range []string{"2026-12-29", "2026-12-29T00:00:00", "2026-12-29T00:00:00.0001Z", "2026-12-29T00:00:00+24:00", "2026-02-30T00:00:00Z", "2026-12-29T00:00:00Z' OR 1=1"} {
-		if _, _, e = compileCardSearch(owner, `=Updated.before(`+"\x22"+bad+"\x22)", 0); !errors.Is(e, ErrInvalid) {
-			t.Fatal(bad, e)
+		for _, field := range []string{"Updated.before", "Unread.before", "Unread.after"} {
+			if _, _, e = compileCardSearch(owner, "="+field+"("+"\x22"+bad+"\x22)", 0); !errors.Is(e, ErrInvalid) {
+				t.Fatal(field, bad, e)
+			}
 		}
 	}
 	if _, e = s.setUserTimezone(owner, "Australia/Melbourne", false); e != nil {
 		t.Fatal(e)
 	}
 	for _, tc := range []struct{ local, utc string }{{"2026-12-29", "2026-12-28T13:00:00Z"}, {"2026-12-29T12:00", "2026-12-29T01:00:00Z"}} {
-		got, e := s.queryOperand("updated.before", tc.local)
-		if e != nil || got != tc.utc {
-			t.Fatal(tc, got, e)
+		for _, field := range []string{"updated.before", "unread.before", "unread.after"} {
+			got, e := s.queryOperand(field, tc.local)
+			if e != nil || got != tc.utc {
+				t.Fatal(field, tc, got, e)
+			}
 		}
 	}
 	for _, bad := range []string{"2026-10-04T02:30", "2026-04-05T02:30", ""} {
@@ -143,6 +169,13 @@ func TestQueryComposerHTTPAndGroupSuggestions(t *testing.T) {
 	w = do("POST", "/settings/queue/compose", v, true)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "2026-12-28T13:00:00Z") {
 		t.Fatal(w.Code, w.Body.String())
+	}
+	for _, field := range []string{"unread.before", "unread.after"} {
+		v.Set("field", field)
+		w = do("POST", "/settings/queue/compose", v, true)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), field) || !strings.Contains(w.Body.String(), "2026-12-28T13:00:00Z") {
+			t.Fatal(field, w.Code, w.Body.String())
+		}
 	}
 	w = do("POST", "/settings/queue/compose", v, false)
 	if w.Code != 401 {

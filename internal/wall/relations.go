@@ -20,6 +20,7 @@ type Condition struct {
 }
 
 type RelationAction struct {
+	EmitEvent    string   `json:"emit_event,omitempty"`
 	StatusReason string   `json:"status_reason,omitempty"`
 	NextActor    string   `json:"next_actor,omitempty"`
 	Status       string   `json:"status,omitempty"`
@@ -66,6 +67,7 @@ type RelationView struct {
 	AppliedCount   *int64          `json:"applied_count,omitempty"`
 	LastOutcome    string          `json:"last_outcome,omitempty"`
 	RuleText       string          `json:"rule_text"`
+	When           string          `json:"when"`
 }
 type RelationList struct {
 	Relations []RelationView `json:"relations"`
@@ -194,7 +196,10 @@ func (a *RelationAction) validate() error {
 	if a.Remove, e = tagsValid(a.Remove); e != nil {
 		return e
 	}
-	if a.Status == "" && a.NextActor == "" && len(a.Add) == 0 && len(a.Remove) == 0 {
+	if a.EmitEvent != "" && a.EmitEvent != eventCardActionable {
+		return ErrInvalid
+	}
+	if a.Status == "" && a.NextActor == "" && len(a.Add) == 0 && len(a.Remove) == 0 && a.EmitEvent == "" {
 		return ErrInvalid
 	}
 	for _, t := range a.Add {
@@ -510,7 +515,7 @@ func (s *Store) ListRelations(p Principal, cardID string) (RelationList, error) 
 		if !p.Owner && !r.Enabled && (r.CreatorID != p.ID || r.InvalidatedAt == 0) {
 			continue
 		}
-		v := RelationView{Relation: r, TargetRevision: target.Revision, SourceTitle: source.Title, TargetTitle: target.Title, SourceStatus: source.Status, TargetStatus: target.Status, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target), RuleText: formatRuleDSL(r.Condition, r.TargetCondition, r.Action, r.Invalidation)}
+		v := RelationView{Relation: r, TargetRevision: target.Revision, SourceTitle: source.Title, TargetTitle: target.Title, SourceStatus: source.Status, TargetStatus: target.Status, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target), RuleText: formatRuleDSL(r.Condition, r.TargetCondition, r.Action, r.Invalidation), When: "Source.BecomesMatching()"}
 		if !p.Owner && r.GroupID != "" {
 			if !slices.ContainsFunc(visibleGroups, func(g PrerequisiteGroup) bool { return g.ID == r.GroupID }) {
 				v.GroupID = ""
@@ -573,10 +578,13 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 	attempts := 0
 	var visit func(cardTransition, []Principal) error
 	visit = func(event cardTransition, restrictions []Principal) error {
+		if e := s.invalidateWebhooksOnTransition(tx, event, restrictions); e != nil {
+			return e
+		}
 		if e := s.invalidateOnTransition(tx, event, restrictions); e != nil {
 			return e
 		}
-		rules, e := readRelations(tx, "source_id=? AND enabled=1", event.after.ID)
+		rules, e := readRelations(tx, "source_id=? AND enabled=1 AND EXISTS(SELECT 1 FROM rule_triggers WHERE relation_id=card_relations.id AND kind='source_becomes_matching')", event.after.ID)
 		if e != nil {
 			return e
 		}
@@ -737,7 +745,16 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 	}
 	labelsChanged := !slices.Equal(labels, target.Labels)
 	if next.Status == target.Status && next.NextActor == target.NextActor && !labelsChanged {
-		return target, false, nil
+		if action.EmitEvent == "" {
+			return target, false, nil
+		}
+		agent, _, _, err := eligibleWakeAgent(tx, target.ID)
+		if err != nil {
+			return target, false, err
+		}
+		if agent == "" {
+			return target, false, nil
+		}
 	}
 	next.Revision++
 	next.Updated = s.stamp()
@@ -771,6 +788,9 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 		return target, false, e
 	}
 	if e = recordChange(tx, next.ID, "card_updated", 0, "", ""); e != nil {
+		return target, false, e
+	}
+	if _, e = emitContextualEvent(tx, next, action.EmitEvent); e != nil {
 		return target, false, e
 	}
 	if e = enrichCard(tx, owner, &next); e != nil {

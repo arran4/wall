@@ -1,6 +1,7 @@
 package wallclient
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"os/signal"
 	"regexp"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -44,7 +46,87 @@ func deviceRequest(ctx context.Context, h *http.Client, origin, path string, inp
 	}
 	return nil
 }
-func webLogin(origin, tenant string, noBrowser bool) (string, error) {
+
+type deviceRequestDetails struct {
+	Scope      string `json:"scope"`
+	CardID     string `json:"card_id,omitempty"`
+	Name       string `json:"name"`
+	Permission string `json:"permission"`
+	Minutes    int    `json:"lifetime_minutes"`
+}
+
+var deviceDurations = map[string]int{"15m": 15, "1h": 60, "4h": 240, "12h": 720, "24h": 1440, "7d": 10080, "30d": 43200, "90d": 129600, "365d": 525600}
+
+func requestedDevice(origin, card, permission, duration, name string, allCards, interactive bool, reader *bufio.Reader) (*deviceRequestDetails, error) {
+	explicit := card != "" || permission != "" || duration != "" || name != "" || allCards
+	if !explicit && !interactive {
+		return nil, nil
+	} // Old headless workflow: guided browser entry.
+	if card != "" && allCards {
+		return nil, errors.New("choose a single card or --all-cards, never both")
+	}
+	prompt := func(message string) (string, error) {
+		if !interactive {
+			return "", errors.New("explicit device request requires card/all-cards, permission and duration")
+		}
+		fmt.Fprint(os.Stderr, message)
+		answer, e := reader.ReadString('\n')
+		if e != nil {
+			return "", errors.New("could not read device request")
+		}
+		return strings.TrimSpace(answer), nil
+	}
+	if card == "" && !allCards {
+		answer, e := prompt("Access scope: enter a card URL/ID, or type ALL for all cards (limited selected capabilities): ")
+		if e != nil {
+			return nil, e
+		}
+		if answer == "ALL" {
+			allCards = true
+		} else {
+			card = answer
+		}
+	}
+	if permission == "" {
+		answer, e := prompt("Capability: append (information/files), read (attachments only), or append_read: ")
+		if e != nil {
+			return nil, e
+		}
+		permission = answer
+	}
+	if duration == "" {
+		answer, e := prompt("Lifetime: 15m, 1h, 4h, 12h (short), 24h, 7d, 30d (mid), 90d, 365d (long): ")
+		if e != nil {
+			return nil, e
+		}
+		duration = answer
+	}
+	minutes, ok := deviceDurations[duration]
+	if !ok {
+		return nil, errors.New("choose an explicit supported lifetime with units")
+	}
+	if permission != "read" && permission != "append" && permission != "append_read" {
+		return nil, errors.New("unsupported capability (current CLI supports append and attachment read only)")
+	}
+	if name == "" {
+		name, _ = os.Hostname()
+		if name == "" {
+			name = "Wall CLI"
+		}
+	}
+	scope := "all"
+	id := ""
+	if !allCards {
+		scope = "card"
+		var e error
+		id, e = CardID(origin, card)
+		if e != nil {
+			return nil, e
+		}
+	}
+	return &deviceRequestDetails{Scope: scope, CardID: id, Name: name, Permission: permission, Minutes: minutes}, nil
+}
+func webLogin(origin, tenant string, noBrowser bool, requested *deviceRequestDetails) (string, error) {
 	prefix := ""
 	if tenant != "" {
 		if !tenantRE.MatchString(tenant) {
@@ -66,7 +148,9 @@ func webLogin(origin, tenant string, noBrowser bool) (string, error) {
 		Interval int    `json:"interval_seconds"`
 	}
 	path := prefix + "/api/v1/cli/device/"
-	if e := deviceRequest(ctx, h, origin, path+"start", struct{}{}, &start); e != nil {
+	if e := deviceRequest(ctx, h, origin, path+"start", struct {
+		Request *deviceRequestDetails `json:"request,omitempty"`
+	}{requested}, &start); e != nil {
 		return "", e
 	}
 	if !deviceCodeRE.MatchString(start.Code) || !deviceVerifierRE.MatchString(start.Verifier) || start.URL != origin+prefix+"/cli-login" || start.Tenant != tenant || start.Interval < 3 || start.Interval > 30 {

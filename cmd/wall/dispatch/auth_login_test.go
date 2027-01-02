@@ -15,9 +15,14 @@ type testAuthLoginDispatcher struct {
 	arg3   bool
 	arg4   bool
 	arg5   string
+	arg6   string
+	arg7   bool
+	arg8   string
+	arg9   string
+	arg10  string
 }
 
-func (receiver *testAuthLoginDispatcher) AuthLogin(arg0 string, arg1 bool, arg2 bool, arg3 bool, arg4 bool, arg5 string) error {
+func (receiver *testAuthLoginDispatcher) AuthLogin(arg0 string, arg1 bool, arg2 bool, arg3 bool, arg4 bool, arg5 string, arg6 string, arg7 bool, arg8 string, arg9 string, arg10 string) error {
 	receiver.called = true
 	receiver.arg0 = arg0
 	receiver.arg1 = arg1
@@ -25,6 +30,11 @@ func (receiver *testAuthLoginDispatcher) AuthLogin(arg0 string, arg1 bool, arg2 
 	receiver.arg3 = arg3
 	receiver.arg4 = arg4
 	receiver.arg5 = arg5
+	receiver.arg6 = arg6
+	receiver.arg7 = arg7
+	receiver.arg8 = arg8
+	receiver.arg9 = arg9
+	receiver.arg10 = arg10
 
 	return nil
 }
@@ -38,7 +48,7 @@ func TestAuthLogin_Execute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"auth", "login", "--hostname", "test", "--with-token", "--replace", "--web", "--no-browser", "--tenant", "test"}
+	args := []string{"auth", "login", "--hostname", "test", "--with-token", "--replace", "--web", "--no-browser", "--tenant", "test", "--card", "test", "--all-cards", "--permission", "test", "--duration", "test", "--device-name", "test"}
 
 	if err := root.Execute(args); err != nil {
 		t.Fatal(err)
@@ -90,6 +100,41 @@ func TestAuthLogin_Execute(t *testing.T) {
 		t.Errorf("parsed tenant = %#v, expected %#v", receiver.arg5, string("test"))
 	}
 
+	if !reflect.DeepEqual(receiver.arg6, cmd.card) {
+		t.Errorf("action argument card = %#v, parsed value = %#v", receiver.arg6, cmd.card)
+	}
+	if !reflect.DeepEqual(receiver.arg6, string("test")) {
+		t.Errorf("parsed card = %#v, expected %#v", receiver.arg6, string("test"))
+	}
+
+	if !reflect.DeepEqual(receiver.arg7, cmd.allCards) {
+		t.Errorf("action argument allCards = %#v, parsed value = %#v", receiver.arg7, cmd.allCards)
+	}
+	if !reflect.DeepEqual(receiver.arg7, bool(true)) {
+		t.Errorf("parsed allCards = %#v, expected %#v", receiver.arg7, bool(true))
+	}
+
+	if !reflect.DeepEqual(receiver.arg8, cmd.permission) {
+		t.Errorf("action argument permission = %#v, parsed value = %#v", receiver.arg8, cmd.permission)
+	}
+	if !reflect.DeepEqual(receiver.arg8, string("test")) {
+		t.Errorf("parsed permission = %#v, expected %#v", receiver.arg8, string("test"))
+	}
+
+	if !reflect.DeepEqual(receiver.arg9, cmd.duration) {
+		t.Errorf("action argument duration = %#v, parsed value = %#v", receiver.arg9, cmd.duration)
+	}
+	if !reflect.DeepEqual(receiver.arg9, string("test")) {
+		t.Errorf("parsed duration = %#v, expected %#v", receiver.arg9, string("test"))
+	}
+
+	if !reflect.DeepEqual(receiver.arg10, cmd.deviceName) {
+		t.Errorf("action argument deviceName = %#v, parsed value = %#v", receiver.arg10, cmd.deviceName)
+	}
+	if !reflect.DeepEqual(receiver.arg10, string("test")) {
+		t.Errorf("parsed deviceName = %#v, expected %#v", receiver.arg10, string("test"))
+	}
+
 }
 
 func TestAuthLogin_ExecuteHelpAndUnknownFlags(t *testing.T) {
@@ -119,7 +164,7 @@ func TestAuthLogin_MissingDispatcher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = root.Execute([]string{"auth", "login", "--hostname", "test", "--with-token", "--replace", "--web", "--no-browser", "--tenant", "test"})
+	err = root.Execute([]string{"auth", "login", "--hostname", "test", "--with-token", "--replace", "--web", "--no-browser", "--tenant", "test", "--card", "test", "--all-cards", "--permission", "test", "--duration", "test", "--device-name", "test"})
 	missing, ok := err.(*ErrDispatcherMethodNotImplemented)
 	if !ok {
 		t.Fatalf("expected missing dispatcher method, got %v", err)

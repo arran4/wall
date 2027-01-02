@@ -22,6 +22,13 @@ import {createLiveConnection} from "./live-connection.mjs";
 import {createCardTitleCounter} from "./card-title-counter.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
+ const deviceReview=document.querySelector("[data-cli-device-review]");
+ if(deviceReview){
+  const sync=()=>{const scope=deviceReview.elements.scope.value,minutes=Number(deviceReview.elements.lifetime_minutes.value),short=scope==="card"&&minutes>0&&minutes<=720;
+   const auth=deviceReview.querySelector("[data-cli-device-step-up]");auth.hidden=short;
+   for(const input of auth.querySelectorAll("input")){input.disabled=short;if(short)input.value=""}
+  };deviceReview.addEventListener("change",sync);sync();
+ }
  if(!status()||location.pathname==="/oauth/consent")return;
  const titleCounter=createCardTitleCounter();
  const tabActive=()=>document.visibilityState==="visible"&&document.hasFocus();
@@ -747,7 +754,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   }
   root.dataset.enhanced="true";root.querySelector("[data-with-reply-control]").hidden=false;
   const attempt=footerAttempt&&footerAttempt.card===main()?.dataset.card?footerAttempt:null;
-  if(attempt)root.dataset.footerMode="options";
+  if(attempt&&attempt.source!=="header")root.dataset.footerMode="options";
   const mode=root.dataset.footerMode==="reply"?"reply":"options",reply=mode==="reply";
   const panel=root.querySelector("[data-footer-reply-panel]");
   panel.hidden=!reply;panel.open=reply;
@@ -802,6 +809,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   prepareReplySchedule(f);
   if(attempt){option.disabled=Boolean(f.dataset.optionSubmitting);if(reply)primary.disabled=true;}
   if(retry&&!reply){option.disabled=true;option.textContent="Resolve attempted reply first";}
+  syncHeaderOptions(f,attempt,retry);
  }
  document.addEventListener("change",e=>{
   if(e.target.matches("[data-with-reply]")){setFooterMode(e.target.closest("#reply"),e.target.checked?"reply":"options");return;}
@@ -818,6 +826,81 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  });
  document.addEventListener("click",e=>{const a=e.target.closest("a[data-nav],a[data-wall-origin]");if(e.defaultPrevented||!a||a.matches("[data-supersede-load]")||(a.target&&a.target!=="_self")||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();if(uploading()){note("Wait for the attachment upload to finish.");return}if(!canLeave())return;const menu=a.closest("details.account-menu");if(menu)menu.open=false;if(editor)closeEditor();navigate(a.href,true,true,true,[],a.dataset.wallOrigin)});
  document.addEventListener("keydown",e=>{const menu=e.target.closest("details.account-menu");if(!menu)return;const summary=menu.querySelector(":scope > summary");if(e.key==="Escape"&&menu.open){e.preventDefault();menu.open=false;summary.focus();return}if(e.target===summary&&["Enter"," "].includes(e.key)&&!e.repeat){e.preventDefault();menu.open=!menu.open;summary.focus()}});
+ // Header Actions are explicit one-shot options. They borrow the same current
+ // guarded card revision, receipt and iterator as the footer, never its body,
+ // attachments or remembered choice. Only a deliberate header recipient is sent.
+ function headerOptionChoice(panel,nav){
+  const route=panel.querySelector("[data-header-disposition]"),agent=panel.querySelector("[data-header-agent]");
+  const disposition=route.value,eligible=[...agent.options].filter(o=>o.value&&!o.disabled).map(o=>o.value);
+  if(!disposition||route.selectedOptions[0]?.disabled)return null;
+  if(disposition==="queue_agent"&&(!agent.value||!eligible.includes(agent.value)))return null;
+  return {disposition,agent:disposition==="queue_agent"?agent.value:"",navigation:nav};
+ }
+ function actualOptionDisposition(root,disposition,recipient,agentOptions){
+  if(root?.dataset.currentClaim==="true")return disposition;
+  if(root?.dataset.currentNextActor==="owner"&&disposition==="queue_owner")return "unchanged";
+  if(root?.dataset.currentNextActor==="none"&&disposition==="queue_none")return "unchanged";
+  if(root?.dataset.currentNextActor==="assigned_agent"&&disposition==="queue_agent"){
+   const eligible=[...agentOptions].filter(o=>o.value&&o.value!=="first_available"&&!o.disabled);
+   if(recipient===root.dataset.currentAgent||(recipient==="first_available"&&eligible.length===1&&eligible[0].value===root.dataset.currentAgent))return "unchanged";
+  }
+  return disposition;
+ }
+ function syncHeaderOptions(f,attempt,retry){
+  const panel=main()?.querySelector("[data-header-options]"),root=f.closest("#reply");if(!panel||!root)return;
+  const route=panel.querySelector("[data-header-disposition]"),agent=panel.querySelector("[data-header-agent]");
+  if(panel.hidden){
+   panel.hidden=false;
+   const preferred=panel.dataset.currentNextActor==="owner"?"queue_agent":"queue_owner";
+   if([...route.options].some(o=>o.value===preferred&&!o.disabled))route.value=preferred;
+   const selected=f.elements.reply_agent.value;
+   // Honor a saved recipient only when it still exists. Do not silently send
+   // to first available when the footer explicitly reports a stale named choice.
+   if([...agent.options].some(o=>o.value===selected&&!o.disabled))agent.value=selected;
+   else if(f.dataset.footerRecipientBlocked==="true")agent.value="";
+  }
+  const busy=Boolean(f.dataset.optionSubmitting||f.dataset.replySubmitting||f.dataset.replyPreviewing||uploading()),blocked=busy||Boolean(attempt)||retry||Boolean(f.dataset.optionNeedsRefresh);
+  const context=Boolean(root.dataset.searchContext),hasNext=root.dataset.hasNext==="true",hasPrevious=root.dataset.hasPrevious==="true";
+  for(const button of panel.querySelectorAll("[data-header-navigation]")){
+   const nav=button.dataset.headerNavigation;
+   button.disabled=blocked||!context||(nav==="previous"&&!hasPrevious);
+   const label=nav==="previous"?(hasPrevious?"Previous":"Previous (no previous match)"):nav==="next"?(hasNext?"Next":"Next (back to search)"):"";
+   if(label&&button.textContent!==label)button.textContent=label;
+  }
+  route.disabled=blocked;agent.disabled=blocked;
+  panel.querySelector("[data-header-agent-picker]").hidden=route.value!=="queue_agent";
+  for(const button of panel.querySelectorAll("[data-header-apply]")){
+   const nav=button.dataset.headerApply,choice=headerOptionChoice(panel,nav);
+   button.disabled=blocked||!choice||(nav==="next"&&!context);
+   // If the explicit route already holds, label it as a no-op rather than
+   // promise another handoff. The guarded server still validates the choice.
+   const label=choice?optionSubmitLabel(actualOptionDisposition(panel,choice.disposition,choice.agent,agent.options),nav,false,hasNext,hasPrevious):nav==="next"?"Apply & next":"Apply";
+   if(button.textContent!==label)button.textContent=label;
+  }
+  const schedule=panel.querySelector("[data-header-schedule-next]");
+  schedule.disabled=blocked||!context;
+  const status=panel.querySelector("[data-header-option-status]");
+  const message=attempt&&attempt.source!=="header"?"Retry the pending Options action in the footer.":retry?"Resolve the attempted reply in the footer first.":!context?"Open a card from a search to navigate its results.":"";
+  if(status.textContent!==message)status.textContent=message;
+  status.hidden=!message;
+  const alert=panel.querySelector("[data-header-option-error]"),footerAlert=f.querySelector("[data-option-error]");
+  const error=attempt?.source==="header"?(attempt.error||""):f.dataset.headerOptionsError==="true"?footerAlert.textContent:"";
+  if(alert.textContent!==error)alert.textContent=error;
+  alert.hidden=!error;
+  const reset=panel.querySelector("[data-header-option-reset]");reset.hidden=!(f.dataset.optionNeedsRefresh&&f.dataset.headerOptionsError==="true");reset.disabled=busy;
+  const retryButton=panel.querySelector("[data-header-option-retry]");
+  retryButton.hidden=attempt?.source!=="header";retryButton.disabled=busy;
+  if(attempt?.source==="header"){const p=attempt.params;retryButton.textContent="Retry "+optionSubmitLabel(p.reply_disposition,p.reply_navigation,Boolean(p.reply_schedule_token),hasNext,hasPrevious)}
+ }
+ document.addEventListener("change",e=>{if(e.target.matches("[data-header-disposition],[data-header-agent]"))syncFooter()});
+ document.addEventListener("click",async e=>{
+  const b=e.target.closest("[data-header-navigation],[data-header-apply],[data-header-option-retry]");
+  if(!b||b.disabled)return;
+  const f=replyForm();if(!f)return;e.preventDefault();
+  if(b.hasAttribute("data-header-option-retry")){await submitOptions(f);return}
+  const command=b.hasAttribute("data-header-navigation")?{disposition:"unchanged",agent:"",navigation:b.dataset.headerNavigation}:headerOptionChoice(b.closest("[data-header-options]"),b.dataset.headerApply);
+  if(command)await submitOptions(f,command);
+ });
  function prepareReplySchedule(f){
   if(f.dataset.uploading==="true"||f.dataset.replySubmitting==="true")return;
   const option=f.querySelector("[data-reply-schedule-option]");
@@ -831,13 +914,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   if(options&&footerAttempt&&footerAttempt.card===main()?.dataset.card)return;
   // The destination is explicit/sticky, but the button describes its actual
   // effect on this card. A same-queue route is a no-op, not another handoff.
-  let labelDisposition=disposition;
-  if(root?.dataset.currentClaim!=="true"&&root?.dataset.currentNextActor==="owner"&&disposition==="queue_owner")labelDisposition="unchanged";
-  if(root?.dataset.currentClaim!=="true"&&root?.dataset.currentNextActor==="none"&&disposition==="queue_none")labelDisposition="unchanged";
-  if(root?.dataset.currentClaim!=="true"&&root?.dataset.currentNextActor==="assigned_agent"&&disposition==="queue_agent"){
-   const recipient=f.elements.reply_agent.value,eligible=[...f.elements.reply_agent.options].filter(o=>o.value&&o.value!=="first_available"&&!o.disabled);
-   if(recipient===root.dataset.currentAgent||(recipient==="first_available"&&eligible.length===1&&eligible[0].value===root.dataset.currentAgent))labelDisposition="unchanged";
-  }
+  const labelDisposition=actualOptionDisposition(root,disposition,f.elements.reply_agent.value,f.elements.reply_agent.options);
   const actionLabel=confirmed=>options?optionSubmitLabel(labelDisposition,f.elements.reply_navigation?.value,confirmed,root.dataset.hasNext==="true",root.dataset.hasPrevious==="true"):replySubmitLabel(labelDisposition,f.elements.reply_navigation?.value,confirmed);
   if(!active){const label=actionLabel(false);if(button.textContent!==label)button.textContent=label}
   if(!panel)return;
@@ -915,46 +992,49 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   }catch(err){if(active.isConnected&&active.open){error.hidden=false;error.textContent=err.message}}
   finally{delete picker.dataset.loading}
  });
- function optionsError(f,message,refresh=false){
+ function optionsError(f,message,refresh=false,header=false){
   const alert=f.querySelector("[data-option-error]");alert.textContent=message;alert.hidden=false;
+  f.dataset.headerOptionsError=String(header);
   f.querySelector("[data-option-reset]").hidden=!refresh;
   if(refresh)f.dataset.optionNeedsRefresh="true";
-  note(message);
+  note(message);syncFooter();
  }
- async function submitOptions(f){
+ async function submitOptions(f,command=null){
   if(f.dataset.optionSubmitting||f.dataset.replySubmitting||uploading()||f.dataset.replyRestoredAttempt==="true"||f.dataset.replyAttempted==="true")return;
   const root=f.closest("#reply"),card=main()?.dataset.card;
-  if(!card||f.dataset.optionNeedsRefresh||f.dataset.footerRecipientBlocked==="true")return;
-  if(footerAttempt&&footerAttempt.card!==card){optionsError(f,"Review the pending Options action on its original card before starting another.");return}
-  if(!footerAttempt&&f.elements.reply_disposition.value==="schedule"&&!f.elements.reply_schedule_token.value){await previewReplySchedule(f);return}
+  const header=Boolean(command)||footerAttempt?.source==="header";
+  if(!card||f.dataset.optionNeedsRefresh||(!header&&f.dataset.footerRecipientBlocked==="true"))return;
+  if(footerAttempt&&footerAttempt.card!==card){optionsError(f,"Review the pending Options action on its original card before starting another.",false,header);return}
+  const disposition=command?.disposition??f.elements.reply_disposition.value;
+  if(!footerAttempt&&!header&&disposition==="schedule"&&!f.elements.reply_schedule_token.value){await previewReplySchedule(f);return}
   if(otherDirty(f)&&!confirm("Discard other unfinished edits and continue?"))return;
-  if(!preserveReply()){optionsError(f,"Could not preserve the unsent reply. Nothing changed.");return}
-  if(!footerAttempt&&dirtyReply()&&f.elements.reply_disposition.value!=="unchanged"&&!confirm("Apply the selected option without posting your unsent reply? The draft is kept."))return;
+  if(!preserveReply()){optionsError(f,"Could not preserve the unsent reply. Nothing changed.",false,header);return}
+  if(!footerAttempt&&dirtyReply()&&disposition!=="unchanged"&&!confirm("Apply the selected option without posting your unsent reply? The draft is kept."))return;
   if(!footerAttempt){
-   const params={option_event:f.elements.option_event.value,option_revision:f.elements.option_revision.value,reply_disposition:f.elements.reply_disposition.value,reply_navigation:f.elements.reply_navigation.value,origin:f.elements.origin?.value||"",reply_agent:f.elements.reply_disposition.value==="queue_agent"?f.elements.reply_agent.value:"",reply_schedule_token:f.elements.reply_disposition.value==="schedule"?f.elements.reply_schedule_token.value:""};
-   footerAttempt={card,params};footerPersist();
+   const params={option_event:f.elements.option_event.value,option_revision:f.elements.option_revision.value,reply_disposition:disposition,reply_navigation:command?.navigation??f.elements.reply_navigation.value,origin:f.elements.origin?.value||"",reply_agent:disposition==="queue_agent"?(command?.agent??f.elements.reply_agent.value):"",reply_schedule_token:disposition==="schedule"?f.elements.reply_schedule_token.value:""};
+   footerAttempt={card,params,source:header?"header":"footer"};delete f.dataset.headerOptionsError;f.querySelector("[data-option-error]").hidden=true;footerPersist();
   }
   const attempt=footerAttempt;
-  f.dataset.optionSubmitting="true";liveSubmitting.add(f);footerButton(f,"[data-options-submit]").disabled=true;
+  f.dataset.optionSubmitting="true";liveSubmitting.add(f);footerButton(f,"[data-options-submit]").disabled=true;syncFooter();
   try{
    const body=new URLSearchParams({...attempt.params,csrf:f.elements.csrf.value});
    const response=await fetch("/cards/"+card+"/options",{method:"POST",body,credentials:"same-origin",headers:{"X-Wall-Options":"1"}});
    if(!response.ok){
     const rejection=response.headers.get("X-Wall-Options-Rejected");
     if(rejection==="stale"||rejection==="invalid"){footerAttempt=null;footerPersist();f.elements.option_event.value=newOptionEvent()}
-    optionsError(f,await responseError(response),rejection==="stale");return;
+    optionsError(f,await responseError(response),rejection==="stale",header);return;
    }
    const locationHeader=response.headers.get("X-Wall-Options-Location");
    if(response.status!==204||response.headers.get("X-Wall-Options-Event")!==attempt.params.option_event||!locationHeader)throw Error("No exact action receipt received. Retry the very same Options action.");
-   footerAttempt=null;footerState.consume();footerPersist();f.elements.option_event.value=newOptionEvent();f.elements.option_revision.value=response.headers.get("X-Wall-Options-Revision")||f.elements.option_revision.value;
+   footerAttempt=null;if(!header)footerState.consume();footerPersist();f.elements.option_event.value=newOptionEvent();f.elements.option_revision.value=response.headers.get("X-Wall-Options-Revision")||f.elements.option_revision.value;
    const dest=new URL(locationHeader,location.href).href,same=new URL(dest).pathname===location.pathname;
-   if(f.elements.reply_schedule_token)f.elements.reply_schedule_token.value="";
+   if(!header&&f.elements.reply_schedule_token)f.elements.reply_schedule_token.value="";
    await navigate(dest,splitCardOrigin(dest,location.href).url!==location.href,true,!same,[],attempt.params.origin,same&&dirtyReply()?["reply"]:[]);
-  }catch(err){if(footerAttempt===attempt){attempt.error=err.message;footerPersist()}optionsError(f,err.message)}
+  }catch(err){if(footerAttempt===attempt){attempt.error=err.message;footerPersist()}optionsError(f,err.message,false,header)}
   finally{liveSubmitting.delete(f);delete f.dataset.optionSubmitting;syncFooter()}
  }
  document.addEventListener("click",async e=>{
-  const b=e.target.closest("[data-option-reset]"),f=b?.closest("form[data-reply]");if(!f||!f.dataset.optionNeedsRefresh)return;
+  const b=e.target.closest("[data-option-reset],[data-header-option-reset]"),f=b?.hasAttribute("data-header-option-reset")?replyForm():b?.closest("form[data-reply]");if(!f||!f.dataset.optionNeedsRefresh)return;
   if(!preserveReply())return;
   try{
    const r=await fetch(location.href,{headers:fragmentHeaders(main()?.dataset.origin||""),credentials:"same-origin"});
@@ -962,14 +1042,16 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
    const html=await r.text(),fresh=new DOMParser().parseFromString(html,"text/html").querySelector("form[data-reply]");
    if(!fresh||!fresh.elements.option_revision)throw Error("No current card revision.");
    f.elements.option_revision.value=fresh.elements.option_revision.value;f.elements.option_event.value=newOptionEvent();
-   delete f.dataset.optionNeedsRefresh;f.querySelector("[data-option-error]").hidden=true;b.hidden=true;
+   delete f.dataset.optionNeedsRefresh;delete f.dataset.headerOptionsError;f.querySelector("[data-option-error]").hidden=true;f.querySelector("[data-option-reset]").hidden=true;b.hidden=true;
    // Retain the unsent reply's original guard; Options are now explicitly re-prepared.
    if(!replace(html,true,[],["reply"]))throw Error("Could not apply current metadata.");
    syncFooter();
-  }catch(err){optionsError(f,err.message,true)}
+  }catch(err){optionsError(f,err.message,true,b.hasAttribute("data-header-option-reset"))}
  });
  document.addEventListener("submit",async e=>{
   const f=e.target;
+  // Signing secrets are displayed once on a native no-store response. Never consume it via the fragment mutation handler.
+  if(f.matches("form[data-native-webhook-create]")){if(!preserveReply()||(otherDirty(f)&&!confirm("Discard other unsaved edits and create the callback?"))){e.preventDefault();return}dirtyForms.delete(f);dirty=dirtyForms.size>0;return}
   if(f.matches('form[action="/logout"]')){try{sessionStorage.removeItem(queueReturnKey())}catch{};drafts.clearAll();dirtyForms.clear();dirty=false;return}
   if(globalCapture?.form===f&&(!preserveReply()||(otherDirty(f)&&!confirm("Discard other unsaved edits and open the new card?")))){e.preventDefault();return}
   if(f.matches("form[data-reply]")&&(f.closest("#reply")?.dataset.footerMode==="options"||e.submitter?.hasAttribute("data-options-submit"))){e.preventDefault();await submitOptions(f);return}
@@ -1385,7 +1467,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
    menu.open=false;
   }
  });
- document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;const menu=e.target.closest("details.card-menu[open]");if(menu){e.preventDefault();closeCardMenu(menu)}});
+ document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;const menu=e.target.closest("details.card-menu[open],details.card-actions-menu[open]");if(menu&&(!menu.matches(".card-actions-menu")||!editor)){e.preventDefault();closeCardMenu(menu)}});
  window.addEventListener("beforeunload",e=>{
   const f=dirtyReply();
   if(f)drafts.saveReply(f);
