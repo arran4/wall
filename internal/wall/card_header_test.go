@@ -257,6 +257,7 @@ func TestCardActionMenuDirectAgentHandoff(t *testing.T) {
 	v.Set("expected_revision", strconv.FormatInt(th.Card.Revision, 10))
 	v.Del("send_agent")
 	v.Set("status", "blocked")
+	v.Set("status_reason", "Fixture waiting reason")
 	if w = request("POST", "/update", v); w.Code != 303 {
 		t.Fatal(w.Code, w.Body.String())
 	}

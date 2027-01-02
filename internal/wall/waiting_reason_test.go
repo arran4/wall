@@ -47,6 +47,13 @@ func TestWaitingReasonTransitions(t *testing.T) {
 	if _, err := s.ScheduleCard(owner, ScheduleInput{CardID: legacy.ID, ExpectedRevision: legacy.Revision, EventID: "legacy-wait", DueMS: now.Add(time.Hour).UnixMilli(), Action: RelationAction{Status: "blocked", NextActor: NextOwner}}); err != nil {
 		t.Fatal("legacy restore authoring", err)
 	}
+	*now = now.Add(2 * time.Hour)
+	if _, err := s.ProcessDueTimers(10); err != nil {
+		t.Fatal(err)
+	}
+	if got := relationGet(t, s, legacy.ID); got.Status != "blocked" {
+		t.Fatal("legacy blocked timer did not restore", got)
+	}
 }
 
 func TestWaitingReasonEffectivePrerequisite(t *testing.T) {
@@ -93,5 +100,18 @@ func TestWaitingReasonResourceMapping(t *testing.T) {
 	th, err := s.Get(owner, target.ID, 0, 10)
 	if err != nil || len(th.WaitingEvidence) != 1 || !th.WaitingEvidence[0].Resource {
 		t.Fatal(th.WaitingEvidence, err)
+	}
+}
+
+func TestWaitingReasonRuleDenialAtomic(t *testing.T) {
+	s, _ := newStore(t)
+	source := relationPut(t, s, "Trigger", "inbox")
+	target := relationPut(t, s, "Target", "inbox")
+	relationAdd(t, s, Relation{SourceID: source.ID, TargetID: target.ID, Condition: Condition{Status: "done"}, TargetCondition: Condition{Status: "inbox"}, Action: RelationAction{Status: "blocked"}})
+	done := "done"
+	relationUpdate(t, s, owner, Update{ID: source.ID, Status: &done})
+	got := relationGet(t, s, target.ID)
+	if got.Status != "inbox" || got.Revision != target.Revision {
+		t.Fatal("denied rule partially changed its target", got)
 	}
 }

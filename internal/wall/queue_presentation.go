@@ -2,7 +2,6 @@ package wall
 
 import (
 	"net/url"
-	"slices"
 	"strings"
 )
 
@@ -113,38 +112,6 @@ type queueBlocker struct {
 	Title    string `json:"title"`
 	Status   string `json:"status"`
 	Resource bool   `json:"resource,omitempty"`
-}
-
-// Only the canonical prerequisite projection and enabled incoming actions
-// that would actually release a blocked card can explain a dependency. Do not
-// infer a blocker from arbitrary tags, Hold, or assignment/next actor alone.
-func queueBlockersFrom(c Card, groups []PrerequisiteGroup, rules []RelationView) []queueBlocker {
-	if c.Status != "blocked" {
-		return nil
-	}
-	out := []queueBlocker{}
-	add := func(id, title, status string) {
-		if !slices.ContainsFunc(out, func(v queueBlocker) bool { return v.ID == id }) {
-			out = append(out, queueBlocker{ID: id, Title: title, Status: status})
-		}
-	}
-	for _, g := range groups {
-		if g.TargetID != c.ID || g.Released || g.Overridden {
-			continue
-		}
-		for _, m := range g.Members {
-			if m.Enabled && !m.Satisfied {
-				add(m.SourceID, m.Title, m.Status)
-			}
-		}
-	}
-	for _, r := range rules {
-		if r.TargetID != c.ID || r.Grouped || r.GroupID != "" || !r.Enabled || r.SourceMatches || !r.TargetMatches || r.Action.Status == "" || r.Action.Status == "blocked" || r.Action.Status == "hold" || r.Action.Status == "scheduled" || terminalStatus(r.Action.Status) {
-			continue
-		}
-		add(r.SourceID, r.SourceTitle, r.SourceStatus)
-	}
-	return out
 }
 
 func (s *Store) queueBlockers(p Principal, cards []Card) (map[string][]queueBlocker, error) {

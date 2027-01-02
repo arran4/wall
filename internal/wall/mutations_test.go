@@ -28,7 +28,7 @@ func TestConditionalUpdateAndEventReplay(t *testing.T) {
 		t.Fatal(first, err)
 	}
 	state := "blocked"
-	second, err := s.Update(owner, Update{ID: c.ID, Status: &state, ExpectedRevision: &first.Revision})
+	second, err := s.Update(owner, Update{ID: c.ID, Status: &state, StatusReason: "Fixture waiting reason", ExpectedRevision: &first.Revision})
 	if err != nil || second.Revision != 3 || second.Title != title || second.Status != state {
 		t.Fatal(second, err)
 	}

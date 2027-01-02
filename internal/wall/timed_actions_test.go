@@ -79,7 +79,7 @@ func TestTimedActionCancelRescheduleAndRevocation(t *testing.T) {
 		t.Fatal(ids, e)
 	}
 	deferred := "deferred"
-	if _, e = s.Update(owner, Update{ID: c.ID, ExpectedRevision: &y.Card.Revision, Status: &deferred}); e != nil {
+	if _, e = s.Update(owner, Update{ID: c.ID, ExpectedRevision: &y.Card.Revision, Status: &deferred, StatusReason: "Fixture owner review"}); e != nil {
 		t.Fatal(e)
 	}
 	*now = now.Add(2 * time.Hour)
@@ -117,7 +117,7 @@ func TestTimedActionCancelRescheduleAndRevocation(t *testing.T) {
 	if current.Status != "scheduled" || current.DeferUntil != in.DueMS || current.Schedule == nil || current.Schedule.State != "needs_review" {
 		t.Fatal(current)
 	}
-	cancel, e := s.CancelSchedule(owner, CancelScheduleInput{CardID: c.ID, ExpectedRevision: current.Revision, EventID: "cancel", Action: RelationAction{Status: "blocked", NextActor: NextOwner}})
+	cancel, e := s.CancelSchedule(owner, CancelScheduleInput{CardID: c.ID, ExpectedRevision: current.Revision, EventID: "cancel", Action: RelationAction{Status: "blocked", StatusReason: "Fixture waiting reason", NextActor: NextOwner}})
 	if e != nil || cancel.Status != "blocked" {
 		t.Fatal(cancel, e)
 	}
