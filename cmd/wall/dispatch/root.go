@@ -183,6 +183,12 @@ func NewRootWithOptions(name, version, commit, date string, opts RootOptions) (*
 	}
 
 	{
+		subCmd := NewLazyCommand(func() Cmd { return c.NewJob() })
+		c.Commands["job"] = subCmd
+
+	}
+
+	{
 		subCmd := NewLazyCommand(func() Cmd { return c.NewPost() })
 		c.Commands["post"] = subCmd
 

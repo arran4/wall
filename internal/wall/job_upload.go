@@ -16,23 +16,25 @@ const jobUploadLifetime = 48 * time.Hour
 var scriptJobID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,119}$`)
 
 type JobUploadGrant struct {
-	ID         string `json:"id"`
-	Actor      string `json:"issuer_id"`
-	CardID     string `json:"card_id"`
-	JobID      string `json:"job_id"`
-	Created    int64  `json:"created_ms"`
-	Expires    int64  `json:"expires_ms"`
-	ExpiresUTC string `json:"expires_utc"`
-	Revoked    bool   `json:"revoked"`
-	PostID     int64  `json:"post_id,omitempty"`
-	PostURL    string `json:"post_url,omitempty"`
-	UploadURL  string `json:"upload_url,omitempty"`
+	ID             string `json:"id"`
+	Actor          string `json:"issuer_id"`
+	CardID         string `json:"card_id"`
+	JobID          string `json:"job_id"`
+	Created        int64  `json:"created_ms"`
+	Expires        int64  `json:"expires_ms"`
+	ExpiresUTC     string `json:"expires_utc"`
+	Revoked        bool   `json:"revoked"`
+	PostID         int64  `json:"post_id,omitempty"`
+	PostURL        string `json:"post_url,omitempty"`
+	UploadURL      string `json:"upload_url,omitempty"`
+	ReturnRevision int64  `json:"return_revision,omitempty"`
 }
 
 type JobUploadInput struct {
-	CardID  string `json:"card_id"`
-	JobID   string `json:"job_id"`
-	Replace bool   `json:"replace,omitempty"`
+	CardID         string `json:"card_id"`
+	JobID          string `json:"job_id"`
+	Replace        bool   `json:"replace,omitempty"`
+	ReturnRevision int64  `json:"return_revision,omitempty"`
 }
 
 type JobUploadSelector struct {
@@ -48,12 +50,15 @@ type JobUploadResult struct {
 	PostURL     string          `json:"post_url,omitempty"`
 	Attachments []AttachmentRef `json:"attachments,omitempty"`
 	Replayed    bool            `json:"replayed"`
+	Disposition string          `json:"disposition,omitempty"`
+	IssuerID    string          `json:"issuer_id,omitempty"`
+	ExpiresUTC  string          `json:"expires_utc,omitempty"`
 }
 
-const jobUploadColumns = "id,actor,card_id,job_id,created_ms,expires_ms,revoked_ms IS NOT NULL,COALESCE(post_id,0)"
+const jobUploadColumns = "id,actor,card_id,job_id,created_ms,expires_ms,revoked_ms IS NOT NULL,COALESCE(post_id,0),COALESCE(return_revision,0)"
 
 func scanJobUpload(row scanner) (v JobUploadGrant, err error) {
-	err = row.Scan(&v.ID, &v.Actor, &v.CardID, &v.JobID, &v.Created, &v.Expires, &v.Revoked, &v.PostID)
+	err = row.Scan(&v.ID, &v.Actor, &v.CardID, &v.JobID, &v.Created, &v.Expires, &v.Revoked, &v.PostID, &v.ReturnRevision)
 	if err == nil {
 		v.ExpiresUTC = time.UnixMilli(v.Expires).UTC().Format(time.RFC3339Nano)
 		if v.PostID != 0 {
@@ -68,7 +73,7 @@ func scanJobUpload(row scanner) (v JobUploadGrant, err error) {
 // replacing an unconsumed grant. Exact retries never expose a stored secret.
 func (s *Store) issueJobUpload(p Principal, v JobUploadInput) (JobUploadGrant, string, error) {
 	var out JobUploadGrant
-	if p.Owner || !scriptJobID.MatchString(v.JobID) {
+	if p.Owner || v.ReturnRevision < 0 || !scriptJobID.MatchString(v.JobID) {
 		return out, "", ErrInvalid
 	}
 	s.mu.Lock()
@@ -81,8 +86,22 @@ func (s *Store) issueJobUpload(p Principal, v JobUploadInput) (JobUploadGrant, s
 	if err = requireWrite(tx, p); err != nil {
 		return out, "", err
 	}
-	if _, err = getCard(tx, p, v.CardID); err != nil {
+	card, err := getCard(tx, p, v.CardID)
+	if err != nil {
 		return out, "", err
+	}
+	if v.ReturnRevision > 0 {
+		if card.Status != "inbox" || card.NextActor != NextOwner || card.Revision != v.ReturnRevision {
+			return out, "", ErrConflict
+		}
+		if err = validateNextActor(tx, p, card, NextAssignedAgent); err != nil {
+			return out, "", err
+		}
+	}
+	out.ReturnRevision = v.ReturnRevision
+	var guard any
+	if v.ReturnRevision > 0 {
+		guard = v.ReturnRevision
 	}
 	now := s.stamp()
 	prior, err := scanJobUpload(tx.QueryRow("SELECT "+jobUploadColumns+" FROM job_upload_grants WHERE actor=? AND card_id=? AND job_id=?", p.ID, v.CardID, v.JobID))
@@ -114,9 +133,9 @@ func (s *Store) issueJobUpload(p Principal, v JobUploadInput) (JobUploadGrant, s
 	out.Expires = now + jobUploadLifetime.Milliseconds()
 	out.ExpiresUTC = time.UnixMilli(out.Expires).UTC().Format(time.RFC3339Nano)
 	if exists {
-		_, err = tx.Exec("UPDATE job_upload_grants SET token_hash=?,created_ms=?,expires_ms=?,revoked_ms=NULL WHERE id=?", hash(token), out.Created, out.Expires, out.ID)
+		_, err = tx.Exec("UPDATE job_upload_grants SET token_hash=?,created_ms=?,expires_ms=?,revoked_ms=NULL,return_revision=? WHERE id=?", hash(token), out.Created, out.Expires, guard, out.ID)
 	} else {
-		_, err = tx.Exec("INSERT INTO job_upload_grants(id,actor,card_id,job_id,token_hash,created_ms,expires_ms) VALUES(?,?,?,?,?,?,?)", out.ID, out.Actor, out.CardID, out.JobID, hash(token), out.Created, out.Expires)
+		_, err = tx.Exec("INSERT INTO job_upload_grants(id,actor,card_id,job_id,token_hash,created_ms,expires_ms,return_revision) VALUES(?,?,?,?,?,?,?,?)", out.ID, out.Actor, out.CardID, out.JobID, hash(token), out.Created, out.Expires, guard)
 	}
 	if err != nil {
 		return JobUploadGrant{}, "", err
@@ -275,6 +294,8 @@ func (s *Store) submitJobUpload(id, token, body string, files []FileInput, limit
 		if err = json.Unmarshal([]byte(raw), &out); err != nil {
 			return out, err
 		}
+		out.IssuerID = v.Actor
+		out.ExpiresUTC = v.ExpiresUTC
 		out.Replayed = true
 		return out, nil
 	}
@@ -296,7 +317,13 @@ func (s *Store) submitJobUpload(id, token, body string, files []FileInput, limit
 	if err != nil {
 		return out, err
 	}
-	out = JobUploadResult{ID: post.ID, GrantID: v.ID, JobID: v.JobID, Attachments: post.Attachments}
+	out = JobUploadResult{ID: post.ID, GrantID: v.ID, JobID: v.JobID, Attachments: post.Attachments, IssuerID: v.Actor, ExpiresUTC: v.ExpiresUTC}
+	if v.ReturnRevision > 0 {
+		out.Disposition, err = s.applyJobReturn(tx, p, v)
+		if err != nil {
+			return out, err
+		}
+	}
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return out, err

@@ -325,15 +325,16 @@ type CardRelation struct {
 }
 
 type CardStatusHistory struct {
-	ID         int64
-	CardID     string
-	FromStatus string
-	ToStatus   string
-	Revision   int64
-	Actor      string
-	Source     string
-	Reason     string
-	Created    int64
+	ID          int64
+	CardID      string
+	FromStatus  string
+	ToStatus    string
+	Revision    int64
+	Actor       string
+	Source      string
+	Reason      string
+	Created     int64
+	WaitingKind sql.NullString
 }
 
 type ChangeCursorKey struct {
@@ -347,14 +348,17 @@ type ChangeScopeEpoch struct {
 }
 
 type CliDeviceLogin struct {
-	VerifierHash string
-	CodeHash     string
-	ExpiresMs    int64
-	Decision     string
-	Name         string
-	CardID       string
-	Days         int64
-	Permission   string
+	VerifierHash      string
+	CodeHash          string
+	ExpiresMs         int64
+	Decision          string
+	Name              string
+	CardID            string
+	Days              int64
+	Permission        string
+	RequestedJson     string
+	ReviewSessionHash string
+	ApprovedMinutes   int64
 }
 
 type CollectionNoteRevision struct {
@@ -403,17 +407,18 @@ type GuidanceRevision struct {
 }
 
 type JobUploadGrant struct {
-	ID        string
-	Actor     string
-	CardID    string
-	JobID     string
-	TokenHash string
-	CreatedMs int64
-	ExpiresMs int64
-	RevokedMs sql.NullInt64
-	PostID    sql.NullInt64
-	Digest    sql.NullString
-	Receipt   sql.NullString
+	ID             string
+	Actor          string
+	CardID         string
+	JobID          string
+	TokenHash      string
+	CreatedMs      int64
+	ExpiresMs      int64
+	RevokedMs      sql.NullInt64
+	PostID         sql.NullInt64
+	Digest         sql.NullString
+	Receipt        sql.NullString
+	ReturnRevision sql.NullInt64
 }
 
 type MutationReceipt struct {
