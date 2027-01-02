@@ -99,6 +99,32 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  installShortcutEditor(document,form=>{dirtyForms.delete(form);dirty=dirtyForms.size>0});
  installBulkRead(document);
  const replyForm=()=>main()?.querySelector("form[data-reply]");
+ // Keep the existing six-row minimum, but let long replies use document
+ // scrolling. Never replace the editor or change its value/selection.
+ let sizedReply=null,replyWidth=0;
+ function fitReply(){
+  if(!sizedReply?.isConnected||!sizedReply.clientWidth)return;
+  sizedReply.dataset.autosize="";
+  sizedReply.style.height="";
+  sizedReply.style.height=Math.max(sizedReply.offsetHeight,sizedReply.scrollHeight+sizedReply.offsetHeight-sizedReply.clientHeight)+"px";
+  replyWidth=sizedReply.clientWidth;
+ }
+ const replySizeObserver=new ResizeObserver(()=>{
+  // Height changes are ours; only a different wrapping width (including
+  // becoming visible again) needs another measurement.
+  if(sizedReply?.clientWidth!==replyWidth){replyWidth=sizedReply?.clientWidth||0;fitReply()}
+ });
+ function syncReplySize(){
+  const editor=replyForm()?.elements.body||null;
+  if(editor!==sizedReply){
+   replySizeObserver.disconnect();sizedReply=editor;replyWidth=0;
+   if(editor)replySizeObserver.observe(editor);
+  }
+  fitReply();
+ }
+ document.addEventListener("input",e=>{if(e.target===sizedReply)fitReply()});
+ document.addEventListener("reset",e=>{if(e.target===sizedReply?.form)queueMicrotask(syncReplySize)});
+ window.addEventListener("pageshow",syncReplySize);
  const searchForm=()=>main()?.querySelector("form[data-search]");
  const dirtyReply=()=>{const f=replyForm();return f&&dirtyForms.has(f)?f:null};
  function restoreDrafts(oldReply=null,wasDirty=false){
@@ -107,6 +133,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   if(f?.dataset.replyRestoredAttempt==="true"&&f!==oldReply)f.closest("#reply").dataset.footerMode="reply";
   syncScheduleFields();
   syncFooter();
+  syncReplySize();
   dirty=dirtyForms.size>0;
  }
  function preserveReply(){

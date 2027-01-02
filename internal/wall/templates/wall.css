@@ -260,3 +260,6 @@ button[data-comment-resolution-open]{cursor:pointer;text-align:left;font:inherit
 /* The shared scheduler remains accessible without JavaScript; enhanced card controls open its modal. */
 .has-post-block-controls [data-card-schedule-editor]:not([open]){display:none}
 [data-card-schedule-editor] .wall-editor-dialog{width:min(620px,calc(100% - 24px))}
+
+/* Enhanced reply body grows in the page; non-JS keeps the native resize handle. */
+form[data-reply] textarea[name=body][data-autosize]{resize:none;overflow-y:hidden}
