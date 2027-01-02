@@ -348,7 +348,7 @@ func cardAtomValue[T any](p *queryParser[T], token queryToken) (string, string, 
 		if len(value) != 32 || !regexp.MustCompile(`^[0-9a-f]+$`).MatchString(value) {
 			return "", "", ErrInvalid
 		}
-	case "updated.before", "updated.after", "created.before", "created.after":
+	case "updated.before", "updated.after", "created.before", "created.after", "unread.before", "unread.after":
 		instant, e := parseQueryInstant(value)
 		if e != nil {
 			return "", "", e
@@ -399,7 +399,7 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 			return "", err
 		}
 		switch kind {
-		case "updated.before", "updated.after", "created.before", "created.after":
+		case "updated.before", "updated.after", "created.before", "created.after", "unread.before", "unread.after":
 			instant, e := parseQueryInstant(value)
 			if e != nil {
 				return "", e
@@ -410,6 +410,11 @@ func compileCardSearchOrder(p Principal, input string, now int64) (string, []any
 			}
 			if strings.HasSuffix(kind, ".after") {
 				op = ">"
+			}
+			if strings.HasPrefix(kind, "unread.") {
+				q, args := cardUnreadSincePredicate(p, op, instant.UnixMilli())
+				parser.args = append(parser.args, args...)
+				return q, nil
 			}
 			parser.args = append(parser.args, instant.UnixMilli())
 			return column + op + "?", nil
@@ -578,7 +583,7 @@ func combineLegacySearch(search, tags, labels string) (string, error) {
 func addCardSearchTerm(search, field, value string, exclude bool) (string, error) {
 	field = strings.ToLower(field)
 	switch field {
-	case "status", "tag", "label", "text", "word", "exactword", "link.host", "link.path", "link.scheme", "link.type", "link.featured", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels", "postoutcome", "updated.before", "updated.after", "created.before", "created.after", "readstate":
+	case "status", "tag", "label", "text", "word", "exactword", "link.host", "link.path", "link.scheme", "link.type", "link.featured", "actionfor", "attentionfor", "assignedto", "post.label", "post.labels", "postoutcome", "updated.before", "updated.after", "created.before", "created.after", "unread.before", "unread.after", "readstate":
 	case "read", "unread", "new", "deferred", "assigned", "triagepending", "claimable", "working":
 		value = ""
 	default:

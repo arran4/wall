@@ -89,6 +89,7 @@ type Principal struct {
 var owner = Principal{"owner", "Owner", true}
 
 type Store struct {
+	outboundMu   sync.Mutex
 	maxPostBytes atomic.Int64
 	disk         *diskGate
 	diskPath     string
@@ -133,6 +134,8 @@ type Card struct {
 	ReferenceRevision     int64           `json:"reference_revision"`
 	NextActor             string          `json:"next_actor"`
 	StatusReason          string          `json:"status_reason,omitempty"`
+	WaitingKind           string          `json:"waiting_kind,omitempty"`
+	RoutingIssue          string          `json:"routing_issue,omitempty"`
 	ID                    string          `json:"id"`
 	Title                 string          `json:"title"`
 	Status                string          `json:"status"`
@@ -263,6 +266,7 @@ type Put struct {
 	EventID                 string                   `json:"event_id,omitempty"`
 	Prerequisites           *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
 	StatusReason            string                   `json:"status_reason,omitempty"`
+	WaitingKind             *string                  `json:"waiting_kind,omitempty" jsonschema:"Optional explicit blocked classification: external_reply, access_or_capability, agent_unavailable, manual_other, or unknown to clear. Requires status blocked and nonempty status_reason. Omission preserves current classification."`
 	NextActor               string                   `json:"-"`
 	Title                   string                   `json:"title"`
 	Status                  string                   `json:"status,omitempty"`
@@ -276,9 +280,9 @@ type Put struct {
 type Update struct {
 	Prerequisites    *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
 	StatusReason     string                   `json:"status_reason,omitempty"`
-	NextActor        *string                  `json:"next_actor,omitempty"`
-	ExpectedRevision *int64                   `json:"expected_revision,omitempty"`
-	EventID          string                   `json:"event_id,omitempty"`
+	NextActor        *string                  `json:"next_actor,omitempty" jsonschema:"Route to owner (human account owner, not creator), assigned_agent or none. Requires current expected_revision and stable event_id for agent updates."`
+	ExpectedRevision *int64                   `json:"expected_revision,omitempty" jsonschema:"Current card revision from wall_get_card; required when next_actor or event_id is set."`
+	EventID          string                   `json:"event_id,omitempty" jsonschema:"Stable caller-generated event ID; required with next_actor for agent updates. Reuse exact payload and ID when retrying."`
 	ID               string                   `json:"id"`
 	Title            *string                  `json:"title,omitempty"`
 	Status           *string                  `json:"status,omitempty"`
@@ -286,6 +290,7 @@ type Update struct {
 	Tags             *[]string                `json:"tags,omitempty"`
 	Labels           *[]string                `json:"labels,omitempty"`
 	DeferUntil       *int64                   `json:"defer_until_ms,omitempty"`
+	WaitingKind      *string                  `json:"waiting_kind,omitempty" jsonschema:"Optional explicit blocked classification: external_reply, access_or_capability, agent_unavailable, manual_other, or unknown to clear. Requires status blocked and nonempty status_reason. Omission preserves current classification."`
 }
 type ImageInput struct {
 	Name string
@@ -434,8 +439,13 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if c.Schedule != nil {
 		c.DeferUntil = c.Schedule.DueMS
 	}
-	if e = q.QueryRow("SELECT COALESCE((SELECT reason FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT 1),''),(SELECT created FROM card_status_history WHERE card_id=? AND to_status=? AND from_status<>to_status ORDER BY revision DESC LIMIT 1)", c.ID, c.ID, c.Status).Scan(&c.StatusReason, &c.StatusChanged); e != nil {
+	if e = q.QueryRow("SELECT COALESCE((SELECT reason FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT 1),''),(SELECT created FROM card_status_history WHERE card_id=? AND to_status=? AND from_status<>to_status ORDER BY revision DESC LIMIT 1),COALESCE((SELECT CASE WHEN to_status='blocked' THEN waiting_kind END FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT 1),'')", c.ID, c.ID, c.Status, c.ID).Scan(&c.StatusReason, &c.StatusChanged, &c.WaitingKind); e != nil {
 		return e
+	}
+	if c.Status != "blocked" {
+		c.WaitingKind = ""
+	} else if c.WaitingKind == "" {
+		c.WaitingKind = WaitingUnknown
 	}
 	if c.ActionCount, c.OpenActions, c.OpenLegacyComments, c.SkippedActions, e = countComments(q, c.ID); e != nil {
 		return e
@@ -443,6 +453,19 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if e = enrichAssignment(q, p, c); e != nil {
 		return e
 	}
+	c.RoutingIssue = ""
+	// Scope of the diagnostic is owner or visible own assignment. A visible
+	// shared card is never authority to reveal another assignment's eligibility.
+	if c.NextActor == NextAssignedAgent && (p.Owner || c.Assignment != nil && c.Assignment.AgentID == p.ID) {
+		_, eligible, err := actionAssignee(q, c.ID)
+		if err != nil {
+			return err
+		}
+		if !eligible {
+			c.RoutingIssue = "assigned_agent_not_eligible"
+		}
+	}
+
 	if e = enrichAgentPreference(q, p, c); e != nil {
 		return e
 	}
@@ -841,6 +864,9 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	} else if v.Status == "scheduled" {
 		return c, ErrInvalid
 	}
+	if e := validateWaitingKind(v.Status, v.StatusReason, v.WaitingKind); e != nil {
+		return c, e
+	}
 	if e := validateWorkflowStatus("", v.Status, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner}); e != nil {
 		return c, e
 	}
@@ -975,16 +1001,16 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 			return c, e
 		}
 	}
-	if e = recordStatusTransition(tx, Card{}, Card{ID: id, Status: v.Status, Revision: 1}, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner}, now); e != nil {
-		return c, e
-	}
-	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
+	if e = recordStatusTransition(tx, Card{}, Card{ID: id, Status: v.Status, Revision: 1}, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner, WaitingKind: v.WaitingKind}, now); e != nil {
 		return c, e
 	}
 	if assignment != nil {
 		if _, e = tx.Exec("INSERT INTO card_assignments(card_id,agent_id,tag,pending) VALUES(?,?,?,?)", id, assignment.AgentID, assignment.Tag, assignment.Pending); e != nil {
 			return c, e
 		}
+	}
+	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
+		return c, e
 	}
 	var metadataPost int64
 	if body != "" || len(files) > 0 || len(v.browserCaptureStages) > 0 {
@@ -1091,8 +1117,22 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 	if v.Prerequisites != nil && (v.ExpectedRevision == nil || (!p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) || v.Status != nil || v.NextActor != nil || v.DeferUntil != nil) {
 		return c, ErrInvalid
 	}
-	if v.ExpectedRevision != nil && *v.ExpectedRevision < 1 || v.EventID != "" && v.ExpectedRevision == nil {
-		return c, ErrInvalid
+	if v.NextActor != nil {
+		if v.ExpectedRevision == nil {
+			return c, fmt.Errorf("%w: expected_revision is required with next_actor", ErrInvalid)
+		}
+		if !p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0]) {
+			return c, fmt.Errorf("%w: event_id is required with next_actor; reuse a stable event ID for retries", ErrInvalid)
+		}
+		if !nextActorValid(*v.NextActor) {
+			return c, fmt.Errorf("%w: next_actor must be owner, assigned_agent or none", ErrInvalid)
+		}
+	}
+	if v.ExpectedRevision != nil && *v.ExpectedRevision < 1 {
+		return c, fmt.Errorf("%w: expected_revision must be a positive card revision", ErrInvalid)
+	}
+	if v.EventID != "" && v.ExpectedRevision == nil {
+		return c, fmt.Errorf("%w: expected_revision is required with event_id", ErrInvalid)
 	}
 	digest, e := mutationDigest(v.EventID, v)
 	if e != nil {
@@ -1115,7 +1155,18 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 			return c, ErrInvalid
 		}
 	}
-	auth := workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner || c.Status == "done"}
+	auth := workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner || c.Status == "done", WaitingKind: v.WaitingKind}
+	if v.WaitingKind != nil {
+		if v.Status == nil || v.DeferUntil != nil {
+			return c, fmt.Errorf("%w: waiting_kind requires an explicit blocked status and no scheduling update", ErrInvalid)
+		}
+		if e = validateWaitingKind(*v.Status, v.StatusReason, v.WaitingKind); e != nil {
+			return c, e
+		}
+		if v.ExpectedRevision == nil || !p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0]) {
+			return c, fmt.Errorf("%w: waiting_kind requires expected_revision and a stable event_id for agent updates", ErrInvalid)
+		}
+	}
 	if v.Status != nil {
 		status := canonicalStatus(*v.Status)
 		if (ownerStatus(c.Status) || ownerStatus(status)) && c.Status != status && v.ExpectedRevision == nil {
@@ -1143,9 +1194,6 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		return c, ErrInvalid
 	}
 	if v.NextActor != nil {
-		if v.ExpectedRevision == nil || (!p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
-			return c, ErrInvalid
-		}
 		if c.Status == "blocked" && *v.NextActor == before.NextActor {
 			e = validateTimerReturnActor(tx, p, before, *v.NextActor)
 		} else {
@@ -1293,7 +1341,7 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		}
 	}
 	labelsChanged := !slices.Equal(labels, before.Labels)
-	blockerChanged := v.Status != nil && c.Status == "blocked" && before.Status == "blocked" && strings.TrimSpace(v.StatusReason) != "" && strings.TrimSpace(v.StatusReason) != before.StatusReason
+	blockerChanged := v.Status != nil && c.Status == "blocked" && before.Status == "blocked" && strings.TrimSpace(v.StatusReason) != "" && (strings.TrimSpace(v.StatusReason) != before.StatusReason || v.WaitingKind != nil && effectiveWaitingKind(before, c.Status, v.WaitingKind) != before.WaitingKind)
 	if blockerChanged && (v.ExpectedRevision == nil || !p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
 		return c, ErrInvalid
 	}
@@ -1576,17 +1624,26 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 			return out, e
 		}
 	} else if meta.NextActor != "" {
-		if private || eventID == "" || meta.ExpectedRevision == nil || *meta.ExpectedRevision < 1 {
-			return out, ErrInvalid
+		if private {
+			return out, fmt.Errorf("%w: agent_note cannot be combined with next_actor", ErrInvalid)
+		}
+		if eventID == "" {
+			return out, fmt.Errorf("%w: event_id is required with next_actor; reuse a stable event ID for retries", ErrInvalid)
+		}
+		if meta.ExpectedRevision == nil || *meta.ExpectedRevision < 1 {
+			return out, fmt.Errorf("%w: expected_revision must be the current positive card revision with next_actor", ErrInvalid)
+		}
+		if !nextActorValid(meta.NextActor) {
+			return out, fmt.Errorf("%w: next_actor must be owner, assigned_agent or none", ErrInvalid)
 		}
 		if *meta.ExpectedRevision != card.Revision {
-			return out, ErrConflict
+			return out, fmt.Errorf("%w: card revision changed; refresh the card", ErrConflict)
 		}
 		if e = validateNextActor(tx, p, card, meta.NextActor); e != nil {
 			return out, e
 		}
 	} else if meta.ExpectedRevision != nil {
-		return out, ErrInvalid
+		return out, fmt.Errorf("%w: expected_revision on append requires next_actor", ErrInvalid)
 	}
 	route := meta.NextActor
 	if meta.ReplyDisposition == ReplySchedule && meta.ReplySchedule != nil {

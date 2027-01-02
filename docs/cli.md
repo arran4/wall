@@ -50,7 +50,14 @@ credential ID used at creation; the browser displays "via CLI". A repeat
 does not change that provenance. Attachments and receipts commit with the
 comment. No reply can automatically close or reroute the card.
 
-Browser-mediated sign-in uses a one-time ten-minute device challenge. The CLI prints a short verification code and opens the Wall origin; no bearer token is passed through the browser URL or copied manually. Sign in through the normal browser login, enter the code you see in your own terminal, explicitly select card scope, permissions and expiry, and confirm your password and MFA when configured. The credential is issued only on the first successful exchange with the private CLI verifier. Ctrl-C cancels a pending challenge. If a network failure occurs after approval and the terminal cannot confirm receipt, check Account → Command line access and revoke any unwanted token before retrying.
+Browser-mediated sign-in uses a one-time ten-minute device challenge. Interactive CLI login asks for the card, capability and lifetime; scripts can specify these with flags. The CLI prints a short verification code and opens the Wall origin. Step 1 in the browser looks up that code in your authenticated session. Step 2 shows the terminal's requested grant and lets you edit the device name or narrow the card, capability and lifetime before approval. Wider access requires a new terminal request. Older clients that send no request details must explicitly choose every field in Step 2. The browser never receives the private CLI verifier or bearer token.
+
+- **Short:** 15 minutes, 1, 4 or 12 hours. A single-card grant requires a valid signed-in session, without repeating the password.
+- **Mid:** 24 hours, 7 or 30 days. Fresh password and configured MFA/recovery factor required.
+- **Long:** 90 or 365 days. Same fresh confirmation; no permanent credentials are issued by this flow.
+- All-card access always requires fresh confirmation, even for a short lifetime. It means only the selected existing capabilities across owned cards, not full user access. Attachment read is not general card reading; append does not authorize editing, deleting, routing or writing other card fields. Agent access is a separate principal and cannot be issued through this owner flow.
+
+The credential is issued only on the first successful exchange with the private CLI verifier. Ctrl-C cancels a pending challenge. If a network failure occurs after approval and the terminal cannot confirm receipt, check Account → Command line access and revoke unwanted tokens before retrying.
 
 ## Commands
 
@@ -66,7 +73,8 @@ one origin, use `--account`.
 
 ```sh
 wall-cli auth login --hostname https://wall.example.com
-wall-cli auth login --hostname https://wall.example.com --web --no-browser # headless browser URL
+wall-cli auth login --hostname https://wall.example.com --web --no-browser \
+  --card 0123456789abcdef0123456789abcdef --permission append_read --duration 4h
 # --tenant <tenant-id> selects a non-default account for web login
 wall-cli auth status --hostname https://wall.example.com
 wall-cli post add --body-file summary.md --attach result.log --event-id check-example-001 \
@@ -238,3 +246,44 @@ linked actions and positive/negative visibility checks. It deliberately does
 not bypass authentication or simulate cross-tenant sharing. Extend the
 scenario registry alongside the domain operations, and execute every built-in
 in CI so it continues to create meaningful current application state.
+
+## Single-job result submission without logging in
+
+Use `wall job submit` (packaged as `wall-cli job submit` on Gentoo) for a
+specific task's result. It uses the existing agent-issued 48-hour job grant,
+not the owner's or agent's stored credentials. The operator needs only the installed CLI and the privately supplied job grant, no prior account login or CLI setup. Do not run auth login/logout
+around it. The full private JSON returned by `wall_issue_job_upload` must be
+delivered through a separately authorised protected handoff to the operator
+(a mode 0600 regular file or protected redirected stdin). Never paste the grant
+or secret in a card comment, shared script, URL, shell argument, or log.
+
+For example, a script's non-secret portion can contain:
+
+```sh
+wall-cli job submit --hostname https://wall.example \
+  --grant-file "$HOME/tmp/private-job-grant.json" \
+  --body-file "$HOME/tmp/result.md" \
+  --attach "$HOME/tmp/result.log" EXACT_CARD_ID
+```
+
+Use `--grant-file -` and redirect the private grant into stdin instead of
+reading the file by name. The result body can independently use stdin if the
+grant is a file. The server and client check expiry and exact endpoint/card;
+the server also rechecks issuer write/card scope, revocation and quotas.
+No login profiles are loaded, created, replaced, or revoked. The first
+successful submission appends one unverified informational job result as the
+issuing agent, not as the owner. The verified JSON receipt includes the
+grant/job, exact post and attachments, expiry, replay indication and optional
+routing disposition. Retain the same result files and grant for an unchanged
+retry after a lost response. Remove the private grant yourself when no longer
+needed. This command does not read, acknowledge, resolve or close cards.
+
+At issuance, an agent can optionally pass `return_revision` equal to the
+current revision of an inbox card awaiting its owner and currently assigned to
+that agent. This binds a narrowly authorised return to that agent, not a
+user-selectable destination. The receipt is `returned` if the exact guard
+still applies, or `guard_rejected` if it no longer applies (the evidence
+still committed; review the card before routing it). Omitting
+`return_revision` creates an append-only grant, as before. Legacy grants
+remain append-only. A lost response replays the original disposition without
+rerouting the card.

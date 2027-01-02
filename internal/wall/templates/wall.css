@@ -254,6 +254,9 @@ main[data-card-sticky] :is([id^="post-"],[id^="rule-"],#reply){scroll-margin-top
 /* Explicit task resolution and replacement selection. */
 button[data-comment-resolution-open]{cursor:pointer;text-align:left;font:inherit;}button[data-comment-resolution-open]::after{content:" ▾";} .supersede-reply-choices{display:flex;flex-wrap:wrap;gap:.35rem;max-height:12rem;overflow:auto;margin:.5rem 0}.supersede-reply-choices button{max-width:100%;white-space:normal;text-align:left}.supersede-reply-choices button[aria-pressed=true]{outline:2px solid currentColor;font-weight:bold}.reply-supersedes{margin:.5rem 0}.reply-supersedes input{width:100%;min-width:0}
 
+/* Manual waiting classification is relevant only to explicit Blocked disposition. */
+[data-waiting-kind][hidden]{display:none!important}
+
 /* The shared scheduler remains accessible without JavaScript; enhanced card controls open its modal. */
 .has-post-block-controls [data-card-schedule-editor]:not([open]){display:none}
 [data-card-schedule-editor] .wall-editor-dialog{width:min(620px,calc(100% - 24px))}

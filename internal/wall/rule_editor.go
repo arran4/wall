@@ -49,6 +49,9 @@ func simpleRuleReviewEither(c Condition) bool {
 	return left == "done" && right == "failed" || left == "failed" && right == "done"
 }
 func rulePrototype(c, t Condition, a RelationAction) string {
+	if a.EmitEvent != "" {
+		return "Custom rule"
+	}
 	// Re-evaluation of an already actionable target changes only its next
 	// responsible actor; it does not reopen closed work or remove a block.
 	if simpleRuleStatus(t) == "inbox" && simpleRuleStatus(c) == "failed" && a.Status == "" && a.StatusReason == "" && len(a.Add) == 0 && len(a.Remove) == 0 {

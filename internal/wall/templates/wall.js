@@ -22,6 +22,13 @@ import {createLiveConnection} from "./live-connection.mjs";
 import {createCardTitleCounter} from "./card-title-counter.mjs";
 (() => {
  const main=()=>document.querySelector("main[data-wall]"), status=()=>document.getElementById("updates");
+ const deviceReview=document.querySelector("[data-cli-device-review]");
+ if(deviceReview){
+  const sync=()=>{const scope=deviceReview.elements.scope.value,minutes=Number(deviceReview.elements.lifetime_minutes.value),short=scope==="card"&&minutes>0&&minutes<=720;
+   const auth=deviceReview.querySelector("[data-cli-device-step-up]");auth.hidden=short;
+   for(const input of auth.querySelectorAll("input")){input.disabled=short;if(short)input.value=""}
+  };deviceReview.addEventListener("change",sync);sync();
+ }
  if(!status()||location.pathname==="/oauth/consent")return;
  const titleCounter=createCardTitleCounter();
  const tabActive=()=>document.visibilityState==="visible"&&document.hasFocus();
@@ -322,6 +329,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   if(!reason||!status)return;
   const required=["abandoned","failed","skipped"].includes(status.value),show=required||status.value==="blocked";
   reason.hidden=!show;reason.querySelector("input").disabled=!show;reason.querySelector("input").required=required;
+  const waiting=form.elements.waiting_kind;if(waiting){const active=status.value==="blocked";waiting.closest("[data-waiting-kind]").hidden=!active;waiting.disabled=!active;reason.querySelector("input").required=required||(active&&Boolean(waiting.value));}
   const pill=form.querySelector("[data-capture-status-pill]");
   if(pill){pill.className="pill state-pill "+status.value;pill.textContent=status.selectedOptions[0]?.textContent||"Inbox"}
   const option=form.elements.assignment?.selectedOptions[0],agent=form.querySelector("[data-capture-agent-pill]"),access=form.querySelector("[data-capture-assignment-access]");
@@ -345,6 +353,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   const needed=required||(status==="blocked"&&!linked);
   form.querySelector("[data-status-reason]").hidden=!needed;
   reason.disabled=!needed;reason.required=required;
+  const waiting=form.elements.waiting_kind;if(waiting){const active=status==="blocked"&&!linked;waiting.closest("[data-waiting-kind]").hidden=!active;waiting.disabled=!active;reason.required=required||(active&&Boolean(waiting.value));}
   const routeFields=form.querySelector("[data-route-agent-fields]");
   if(routeFields){const active=status==="route_agent";routeFields.hidden=!active;form.elements.send_agent.disabled=!active;form.elements.send_agent.required=active}
   const blocker=form.querySelector("[data-status-blocker]");if(blocker){blocker.hidden=status!=="blocked";if(source){source.disabled=status!=="blocked";form.elements.blocker_return_actor.disabled=status!=="blocked"||!linked}}
@@ -370,7 +379,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  });
  function clearStatusError(form){
   const alert=form.querySelector("[data-status-error]");alert.textContent="";alert.hidden=true;
-  form.elements.status.removeAttribute("aria-invalid");form.elements.status_reason.removeAttribute("aria-invalid");form.elements.send_agent?.removeAttribute("aria-invalid");form.elements.blocker_source?.removeAttribute("aria-invalid");
+  form.elements.status.removeAttribute("aria-invalid");form.elements.status_reason.removeAttribute("aria-invalid");form.elements.waiting_kind?.removeAttribute("aria-invalid");form.elements.send_agent?.removeAttribute("aria-invalid");form.elements.blocker_source?.removeAttribute("aria-invalid");
  }
  function statusError(form,message,field=form.elements.status){
   const alert=form.querySelector("[data-status-error]");alert.textContent=message;alert.hidden=false;
@@ -1099,6 +1108,8 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  });
  document.addEventListener("submit",async e=>{
   const f=e.target;
+  // Signing secrets are displayed once on a native no-store response. Never consume it via the fragment mutation handler.
+  if(f.matches("form[data-native-webhook-create]")){if(!preserveReply()||(otherDirty(f)&&!confirm("Discard other unsaved edits and create the callback?"))){e.preventDefault();return}dirtyForms.delete(f);dirty=dirtyForms.size>0;return}
   if(f.matches('form[action="/logout"]')){try{sessionStorage.removeItem(queueReturnKey())}catch{};drafts.clearAll();dirtyForms.clear();dirty=false;return}
   if(globalCapture?.form===f&&(!preserveReply()||(otherDirty(f)&&!confirm("Discard other unsaved edits and open the new card?")))){e.preventDefault();return}
   if(f.matches("form[data-reply]")&&e.submitter?.name==="option_shortcut"){e.preventDefault();await submitOptions(f,rapidCommand(f,e.submitter.value));return}
