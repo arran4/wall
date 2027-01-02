@@ -9,7 +9,7 @@ import (
 
 var cliDeviceLoginPath = regexp.MustCompile(`^(/t/[a-f0-9]{32})?/cli-login$`)
 var loginGroupPath = regexp.MustCompile(`^/groups/[a-f0-9]{32}$`)
-var loginCardPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}(/fork|/parent-context)?$`)
+var loginCardPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}(/fork|/parent-context|/close-review)?$`)
 var loginReplacementPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}/posts/[1-9][0-9]{0,18}/replacement$`)
 
 // Only authenticated, read-only UI destinations can be resumed.

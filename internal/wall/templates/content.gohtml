@@ -25,6 +25,7 @@
 {{else if eq .View "projects"}}{{template "projects.gohtml" .}}
 {{else if eq .View "collection"}}{{template "collection.gohtml" .}}
 {{else if eq .View "agents"}}{{template "settings-nav.gohtml" .}}{{template "agents.gohtml" .}}
+{{else if eq .View "close-review"}}{{template "close-review.gohtml" .}}
 {{else if eq .View "card"}}{{template "card-header.gohtml" .}}
 {{if and .Parent (ne .CardTab "relationships") (ne .CardTab "links")}}<p class="fork-links meta" data-wall-frame="parent-link">Forked from <a href="{{cardOriginLink (.OriginURL .Parent.URL)}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL .Parent.URL)}}">{{.Parent.Title}}{{if .Parent.PostID}} · post #{{.Parent.PostID}}{{end}}</a> · <a href="{{cardOriginLink (.OriginURL (printf "/cards/%s/parent-context" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s/parent-context" .Card.ID))}}" data-parent-context>Parent context</a></p>{{end}}
 {{template "card-tabs.gohtml" .}}
@@ -36,5 +37,5 @@
 {{else if eq .CardTab "external"}}{{template "resources.gohtml" .}}
 {{else}}{{template "metadata-history.gohtml" .}}<section class="thread" data-wall-frame="thread">{{range .Posts}}{{template "discussion-post.gohtml" (postView . $.Card.ID $.CSRF $.OriginToken $.DiscussionAfter $.Timezone)}}{{else}}<p data-wall-frame="thread-empty">No comments yet. Add a comment below.</p>{{end}}</section>{{if .NextAfter}}<a data-wall-frame="pagination" data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}">Next posts →</a>{{end}}
 
-{{end}}<section class="panel card-footer" data-wall-frame="card-footer">{{template "reply.gohtml" .}}{{template "footer-submit.gohtml" .}}{{template "origin-navigation.gohtml" .}}</section><dialog id="fork-dialog" aria-labelledby="fork-heading"><h2 id="fork-heading">Duplicate card</h2>{{template "fork-form.gohtml" .}}</dialog>
+{{end}}<section class="panel card-footer" data-wall-frame="card-footer">{{template "reply.gohtml" .}}{{template "footer-submit.gohtml" .}}{{template "origin-navigation.gohtml" .}}</section>{{if .CanCloseReview}}<dialog id="close-review-dialog" data-close-review-dialog data-url="{{.CloseReviewURL}}" aria-label="Review and close card"><div data-close-review-body></div><button type="button" data-close-review-dismiss>Dismiss</button></dialog>{{end}}<dialog id="fork-dialog" aria-labelledby="fork-heading"><h2 id="fork-heading">Duplicate card</h2>{{template "fork-form.gohtml" .}}</dialog>
 {{else}}{{template "queue-controls.gohtml" .}}{{template "queue-table.gohtml" .}}<datalist id="queue-label-catalog">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>{{template "pill-catalogs.gohtml" .}}{{template "capture.gohtml" .}}{{end}}</main>

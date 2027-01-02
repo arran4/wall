@@ -106,6 +106,26 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   const f=dirtyReply();
   return !f||drafts.saveReply(f);
  }
+ // The shared close review is a distinct owner action, never a reply.
+ document.addEventListener("wall:close-review-before-submit",e=>{
+  if(uploading()||replyForm()?.dataset.replySubmitting==="true"||footerAttempt||liveSubmitting.size||!preserveReply()){
+   e.preventDefault();note("Finish the current submission or save the reply draft before closing.");
+  }
+ });
+ document.addEventListener("close",e=>{
+  if(!e.target.matches?.("[data-close-review-dialog]"))return;
+  for(const f of e.target.querySelectorAll("form"))dirtyForms.delete(f);
+  dirty=dirtyForms.size>0;
+ },true);
+ document.addEventListener("wall:close-review-completed",e=>{
+  e.preventDefault();
+  for(const f of [...dirtyForms])if(f.matches("[data-close-review-form],[data-status-form]"))dirtyForms.delete(f);
+  dirty=dirtyForms.size>0;
+  // The server receipt is authoritative; restore any unsent draft through
+  // the existing navigation/draft mechanism, not through the close form.
+  if(replyForm()?.elements.reply_disposition?.value==="complete"){footerState.consume();footerPersist()}
+  navigate(e.detail.destination,true,true,true);
+ });
  function otherDirty(except=null){return [...dirtyForms].some(f=>f.isConnected&&f!==except&&!f.matches("form[data-reply],form[data-search]"))}
  function canLeave(message="Discard unsaved edit?"){
   if(footerAttempt&&footerAttempt.card===main()?.dataset.card){note("Retry the pending Options action before leaving this card.");return false}

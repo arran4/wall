@@ -43,6 +43,8 @@ type App struct {
 	nextLogin    time.Time
 }
 type pageData struct {
+	CloseReview                                                       closeReviewSnapshot
+	CloseReviewEvent                                                  string
 	MetadataHistory                                                   MetadataHistory
 	MetadataBefore                                                    int64
 	EvidencePage                                                      CardEvidencePage
@@ -319,7 +321,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("X-Wall-Version", a.cfg.Version)
 		fmt.Fprintln(w, "ok")
 	})
-	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "queue-origin.mjs", "session-drafts.mjs", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "user-help.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "rule-editor.mjs", "passkey.mjs", "shortcut-editor.mjs", "word-query.mjs", "bulk-read.mjs", "live-search.mjs", "version-reload.mjs", "schedule-fields.mjs", "activity-lease.mjs", "live-connection.mjs", "reply-navigation.mjs", "card-title-counter.mjs", "keyboard-shortcuts.mjs"} {
+	for _, name := range []string{"favicon.svg", "wall.css", "wall.js", "queue-origin.mjs", "session-drafts.mjs", "discussion-fragments.mjs", "image-viewer.css", "image-viewer.mjs", "post-blocks.css", "user-help.css", "post-blocks.mjs", "card-copy.mjs", "attachment-editor.mjs", "timezone.mjs", "invite.js", "chip-editor.mjs", "rule-editor.mjs", "passkey.mjs", "shortcut-editor.mjs", "word-query.mjs", "bulk-read.mjs", "live-search.mjs", "version-reload.mjs", "schedule-fields.mjs", "activity-lease.mjs", "live-connection.mjs", "reply-navigation.mjs", "card-title-counter.mjs", "keyboard-shortcuts.mjs", "close-review.mjs"} {
 		name := name
 		m.HandleFunc("GET /assets/"+name, func(w http.ResponseWriter, r *http.Request) {
 			b, _ := assets.ReadFile("templates/" + name)
@@ -411,6 +413,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/update", a.action(a.updateCard))
 	m.HandleFunc("POST /cards/{id}/footer-action", a.action(a.footerAction))
 	m.HandleFunc("POST /cards/{id}/options", a.action(a.optionDisposition))
+	m.HandleFunc("GET /cards/{id}/close-review", a.view(a.getCloseReview))
+	m.HandleFunc("POST /cards/{id}/close-review", a.action(a.postCloseReview))
 	m.HandleFunc("POST /cards/{id}/navigation-context", a.action(a.navigationContext))
 	m.HandleFunc("POST /cards/{id}/reference", a.actionBounded(a.saveCardReference, a.cfg.Attachments.browserRequestLimit(), 1<<20, true))
 	m.HandleFunc("POST /cards/{id}/evidence", a.actionBounded(a.uploadCardEvidence, a.cfg.Attachments.browserRequestLimit(), 1<<20, true))
