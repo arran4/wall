@@ -330,6 +330,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   if(!reason||!status)return;
   const required=["abandoned","failed","skipped"].includes(status.value),show=required||status.value==="blocked";
   reason.hidden=!show;reason.querySelector("input").disabled=!show;reason.querySelector("input").required=required;
+  const waiting=form.elements.waiting_kind;if(waiting){const active=status.value==="blocked";waiting.closest("[data-waiting-kind]").hidden=!active;waiting.disabled=!active;reason.querySelector("input").required=required||(active&&Boolean(waiting.value));}
   const pill=form.querySelector("[data-capture-status-pill]");
   if(pill){pill.className="pill state-pill "+status.value;pill.textContent=status.selectedOptions[0]?.textContent||"Inbox"}
   const option=form.elements.assignment?.selectedOptions[0],agent=form.querySelector("[data-capture-agent-pill]"),access=form.querySelector("[data-capture-assignment-access]");
@@ -353,6 +354,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   const needed=required||(status==="blocked"&&!linked);
   form.querySelector("[data-status-reason]").hidden=!needed;
   reason.disabled=!needed;reason.required=required;
+  const waiting=form.elements.waiting_kind;if(waiting){const active=status==="blocked"&&!linked;waiting.closest("[data-waiting-kind]").hidden=!active;waiting.disabled=!active;reason.required=required||(active&&Boolean(waiting.value));}
   const routeFields=form.querySelector("[data-route-agent-fields]");
   if(routeFields){const active=status==="route_agent";routeFields.hidden=!active;form.elements.send_agent.disabled=!active;form.elements.send_agent.required=active}
   const blocker=form.querySelector("[data-status-blocker]");if(blocker){blocker.hidden=status!=="blocked";if(source){source.disabled=status!=="blocked";form.elements.blocker_return_actor.disabled=status!=="blocked"||!linked}}
@@ -378,7 +380,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  });
  function clearStatusError(form){
   const alert=form.querySelector("[data-status-error]");alert.textContent="";alert.hidden=true;
-  form.elements.status.removeAttribute("aria-invalid");form.elements.status_reason.removeAttribute("aria-invalid");form.elements.send_agent?.removeAttribute("aria-invalid");form.elements.blocker_source?.removeAttribute("aria-invalid");
+  form.elements.status.removeAttribute("aria-invalid");form.elements.status_reason.removeAttribute("aria-invalid");form.elements.waiting_kind?.removeAttribute("aria-invalid");form.elements.send_agent?.removeAttribute("aria-invalid");form.elements.blocker_source?.removeAttribute("aria-invalid");
  }
  function statusError(form,message,field=form.elements.status){
   const alert=form.querySelector("[data-status-error]");alert.textContent=message;alert.hidden=false;

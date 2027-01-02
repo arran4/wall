@@ -33,6 +33,7 @@ type CardBatchItem struct {
 type BatchCreate struct {
 	Prerequisites         *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
 	StatusReason          string                   `json:"status_reason,omitempty"`
+	WaitingKind           *string                  `json:"waiting_kind,omitempty" jsonschema:"Explicit blocked classification; same values and reason requirement as wall_update_card."`
 	NextActor             string                   `json:"next_actor"`
 	Title                 string                   `json:"title"`
 	InitialPost           string                   `json:"initial_post"`
@@ -49,6 +50,7 @@ type BatchCreate struct {
 type BatchUpdate struct {
 	Prerequisites    *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
 	StatusReason     string                   `json:"status_reason,omitempty"`
+	WaitingKind      *string                  `json:"waiting_kind,omitempty" jsonschema:"Explicit blocked classification; same values and reason requirement as wall_update_card."`
 	NextActor        *string                  `json:"next_actor,omitempty"`
 	ExpectedRevision int64                    `json:"expected_revision"`
 	Title            *string                  `json:"title,omitempty"`
@@ -221,7 +223,7 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 		if e != nil {
 			return out, e
 		}
-		card, e = s.putTx(tx, p, Put{Prerequisites: c.Prerequisites, Title: c.Title, Status: c.Status, StatusReason: c.StatusReason, NextActor: c.NextActor, Link: c.Link, Namespace: item.Namespace, ExternalID: item.ExternalID, Tags: c.Tags, Labels: c.Labels, DeferUntil: c.DeferUntil}, body, nil, meta, nil, true, true)
+		card, e = s.putTx(tx, p, Put{Prerequisites: c.Prerequisites, Title: c.Title, Status: c.Status, StatusReason: c.StatusReason, WaitingKind: c.WaitingKind, NextActor: c.NextActor, Link: c.Link, Namespace: item.Namespace, ExternalID: item.ExternalID, Tags: c.Tags, Labels: c.Labels, DeferUntil: c.DeferUntil}, body, nil, meta, nil, true, true)
 		if e != nil {
 			return out, e
 		}
@@ -247,7 +249,7 @@ func (s *Store) applyCardBatchItem(p Principal, item CardBatchItem) (CardBatchRe
 	if item.Update != nil {
 		u := item.Update
 		before := card.Revision
-		card, e = s.updateTx(tx, p, Update{Prerequisites: u.Prerequisites, ID: id, ExpectedRevision: &u.ExpectedRevision, NextActor: u.NextActor, StatusReason: u.StatusReason, Title: u.Title, Status: u.Status, Link: u.Link, Tags: u.Tags, Labels: u.Labels, DeferUntil: u.DeferUntil}, true)
+		card, e = s.updateTx(tx, p, Update{Prerequisites: u.Prerequisites, ID: id, ExpectedRevision: &u.ExpectedRevision, NextActor: u.NextActor, StatusReason: u.StatusReason, WaitingKind: u.WaitingKind, Title: u.Title, Status: u.Status, Link: u.Link, Tags: u.Tags, Labels: u.Labels, DeferUntil: u.DeferUntil}, true)
 		if e != nil {
 			return out, e
 		}
