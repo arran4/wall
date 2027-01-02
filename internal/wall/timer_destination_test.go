@@ -175,3 +175,64 @@ func TestNamedScheduleReplyReceiptUsesSignedRecipient(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestAccessTagRenamePreservesScheduledRecipient(t *testing.T) {
+	s, now := newStore(t)
+	const from = "project:rename-scheduled-route"
+	const to = "project:renamed-scheduled-route"
+	a, _ := agent(t, s, "A", from)
+	b, _ := agent(t, s, "B", from)
+	var timers []ScheduleReceipt
+	for _, recipient := range []string{b.ID, firstAvailableAgent} {
+		c, e := s.PutWithInitialPostKind(a, Put{Title: recipient, Namespace: from, ExternalID: recipient, Tags: []string{from}, NextActor: NextOwner}, "Review", CommentInformation)
+		if e != nil {
+			t.Fatal(e)
+		}
+		x, e := s.ScheduleCard(owner, ScheduleInput{CardID: c.ID, ExpectedRevision: c.Revision, EventID: "schedule-" + c.ID, DueMS: now.Add(time.Hour).UnixMilli(), Action: RelationAction{Status: "inbox", NextActor: NextAssignedAgent}, ReturnAgent: recipient})
+		if e != nil {
+			t.Fatal(e)
+		}
+		timers = append(timers, x)
+	}
+	preview, e := s.PreviewAccessTagRename(owner, from, to)
+	if e != nil || len(preview.Blockers) != 0 {
+		t.Fatal(preview, e)
+	}
+	// Unknown action fields must still block tag rename, even in historical timers.
+	var raw string
+	if e = s.db.QueryRow("SELECT action_json FROM timed_actions WHERE id=?", timers[0].TimerID).Scan(&raw); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.db.Exec("UPDATE timed_actions SET action_json=json_set(action_json,'$.unknown_tag','project:unknown') WHERE id=?", timers[0].TimerID); e != nil {
+		t.Fatal(e)
+	}
+	if blocked, e := s.PreviewAccessTagRename(owner, from, to); e != nil || len(blocked.Blockers) == 0 {
+		t.Fatal(blocked, e)
+	}
+	if _, e = s.db.Exec("UPDATE timed_actions SET action_json=? WHERE id=?", raw, timers[0].TimerID); e != nil {
+		t.Fatal(e)
+	}
+	preview, e = s.PreviewAccessTagRename(owner, from, to)
+	if e != nil || len(preview.Blockers) != 0 {
+		t.Fatal(preview, e)
+	}
+	if e = s.RenameAccessTag(owner, from, to, preview.Snapshot); e != nil {
+		t.Fatal(e)
+	}
+	var afterRaw string
+	if e = s.db.QueryRow("SELECT action_json FROM timed_actions WHERE id=?", timers[0].TimerID).Scan(&afterRaw); e != nil || afterRaw != raw {
+		t.Fatal(afterRaw, e)
+	}
+	*now = now.Add(time.Hour)
+	if ids, e := s.ProcessDueTimers(10); e != nil || len(ids) != 2 {
+		t.Fatal(ids, e)
+	}
+	named := relationGet(t, s, timers[0].Card.ID)
+	if named.Status != "inbox" || named.Assignment == nil || named.Assignment.AgentID != b.ID || named.Assignment.Tag != to || named.NextActor != NextAssignedAgent {
+		t.Fatal(named)
+	}
+	offer := relationGet(t, s, timers[1].Card.ID)
+	if offer.Status != "inbox" || !offer.ClaimPending || offer.NextActor != NextNone {
+		t.Fatal(offer)
+	}
+}
