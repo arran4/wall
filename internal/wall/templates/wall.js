@@ -327,7 +327,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   if(!form?.matches('form[action="/cards"]'))return;
   const reason=form.querySelector("[data-capture-reason]"),status=form.elements.status;
   if(!reason||!status)return;
-  const required=["abandoned","failed","skipped"].includes(status.value),show=required||status.value==="blocked";
+  const required=["hold","blocked","abandoned","failed","skipped"].includes(status.value),show=required;
   reason.hidden=!show;reason.querySelector("input").disabled=!show;reason.querySelector("input").required=required;
   const waiting=form.elements.waiting_kind;if(waiting){const active=status.value==="blocked";waiting.closest("[data-waiting-kind]").hidden=!active;waiting.disabled=!active;reason.querySelector("input").required=required||(active&&Boolean(waiting.value));}
   const pill=form.querySelector("[data-capture-status-pill]");
@@ -348,7 +348,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  }
  function statusReason(form){
   const status=form.elements.status.value,reason=form.elements.status_reason,menu=form.closest("[data-status-editor]");
-  const required=["abandoned","failed","skipped"].includes(status)||(status==="done"&&form.dataset.closeReasonRequired==="true");
+  const required=["hold","abandoned","failed","skipped"].includes(status)||(status==="done"&&form.dataset.closeReasonRequired==="true");
   const source=form.elements.blocker_source,linked=status==="blocked"&&Boolean(source?.value.trim());
   const needed=required||(status==="blocked"&&!linked);
   form.querySelector("[data-status-reason]").hidden=!needed;
@@ -361,7 +361,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   const schedule=menu?.querySelector("[data-route-schedule]");
   if(schedule)schedule.hidden=!(status==="route_schedule"||(!status&&form.dataset.currentStatus==="scheduled"));
   const change=form.querySelector("[data-status-change]");
-  change.disabled=!status||status==="route_schedule"||(status===form.dataset.currentStatus&&!(status==="blocked"&&(reason.value.trim()||linked)));
+  change.disabled=!status||status==="route_schedule"||(status===form.dataset.currentStatus&&!((status==="blocked"||status==="hold")&&(reason.value.trim()||linked)));
   change.hidden=status==="route_schedule";
  }
  function statusForms(root=document){for(const form of root.querySelectorAll("[data-status-form]"))statusReason(form)}

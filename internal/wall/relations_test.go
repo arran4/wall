@@ -28,7 +28,7 @@ func relationPut(t *testing.T, s *Store, title, status string, tags ...string) C
 			labels = append(labels, tag)
 		}
 	}
-	c, e := s.Put(owner, Put{Title: title, Status: status, Tags: access, Labels: labels})
+	c, e := s.Put(owner, Put{Title: title, Status: status, StatusReason: fixtureWaitingReason(status), Tags: access, Labels: labels})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -328,7 +328,7 @@ func TestRelationPrerequisitesAcrossCardsAndDeferral(t *testing.T) {
 	first := relationPut(t, s, "First prerequisite", "inbox")
 	second := relationPut(t, s, "Second prerequisite", "inbox")
 	checklist := relationPut(t, s, "Checklist", "inbox", "hold")
-	dependent, e := s.Put(owner, Put{Title: "Dependent", Status: "blocked"})
+	dependent, e := s.Put(owner, Put{Title: "Dependent", Status: "blocked", StatusReason: "Fixture waiting reason"})
 	if e != nil {
 		t.Fatal(e)
 	}

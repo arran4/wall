@@ -208,6 +208,14 @@ func (s *Store) scheduleCardTx(tx *sql.Tx, p Principal, before Card, in Schedule
 			in.Action.StatusReason = prior.Action.StatusReason
 		}
 	}
+	if before.Status != in.Action.Status && (before.Status != "scheduled" || before.Schedule == nil || before.Schedule.ReturnStatus != in.Action.Status) {
+		prospective := before
+		prospective.Status = in.Action.Status
+		prospective.NextActor = in.Action.NextActor
+		if e = s.validateWaitingReason(tx, before, prospective, in.Action.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner}); e != nil {
+			return out, e
+		}
+	}
 	if e = validateTimerReturnActor(tx, p, before, in.Action.NextActor); e != nil {
 		return out, e
 	}
@@ -348,6 +356,14 @@ func (s *Store) CancelSchedule(p Principal, in CancelScheduleInput) (Card, error
 		want, _ := json.Marshal(timer.Action)
 		if string(got) != string(want) || !timer.Condition.matches(before) {
 			return out, ErrConflict
+		}
+	}
+	if in.Action.Status != timer.Action.Status {
+		prospective := before
+		prospective.Status = in.Action.Status
+		prospective.NextActor = in.Action.NextActor
+		if e = s.validateWaitingReason(tx, before, prospective, in.Action.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner}); e != nil {
+			return out, e
 		}
 	}
 	if !p.Owner && timer.Action.Status == "blocked" && in.Action.Status != "blocked" {

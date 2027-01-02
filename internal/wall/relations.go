@@ -640,7 +640,7 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 					target = next
 				}
 			} else if outcome != "scope_denied" && r.TargetCondition.matches(target) {
-				next, changed, e := s.applyWorkflowAction(tx, target, r.Action, workflowStatusAuthority{Actor: p, Source: "rule", OwnerAuthorized: r.CreatorID == "", TimerEditorID: r.CreatorID})
+				next, changed, e := s.applyWorkflowAction(tx, target, r.Action, workflowStatusAuthority{Actor: p, Source: "rule", OwnerAuthorized: r.CreatorID == "", TimerEditorID: r.CreatorID, Restrictions: nextRestrictions})
 				if errors.Is(e, ErrWorkflowTransition) || errors.Is(e, ErrScope) {
 					outcome = "status_transition_denied"
 				} else if errors.Is(e, ErrOpenActions) {
@@ -742,6 +742,11 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 		next.NextActor = NextNone
 	} else if terminalStatus(target.Status) && action.NextActor == "" {
 		next.NextActor = NextOwner
+	}
+	prospective := next
+	prospective.Labels = labels
+	if e = s.validateWaitingReason(tx, target, prospective, action.StatusReason, auth); e != nil {
+		return target, false, e
 	}
 	labelsChanged := !slices.Equal(labels, target.Labels)
 	if next.Status == target.Status && next.NextActor == target.NextActor && !labelsChanged {

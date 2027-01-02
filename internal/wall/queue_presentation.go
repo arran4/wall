@@ -2,7 +2,6 @@ package wall
 
 import (
 	"net/url"
-	"slices"
 	"strings"
 )
 
@@ -108,38 +107,11 @@ func (s *Store) queueMatchCountLocked(p Principal, search string) (int, error) {
 	return count, e
 }
 
-type queueBlocker struct{ ID, Title, Status string }
-
-// Only the canonical prerequisite projection and enabled incoming actions
-// that would actually release a blocked card can explain a dependency. Do not
-// infer a blocker from arbitrary tags, Hold, or assignment/next actor alone.
-func queueBlockersFrom(c Card, groups []PrerequisiteGroup, rules []RelationView) []queueBlocker {
-	if c.Status != "blocked" {
-		return nil
-	}
-	out := []queueBlocker{}
-	add := func(id, title, status string) {
-		if !slices.ContainsFunc(out, func(v queueBlocker) bool { return v.ID == id }) {
-			out = append(out, queueBlocker{id, title, status})
-		}
-	}
-	for _, g := range groups {
-		if g.TargetID != c.ID || g.Released || g.Overridden {
-			continue
-		}
-		for _, m := range g.Members {
-			if m.Enabled && !m.Satisfied {
-				add(m.SourceID, m.Title, m.Status)
-			}
-		}
-	}
-	for _, r := range rules {
-		if r.TargetID != c.ID || r.Grouped || r.GroupID != "" || !r.Enabled || r.SourceMatches || !r.TargetMatches || r.Action.Status == "" || r.Action.Status == "blocked" || r.Action.Status == "hold" || r.Action.Status == "scheduled" || terminalStatus(r.Action.Status) {
-			continue
-		}
-		add(r.SourceID, r.SourceTitle, r.SourceStatus)
-	}
-	return out
+type queueBlocker struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Status   string `json:"status"`
+	Resource bool   `json:"resource,omitempty"`
 }
 
 func (s *Store) queueBlockers(p Principal, cards []Card) (map[string][]queueBlocker, error) {
@@ -148,17 +120,13 @@ func (s *Store) queueBlockers(p Principal, cards []Card) (map[string][]queueBloc
 		if c.Status != "blocked" {
 			continue
 		}
-		rules, e := s.ListRelations(p, c.ID)
-		if e != nil {
-			return nil, e
-		}
 		s.mu.Lock()
-		groups, e := prerequisiteGroups(s.db, p, c.ID)
+		evidence, e := s.waitingEvidence(s.db, c, c, workflowStatusAuthority{Actor: p}, false)
 		s.mu.Unlock()
 		if e != nil {
 			return nil, e
 		}
-		out[c.ID] = queueBlockersFrom(c, groups, rules.Relations)
+		out[c.ID] = evidence
 	}
 	return out, nil
 }

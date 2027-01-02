@@ -79,7 +79,7 @@ func TestTimedActionCancelRescheduleAndRevocation(t *testing.T) {
 		t.Fatal(ids, e)
 	}
 	deferred := "deferred"
-	if _, e = s.Update(owner, Update{ID: c.ID, ExpectedRevision: &y.Card.Revision, Status: &deferred}); e != nil {
+	if _, e = s.Update(owner, Update{ID: c.ID, ExpectedRevision: &y.Card.Revision, Status: &deferred, StatusReason: "Fixture owner review"}); e != nil {
 		t.Fatal(e)
 	}
 	*now = now.Add(2 * time.Hour)
@@ -117,7 +117,7 @@ func TestTimedActionCancelRescheduleAndRevocation(t *testing.T) {
 	if current.Status != "scheduled" || current.DeferUntil != in.DueMS || current.Schedule == nil || current.Schedule.State != "needs_review" {
 		t.Fatal(current)
 	}
-	cancel, e := s.CancelSchedule(owner, CancelScheduleInput{CardID: c.ID, ExpectedRevision: current.Revision, EventID: "cancel", Action: RelationAction{Status: "blocked", NextActor: NextOwner}})
+	cancel, e := s.CancelSchedule(owner, CancelScheduleInput{CardID: c.ID, ExpectedRevision: current.Revision, EventID: "cancel", Action: RelationAction{Status: "blocked", StatusReason: "Fixture waiting reason", NextActor: NextOwner}})
 	if e != nil || cancel.Status != "blocked" {
 		t.Fatal(cancel, e)
 	}
@@ -186,7 +186,7 @@ func TestTimedActionDueUsesSharedRelationAndChangeFeed(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	dst, e := s.Put(owner, Put{Title: "waiting", Tags: []string{"access:a"}, Status: "blocked"})
+	dst, e := s.Put(owner, Put{Title: "waiting", Tags: []string{"access:a"}, Status: "blocked", StatusReason: "Fixture waiting reason"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -216,7 +216,7 @@ func TestTimedActionDueUsesSharedRelationAndChangeFeed(t *testing.T) {
 func TestHoldCanonicalCompatibilityAndExplicitOwnerResume(t *testing.T) {
 	s, now := v22Store(t)
 	a, _ := agent(t, s, "agent A", "access:a")
-	c, e := s.Put(owner, Put{Title: "parked", Status: "deferred", Tags: []string{"access:a"}})
+	c, e := s.Put(owner, Put{Title: "parked", Status: "deferred", StatusReason: "Fixture owner review", Tags: []string{"access:a"}})
 	if e != nil || c.Status != "hold" || c.DeferUntil != 0 {
 		t.Fatal(c, e)
 	}
@@ -347,7 +347,7 @@ func TestCancelDoesNotExecuteScheduledLabels(t *testing.T) {
 
 func TestBlockedRescheduleCannotInventCompletion(t *testing.T) {
 	s, now := newStore(t)
-	c, e := s.Put(owner, Put{Title: "Await a real prerequisite", Status: "blocked"})
+	c, e := s.Put(owner, Put{Title: "Await a real prerequisite", Status: "blocked", StatusReason: "Fixture waiting reason"})
 	if e != nil {
 		t.Fatal(e)
 	}

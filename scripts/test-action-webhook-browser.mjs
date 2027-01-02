@@ -8,7 +8,7 @@ export async function testActionWebhookBrowser({base,send,evaluate,waitDOM,submi
  await send('Page.navigate',{url:base+'/'});
  await waitDOM('document.querySelector(\'form[action="/cards"] .chip-editor\')','webhook card capture missing');
  await evaluate('document.querySelector(\'form[action="/cards"]\').closest("details").open=true');
- await submit('/cards',{title,body:'Synthetic callback fixture',post_kind:'information',status:'blocked'});
+ await submit('/cards',{title,body:'Synthetic callback fixture',post_kind:'information',status:'blocked',status_reason:'Fixture waiting reason'});
  await waitDOM(`location.pathname.startsWith('/cards/')&&document.querySelector('h1')?.textContent===${JSON.stringify(title)}`,'webhook card missing');
  const card=await evaluate('location.pathname');
  await send('Page.navigate',{url:base+card+'?tab=rules'});

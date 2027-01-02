@@ -13,7 +13,7 @@
 <option value="skipped" {{if eq .Card.Status "skipped"}}selected{{end}}>Skipped</option>
 <option value="done" {{if eq .Card.Status "done"}}selected{{end}}>Closed</option>
 </select></label>
-<label data-status-reason>Reason (required to abandon, fail or skip; also for verified completion after waivers)<input name="status_reason" maxlength="2000"></label>{{template "waiting-kind-select.gohtml" .}}
+<label data-status-reason>Reason (required for Hold, abandonment, failure, skipping or verified completion after waivers; Blocked needs a reason or a release prerequisite)<input name="status_reason" maxlength="2000"></label>{{template "waiting-kind-select.gohtml" .}}
 {{if not (terminalStatus .Card.Status)}}<small>Use Snooze / Schedule to set an exact wake time.</small>{{end}}
 <p role="alert" data-status-error hidden></p>
 <div class="status-change-actions"><button type="submit" data-status-change>Change</button><button type="reset" data-close-card-menu>Cancel</button></div>

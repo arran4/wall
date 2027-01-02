@@ -42,6 +42,7 @@ type workflowStatusAuthority struct {
 	TimerEditorID   string
 	ManagedGroupID  string
 	WaitingKind     *string
+	Restrictions    []Principal // creators earlier in an automatic rule cascade
 }
 
 // State transitions are checked with the initiating actor and the configured
@@ -99,7 +100,7 @@ func recordStatusTransition(tx *sql.Tx, before, after Card, reason string, auth 
 	// A corrected blocker reason is an audited update, not a resolved
 	// prerequisite. Other same-status mutations do not add status history.
 	kind := effectiveWaitingKind(before, after.Status, auth.WaitingKind)
-	blockerChanged := auth.Source == "manual" && after.Status == "blocked" && strings.TrimSpace(reason) != "" && (strings.TrimSpace(reason) != before.StatusReason || auth.WaitingKind != nil && kind != before.WaitingKind)
+	blockerChanged := auth.Source == "manual" && (after.Status == "blocked" || after.Status == "hold") && strings.TrimSpace(reason) != "" && (strings.TrimSpace(reason) != before.StatusReason || auth.WaitingKind != nil && kind != before.WaitingKind)
 	if before.Status == after.Status && !blockerChanged {
 		return nil
 	}

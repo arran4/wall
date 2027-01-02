@@ -373,7 +373,7 @@ func TestReplyScheduleAtomicReceiptAndFrozenDue(t *testing.T) {
 
 func TestReplyScheduleBlockedAndStalePreview(t *testing.T) {
 	s, clock := newStore(t)
-	c, e := s.Put(owner, Put{Title: "Blocked prerequisite", Status: "blocked"})
+	c, e := s.Put(owner, Put{Title: "Blocked prerequisite", Status: "blocked", StatusReason: "Fixture waiting reason"})
 	if e != nil {
 		t.Fatal(e)
 	}

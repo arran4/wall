@@ -36,7 +36,7 @@ func TestAgentWorkQueueAndCompactGuidanceMCP(t *testing.T) {
 		if pr.ID == outsider.ID {
 			tag = "project:foreign"
 		}
-		c, e := s.PutWithInitialPostKind(pr, Put{Title: title, ExternalID: title, Namespace: tag, Tags: []string{tag}, Status: status, NextActor: next}, "Fixture body not returned in queue", CommentAction)
+		c, e := s.PutWithInitialPostKind(pr, Put{Title: title, ExternalID: title, Namespace: tag, Tags: []string{tag}, Status: status, StatusReason: fixtureWaitingReason(status), NextActor: next}, "Fixture body not returned in queue", CommentAction)
 		if e != nil {
 			t.Fatal(title, e)
 		}
@@ -59,7 +59,7 @@ func TestAgentWorkQueueAndCompactGuidanceMCP(t *testing.T) {
 	_ = put(p, "Planned own", "planned", NextNone)
 	held := put(p, "Hold own", "inbox", NextAssignedAgent)
 	hold := "hold"
-	if _, e = s.Update(owner, Update{ID: held.ID, Status: &hold, ExpectedRevision: &held.Revision}); e != nil {
+	if _, e = s.Update(owner, Update{ID: held.ID, Status: &hold, StatusReason: "Fixture owner review", ExpectedRevision: &held.Revision}); e != nil {
 		t.Fatal(e)
 	}
 	capture, e := s.Capture(Put{Title: "Assigned capture"}, "Capture fixture editable body", &CardAssignment{AgentID: p.ID, Tag: "project:compact"})

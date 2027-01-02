@@ -89,7 +89,7 @@ func TestScopedDependencyEvaluationChain(t *testing.T) {
 	create := func(title, status, next, body string) Card {
 		t.Helper()
 		var c Card
-		call(a, "wall_upsert_card", map[string]any{"title": title, "status": status, "next_actor": next, "namespace": "access:pilot", "external_id": title, "tags": []string{"access:pilot"}, "labels": []string{"project:synthetic"}, "initial_kind": "action", "initial_post": body}, &c)
+		call(a, "wall_upsert_card", map[string]any{"title": title, "status": status, "status_reason": fixtureWaitingReason(status), "next_actor": next, "namespace": "access:pilot", "external_id": title, "tags": []string{"access:pilot"}, "labels": []string{"project:synthetic"}, "initial_kind": "action", "initial_post": body}, &c)
 		if c.URL != base+"/cards/"+c.ID || c.Assignment == nil || c.Assignment.AgentID != p.ID {
 			t.Fatal(c)
 		}

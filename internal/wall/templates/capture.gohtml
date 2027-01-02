@@ -9,7 +9,7 @@
 <summary class="pill state-pill inbox" data-capture-status-pill>Inbox</summary>
 <div class="card-popover">
 <label>Status<select name="status"><option value="inbox">Inbox</option><option value="blocked">Blocked</option><option value="planned">Planned</option><option value="backlog">Backlog</option><option value="hold">Hold</option><option value="abandoned">Abandoned</option><option value="failed">Failed</option><option value="skipped">Skipped</option></select></label>
-<label data-capture-reason>Reason (required for abandoned, failed or skipped)<input name="status_reason" maxlength="2000"></label>{{template "waiting-kind-select.gohtml" .}}
+<label data-capture-reason>Reason (required for Hold, Blocked, abandoned, failed or skipped)<input name="status_reason" maxlength="2000"></label>{{template "waiting-kind-select.gohtml" .}}
 <button type="button" data-close-card-menu>Done</button>
 </div></details>
 <details class="card-menu capture-local-editor">

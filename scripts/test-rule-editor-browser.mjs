@@ -5,7 +5,7 @@ export async function testRuleEditorBrowser({base,send,evaluate,waitDOM,submit})
   await send('Page.navigate',{url:base+'/'});
   await waitDOM("document.readyState==='complete' && document.querySelector('form[action=\\\"/cards\\\"] .chip-editor')",'rule fixture capture missing');
   await evaluate("document.querySelector('form[action=\\\"/cards\\\"]').closest('details').open=true");
-  await submit('/cards',{title,body:'Synthetic rule fixture',post_kind:'information',status,labels});
+  await submit('/cards',{title,body:'Synthetic rule fixture',post_kind:'information',status,status_reason:status==='blocked'||status==='hold'?'Synthetic waiting reason':'',labels});
   await waitDOM(`location.pathname.startsWith('/cards/') && document.querySelector('h1')?.textContent===${JSON.stringify(title)}`,'rule fixture card missing');
   return evaluate('location.pathname');
  };

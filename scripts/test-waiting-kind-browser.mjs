@@ -24,6 +24,14 @@ export async function testWaitingKindBrowser({base,send,evaluate,waitDOM,submit,
  await waitDOM('document.querySelector("[data-wall-frame=blockers]")?.textContent.includes("Waiting for authorized test access")&&!document.querySelector("[data-wall-frame=blockers]")?.textContent.includes("External reply:")','clear classification changed reason or did not clear');
  await open();await evaluate(`(()=>{const f=${form};f.elements.status.value='inbox';f.elements.status.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);assert.equal(await evaluate(`${form}.elements.waiting_kind.disabled`),true);await evaluate(form+'.requestSubmit()');
  await waitDOM('location.pathname==='+JSON.stringify(path)+'&&document.querySelector(".card-pills .state-pill")?.classList.contains("inbox")','return to Inbox failed');
+ // Hold is a deliberate owner waiting decision, with an actual required
+ // reason and visible context, not a generic routing or dependency label.
+ await open();
+ await evaluate(`(()=>{const f=${form};f.elements.status.value='hold';f.elements.status.dispatchEvent(new Event('change',{bubbles:true}));f.elements.status_reason.value='';return true})()`);
+ assert.equal(await evaluate(`${form}.elements.status_reason.required`),true);
+ assert.equal(await evaluate(`${form}.checkValidity()`),false);
+ await evaluate(`(()=>{const f=${form};f.elements.status_reason.value='Synthetic owner review';f.elements.status_reason.dispatchEvent(new Event('input',{bubbles:true}));f.requestSubmit();return true})()`);
+ await waitDOM('document.querySelector(".card-pills .state-pill")?.classList.contains("hold") && document.querySelector("[data-wall-frame=blockers]")?.textContent.includes("Synthetic owner review")','Hold explanation did not save or display');
  if(returnPath){await send('Page.navigate',{url:base+returnPath});await waitDOM('location.pathname==='+JSON.stringify(returnPath)+'&&document.querySelector(".card-pills .state-pill")','restore previous browser fixture failed')}
  console.log('Native manual waiting classification, correction, clear and unchanged routing passed');
 }

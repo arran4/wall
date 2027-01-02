@@ -184,7 +184,7 @@ func TestDeclarativePrerequisitesSDK(t *testing.T) {
 	// Manual Hold must detach pending group release; completing a source no
 	// longer changes owner-managed work.
 	hold := "hold"
-	if _, e = s.Update(owner, Update{ID: target.ID, Status: &hold, ExpectedRevision: &th.Card.Revision}); e != nil {
+	if _, e = s.Update(owner, Update{ID: target.ID, Status: &hold, StatusReason: "Fixture owner review", ExpectedRevision: &th.Card.Revision}); e != nil {
 		t.Fatal(e)
 	}
 	th = get(target)

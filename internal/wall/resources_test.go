@@ -94,7 +94,7 @@ func TestResourceOwnerConfirmationMappingAndScope(t *testing.T) {
 	s, now := newStore(t)
 	alpha, _ := agent(t, s, "alpha", "project:alpha")
 	beta, _ := agent(t, s, "beta", "project:beta")
-	card, e := s.Put(owner, Put{Title: "Synthetic source", Status: "blocked", Tags: []string{"project:alpha"}, Labels: []string{"pending", "ready"}})
+	card, e := s.Put(owner, Put{Title: "Synthetic source", Status: "blocked", StatusReason: "Fixture waiting reason", Tags: []string{"project:alpha"}, Labels: []string{"pending", "ready"}})
 	if e != nil {
 		t.Fatal(e)
 	}

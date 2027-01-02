@@ -89,7 +89,7 @@ func TestQueueBlockerProjectionAndReturnLinks(t *testing.T) {
 	p, _ := agent(t, s, "Visible peer", "project:visible")
 	create := func(title, status, tag string) Card {
 		t.Helper()
-		c, e := s.Put(owner, Put{Title: title, Status: status, Tags: []string{tag}})
+		c, e := s.Put(owner, Put{Title: title, Status: status, StatusReason: fixtureWaitingReason(status), Tags: []string{tag}})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -112,9 +112,10 @@ func TestQueueBlockerProjectionAndReturnLinks(t *testing.T) {
 		t.Fatal("invisible group leaked", scoped, e)
 	}
 	hold := create("Hold", "hold", "project:visible")
-	if blockers := queueBlockersFrom(hold, nil, []RelationView{{Relation: Relation{TargetID: hold.ID, SourceID: source.ID, Enabled: true, Action: RelationAction{Status: "inbox"}}, TargetMatches: true}}); len(blockers) != 0 {
-		t.Fatal("hold became a dependency")
+	if blockers, err := s.queueBlockers(owner, []Card{hold}); err != nil || len(blockers[hold.ID]) != 0 {
+		t.Fatal("hold became a dependency", blockers, err)
 	}
+
 	// Actual timezone formatting and real return state are projected from the timer.
 	due := now.Add(time.Hour).UnixMilli()
 	scheduled := create("Scheduled work", "inbox", "project:visible")

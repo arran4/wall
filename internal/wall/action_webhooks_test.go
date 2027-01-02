@@ -171,7 +171,7 @@ func TestActionWebhookHTTPAndMCP(t *testing.T) {
 	s, now := newStore(t)
 	p, tok := agent(t, s, "alpha", "project:alpha")
 	peer, _ := agent(t, s, "peer", "project:peer")
-	card, e := s.Put(p, Put{Title: "Webhook", Namespace: "project:alpha", ExternalID: "callback-1", NextActor: NextAssignedAgent, Tags: []string{"project:alpha"}, Status: "blocked"})
+	card, e := s.Put(p, Put{Title: "Webhook", Namespace: "project:alpha", ExternalID: "callback-1", NextActor: NextAssignedAgent, Tags: []string{"project:alpha"}, Status: "blocked", StatusReason: "Fixture waiting reason"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -396,7 +396,7 @@ invalidate
 		t.Fatal("guard-loss lifetime did not invalidate", e)
 	}
 	blocked := "blocked"
-	relationUpdate(t, s, owner, Update{ID: c.ID, Status: &blocked})
+	relationUpdate(t, s, owner, Update{ID: c.ID, Status: &blocked, StatusReason: "Fixture waiting reason"})
 	in.ExpectedRevision = relationGet(t, s, c.ID).Revision
 	in.EventID = "acl"
 	acl, e := s.CreateActionWebhook(p, in)
@@ -415,7 +415,7 @@ func TestActionWebhookMetadataExpiryAndBlockingAction(t *testing.T) {
 	s, now := newStore(t)
 	p, _ := agent(t, s, "writer", "project:alpha")
 	peer, _ := agent(t, s, "peer", "project:alpha")
-	c, e := s.Put(p, Put{Title: "Agent route", Namespace: "project:alpha", ExternalID: "route", Tags: []string{"project:alpha"}, NextActor: NextAssignedAgent, Status: "blocked"})
+	c, e := s.Put(p, Put{Title: "Agent route", Namespace: "project:alpha", ExternalID: "route", Tags: []string{"project:alpha"}, NextActor: NextAssignedAgent, Status: "blocked", StatusReason: "Fixture waiting reason"})
 	if e != nil {
 		t.Fatal(e)
 	}

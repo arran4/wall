@@ -77,7 +77,7 @@ func TestSkippedDispositionSDKAndOwnerHTTP(t *testing.T) {
 	create := func(title, status string) Card {
 		t.Helper()
 		var c Card
-		call(inside, "wall_upsert_card", map[string]any{"title": title, "status": status, "next_actor": "assigned_agent", "namespace": "access:skip", "external_id": title, "tags": []string{"access:skip"}, "initial_kind": "action", "initial_post": "Unresolved required or optional work"}, &c)
+		call(inside, "wall_upsert_card", map[string]any{"title": title, "status": status, "status_reason": fixtureWaitingReason(status), "next_actor": "assigned_agent", "namespace": "access:skip", "external_id": title, "tags": []string{"access:skip"}, "initial_kind": "action", "initial_post": "Unresolved required or optional work"}, &c)
 		return c
 	}
 	fetch := func(c Card) Thread {

@@ -64,7 +64,7 @@ func TestRelationInvalidationOwnActionAndNoReplay(t *testing.T) {
 	if replay.Status != "done" || invalidationView(t, s, b.ID, r.ID).InvalidatedAt != v.InvalidatedAt {
 		t.Fatal("retry changed lifecycle")
 	}
-	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked})
+	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked, StatusReason: "Fixture waiting reason"})
 	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &inbox})
 	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &done})
 	if relationGet(t, s, b.ID).Status != "blocked" || invalidationView(t, s, a.ID, r.ID).Enabled {
@@ -85,7 +85,7 @@ func TestRelationInvalidationGuardTransitions(t *testing.T) {
 		t.Fatal("false to false invalidated")
 	}
 	blocked, inbox, done := "blocked", "inbox", "done"
-	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked})
+	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked, StatusReason: "Fixture waiting reason"})
 	if !invalidationView(t, s, a.ID, r.ID).Enabled {
 		t.Fatal("guard gained invalidated")
 	}
@@ -116,7 +116,7 @@ func TestRelationInvalidationOneShotOnlyAppliedAndRevoked(t *testing.T) {
 	if v := invalidationView(t, s, a.ID, r.ID); !v.Enabled || v.LastOutcome != "unchanged" {
 		t.Fatal(v)
 	}
-	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked})
+	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked, StatusReason: "Fixture waiting reason"})
 	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &inbox})
 	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &done})
 	if v := invalidationView(t, s, a.ID, r.ID); v.Enabled || v.InvalidatedReason != "after_applied" || v.LastOutcome != "applied" {
@@ -125,7 +125,7 @@ func TestRelationInvalidationOneShotOnlyAppliedAndRevoked(t *testing.T) {
 	p, _ := agent(t, s, "alpha", "project:alpha")
 	a = relationGet(t, s, a.ID)
 	b = relationGet(t, s, b.ID)
-	b = relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked})
+	b = relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked, StatusReason: "Fixture waiting reason"})
 	in := AgentRelationInput{SourceID: a.ID, TargetID: b.ID, SourceRevision: a.Revision, TargetRevision: b.Revision, EventID: "revoke-test", RuleText: agentRuleText + "\ninvalidate\n - Target.NoLongerMatches()"}
 	ar, e := s.CreateAgentRelation(p, in)
 	if e != nil {
@@ -177,7 +177,7 @@ func TestRelationAppliedCountLimit(t *testing.T) {
 	check(0, true, "")
 	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &done})
 	check(0, true, "unchanged")
-	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked})
+	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked, StatusReason: "Fixture waiting reason"})
 	a = relationUpdate(t, s, owner, Update{ID: a.ID, Status: &inbox})
 	rev := a.Revision
 	event := Update{ID: a.ID, Status: &done, ExpectedRevision: &rev, EventID: "count-first"}
@@ -185,14 +185,14 @@ func TestRelationAppliedCountLimit(t *testing.T) {
 	check(1, true, "applied")
 	relationUpdate(t, s, owner, event)
 	check(1, true, "applied")
-	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked})
+	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked, StatusReason: "Fixture waiting reason"})
 	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &inbox})
 	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &done})
 	expired := check(2, false, "applied")
 	if expired.InvalidatedReason != "applied_count_reached" || expired.InvalidatedAt == 0 {
 		t.Fatal(expired)
 	}
-	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked})
+	relationUpdate(t, s, owner, Update{ID: b.ID, Status: &blocked, StatusReason: "Fixture waiting reason"})
 	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &inbox})
 	relationUpdate(t, s, owner, Update{ID: a.ID, Status: &done})
 	check(2, false, "applied")
