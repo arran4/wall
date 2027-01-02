@@ -21,6 +21,14 @@
 <button type="button" class="comment-menu-trigger comment-menu-bottom" data-comment-menu-bottom aria-label="Comment actions for #{{.ID}}" aria-expanded="false" aria-controls="comment-actions-{{.ID}}" hidden>⋯</button>
 </aside>
 <div>
+<p class="post-disposition{{if .AttentionPending}} post-disposition-notice{{end}}" data-post-disposition>
+{{if .Private}}<strong>Agent note — no owner action</strong>
+{{else if eq .Kind "action"}}<strong>{{if .Done}}{{if eq .ResolutionOutcome "skipped"}}Action skipped{{else if eq .ResolutionOutcome "superseded"}}Action superseded{{else if eq .ResolutionOutcome "completed"}}Action completed{{else}}Action resolved{{end}}{{else if eq .IntendedActor "owner"}}Open action — for you{{else if eq .IntendedActor "assigned_agent"}}Open action — for assigned agent{{else}}Open action — recipient unspecified{{end}}</strong>
+{{else if eq .Kind "summary"}}<strong>User summary — context</strong>
+{{else if eq .Kind "information"}}<strong>{{if .OwnerAttention}}Directed report{{else}}Update{{end}} — no action requested</strong>
+{{else}}<strong>Unclassified comment{{if .Done}} — resolved{{end}}</strong>{{end}}
+{{if .OwnerAttention}} · {{if .AttentionPending}}Unacknowledged notice{{else}}Owner notice{{end}}{{end}}
+</p>
 {{$rendered := postMarkdown .}}<div class="post-body markdown-body">{{$rendered.HTML}}</div>
 {{if eq .ResolutionOutcome "superseded"}}<p class="meta">Superseded by <a data-nav href="{{cardOriginLink ($.OriginURL .FollowUpPostURL)}}" data-wall-origin="{{cardOriginLinkToken ($.OriginURL .FollowUpPostURL)}}">comment #{{.FollowUpPostID}}</a> (not completed).</p>{{else if eq .ResolutionOutcome "skipped"}}<p class="meta">Skipped by owner (not completed).</p>{{end}}{{if .ResolvedEvidence}}<p class="meta">Resolution evidence/reason: {{.ResolvedEvidence}}</p>{{end}}
 {{if .SourceRefs}}<p class="meta">Summary sources:</p><ul class="summary-sources">{{range .SourceRefs}}<li>{{if summaryRefURL .}}<a href="{{.}}" title="{{.}}" target="_blank" rel="noreferrer noopener">{{summaryRefLabel .}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}

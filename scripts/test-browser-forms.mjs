@@ -16,19 +16,23 @@ import {testAtomicSupersede} from './test-atomic-supersede-browser.mjs';
 import {testIntegrityBrowser} from './test-integrity-browser.mjs';
 import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
 import {testStatusPopout} from './test-status-popout-browser.mjs';
+import {testWaitingKindBrowser} from './test-waiting-kind-browser.mjs';
 import {testCrossTabReadPush} from './test-cross-tab-read-push-browser.mjs';
 import {testCardTitleCounter} from './test-card-title-counter-browser.mjs';
 import {testStickyRecipients} from './test-sticky-recipients-browser.mjs';
 import {testAfterReplyNavigation} from './test-after-reply-navigation-browser.mjs';
+import {testHeaderOptions} from './test-header-options-browser.mjs';
 import {testKeyboardShortcutsBrowser} from './test-keyboard-shortcuts-browser.mjs';
 import {testQueryActionLinks} from './test-query-action-links-browser.mjs';
 import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testResourceCheckBrowser} from './test-resource-check-browser.mjs';
+import {testCardDispositionBrowser} from './test-card-disposition-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 import {testGroupBrowser} from './test-group-browser.mjs';
 import {testQueryTrayBrowser} from './test-query-tray-browser.mjs';
 import {testShortcutEditorBrowser} from './test-shortcut-editor-browser.mjs';
 import {testBulkReadBrowser} from "./test-bulk-read-browser.mjs";
+import {testRapidFooter} from "./test-rapid-footer-browser.mjs";
 import {testQueueRowActions} from './test-queue-row-actions-browser.mjs';
 import {testActivityLeaseBrowser} from './test-activity-lease-browser.mjs';
 
@@ -40,6 +44,7 @@ import {testOwnerCommentEditBrowser} from './test-owner-comment-edit-browser.mjs
 import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
 import {testStagedAttachmentsBrowser} from './test-staged-attachments-browser.mjs';
 import {testRuleEditorBrowser} from './test-rule-editor-browser.mjs';
+import {testActionWebhookBrowser} from './test-action-webhook-browser.mjs';
 import {createHash,createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
@@ -303,8 +308,10 @@ try {
   await testLocalCommentPills({base,path,send,evaluate,waitDOM,submit});
   await testAtomicSupersede({base,path,send,evaluate,waitDOM,submit});
   await testStatusPopout({base,path,send,evaluate,waitDOM,submit});
+  await testWaitingKindBrowser({base,send,evaluate,waitDOM,submit,returnPath:path});
   await testAfterReplyNavigation({base,path,send,evaluate,waitDOM,submit});
   await testStickyRecipients({base,path,send,evaluate,waitDOM,submit});
+   await testHeaderOptions({base,path,send,evaluate,waitDOM,submit});
   await testKeyboardShortcutsBrowser({base,path,send,evaluate,waitDOM,submit});
   await testQueryActionLinks({base,path,send,evaluate,waitDOM,submit});
   await testAccountMenuLayer({base,path,send,evaluate,waitDOM,submit});
@@ -1334,8 +1341,12 @@ try {
   await waitDOM("document.querySelector('input[name=q]').value.includes('tag(\"pilot:browser\")') && document.querySelector('input[name=q]')===window.queryPickerInput && window.queryPickerDocument===true",'unified picker navigated instead of editing formula');
   await evaluate("const f=document.querySelector('form[data-query-compose]');f.elements.field.value='created.before';f.elements.field.dispatchEvent(new Event('change',{bubbles:true}));f.querySelector('[data-query-day]').value='2099-12-31';f.querySelector('button[value=include]').click()");
   await waitDOM("document.querySelector('input[name=q]').value.includes('created.before') && document.querySelector('input[name=q]')===window.queryPickerInput && window.queryPickerDocument===true",'date helper did not append locally');
+  for(const [field,date] of [['unread.before','2000-01-01'],['unread.after','2099-12-31']]){
+    await evaluate(`(()=>{const f=document.querySelector('form[data-query-compose]');f.elements.field.value='${field}';f.elements.field.dispatchEvent(new Event('change',{bubbles:true}));f.querySelector('[data-query-day]').value='${date}';f.querySelector('button[value=exclude]').click()})()`);
+    await waitDOM(`document.querySelector('input[name=q]').value.includes('${field}') && document.querySelector('input[name=q]')===window.queryPickerInput`,'Unread date helper did not append locally');
+  }
   await evaluate("document.querySelector('form[data-query-compose] button:not([name])').click()");
-  await waitDOM("new URL(location.href).searchParams.get('q')?.includes('tag(\"pilot:browser\")') && new URL(location.href).searchParams.get('q')?.includes('created.before') && document.body.textContent.includes('Synthetic browser discussion')",'explicit Find did not apply composed filters');
+  await waitDOM("new URL(location.href).searchParams.get('q')?.includes('tag(\"pilot:browser\")') && new URL(location.href).searchParams.get('q')?.includes('created.before') && new URL(location.href).searchParams.get('q')?.includes('unread.before') && new URL(location.href).searchParams.get('q')?.includes('unread.after') && document.body.textContent.includes('Synthetic browser discussion')",'explicit Find did not apply composed filters');
   console.log('Native unified query picker passed');
   await testQueryTrayBrowser({base,send,evaluate,waitDOM});
   // Start authorization from a different loopback origin; verify the browser
@@ -1425,7 +1436,7 @@ try {
     await clickCardControl('.card-actions-menu>summary');
     await waitDOM("document.querySelector('.card-actions-menu').open",'Actions popout did not open with a pointer');
     assert.ok(await evaluate("(()=>{const pop=document.querySelector('.card-actions-menu>div'),r=pop.getBoundingClientRect(),b=[...pop.querySelectorAll(':scope > button[data-open-routing]')].map(e=>e.getBoundingClientRect());return r.left>=0&&r.right<=innerWidth+1&&b.every((v,i)=>v.left>=r.left&&v.right<=r.right&&(i===0||v.top>=b[i-1].bottom-1))})()"),'routing buttons must be separate rows within the popout');
-    await clickCardControl('.card-actions-menu button[data-open-routing='+mode+']');
+    await clickCardControl('.card-actions-menu>div>button[data-open-routing='+mode+']');
   }
   await openActions('preference');
   await waitDOM("document.querySelector('[data-status-editor][open] .routing-preference[open] select[name=preferred_agent]')",'preference picker did not remain open');
@@ -1453,6 +1464,16 @@ try {
   await clickCardControl('[data-card-schedule-editor] .dialog-close');
   await waitDOM("!document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal')",'snooze cancel did not close');
   assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.status,'inbox','opening/cancelling snooze changed status');
+  // The distinct new header schedule-and-next command uses the same modal
+  // but selects the next mode. Scroll the long command section independently.
+  await clickCardControl('.card-actions-menu>summary');
+  await waitDOM("document.querySelector('.card-actions-menu').open",'Actions did not reopen after cancelling ordinary snooze');
+  await clickCardControl('.card-actions-menu [data-header-schedule-next]');
+  await waitDOM("document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal [data-schedule-preview]')?.elements.schedule_navigation.value==='next'",'header snooze-and-next did not open exact next-mode modal');
+  await clickCardControl('[data-card-schedule-editor] .dialog-close');
+  await waitDOM("!document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal')",'snooze-and-next cancel did not close');
+  assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.status,'inbox','opening/cancelling snooze-and-next changed status');
+
   await openActions('route_agent');
   await waitDOM("document.querySelector('[data-status-editor][open] select[name=status]')?.value==='route_agent'&&!document.querySelector('[data-route-agent-fields]').hidden",'direct handoff picker did not reveal eligible writers');
   assert.ok(await evaluate("document.querySelector('[data-wall-frame=next-actor-display]').dataset.nextActor==='owner'"),'opening send picker routed work prematurely');
@@ -1604,6 +1625,7 @@ try {
   assert.ok(await evaluate(`new URL(document.querySelector('.card-header .blocker-summary a').href).pathname==='/cards/${counted.id}'`),'blocker link wrong card');
   console.log('Native actual prerequisite blocker summary and canonical link passed');
   await testBulkReadBrowser({base,send,evaluate,waitDOM,mcpCall});
+  await testRapidFooter({base,path,send,evaluate,waitDOM,mcpCall});
   await testQueueRowActions({base,send,evaluate,waitDOM,mcpCall});
   await testActivityLeaseBrowser({base,send,evaluate,waitDOM,mcpCall});
   await testOwnerCommentEditBrowser({base,send,evaluate,waitDOM,submit,mcpCall});
@@ -1616,6 +1638,9 @@ try {
   assert.equal(await evaluate("document.querySelector('footer').textContent"),footer);
   console.log('Native error page and runtime footer passed');
   await testSkippedBrowser({base,send,evaluate,waitDOM,submit});
+  // This scenario deliberately leaves multiple unread/attention fixtures. Run
+  // it after the first-tenant global queue-count/read assertions, before auth tests.
+  await testCardDispositionBrowser({base,path,send,evaluate,waitDOM,submit});
   await send('Page.navigate',{url:base+'/account'});
   await waitDOM("Boolean(document.querySelector('form[action=\"/account\"]'))",'Account form missing');
   const newPassword='synthetic-browser-replacement-password';
@@ -1727,6 +1752,7 @@ try {
   console.log('Native two-tenant passkey isolation and revocation passed');
   await testStagedAttachmentsBrowser({base,send,evaluate,waitDOM});
   await testRuleEditorBrowser({base,send,evaluate,waitDOM,submit});
+  await testActionWebhookBrowser({base,send,evaluate,waitDOM,submit});
   await testMarkdownTable({base,send,evaluate,waitDOM,submit});
 
 

@@ -50,7 +50,7 @@
 {{if .CLIAccessAvailable}}<section class="panel auth"><h2>Job result upload capabilities</h2>
 <p>Short-lived (48-hour) one-job capabilities issued by your write-scoped agents. These are separate from owner CLI and agent access. Submitted evidence is not verification or completion of a task.</p>
 {{range .JobUploadGrants}}<details><summary>{{.JobID}} · {{if .Revoked}}Revoked{{else if .PostID}}Submitted{{else}}Expires {{.ExpiresUTC}}{{end}}</summary>
-<p>Issuer {{.Actor}} · Card <a href="/cards/{{.CardID}}">{{.CardID}}</a>{{if .PostID}} · <a href="{{.PostURL}}">Result post {{.PostID}}</a>{{end}}</p>
+<p>Issuer {{.Actor}} · {{if .ReturnRevision}}Return to issuing agent only at revision {{.ReturnRevision}} · {{else}}Append-only · {{end}}Card <a href="/cards/{{.CardID}}">{{.CardID}}</a>{{if .PostID}} · <a href="{{.PostURL}}">Result post {{.PostID}}</a>{{end}}</p>
 {{if not .Revoked}}<form method="post" action="/account/job-uploads/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke result capability</button></form>{{end}}</details>{{else}}<p>No jobs issued.</p>{{end}}
 </section>{{end}}
 

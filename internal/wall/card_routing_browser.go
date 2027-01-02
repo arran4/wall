@@ -177,10 +177,13 @@ func (d pageData) NextDisplay() string {
 	case NextOwner:
 		return "you"
 	case NextAssignedAgent:
+		if c.RoutingIssue != "" {
+			return "agent not eligible"
+		}
 		if c.Assignment != nil && c.Assignment.Reachable {
 			return c.Assignment.AgentName
 		}
-		return "agent unavailable"
+		return "agent assignment unavailable"
 	default:
 		return "no pending action"
 	}
@@ -201,7 +204,7 @@ func (d pageData) QueuePillLabel() string {
 	}
 }
 func (d pageData) AssignmentAddsContext() bool {
-	return d.Card.Assignment != nil && (d.Card.NextActor != NextAssignedAgent || !d.Card.Assignment.Reachable || d.Card.Status != "inbox")
+	return d.Card.Assignment != nil && (d.Card.NextActor != NextAssignedAgent || !d.Card.Assignment.Reachable || d.Card.RoutingIssue != "" || d.Card.Status != "inbox")
 }
 func (d pageData) RouteTooltip() string {
 	msg := "Status: " + displayCardStatus(d.Card.Status)

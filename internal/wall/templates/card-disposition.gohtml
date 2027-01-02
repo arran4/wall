@@ -1,0 +1,18 @@
+{{$view := .DispositionView}}
+<div class="disposition-callout disposition-{{$view.Tone}}" data-wall-frame="disposition" data-card-disposition="{{$view.Tone}}" aria-label="Current responsibility and notices">
+<div class="disposition-heading"><strong>{{$view.Title}}</strong>{{if $view.Detail}} <span class="disposition-detail">{{$view.Detail}}</span>{{end}}{{if not .QueueView}} <span class="meta">State: {{cardStatusLabel .Card.Status}}</span>{{end}}</div>
+{{if $view.Owner.ID}}{{$link := .DispositionPostURL $view.Owner.ID}}
+<div class="disposition-post">
+{{if $view.OwnerTurn}}{{if eq $view.Owner.Kind "legacy"}}<span>Unclassified comment</span>{{else}}<span>Open request</span>{{end}}{{else if eq $view.Owner.Kind "legacy"}}<span>Unclassified history (not your current turn)</span>{{else if eq $view.Owner.IntendedActor ""}}<span>Open action without recipient (not your current turn)</span>{{else}}<span>Owner work still open (not your current turn)</span>{{end}}
+{{if $view.Owner.Count}} · {{$view.Owner.Count}} action{{if ne $view.Owner.Count 1}}s{{end}}{{end}}{{if $view.Owner.UnaddressedCount}} · {{$view.Owner.UnaddressedCount}} recipient unspecified{{end}}{{if $view.Owner.LegacyCount}} · {{$view.Owner.LegacyCount}} unclassified{{end}}
+<a data-nav href="{{cardOriginLink $link}}" data-wall-origin="{{cardOriginLinkToken $link}}">#{{$view.Owner.ID}}</a>
+{{if $view.Owner.Excerpt}}<span class="disposition-excerpt">{{$view.Owner.Excerpt}}</span>{{end}}
+</div>{{end}}
+{{if $view.Agent.ID}}{{$link := .DispositionPostURL $view.Agent.ID}}
+<div class="disposition-post"><span>{{if $view.AgentTurn}}Agent's open request{{else}}Open assigned-agent work{{end}} · {{$view.Agent.Count}} action{{if ne $view.Agent.Count 1}}s{{end}}</span>
+<a data-nav href="{{cardOriginLink $link}}" data-wall-origin="{{cardOriginLinkToken $link}}">#{{$view.Agent.ID}}</a>
+{{if $view.Agent.Excerpt}}<span class="disposition-excerpt">{{$view.Agent.Excerpt}}</span>{{end}}</div>{{end}}
+{{if $view.Notice.ID}}{{$link := .DispositionPostURL $view.Notice.ID}}
+<div class="disposition-notice" data-pending-notice title="Directed unread owner notice"><strong>{{if eq .Card.Status "done"}}Closing notice{{else}}Directed notice{{end}} · {{$view.Notice.Count}} unacknowledged</strong> <a data-nav href="{{cardOriginLink $link}}" data-wall-origin="{{cardOriginLinkToken $link}}">#{{$view.Notice.ID}}</a>
+{{if and $view.Notice.Excerpt (ne $view.Notice.ID $view.Owner.ID) (ne $view.Notice.ID $view.Agent.ID)}}<span class="disposition-excerpt">{{$view.Notice.Excerpt}}</span>{{end}}</div>{{end}}
+</div>

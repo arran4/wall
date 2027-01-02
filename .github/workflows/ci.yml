@@ -119,6 +119,7 @@ jobs:
     needs: [route]
     if: ${{ needs.route.outputs.validation == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
         with:
@@ -145,9 +146,10 @@ jobs:
           test -z "$(git status --porcelain -- cmd/errors.go cmd/wall/dispatch cmd/wall/templates)"
       - run: go test -count=1 -mod=readonly ./...
       # The full SQLite-instrumented suite initializes all current migrations
-      # per fixture. Keep race coverage complete; the v0.1.0 suite exhausted
-      # 20 minutes near the end of successful tests rather than deadlocking.
-      - run: go test -count=1 -timeout 30m -race -mod=readonly ./...
+      # per fixture. Main and multiple PRs hit the 30-minute package deadline
+      # during different, newly started tests. Preserve complete race coverage
+      # with bounded headroom; profiling/optimization is tracked in #391.
+      - run: go test -count=1 -timeout 45m -race -mod=readonly ./...
       - run: go vet -mod=readonly ./...
 
   node-test:

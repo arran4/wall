@@ -46,10 +46,7 @@
 <option value="back" {{if eq .SelectedReplyNavigation "back"}}selected{{end}} {{if not .OriginToken}}disabled{{end}}>Back to search</option>
 </select></label>
 <label data-reply-agent-picker>Send to<select name="reply_agent" aria-describedby="reply-agent-help">
-<option value="" {{if eq .SelectedReplyAgent ""}}selected{{else}}hidden{{end}}>{{if .ReplyRetryURL}}Original assigned agent (legacy reply){{else}}Choose recipient{{end}}</option>
-{{if not .ReplyAgentAvailable}}{{if .SelectedReplyAgent}}<option value="{{.SelectedReplyAgent}}" selected disabled>Previous choice unavailable; review and choose another</option>{{end}}{{end}}
-{{if gt (len .ReplyAgentChoices) 0}}<option value="first_available" {{if eq .SelectedReplyAgent "first_available"}}selected{{end}}>First available on this card</option>{{end}}
-{{range .ReplyAgentChoices}}<option value="{{.AgentID}}" {{if eq $.SelectedReplyAgent .AgentID}}selected{{end}}>{{$.AgentChoiceLabel .}}{{if and $.Card.Assignment (eq $.Card.NextActor "assigned_agent") (eq $.Card.Assignment.AgentID .AgentID)}} (current queue){{end}}</option>{{end}}
+{{template "reply-agent-options.gohtml" .}}
 </select><p class="meta" id="reply-agent-help">First available follows this card: one eligible writer is sent the card directly; multiple eligible writers receive an offer and the first successful claim wins. Named choice sends to that agent. Reply only does not choose or change an assignee.</p></label>
 {{if .ScheduleSettings}}
 <div data-reply-schedule {{if ne .SelectedReplyDisposition "schedule"}}hidden{{end}}>
@@ -63,5 +60,6 @@
 </div>
 <noscript><p class="meta">Reply and schedule together requires JavaScript to preview the exact time without losing attachments. Alternatively post the reply and use the separate schedule form.</p></noscript>
 {{end}}
+{{template "rapid-footer.gohtml" .}}
 <p role="alert" data-reply-error hidden></p><p role="status" data-reply-draft-status hidden></p><button type="button" data-discard-reply-draft hidden>Discard saved draft</button>
 <div data-reply-recovery hidden><a href="{{cardOriginLink (.OriginURL (printf "/cards/%s" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s" .Card.ID))}}" target="_blank" rel="noopener">Review current card or sign in separately</a> <button type="button" data-reply-refresh>Refresh security token (keep draft)</button> <button type="button" data-reply-rebase>Load latest card and prepare draft again</button></div><p role="alert" data-option-error hidden></p><button type="button" data-option-reset hidden>Review latest options</button></div></form></section>
