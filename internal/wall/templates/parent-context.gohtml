@@ -10,7 +10,7 @@
 {{range .MetadataEvents}}<div class="comment-metadata-history"><small>Card changes · {{.Author}} · {{time .Created $.Timezone}}</small><div>{{template "metadata-deltas.gohtml" .}}</div></div>{{end}}
 {{if eq .ID $.ParentContext.Parent.PostID}} <strong>Source comment</strong>{{end}}{{if .Done}} <small>Resolved in parent</small>{{end}}
 </aside>
-<div>{{$rendered := postMarkdown .}}<div class="post-body markdown-body">{{$rendered.HTML}}</div>
+<div>{{$rendered := postMarkdown . $.ExternalLinkMode}}<div class="post-body markdown-body">{{$rendered.HTML}}</div>
 {{if .ResolvedEvidence}}<p class="meta">Resolution evidence/reason: {{.ResolvedEvidence}}</p>{{end}}
 {{template "post-attachments.gohtml" $rendered}}</div>
 </article>{{if and .Folded (ne .ID $.ParentContext.Parent.PostID)}}</details>{{end}}{{else}}<p>No earlier visible parent comments.</p>{{end}}

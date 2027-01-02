@@ -1,0 +1,16 @@
+<h1>External links</h1>
+<section class="panel">
+<p>Choose how ordinary web links to other sites open. Your browser decides whether a new browsing context is a tab or a window.</p>
+<form method="post" action="/settings/external-links">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Open external web links
+<select name="external_links">
+<option value="existing"{{if eq .ExternalLinkMode "existing"}} selected{{end}}>Existing behaviour (default)</option>
+<option value="new-tab"{{if eq .ExternalLinkMode "new-tab"}} selected{{end}}>Always open in a new tab or window</option>
+<option value="same-tab"{{if eq .ExternalLinkMode "same-tab"}} selected{{end}}>Always open in the current tab</option>
+</select></label>
+<button>Save external link preference</button>
+</form>
+<p class="meta">Existing behaviour opens external references in a separate tab and ordinary links in comments and notes in the current tab. Internal Wall navigation, attachment viewers, downloads, and special recovery links are unaffected. Browser modifier keys still work.</p>
+<p><a data-nav href="/settings">Back to settings</a></p>
+</section>

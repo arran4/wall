@@ -136,6 +136,7 @@ type pageData struct {
 	AttachmentLimits                                                  AttachmentLimits
 	OriginToken, OriginName, OriginBack, OriginPrev, OriginNext       string
 	FooterPreference                                                  string
+	ExternalLinkMode                                                  string
 	ComposeContext                                                    string
 	CardTab                                                           string
 	LinksCount                                                        int
@@ -298,7 +299,11 @@ func NewApp(s *Store, cfg Config, templateFS ...fs.FS) (*App, error) {
 	if len(templateFS) > 0 {
 		views = templateFS[0]
 	}
-	t, e := template.New("wall").Funcs(template.FuncMap{"postURL": postURL, "cardOriginLink": cardOriginLink, "cardOriginLinkToken": cardOriginLinkToken, "collectionURL": collectionURL, "collectionMarkdown": func(body string) template.HTML { return renderPostMarkdown(Post{Body: body}, cfg.BaseURL).HTML }, "postMarkdown": func(post Post) renderedPost { return renderPostMarkdown(post, cfg.BaseURL) }, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefLabel": summaryRefLabel, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "cardStatusLabel": displayCardStatus, "referenceTypeField": referenceTypeField, "referenceTypeLabel": referenceTypeLabel, "referenceDisplayLabel": referenceDisplayLabel, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
+	t, e := template.New("wall").Funcs(template.FuncMap{"postURL": postURL, "cardOriginLink": cardOriginLink, "cardOriginLinkToken": cardOriginLinkToken, "collectionURL": collectionURL, "collectionMarkdown": func(body, mode string) template.HTML {
+		return renderPostMarkdown(Post{Body: body}, cfg.BaseURL, mode).HTML
+	}, "postMarkdown": func(post Post, mode string) renderedPost { return renderPostMarkdown(post, cfg.BaseURL, mode) }, "externalLinkNewTab": func(mode, destination string, existing bool) bool {
+		return externalLinkNewTab(cfg.BaseURL, destination, mode, existing)
+	}, "postBlocks": postBlocks, "queueLabelEditor": queueLabelEditor, "pillEditor": pillEditor, "postView": newDiscussionPostView, "summaryRefLabel": summaryRefLabel, "summaryRefURL": func(ref string) bool { return ref != "" && linkValid(ref) }, "labelCategory": labelCategory, "terminalStatus": terminalStatus, "cardStatusLabel": displayCardStatus, "referenceTypeField": referenceTypeField, "referenceTypeLabel": referenceTypeLabel, "referenceDisplayLabel": referenceDisplayLabel, "isDeferTag": func(t string) bool { return strings.HasPrefix(t, "defer:") }, "time": displayTime, "date": displayDate, "localDateTime": localDateTime, "tags": func(ts []string) string {
 		var out []string
 		for _, t := range ts {
 			if !strings.HasPrefix(t, "defer:") {
@@ -408,6 +413,7 @@ func (a *App) Handler() http.Handler {
 
 	m.HandleFunc("POST /settings", a.action(a.saveSettings))
 	m.HandleFunc("POST /settings/schedule-shortcuts", a.action(a.saveScheduleSettings))
+	m.HandleFunc("POST "+settingsExternalLinksPath, a.action(a.saveExternalLinks))
 	m.HandleFunc("POST /settings/timezone", a.action(a.saveTimezone))
 	m.HandleFunc("POST /settings/timezone/auto", a.action(a.detectTimezone))
 	m.HandleFunc("POST /guidance", a.action(a.saveGuidance))
@@ -522,6 +528,7 @@ func (a *App) drawStatus(w http.ResponseWriter, r *http.Request, d pageData, sta
 	name := "page.gohtml"
 	if d.CSRF != "" {
 		d.AccountName = a.store.AccountName()
+		d.ExternalLinkMode = a.readExternalLinkMode()
 		loc, set, err := a.store.userTimezone(owner)
 		if err != nil {
 			slog.Error("timezone preference", "error", err)

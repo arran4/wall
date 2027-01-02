@@ -40,7 +40,7 @@ func TestCommentActionMenuHasSingleAllowedFormSetAndUniqueIDs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.post.ID = 42
 			var out bytes.Buffer
-			if e := app.tmpl.ExecuteTemplate(&out, "discussion-post.gohtml", newDiscussionPostView(tc.post, "synthetic-card", "csrf-synthetic", "", 5, time.UTC)); e != nil {
+			if e := app.tmpl.ExecuteTemplate(&out, "discussion-post.gohtml", newDiscussionPostView(tc.post, "synthetic-card", "csrf-synthetic", "", 5, time.UTC, externalLinksExisting)); e != nil {
 				t.Fatal(e)
 			}
 			root, e := html.Parse(strings.NewReader(out.String()))

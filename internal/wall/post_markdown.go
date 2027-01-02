@@ -79,7 +79,7 @@ func markdownBlock(label, copyLabel string, wrap bool) (*html.Node, *html.Node) 
 // text and attributes and blocks dangerous links; the DOM pass only adds known
 // markup and replaces image sources with authenticated same-post references.
 // No remote image can load, and no user-supplied HTML is marked trusted.
-func renderPostMarkdown(post Post, origin string) renderedPost {
+func renderPostMarkdown(post Post, origin, mode string) renderedPost {
 	out := renderedPost{Images: post.Images, Attachments: post.Attachments}
 	files := map[string]markdownAttachment{}
 	names := map[string][]markdownAttachment{}
@@ -150,6 +150,9 @@ func renderPostMarkdown(post Post, origin string) renderedPost {
 					}
 				} else if strings.HasPrefix(href, "attachment:") {
 					setAttr(n, "href", "")
+				}
+				if externalLinkNewTab(origin, nodeAttr(n, "href"), mode, false) {
+					setAttr(n, "target", "_blank")
 				}
 				setAttr(n, "rel", "noreferrer noopener")
 			case atom.Table:

@@ -133,7 +133,7 @@ func TestCardEvidenceScopeIndexAndReference(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	html := string(renderPostMarkdown(ref, "http://localhost").HTML)
+	html := string(renderPostMarkdown(ref, "http://localhost", externalLinksExisting).HTML)
 	if !strings.Contains(html, out.Attachments[1].URL) || !strings.Contains(html, public.Images[0].URL) || strings.Contains(html, private.Images[0].URL) {
 		t.Fatal(html)
 	}

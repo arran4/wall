@@ -81,7 +81,7 @@ func helpURL(destination string, image bool) string {
 // Unlike untrusted discussion markup, bundled public documentation has
 // heading anchors and local sample figures. Goldmark still escapes unsafe raw
 // HTML and dangerous destinations; it never reads installed user content.
-func renderHelpMarkdown(source []byte) (template.HTML, error) {
+func renderHelpMarkdown(source []byte, origin, mode string) (template.HTML, error) {
 	md := goldmark.New(goldmark.WithExtensions(extension.GFM), goldmark.WithParserOptions(parser.WithAutoHeadingID()))
 	node := md.Parser().Parse(text.NewReader(source))
 	err := ast.Walk(node, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -117,6 +117,10 @@ func renderHelpMarkdown(source []byte) (template.HTML, error) {
 		for n := parent.FirstChild; n != nil; {
 			next := n.NextSibling
 			walk(n)
+			if n.DataAtom == atom.A && externalLinkNewTab(origin, nodeAttr(n, "href"), mode, false) {
+				setAttr(n, "target", "_blank")
+				setAttr(n, "rel", "noopener noreferrer")
+			}
 			if n.DataAtom == atom.Pre && n.FirstChild != nil && n.FirstChild.DataAtom == atom.Code {
 				code := n.FirstChild
 				label := "Code"
@@ -154,17 +158,22 @@ func (a *App) userHelp(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			break
 		}
-		body, err := renderHelpMarkdown(source)
+		mode := externalLinksExisting
+		if _, err := a.session(r); err == nil {
+			mode = a.readExternalLinkMode()
+		}
+		body, err := renderHelpMarkdown(source, a.cfg.BaseURL, mode)
 		if err != nil {
 			break
 		}
 		data := struct {
 			Title, Online, Path string
+			ExternalLinkMode    string
 			Documents           []helpDocument
 			Body                template.HTML
 		}{
 			Title: doc.Title, Online: helpSite + strings.TrimSuffix(doc.File, ".md") + ".html",
-			Path: doc.Path, Documents: helpDocuments, Body: body,
+			Path: doc.Path, Documents: helpDocuments, Body: body, ExternalLinkMode: mode,
 		}
 		var buf bytes.Buffer
 		if err = a.tmpl.ExecuteTemplate(&buf, "user-help.gohtml", data); err != nil {

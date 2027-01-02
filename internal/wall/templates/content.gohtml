@@ -19,6 +19,7 @@
 {{else if eq .View "schedule-confirm"}}<nav class="site-breadcrumb" aria-label="Schedule breadcrumb"><a data-nav href="{{.OriginURL (printf "/cards/%s" .Card.ID)}}">Back to card</a> <span aria-hidden="true">›</span> <span aria-current="page">Confirm schedule</span></nav>{{template "schedule-confirm.gohtml" .}}
 {{else if eq .View "integrity-audit"}}{{template "settings-nav.gohtml" .}}{{template "integrity-audit.gohtml" .}}
 {{else if eq .View "timezone-settings"}}{{template "settings-nav.gohtml" .}}{{template "timezone-settings.gohtml" .}}
+{{else if eq .View "external-links-settings"}}{{template "settings-nav.gohtml" .}}{{template "external-links-settings.gohtml" .}}
 {{else if eq .View "queue-settings"}}{{template "settings-nav.gohtml" .}}{{template "queue-shortcuts.gohtml" .}}
 {{else if eq .View "groups"}}{{template "groups.gohtml" .}}
 {{else if eq .View "group"}}{{template "group.gohtml" .}}
@@ -34,7 +35,7 @@
 {{else if eq .CardTab "relationships"}}{{template "relationships.gohtml" .}}
 {{else if eq .CardTab "rules"}}{{template "relations.gohtml" .}}
 {{else if eq .CardTab "external"}}{{template "resources.gohtml" .}}
-{{else}}{{template "metadata-history.gohtml" .}}<section class="thread" data-wall-frame="thread">{{range .Posts}}{{template "discussion-post.gohtml" (postView . $.Card.ID $.CSRF $.OriginToken $.DiscussionAfter $.Timezone)}}{{else}}<p data-wall-frame="thread-empty">No comments yet. Add a comment below.</p>{{end}}</section>{{if .NextAfter}}<a data-wall-frame="pagination" data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}">Next posts →</a>{{end}}
+{{else}}{{template "metadata-history.gohtml" .}}<section class="thread" data-wall-frame="thread">{{range .Posts}}{{template "discussion-post.gohtml" (postView . $.Card.ID $.CSRF $.OriginToken $.DiscussionAfter $.Timezone $.ExternalLinkMode)}}{{else}}<p data-wall-frame="thread-empty">No comments yet. Add a comment below.</p>{{end}}</section>{{if .NextAfter}}<a data-wall-frame="pagination" data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?after=%d" .Card.ID .NextAfter))}}">Next posts →</a>{{end}}
 
 {{end}}<section class="panel card-footer" data-wall-frame="card-footer">{{template "reply.gohtml" .}}{{template "footer-submit.gohtml" .}}{{template "origin-navigation.gohtml" .}}</section><dialog id="fork-dialog" aria-labelledby="fork-heading"><h2 id="fork-heading">Duplicate card</h2>{{template "fork-form.gohtml" .}}</dialog>
 {{else}}{{template "queue-controls.gohtml" .}}{{template "queue-table.gohtml" .}}<datalist id="queue-label-catalog">{{range .LabelCatalog}}<option value="{{.Name}}"></option>{{end}}</datalist>{{template "pill-catalogs.gohtml" .}}{{template "capture.gohtml" .}}{{end}}</main>

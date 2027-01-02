@@ -36,6 +36,7 @@ import {testActivityLeaseBrowser} from './test-activity-lease-browser.mjs';
 
 import {testAccountMenuLayer} from './test-account-menu-layer-browser.mjs';
 import {testCardReferenceBrowser} from './test-card-reference-browser.mjs';
+import {testExternalLinksBrowser} from './test-external-links-browser.mjs';
 import {testMarkdownTable} from './test-markdown-table-browser.mjs';
 import {testHumanAuthorBrowser} from './test-human-author-browser.mjs';
 import {testOwnerCommentEditBrowser} from './test-owner-comment-edit-browser.mjs';
@@ -1485,9 +1486,14 @@ try {
   await clickCardControl('.card-header [data-status-editor]>summary');
   await evaluate("(()=>{const s=document.querySelector('[data-status-editor][open] select[name=status]');s.value='route_schedule';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
   await waitDOM("document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal [data-schedule-preview]')",'status selector did not open snooze modal');
+  const scheduleDesktopViewport=await evaluate("[innerWidth,innerHeight]");
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:780,deviceScaleFactor:1,mobile:false});
+  await waitDOM("innerWidth===390&&innerHeight===780",'narrow schedule viewport did not settle');
   assert.ok(await evaluate("(()=>{const r=document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.width>=330})()"),'narrow schedule modal is clipped or smaller than expected');
   await send('Emulation.clearDeviceMetricsOverride');
+  // The CDP command can return before the renderer restores the desktop viewport.
+  // Do not calculate trusted pointer coordinates from the old narrow layout.
+  await waitDOM("innerWidth==="+scheduleDesktopViewport[0]+"&&innerHeight==="+scheduleDesktopViewport[1],'desktop schedule viewport did not settle');
   await evaluate("(()=>{const f=document.querySelector('[data-card-schedule-editor] [data-schedule-preview]');const s=f.elements.due_preset;s.value=[...s.options].find(o=>o.textContent.startsWith('Tomorrow 9am')).value;s.dispatchEvent(new Event('change',{bubbles:true}));f.elements.return_actor.value='owner';return true})()");
   assert.ok(await evaluate("document.querySelector('[data-card-schedule-editor] [data-wake-picker]').textContent.includes('Australia/Melbourne')"),'expected Melbourne schedule context');
   await clickCardControl('[data-card-schedule-editor] [data-schedule-preview] button:not([type=reset])');
@@ -1626,6 +1632,7 @@ try {
   await testQueueRowActions({base,send,evaluate,waitDOM,mcpCall});
   await testActivityLeaseBrowser({base,send,evaluate,waitDOM,mcpCall});
   await testOwnerCommentEditBrowser({base,send,evaluate,waitDOM,submit,mcpCall});
+  await testExternalLinksBrowser({base,send,evaluate,waitDOM,submit});
 
 
 
@@ -1726,6 +1733,8 @@ try {
   await waitDOM("location.pathname==='/settings/schedule-shortcuts' && document.querySelector('form[action=\"/settings/schedule-shortcuts\"]')",'independent schedule settings did not load');
   const independentShortcuts=await evaluate("Array.from(document.querySelectorAll('fieldset legend')).map(e=>e.textContent)");
   assert.ok(independentShortcuts.includes('Tomorrow 9am') && independentShortcuts.includes('Next midnight') && !independentShortcuts.includes('Native eight hours'),'invited tenant inherited another account schedule shortcuts');
+  await send('Page.navigate',{url:base+'/settings/external-links'});
+  await waitDOM("document.querySelector('select[name=external_links]')?.value==='existing'",'invited account inherited another user external link preference');
   console.log('Native invitation, independent account and foreign card denial passed');
   await send('Page.navigate',{url:base+'/account'});
   await waitDOM("document.querySelector('form[data-passkey-register]') && !document.querySelector('form[data-passkey-register]').hidden",'second tenant passkey registration UI missing');

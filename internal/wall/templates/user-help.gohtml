@@ -15,7 +15,7 @@
 <nav class="help-nav" aria-label="Help">
 <a href="/">Back to Wall</a>
 {{range .Documents}}<a href="{{.Path}}" {{if eq .Path $.Path}}aria-current="page"{{end}}>{{.Title}}</a>{{end}}
-<a href="{{.Online}}" rel="noreferrer noopener">Online documentation</a>
+<a href="{{.Online}}" {{if externalLinkNewTab .ExternalLinkMode .Online false}}target="_blank" {{end}}rel="noreferrer noopener">Online documentation</a>
 </nav>
 <main><article class="panel markdown-body help-body">{{.Body}}</article></main>
 <footer>Documentation bundled with this installed version.</footer>

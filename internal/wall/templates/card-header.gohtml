@@ -29,8 +29,8 @@
 </div></div>
 {{template "blocker-summary.gohtml" .}}
 <div class="featured-reference-list" data-wall-frame="featured-references" {{if not (or .Card.Link .FeaturedCardLinks)}}hidden{{end}} aria-label="Featured external references">
-{{if .Card.Link}}<a class="pill featured-reference" href="{{.Card.Link}}" title="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">External reference ↗</a>{{end}}
-{{range .FeaturedCardLinks}}<a class="pill featured-reference" href="{{.URL}}" title="{{.URL}}" target="_blank" rel="noopener noreferrer">{{referenceTypeLabel .Relationship}}: {{referenceDisplayLabel .}} ↗</a>{{end}}
+{{if .Card.Link}}<a class="pill featured-reference" href="{{.Card.Link}}" title="{{.Card.Link}}" {{if externalLinkNewTab .ExternalLinkMode .Card.Link true}}target="_blank" {{end}}rel="noopener noreferrer">External reference ↗</a>{{end}}
+{{range .FeaturedCardLinks}}<a class="pill featured-reference" href="{{.URL}}" title="{{.URL}}" {{if externalLinkNewTab $.ExternalLinkMode .URL true}}target="_blank" {{end}}rel="noopener noreferrer">{{referenceTypeLabel .Relationship}}: {{referenceDisplayLabel .}} ↗</a>{{end}}
 {{if .FeaturedReferenceOverflow}}<a class="pill" data-nav href="{{.OriginURL (printf "/cards/%s?tab=links" .Card.ID)}}">+{{.FeaturedReferenceOverflow}} featured</a>{{end}}
 </div>
 <p class="meta card-updated" data-wall-frame="card-updated">{{if .Card.ExternalID}}{{.Card.Namespace}} / {{.Card.ExternalID}} · {{end}}Updated {{time .Card.Updated $.Timezone}}{{if .Card.Activity}} · Last confirmed agent activity {{time .Card.Activity.ConfirmedMS $.Timezone}}{{end}}</p>
