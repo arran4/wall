@@ -119,9 +119,8 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   if(!opening||document.visibilityState!=="visible")return;
   opening=false;
   const card=main()?.dataset.card,header=main()?.querySelector("[data-wall-frame=thread]")&&main()?.querySelector(".card-header");
-  if(!card||!header||(header.dataset.unread!=="true"&&header.dataset.readRecorded==="true"&&!header.dataset.attentionPosts))return;
+  if(!card||!header||(header.dataset.unread!=="true"&&header.dataset.readRecorded==="true"))return;
   const form=new URLSearchParams({csrf:header.dataset.readCsrf,read_state:"opened",through:header.dataset.readThrough});
-  for(const id of (header.dataset.attentionPosts||"").split(",").filter(Boolean))form.append("attention_post",id);
   readOpening=fetch("/cards/"+card+"/read",{method:"POST",body:form,credentials:"same-origin"}).then(r=>{if(!r.ok)note("Could not mark opened card as read.")}).catch(()=>note("Could not mark opened card as read."));
  }
  // Browser presentations use individual post IDs, never the notification
@@ -530,9 +529,21 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   const incremental=live||hydrateOrigin;
   if(incremental&&!forceFrames.length&&sameServerFragment(main(),next))return true;
   const oldReply=replyForm(),oldSearch=searchForm(),wasDirty=dirtyForms.has(oldReply);
+  const sameCard=Boolean(main()?.dataset.card&&main().dataset.card===next.dataset.card);
+  const rapidSelection=sameCard?oldReply?.elements.option_post_id?.value:"";
+  const rapidMode=sameCard&&oldReply?.closest("#reply")?.dataset.footerMode==="options";
+  const rapidFresh=sameCard?next.querySelector("[data-rapid-actions]")?.cloneNode(true):null;
   if(preserveFrames.length){
     if(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor,preserveFrames)){note("Comment saved. Your reply draft is retained; finish or discard it before refreshing.");return false}
   }else if(!incremental||(!patchDiscussion(main(),next,forceFrames,explicitPostAnchor)&&!patchQueue(main(),next,forceFrames)&&!patchCatalogue(main(),next,forceFrames))){main().replaceWith(next);rememberDiscussion(next)}
+  // Rapid target choices describe current server state independently from
+  // the unsent reply editor. Refresh only that panel on a guarded same-card
+  // receipt; a draft's original text, attachments and reply revision stay.
+  if(sameCard&&preserveFrames.includes("reply")&&rapidFresh&&replyForm()===oldReply){
+   oldReply?.querySelector("[data-rapid-actions]")?.replaceWith(rapidFresh);
+  }
+  if(rapidMode&&replyForm())replyForm().closest("#reply").dataset.footerMode="options";
+  if(rapidSelection){const selected=replyForm()?.elements.option_post_id;if(selected&&[...selected.options].some(o=>o.value===rapidSelection))selected.value=rapidSelection;}
   observeCardChrome();
   syncCardTitle(next);refreshComposeLink();refreshQueueReturn();captureReasons(main());statusForms(main());if(preserveFrames.length||live){for(const f of dirtyForms)if(!f.isConnected)dirtyForms.delete(f);restoreDrafts(oldReply,wasDirty);dirty=dirty||liveSubmitting.size>0;}else{dirtyForms.clear();restoreDrafts(oldReply,wasDirty);}
   if(live&&searchForm()&&searchForm()!==oldSearch)drafts.restoreSearch(searchForm(),route());
@@ -792,7 +803,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   indicator.hidden=!unavailable;
   f.dataset.footerRecipientBlocked=String(Boolean(unavailable));
   const picker=f.querySelector("[data-reply-agent-picker]");if(picker)picker.hidden=disp.value!=="queue_agent";
-  if(attempt){const alert=f.querySelector("[data-option-error]");if(attempt.error&&alert.textContent!==attempt.error)alert.textContent=attempt.error;if(attempt.error)alert.hidden=false;const p=attempt.params;option.textContent="Retry "+optionSubmitLabel(p.reply_disposition,p.reply_navigation,Boolean(p.reply_schedule_token),root.dataset.hasNext==="true",root.dataset.hasPrevious==="true");primary.disabled=true;}
+  if(attempt){const alert=f.querySelector("[data-option-error]");if(attempt.error&&alert.textContent!==attempt.error)alert.textContent=attempt.error;if(attempt.error)alert.hidden=false;const p=attempt.params;option.textContent="Retry "+(p.option_shortcut?rapidOptionLabel(p.option_shortcut,p.reply_disposition,p.reply_navigation,root,p.option_notice_ids?.split(",").length):optionSubmitLabel(p.reply_disposition,p.reply_navigation,Boolean(p.reply_schedule_token),root.dataset.hasNext==="true",root.dataset.hasPrevious==="true"));primary.disabled=true;}
   else if(!f.dataset.replySubmitting&&!f.dataset.optionSubmitting&&!f.dataset.replyPreviewing&&f.dataset.uploading!=="true"){
    primary.disabled=f.dataset.footerRecipientBlocked==="true";
    option.disabled=retry||Boolean(f.dataset.optionNeedsRefresh)||f.dataset.footerRecipientBlocked==="true";
@@ -801,6 +812,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   if(attempt){option.disabled=Boolean(f.dataset.optionSubmitting);if(reply)primary.disabled=true;}
   if(retry&&!reply){option.disabled=true;option.textContent="Resolve attempted reply first";}
   syncHeaderOptions(f,attempt,retry);
+  syncRapidOptions(f,attempt,retry);
  }
  document.addEventListener("change",e=>{
   if(e.target.matches("[data-with-reply]")){setFooterMode(e.target.closest("#reply"),e.target.checked?"reply":"options");return;}
@@ -809,6 +821,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
    if(e.target.checked)footerState.override(footerChoice(f));else footerState.cancelOverride();
    footerPersist();syncFooter();return;
   }
+  if(e.target.name==="option_post_id"){syncFooter();return}
   if(!["reply_disposition","reply_agent","reply_navigation"].includes(e.target.name))return;
   // An unavailable destination cannot silently inherit a different agent.
   if(e.target.name==="reply_navigation")footerState.direction(e.target.value);
@@ -892,6 +905,42 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   const command=b.hasAttribute("data-header-navigation")?{disposition:"unchanged",agent:"",navigation:b.dataset.headerNavigation}:headerOptionChoice(b.closest("[data-header-options]"),b.dataset.headerApply);
   if(command)await submitOptions(f,command);
  });
+ function rapidOptionLabel(shortcut,disposition,navigation,root,count=0){
+  const hasNext=root.dataset.hasNext==="true",hasPrevious=root.dataset.hasPrevious==="true";
+  const direction=optionSubmitLabel("unchanged",navigation,false,hasNext,hasPrevious).toLowerCase();
+  if(shortcut.startsWith("nav:"))return optionSubmitLabel("unchanged",shortcut.slice(4),false,hasNext,hasPrevious);
+  const suffix=navigation==="stay"||!navigation?"":" & "+direction;
+  if(shortcut==="ack")return "Acknowledge "+count+" visible "+(count===1?"notice":"notices")+suffix;
+  if(shortcut==="done-route")return "Mark selected action done, "+optionSubmitLabel(disposition,navigation,false,hasNext,hasPrevious).toLowerCase();
+  return "Mark selected action done"+suffix;
+ }
+ function syncRapidOptions(f,attempt,retry){
+  const panel=f.querySelector("[data-rapid-actions]"),root=f.closest("#reply");
+  if(!panel||!root)return;
+  panel.hidden=root.dataset.footerMode!=="options";
+  const blocked=root.dataset.footerMode!=="options"||Boolean(attempt)||retry||Boolean(f.dataset.optionSubmitting||f.dataset.replySubmitting||f.dataset.replyPreviewing||f.dataset.optionNeedsRefresh||uploading());
+  for(const b of panel.querySelectorAll("[data-rapid-nav]")){
+   const direction=b.value.slice(4);
+   b.disabled=blocked||!root.dataset.searchContext||(direction==="previous"&&root.dataset.hasPrevious!=="true");
+   if(direction==="next"){const label=root.dataset.hasNext==="true"?"Next":"Next (back to search)";if(b.textContent!==label)b.textContent=label;}
+  }
+  const nav=f.elements.reply_navigation.value,notice=panel.querySelector("[data-rapid-notice]");
+  if(notice){notice.disabled=blocked;const label=rapidOptionLabel("ack","unchanged",nav,root,Number(notice.dataset.count));if(notice.textContent!==label)notice.textContent=label;}
+  const choice=f.elements.option_post_id,done=panel.querySelector("[data-rapid-done]"),route=panel.querySelector("[data-rapid-done-route]");
+  if(done&&choice){choice.disabled=blocked;done.disabled=blocked||!choice.value;const label=rapidOptionLabel("done","unchanged",nav,root);if(done.textContent!==label)done.textContent=label;}
+  if(route&&choice){
+   const disposition=f.elements.reply_disposition.value,actual=actualOptionDisposition(root,disposition,f.elements.reply_agent.value,f.elements.reply_agent.options);
+   const eligible=["queue_agent","queue_owner","queue_none"].includes(disposition)&&actual!=="unchanged"&&f.dataset.footerRecipientBlocked!=="true";
+   route.hidden=!eligible;route.disabled=blocked||!choice.value||!eligible;
+   const label=rapidOptionLabel("done-route",actual,nav,root);if(route.textContent!==label)route.textContent=label;
+  }
+ }
+ function rapidCommand(f,shortcut){
+  if(shortcut.startsWith("nav:"))return {source:"rapid",shortcut,disposition:"unchanged",agent:"",navigation:shortcut.slice(4)};
+  const navigation=f.elements.reply_navigation.value;
+  if(shortcut==="ack")return {source:"rapid",shortcut,disposition:"unchanged",agent:"",navigation,notices:f.elements.option_notice_ids?.value||""};
+  return {source:"rapid",shortcut,disposition:shortcut==="done-route"?f.elements.reply_disposition.value:"unchanged",agent:shortcut==="done-route"?f.elements.reply_agent.value:"",navigation,post:f.elements.option_post_id?.value||""};
+ }
  function prepareReplySchedule(f){
   if(f.dataset.uploading==="true"||f.dataset.replySubmitting==="true")return;
   const option=f.querySelector("[data-reply-schedule-option]");
@@ -993,17 +1042,25 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
  async function submitOptions(f,command=null){
   if(f.dataset.optionSubmitting||f.dataset.replySubmitting||uploading()||f.dataset.replyRestoredAttempt==="true"||f.dataset.replyAttempted==="true")return;
   const root=f.closest("#reply"),card=main()?.dataset.card;
-  const header=Boolean(command)||footerAttempt?.source==="header";
-  if(!card||f.dataset.optionNeedsRefresh||(!header&&f.dataset.footerRecipientBlocked==="true"))return;
+  const header=Boolean(command&&command.source!=="rapid")||footerAttempt?.source==="header";
+  const rapid=command?.source==="rapid"||footerAttempt?.source==="rapid";
+  const rapidDisposition=command?.disposition??footerAttempt?.params.reply_disposition;
+  if(!card||f.dataset.optionNeedsRefresh||(!header&&!(rapid&&rapidDisposition==="unchanged")&&f.dataset.footerRecipientBlocked==="true"))return;
   if(footerAttempt&&footerAttempt.card!==card){optionsError(f,"Review the pending Options action on its original card before starting another.",false,header);return}
   const disposition=command?.disposition??f.elements.reply_disposition.value;
-  if(!footerAttempt&&!header&&disposition==="schedule"&&!f.elements.reply_schedule_token.value){await previewReplySchedule(f);return}
+  if(!footerAttempt&&!header&&!rapid&&disposition==="schedule"&&!f.elements.reply_schedule_token.value){await previewReplySchedule(f);return}
   if(otherDirty(f)&&!confirm("Discard other unfinished edits and continue?"))return;
   if(!preserveReply()){optionsError(f,"Could not preserve the unsent reply. Nothing changed.",false,header);return}
   if(!footerAttempt&&dirtyReply()&&disposition!=="unchanged"&&!confirm("Apply the selected option without posting your unsent reply? The draft is kept."))return;
   if(!footerAttempt){
    const params={option_event:f.elements.option_event.value,option_revision:f.elements.option_revision.value,reply_disposition:disposition,reply_navigation:command?.navigation??f.elements.reply_navigation.value,origin:f.elements.origin?.value||"",reply_agent:disposition==="queue_agent"?(command?.agent??f.elements.reply_agent.value):"",reply_schedule_token:disposition==="schedule"?f.elements.reply_schedule_token.value:""};
-   footerAttempt={card,params,source:header?"header":"footer"};delete f.dataset.headerOptionsError;f.querySelector("[data-option-error]").hidden=true;footerPersist();
+   if(rapid){
+    params.option_shortcut=command.shortcut;
+    if(command.notices)params.option_notice_ids=command.notices;
+    if(command.post)params.option_post_id=command.post;
+    params.discussion_after=f.elements.discussion_after.value;
+   }
+   footerAttempt={card,params,source:header?"header":rapid?"rapid":"footer"};delete f.dataset.headerOptionsError;f.querySelector("[data-option-error]").hidden=true;footerPersist();
   }
   const attempt=footerAttempt;
   f.dataset.optionSubmitting="true";liveSubmitting.add(f);footerButton(f,"[data-options-submit]").disabled=true;syncFooter();
@@ -1017,10 +1074,11 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
    }
    const locationHeader=response.headers.get("X-Wall-Options-Location");
    if(response.status!==204||response.headers.get("X-Wall-Options-Event")!==attempt.params.option_event||!locationHeader)throw Error("No exact action receipt received. Retry the very same Options action.");
-   footerAttempt=null;if(!header)footerState.consume();footerPersist();f.elements.option_event.value=newOptionEvent();f.elements.option_revision.value=response.headers.get("X-Wall-Options-Revision")||f.elements.option_revision.value;
+   footerAttempt=null;if(!header&&(!rapid||attempt.params.option_shortcut==="done-route"))footerState.consume();footerPersist();f.elements.option_event.value=newOptionEvent();f.elements.option_revision.value=response.headers.get("X-Wall-Options-Revision")||f.elements.option_revision.value;
    const dest=new URL(locationHeader,location.href).href,same=new URL(dest).pathname===location.pathname;
-   if(!header&&f.elements.reply_schedule_token)f.elements.reply_schedule_token.value="";
+   if(!header&&!rapid&&f.elements.reply_schedule_token)f.elements.reply_schedule_token.value="";
    await navigate(dest,splitCardOrigin(dest,location.href).url!==location.href,true,!same,[],attempt.params.origin,same&&dirtyReply()?["reply"]:[]);
+   if(rapid&&replyForm()&&replyForm().dataset.replyRestoredAttempt!=="true")setFooterMode(replyForm().closest("#reply"),"options");
   }catch(err){if(footerAttempt===attempt){attempt.error=err.message;footerPersist()}optionsError(f,err.message,false,header)}
   finally{liveSubmitting.delete(f);delete f.dataset.optionSubmitting;syncFooter()}
  }
@@ -1043,6 +1101,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   const f=e.target;
   if(f.matches('form[action="/logout"]')){try{sessionStorage.removeItem(queueReturnKey())}catch{};drafts.clearAll();dirtyForms.clear();dirty=false;return}
   if(globalCapture?.form===f&&(!preserveReply()||(otherDirty(f)&&!confirm("Discard other unsaved edits and open the new card?")))){e.preventDefault();return}
+  if(f.matches("form[data-reply]")&&e.submitter?.name==="option_shortcut"){e.preventDefault();await submitOptions(f,rapidCommand(f,e.submitter.value));return}
   if(f.matches("form[data-reply]")&&(f.closest("#reply")?.dataset.footerMode==="options"||e.submitter?.hasAttribute("data-options-submit"))){e.preventDefault();await submitOptions(f);return}
   if(f.matches("form[data-reply]")&&f.dataset.footerRecipientBlocked==="true"){e.preventDefault();note("Choose an available action or eligible recipient.");return}
   if(f.matches("form[data-reply]")&&footerAttempt&&footerAttempt.card===main()?.dataset.card){e.preventDefault();note("Retry the pending Options action before posting.");return}

@@ -30,6 +30,7 @@ import {testGroupBrowser} from './test-group-browser.mjs';
 import {testQueryTrayBrowser} from './test-query-tray-browser.mjs';
 import {testShortcutEditorBrowser} from './test-shortcut-editor-browser.mjs';
 import {testBulkReadBrowser} from "./test-bulk-read-browser.mjs";
+import {testRapidFooter} from "./test-rapid-footer-browser.mjs";
 import {testQueueRowActions} from './test-queue-row-actions-browser.mjs';
 import {testActivityLeaseBrowser} from './test-activity-lease-browser.mjs';
 
@@ -1616,6 +1617,7 @@ try {
   assert.ok(await evaluate(`new URL(document.querySelector('.card-header .blocker-summary a').href).pathname==='/cards/${counted.id}'`),'blocker link wrong card');
   console.log('Native actual prerequisite blocker summary and canonical link passed');
   await testBulkReadBrowser({base,send,evaluate,waitDOM,mcpCall});
+  await testRapidFooter({base,path,send,evaluate,waitDOM,mcpCall});
   await testQueueRowActions({base,send,evaluate,waitDOM,mcpCall});
   await testActivityLeaseBrowser({base,send,evaluate,waitDOM,mcpCall});
   await testOwnerCommentEditBrowser({base,send,evaluate,waitDOM,submit,mcpCall});
