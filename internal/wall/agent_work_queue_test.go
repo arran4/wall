@@ -284,7 +284,7 @@ func TestAgentWorkQueueAndCompactGuidanceMCP(t *testing.T) {
 	if view.Format != "compact" || view.ViewVersion != compactGuidanceVersion || view.EffectiveRevision != expected.EffectiveRevision || !reflect.DeepEqual(view.Owner, expected.Owner) || !reflect.DeepEqual(view.AllowedTags, expected.AllowedTags) || len(compact)*2 >= len(full) {
 		t.Fatal("compact guidance regression", len(compact), len(full), view)
 	}
-	for _, term := range []string{"expected_revision", "event_id", "supersedes_post_ids", "current_ownership", "Blocked", "Scheduled", "Hold", "overall objective", "no additional permission", "wall_get_work_queue"} {
+	for _, term := range []string{"expected_revision", "event_id", "supersedes_post_ids", "current_ownership", "Blocked", "Scheduled", "Hold", "overall objective", "no additional permission", "wall_get_work_queue", "short bold callout and exact request", "No action required", "meaningful optional labels", "owner_attention is only a directed notice, not an owner task"} {
 		if !strings.Contains(view.Defaults, term) {
 			t.Fatal("missing critical invariant", term)
 		}
@@ -298,6 +298,17 @@ func TestAgentWorkQueueAndCompactGuidanceMCP(t *testing.T) {
 		}
 		if detail.Topic != topic.ID || detail.Format != "topic" || detail.Defaults == "" || !reflect.DeepEqual(detail.Owner, expected.Owner) || detail.EffectiveRevision != expected.EffectiveRevision {
 			t.Fatal(topic, detail)
+		}
+		// Communication details remain discoverable in their canonical topics.
+		want := map[string][]string{
+			"routing":  {"short bold callout", "**Decision needed:**", "separate relevant context and evidence"},
+			"comments": {"what comes next", "No action required", "must not be mistaken for owner tasks", "Bold prose and comment labels alone do not create, route or resolve actions"},
+			"scope":    {"decision for a choice", "review for a review request", "command for an operator instruction", "report for a result or update", "not a mandatory ontology"},
+		}[topic.ID]
+		for _, phrase := range want {
+			if !strings.Contains(detail.Defaults, phrase) {
+				t.Fatalf("guidance topic %s missing %q", topic.ID, phrase)
+			}
 		}
 		collected = append(collected, strings.Split(detail.Defaults, "\n\n")...)
 	}
