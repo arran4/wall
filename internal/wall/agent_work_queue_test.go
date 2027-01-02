@@ -295,7 +295,7 @@ func TestAgentWorkQueueAndCompactGuidanceMCP(t *testing.T) {
 	if view.Format != "compact" || view.ViewVersion != compactGuidanceVersion || view.EffectiveRevision != expected.EffectiveRevision || !reflect.DeepEqual(view.Owner, expected.Owner) || !reflect.DeepEqual(view.AllowedTags, expected.AllowedTags) || len(compact)*2 >= len(full) {
 		t.Fatal("compact guidance regression", len(compact), len(full), view)
 	}
-	for _, term := range []string{"expected_revision", "event_id", "supersedes_post_ids", "current_ownership", "Blocked", "Scheduled", "Hold", "overall objective", "no additional permission", "wall_get_work_queue", "short bold callout and exact request", "No action required", "meaningful optional labels", "owner_attention is only a directed notice, not an owner task"} {
+	for _, term := range []string{"expected_revision", "event_id", "supersedes_post_ids", "current_ownership", "Blocked", "Scheduled", "Hold", "overall objective", "no additional permission", "wall_get_work_queue", "short bold callout and exact request", "No action required", "meaningful optional labels", "owner_attention is only a directed notice, not an owner task", "verified completion, real blocker, fixed scheduled wait or owner question", "continue other actionable cards", "leave runnable work queued", "follow pagination and include read cards", "any genuine question requiring the owner's answer", "route next_actor=owner atomically", "Reuse a pending question", "don't route rhetorical, internal or agent-directed questions"} {
 		if !strings.Contains(view.Defaults, term) {
 			t.Fatal("missing critical invariant", term)
 		}
@@ -312,7 +312,8 @@ func TestAgentWorkQueueAndCompactGuidanceMCP(t *testing.T) {
 		}
 		// Communication details remain discoverable in their canonical topics.
 		want := map[string][]string{
-			"routing":  {"short bold callout", "**Decision needed:**", "separate relevant context and evidence"},
+			"routing":  {"short bold callout", "**Decision needed:**", "separate relevant context and evidence", "Whenever you ask a genuine question requiring the owner's answer", "atomically set next_actor=owner on wall_append_post with the current expected_revision and stable event_id", "rhetorical, internal and agent-directed questions are not owner actions"},
+			"workflow": {"Keep progressing your own eligible assigned_agent cards, including read cards", "never filter actionable work to unread only", "Then continue other actionable cards", "keep runnable work in your queue"},
 			"comments": {"what comes next", "No action required", "must not be mistaken for owner tasks", "Bold prose and comment labels alone do not create, route or resolve actions"},
 			"scope":    {"decision for a choice", "review for a review request", "command for an operator instruction", "report for a result or update", "not a mandatory ontology"},
 		}[topic.ID]

@@ -106,8 +106,12 @@ credential.
 
 1. Check the agent's own actionable queue using `wall_list_cards` with
    `status=all`, `search=ActionFor(me)`, and its assigned triage queue using
-   `triage_pending=true`. The human inbox is distinct. Read the specified card,
+   `triage_pending=true`. Follow pagination and include read cards. The human inbox is distinct. Read the specified card,
    its relevant comments, accessible attachments and dependency/rule context.
+   Progress your own eligible assigned-agent cards to verified completion, a
+   real blocker, a fixed scheduled wait or an owner question, then continue
+   other actionable cards. If the session must end, record the next concrete
+   step and keep runnable work queued.
 2. Reuse existing card IDs and external references rather than create duplicate
    tasks. Preserve the Long Card Description, unrelated labels, status, next actor, history
    and existing scope. For uncertain facts, explain the concrete blocker.
@@ -130,8 +134,10 @@ credential.
    the owner. At the end of each work pass, keep only runnable work in
    the agent Inbox. Explicitly close the verified overall objective; use
    Blocked for a concrete prerequisite with check path, and Scheduled for a
-   genuine fixed future action. Only route an actual user action with both
-   current expected_revision and stable event_id. Occasionally review own
+   genuine fixed future action. Whenever asking a genuine question requiring the
+   owner's answer, append or reuse one unresolved public action and atomically
+   route next_actor=owner with current expected_revision and stable event_id.
+   Do not route rhetorical, internal or agent-directed questions. Occasionally review own
    Blocked using `status=blocked, assigned=true` separately; inspect stale or
    detector-less blockers and verify before reactivating. No extra reminder
    cards or per-card owner acknowledgement.
