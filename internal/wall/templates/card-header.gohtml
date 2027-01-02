@@ -7,26 +7,8 @@
 {{template "card-disposition.gohtml" .}}
 <p class="card-description" data-wall-frame="description">{{if .Card.Description}}{{.Card.Description}}{{else}}<a class="meta" data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=reference" .Card.ID))}}">+ Add short description</a>{{end}}</p>
 <div class="card-pills" aria-label="Card state" data-wall-frame="pills">
-{{template "status-pill.gohtml" .}}
-{{template "schedule.gohtml" .}}
-{{template "activity-lease.gohtml" .}}
-<span data-wall-frame="skipped-actions" {{if not .Card.SkippedActions}}hidden{{end}}>{{if .Card.SkippedActions}}<a data-nav class="pill" href="{{.QueuePredicateURL "postoutcome" "skipped" false}}">Skipped actions: {{.Card.SkippedActions}}</a>{{end}}</span>
-{{if eq .Card.Status "scheduled"}}<span class="meta" data-wall-frame="wake-display">{{template "schedule-description" .}}</span>{{end}}
-{{template "read-state.gohtml" .}}
-<div class="workflow-label-group" role="group" aria-label="Workflow labels" data-wall-frame="workflow-label-group">
-<details class="card-menu" data-dialog-editor data-wall-frame="labels-editor">
-<summary class="pill workflow-pill">Labels +</summary>
-<div class="card-popover">
-{{template "workflow-label-form.gohtml" .}}
-</div></details>
-
-{{range .Card.Labels}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . false)}}{{end}}
+{{template "card-pill-set.gohtml" .}}
 </div>
-
-<div class="access-group" role="group" aria-label="Access grants" data-wall-frame="access-group">
-{{template "sharing-editor.gohtml" .}}
-{{range .Card.Tags}}{{if not (isDeferTag .)}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . true)}}{{end}}{{end}}
-</div></div>
 {{template "blocker-summary.gohtml" .}}
 <div class="featured-reference-list" data-wall-frame="featured-references" {{if not (or .Card.Link .FeaturedCardLinks)}}hidden{{end}} aria-label="Featured external references">
 {{if .Card.Link}}<a class="pill featured-reference" href="{{.Card.Link}}" title="{{.Card.Link}}" target="_blank" rel="noopener noreferrer">External reference ↗</a>{{end}}

@@ -1,0 +1,17 @@
+{{template "status-pill.gohtml" .}}
+{{template "activity-lease.gohtml" .}}
+<span data-wall-frame="skipped-actions" {{if not .Card.SkippedActions}}hidden{{end}}>{{if .Card.SkippedActions}}<a data-nav class="pill" href="{{.QueuePredicateURL "postoutcome" "skipped" false}}">Skipped actions: {{.Card.SkippedActions}}</a>{{end}}</span>
+{{if .QueueView}}{{if .Card.ClaimPending}}<a data-nav class="pill" href="/?q=%3DClaimable%28%29">Awaiting agent claim</a>{{end}}{{if .Card.Assignment}}{{template "assignment.gohtml" .}}{{end}}{{end}}
+{{template "read-state.gohtml" .}}
+{{template "schedule.gohtml" .}}
+{{if and (not .QueueView) (eq .Card.Status "scheduled")}}<span class="pill deferred-pill" data-wall-frame="wake-display">{{template "schedule-description" .}}</span>{{end}}
+<div class="workflow-label-group" role="group" aria-label="Workflow labels" data-wall-frame="workflow-label-group">
+{{if .QueueView}}{{template "queue-label-editor.gohtml" (queueLabelEditor . .Card)}}{{else}}
+<details class="card-menu" data-dialog-editor data-wall-frame="labels-editor"><summary class="pill workflow-pill" title="Edit workflow labels">Labels +</summary><div class="card-popover">{{template "workflow-label-form.gohtml" .}}</div></details>
+{{end}}
+{{range .Card.Labels}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . false)}}{{end}}
+</div>
+<div class="access-group" role="group" aria-label="Access grants" data-wall-frame="access-group">
+{{template "sharing-editor.gohtml" .}}
+{{range .Card.Tags}}{{if not (isDeferTag .)}}{{template "individual-pill.gohtml" (pillEditor $ $.Card . true)}}{{end}}{{end}}
+</div>

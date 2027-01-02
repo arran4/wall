@@ -1,6 +1,7 @@
 package wall
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -58,5 +59,45 @@ func TestQueueSourceAndCopyControlsAreDistinct(t *testing.T) {
 		!strings.Contains(html, `class="workflow-label-group" role="group" aria-label="Workflow labels"`) ||
 		!strings.Contains(html, `data-wall-frame="pill-workflow-review"`) {
 		t.Fatalf("missing distinct title and menu controls (status %d)", w.Code)
+	}
+}
+
+func TestCardAndQueueSharePillPresentation(t *testing.T) {
+	s, _ := newStore(t)
+	if err := s.Bootstrap("synthetic-pill-password"); err != nil {
+		t.Fatal(err)
+	}
+	app, err := NewApp(s, Config{BaseURL: "http://example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Card{ID: "synthetic-id", Status: "inbox", NextActor: NextOwner, Labels: []string{"review"}, Tags: []string{"test:scope"}, ReadState: "read"}
+	for _, tc := range []struct {
+		status string
+		next   string
+		label  string
+	}{
+		{"inbox", NextOwner, ""},
+		{"inbox", NextNone, "No pending action"},
+		{"blocked", NextAssignedAgent, "blocked"},
+		{"done", NextNone, "Closed"},
+	} {
+		c.Status, c.NextActor = tc.status, tc.next
+		if tc.label == "" {
+			tc.label = (pageData{Card: c}).QueuePillLabel()
+		}
+		for _, view := range []string{"queue", "card", "collection", "group"} {
+			var buf bytes.Buffer
+			d := pageData{Card: c, View: view, CSRF: "test"}
+			if err := app.tmpl.ExecuteTemplate(&buf, "card-pill-set.gohtml", d); err != nil {
+				t.Fatalf("%s %s: %v", tc.status, view, err)
+			}
+			html := buf.String()
+			for _, want := range []string{tc.label, `class="workflow-label-group"`, `class="access-group"`, `class="pill access-pill">Access +`, `data-wall-frame="pill-workflow-review"`, `data-sharing-focus="test:scope"`, `>Read</summary>`} {
+				if !strings.Contains(html, want) {
+					t.Fatalf("%s %s missing %s", tc.status, view, want)
+				}
+			}
+		}
 	}
 }
