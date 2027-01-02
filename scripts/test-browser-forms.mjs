@@ -13,6 +13,7 @@ import {testLiveReconnectBrowser} from './test-live-reconnect-browser.mjs';
 import {testRelationshipCount} from './test-relationship-count-browser.mjs';
 import {testLocalCommentPills} from './test-local-comment-pills-browser.mjs';
 import {testAtomicSupersede} from './test-atomic-supersede-browser.mjs';
+import {testCommentChoicesBrowser} from './test-comment-choices-browser.mjs';
 import {testIntegrityBrowser} from './test-integrity-browser.mjs';
 import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
 import {testStatusPopout} from './test-status-popout-browser.mjs';
@@ -302,6 +303,7 @@ try {
   await testRelationshipCount({base,path,send,evaluate,waitDOM,submit});
   await testLocalCommentPills({base,path,send,evaluate,waitDOM,submit});
   await testAtomicSupersede({base,path,send,evaluate,waitDOM,submit});
+  await testCommentChoicesBrowser({base,path,send,evaluate,waitDOM,submit});
   await testStatusPopout({base,path,send,evaluate,waitDOM,submit});
   await testAfterReplyNavigation({base,path,send,evaluate,waitDOM,submit});
   await testStickyRecipients({base,path,send,evaluate,waitDOM,submit});

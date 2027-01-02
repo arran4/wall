@@ -1,0 +1,68 @@
+{{with .Post}}
+{{if .ResponseEvent}}
+{{with .ResponseEvent}}
+<p class="meta comment-choice-receipt" data-choice-receipt="{{.EventID}}">{{if eq $.Post.ID .SourcePostID}}Decision answered with <a data-nav href="{{cardOriginLink ($.OriginURL (postURL $.CardID .ResponsePostID))}}" data-wall-origin="{{cardOriginLinkToken ($.OriginURL (postURL $.CardID .ResponsePostID))}}">comment #{{.ResponsePostID}}</a>{{else}}Response to <a data-nav href="{{cardOriginLink ($.OriginURL (postURL $.CardID .SourcePostID))}}" data-wall-origin="{{cardOriginLinkToken ($.OriginURL (postURL $.CardID .SourcePostID))}}">decision #{{.SourcePostID}}</a>{{end}}: {{.Label}}{{if .Edited}} (edited for this execution){{end}}. {{.Then.Description}}.</p>
+{{end}}
+{{if .ResponseChoices}}<details><summary>Inspect original proposed defaults</summary>{{range .ResponseChoices}}<p class="meta">{{.Label}} — {{.Response}}. Then: {{.Then.Description}}.</p>{{end}}</details>{{end}}
+{{else if .ResponseChoices}}
+<section class="comment-response-choices" aria-label="Response choices for comment #{{.ID}}">
+<strong>Response choices</strong>
+{{range .ResponseChoices}}
+<div class="response-choice" data-choice-id="{{.ID}}">
+{{if .CanExecute}}
+<form method="post" data-async data-response-choice action="/cards/{{$.CardID}}/posts/{{$.Post.ID}}/choices/{{.ID}}/execute">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}
+<input type="hidden" name="discussion_after" value="{{$.DiscussionAfter}}">
+<input type="hidden" name="expected_revision" value="{{.Revision}}">
+<input type="hidden" name="latest_public_post" value="{{.LatestPublicPost}}">
+<input type="hidden" name="choice_mode" value="default">
+<button type="submit" aria-label="Respond: {{.Label}}">{{.Label}}</button>
+<p class="meta">Default reply: {{.Response}}<br>Then: {{.Then.Description}}.</p>
+<p data-response-choice-error role="alert" hidden></p>
+</form>
+<details data-dialog-editor class="response-choice-inspect">
+<summary>Inspect / edit {{.Label}}</summary>
+<form method="post" data-async data-response-choice action="/cards/{{$.CardID}}/posts/{{$.Post.ID}}/choices/{{.ID}}/execute">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}
+<input type="hidden" name="discussion_after" value="{{$.DiscussionAfter}}">
+<input type="hidden" name="expected_revision" value="{{.Revision}}">
+<input type="hidden" name="latest_public_post" value="{{.LatestPublicPost}}">
+<input type="hidden" name="choice_mode" value="edit">
+<p class="meta">When Comment({{$.Post.ID}}).Action("{{.ID}}")<br>Source: comment #{{$.Post.ID}} by {{$.Post.CommentAuthorName}}..</p>
+<details><summary>Inspect source comment</summary><p class="meta">{{$.Post.Body}}</p></details>
+<p class="meta">Stored default Then: {{.Then.Description}}.</p>
+<p>Changes apply to this invocation only. They do not change the agent's stored defaults. Execute creates your actual comment; it does not perform external work.</p>
+<label>Response (Markdown)<textarea name="response" rows="5" maxlength="2000" required>{{.Response}}</textarea></label>
+<fieldset><legend>Then</legend>
+<label><input type="checkbox" name="resolve" value="1" {{if .Then.Resolve}}checked{{end}}> Mark this decision answered (not the whole card)</label>
+<label>Route<select name="route">
+<option value="unchanged" {{if eq .Then.Route "unchanged"}}selected{{end}}>Leave routing unchanged</option>
+<option value="owner" {{if eq .Then.Route "owner"}}selected{{end}}>Keep in owner queue</option>
+<option value="assigned_agent" {{if eq .Then.Route "assigned_agent"}}selected{{end}}>Send to assigned agent</option>
+</select></label>
+</fieldset>
+<p class="meta" data-response-choice-preview>Then: {{.Then.Description}}.</p>
+<button type="submit">Execute</button>
+<p data-response-choice-error role="alert" hidden></p>
+</form>
+</details>
+{{else}}
+<p class="meta">{{.Label}} — {{.State}}. Default reply: {{.Response}}. Then: {{.Then.Description}}.</p>
+{{end}}
+</div>
+{{end}}
+{{if .ResponseChoicesRevocable}}
+<details data-dialog-editor class="response-choice-inspect response-choice-revoke">
+<summary>Revoke response choices</summary>
+<form method="post" data-async data-response-choice action="/cards/{{$.CardID}}/posts/{{.ID}}/choices/revoke">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">{{template "origin-field.gohtml" $}}
+<input type="hidden" name="discussion_after" value="{{$.DiscussionAfter}}">
+<p>Disable this comment's proposed choices. Its text, defaults, and any receipt remain in history.</p>
+<button type="submit">Revoke choices</button>
+<p data-response-choice-error role="alert" hidden></p>
+</form>
+</details>
+{{end}}
+</section>
+{{end}}
+{{end}}

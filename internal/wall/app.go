@@ -430,6 +430,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /cards/{id}/posts/{post}/done", a.action(a.postDone))
 	m.HandleFunc("POST /cards/{id}/posts/{post}/edit", a.action(a.postEdit))
 	m.HandleFunc("POST /cards/{id}/posts/{post}/kind", a.action(a.postKind))
+	m.HandleFunc("POST /cards/{id}/posts/{post}/choices/{choice}/execute", a.action(a.executeResponseChoice))
+	m.HandleFunc("POST /cards/{id}/posts/{post}/choices/revoke", a.action(a.revokeResponseChoices))
 	m.HandleFunc("POST /cards/{id}/posts/{post}/labels", a.action(a.postLabels))
 	m.HandleFunc("GET /cards/{id}/fork", a.view(a.forkPage))
 	m.HandleFunc("GET /cards/{id}/parent-context", a.view(a.parentContext))

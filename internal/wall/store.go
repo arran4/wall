@@ -166,28 +166,31 @@ type Card struct {
 	OwnerAttentionPostURL string          `json:"-"`
 }
 type Post struct {
-	BodyRevision            int64           `json:"-"`
-	EditedAt                int64           `json:"edited_ms,omitempty"`
-	AgentSeenAt             int64           `json:"-"`
-	OwnerEditable           bool            `json:"-"`
-	OwnAuthored             bool            `json:"-"`
-	MetadataEvents          []MetadataEvent `json:"metadata_events,omitempty"`
-	AcknowledgedThroughPost *int64          `json:"acknowledged_through_post,omitempty"`
-	IntendedActor           string          `json:"intended_actor,omitempty"`
-	OwnerAttention          bool            `json:"owner_attention,omitempty"`
-	ViaCLI                  bool            `json:"via_cli,omitempty"`
-	AgentCLIGrantID         string          `json:"agent_cli_grant_id,omitempty"`
-	JobUploadID             string          `json:"job_upload_id,omitempty"`
-	ScriptJobID             string          `json:"script_job_id,omitempty"`
-	AttentionPending        bool            `json:"-"`
-	Labels                  []string        `json:"labels,omitempty"`
-	SupersededPostIDs       []int64         `json:"superseded_post_ids,omitempty"` // Append receipt, not a mutable projection.
-	CardRevision            int64           `json:"card_revision,omitempty"`
-	ScheduleTimerID         string          `json:"schedule_timer_id,omitempty"`
-	CardStatus              string          `json:"card_status,omitempty"`
-	NextActor               string          `json:"next_actor,omitempty"`
-	CardURL                 string          `json:"card_url,omitempty"`
-	PostURL                 string          `json:"post_url,omitempty"`
+	ResponseChoicesRevocable bool                  `json:"-"`
+	ResponseChoices          []CommentChoice       `json:"response_choices,omitempty"`
+	ResponseEvent            *CommentResponseEvent `json:"response_event,omitempty"`
+	BodyRevision             int64                 `json:"-"`
+	EditedAt                 int64                 `json:"edited_ms,omitempty"`
+	AgentSeenAt              int64                 `json:"-"`
+	OwnerEditable            bool                  `json:"-"`
+	OwnAuthored              bool                  `json:"-"`
+	MetadataEvents           []MetadataEvent       `json:"metadata_events,omitempty"`
+	AcknowledgedThroughPost  *int64                `json:"acknowledged_through_post,omitempty"`
+	IntendedActor            string                `json:"intended_actor,omitempty"`
+	OwnerAttention           bool                  `json:"owner_attention,omitempty"`
+	ViaCLI                   bool                  `json:"via_cli,omitempty"`
+	AgentCLIGrantID          string                `json:"agent_cli_grant_id,omitempty"`
+	JobUploadID              string                `json:"job_upload_id,omitempty"`
+	ScriptJobID              string                `json:"script_job_id,omitempty"`
+	AttentionPending         bool                  `json:"-"`
+	Labels                   []string              `json:"labels,omitempty"`
+	SupersededPostIDs        []int64               `json:"superseded_post_ids,omitempty"` // Append receipt, not a mutable projection.
+	CardRevision             int64                 `json:"card_revision,omitempty"`
+	ScheduleTimerID          string                `json:"schedule_timer_id,omitempty"`
+	CardStatus               string                `json:"card_status,omitempty"`
+	NextActor                string                `json:"next_actor,omitempty"`
+	CardURL                  string                `json:"card_url,omitempty"`
+	PostURL                  string                `json:"post_url,omitempty"`
 
 	ID                    int64           `json:"id"`
 	Actor                 string          `json:"actor"`
@@ -756,7 +759,7 @@ func (s *Store) decorateVisiblePosts(scope foldScope, posts []Post) error {
 			return e
 		}
 	}
-	return nil
+	return s.decorateCommentChoices(scope, posts)
 }
 
 func (s *Store) Put(p Principal, v Put) (Card, error) {
@@ -1521,24 +1524,25 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		Body                string
 		Private             bool
 		Images              []ImageInput
-		Done                bool                  `json:",omitempty"` // Preserve the digest for legacy unresolved events.
-		SkipAcknowledgement bool                  `json:",omitempty"`
-		ReadThroughPost     *int64                `json:",omitempty"`
-		Files               []FileInput           `json:",omitempty"`
-		UploadIDs           []string              `json:",omitempty"`
-		Kind                string                `json:",omitempty"`
-		SourceRefs          []string              `json:",omitempty"`
-		ResolutionEvidence  string                `json:",omitempty"`
-		NextActor           string                `json:",omitempty"`
-		ExpectedRevision    *int64                `json:",omitempty"`
-		ReplyDisposition    string                `json:",omitempty"`
-		OwnerAttention      bool                  `json:",omitempty"`
-		Labels              []string              `json:",omitempty"`
-		ReplySchedule       *scheduleConfirmation `json:",omitempty"`
-		ReplyAgent          string                `json:",omitempty"`
-		SupersedesPostIDs   []int64               `json:",omitempty"`
-		SupersedeReason     string                `json:",omitempty"`
-	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention, meta.Labels, meta.ReplySchedule, meta.ReplyAgent, meta.SupersedesPostIDs, meta.SupersedeReason})
+		Done                bool                      `json:",omitempty"` // Preserve the digest for legacy unresolved events.
+		SkipAcknowledgement bool                      `json:",omitempty"`
+		ReadThroughPost     *int64                    `json:",omitempty"`
+		Files               []FileInput               `json:",omitempty"`
+		UploadIDs           []string                  `json:",omitempty"`
+		Kind                string                    `json:",omitempty"`
+		SourceRefs          []string                  `json:",omitempty"`
+		ResolutionEvidence  string                    `json:",omitempty"`
+		NextActor           string                    `json:",omitempty"`
+		ExpectedRevision    *int64                    `json:",omitempty"`
+		ReplyDisposition    string                    `json:",omitempty"`
+		OwnerAttention      bool                      `json:",omitempty"`
+		Labels              []string                  `json:",omitempty"`
+		ReplySchedule       *scheduleConfirmation     `json:",omitempty"`
+		ReplyAgent          string                    `json:",omitempty"`
+		SupersedesPostIDs   []int64                   `json:",omitempty"`
+		SupersedeReason     string                    `json:",omitempty"`
+		ResponseChoices     []CommentChoiceDefinition `json:",omitempty"`
+	}{body, private, images, done, skipAck, ack.ReadThroughPost, files, uploadIDs, commentKindDigest(meta.Kind), meta.SourceRefs, meta.ResolutionEvidence, meta.NextActor, meta.ExpectedRevision, meta.ReplyDisposition, meta.OwnerAttention, meta.Labels, meta.ReplySchedule, meta.ReplyAgent, meta.SupersedesPostIDs, meta.SupersedeReason, meta.ResponseChoices})
 	if e != nil {
 		return out, e
 	}
@@ -1551,6 +1555,16 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 				out.DisplayAuthor, err = canonicalAgentLabel(tx, out.Actor, out.Author)
 			}
 			return out, err
+		}
+	}
+	if len(meta.ResponseChoices) > 0 {
+		if card.Status != "inbox" {
+			return out, ErrConflict
+		}
+		for _, choice := range meta.ResponseChoices {
+			if e = s.validatePostText(choice.Response); e != nil {
+				return out, e
+			}
 		}
 	}
 	for _, old := range meta.SupersedesPostIDs {
@@ -1646,6 +1660,9 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 		return out, e
 	}
 	out = Post{ID: pid, Author: p.Name, Actor: p.ID, Body: body, Private: private, Created: now, Done: done, Kind: meta.Kind, SourceRefs: meta.SourceRefs, IntendedActor: intent, OwnerAttention: meta.OwnerAttention, Labels: meta.Labels, Images: []ImageRef{}}
+	if out.ResponseChoices, e = putCommentChoices(tx, pid, meta.ResponseChoices); e != nil {
+		return out, e
+	}
 	if out.DisplayAuthor, e = canonicalAgentLabel(tx, p.ID, p.Name); e != nil {
 		return out, e
 	}

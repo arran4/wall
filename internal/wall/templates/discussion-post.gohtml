@@ -24,6 +24,7 @@
 {{$rendered := postMarkdown .}}<div class="post-body markdown-body">{{$rendered.HTML}}</div>
 {{if eq .ResolutionOutcome "superseded"}}<p class="meta">Superseded by <a data-nav href="{{cardOriginLink ($.OriginURL .FollowUpPostURL)}}" data-wall-origin="{{cardOriginLinkToken ($.OriginURL .FollowUpPostURL)}}">comment #{{.FollowUpPostID}}</a> (not completed).</p>{{else if eq .ResolutionOutcome "skipped"}}<p class="meta">Skipped by owner (not completed).</p>{{end}}{{if .ResolvedEvidence}}<p class="meta">Resolution evidence/reason: {{.ResolvedEvidence}}</p>{{end}}
 {{if .SourceRefs}}<p class="meta">Summary sources:</p><ul class="summary-sources">{{range .SourceRefs}}<li>{{if summaryRefURL .}}<a href="{{.}}" title="{{.}}" target="_blank" rel="noreferrer noopener">{{summaryRefLabel .}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}
+{{template "comment-choices.gohtml" $}}
 {{template "post-attachments.gohtml" $rendered}}
 </div></article>
 {{if .Folded}}</details>{{end}}

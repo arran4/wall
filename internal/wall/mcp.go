@@ -29,22 +29,23 @@ type getArgs struct {
 	Limit          int    `json:"limit,omitempty"`
 }
 type postArgs struct {
-	Labels                []string `json:"labels,omitempty"`
-	OwnerAttention        bool     `json:"owner_attention,omitempty"`
-	NextActor             string   `json:"next_actor,omitempty"`
-	ExpectedRevision      *int64   `json:"expected_revision,omitempty"`
-	AcknowledgePriorPosts *bool    `json:"acknowledge_prior_posts,omitempty"`
-	ReadThroughPost       *int64   `json:"read_through_post,omitempty"`
-	ID                    string   `json:"id"`
-	EventID               string   `json:"event_id,omitempty"`
-	Body                  string   `json:"body,omitempty"`
-	AgentNote             bool     `json:"agent_note,omitempty"`
-	Done                  *bool    `json:"done,omitempty"`
-	Kind                  string   `json:"kind,omitempty"`
-	SourceRefs            []string `json:"source_refs,omitempty"`
-	ResolutionEvidence    string   `json:"resolution_evidence,omitempty"`
-	SupersedesPostIDs     []int64  `json:"supersedes_post_ids,omitempty" jsonschema:"Open public same-card action IDs replaced by this new action (max 100); use with supersede_reason and stable event_id."`
-	SupersedeReason       string   `json:"supersede_reason,omitempty" jsonschema:"Reason the selected prior actions are obsolete; required with supersedes_post_ids."`
+	ResponseChoices       []CommentChoiceDefinition `json:"response_choices,omitempty" jsonschema:"Optional immutable choices for an assigned agent public owner decision action only; maximum six."`
+	Labels                []string                  `json:"labels,omitempty"`
+	OwnerAttention        bool                      `json:"owner_attention,omitempty"`
+	NextActor             string                    `json:"next_actor,omitempty"`
+	ExpectedRevision      *int64                    `json:"expected_revision,omitempty"`
+	AcknowledgePriorPosts *bool                     `json:"acknowledge_prior_posts,omitempty"`
+	ReadThroughPost       *int64                    `json:"read_through_post,omitempty"`
+	ID                    string                    `json:"id"`
+	EventID               string                    `json:"event_id,omitempty"`
+	Body                  string                    `json:"body,omitempty"`
+	AgentNote             bool                      `json:"agent_note,omitempty"`
+	Done                  *bool                     `json:"done,omitempty"`
+	Kind                  string                    `json:"kind,omitempty"`
+	SourceRefs            []string                  `json:"source_refs,omitempty"`
+	ResolutionEvidence    string                    `json:"resolution_evidence,omitempty"`
+	SupersedesPostIDs     []int64                   `json:"supersedes_post_ids,omitempty" jsonschema:"Open public same-card action IDs replaced by this new action (max 100); use with supersede_reason and stable event_id."`
+	SupersedeReason       string                    `json:"supersede_reason,omitempty" jsonschema:"Reason the selected prior actions are obsolete; required with supersedes_post_ids."`
 	Images                []struct {
 		Name   string `json:"name"`
 		Base64 string `json:"base64"`
@@ -431,7 +432,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 			Revoked bool `json:"revoked"`
 		}{e == nil}, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Annotations: mutableToolHints(false), Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; configured attachment limits, default 256 MiB/file, optional count and aggregate quotas disabled; direct combined transfer cap 512 MiB, event_id required). Optional resumable upload_ids finalize atomically with this post. Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. Optional next_actor (owner, assigned_agent, none) and expected_revision explicitly route work only for your own eligible assignment; action posts record the intended recipient. The receipt includes canonical card_url and exact post_url. By default acknowledges prior visible comments; pass read_through_post from the last observed page to protect newer arrivals, or acknowledge_prior_posts=false when posting without reading. Acknowledgment changes only your read cursor. Optional labels describe the comment contents, never routing or access. Set owner_attention=true only for a public notice actually directed to the owner (including a closing report they need to see); this does not change task status or next actor and never exposes personal read acknowledgment. Set kind=action for actionable work, information for status/progress, summary for verified user activity (source_refs and event_id required). Information and summaries are never done; they fold by recency. When posting a replacement for obsolete instructions, use kind=action, supersedes_post_ids (one or more existing unresolved public action IDs on this card), supersede_reason and a stable event_id. The new action stays open and selected prior posts become superseded, with follow-up links, atomically. Check earlier unresolved actions whenever replying. Leave actions open until independently verified. done=true for an action requires resolution_evidence. Completing actions never closes a card or implicitly hands it off. Explicitly update status=done only when the overall objective is verified; the card transition can activate dependent rules. Omitting kind preserves legacy manual behavior. Use Markdown for body; see wall_get_guidance.max_post_bytes for the configured UTF-8 byte limit; attach oversized logs/files. images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_append_post", Annotations: mutableToolHints(false), Description: "Append public reply or agent-only note (owner and author only), with optional up to 3 base64 PNG/JPEG/GIF images (4 MiB each). General files use optional files (name, base64; configured attachment limits, default 256 MiB/file, optional count and aggregate quotas disabled; direct combined transfer cap 512 MiB, event_id required). Optional resumable upload_ids finalize atomically with this post. Files are inert downloads unless verified raster images. Supply event_id for idempotent retry. Optional next_actor (owner, assigned_agent, none) and expected_revision explicitly route work only for your own eligible assignment; action posts record the intended recipient. The receipt includes canonical card_url and exact post_url. By default acknowledges prior visible comments; pass read_through_post from the last observed page to protect newer arrivals, or acknowledge_prior_posts=false when posting without reading. Acknowledgment changes only your read cursor. Optional labels describe the comment contents, never routing or access. Set owner_attention=true only for a public notice actually directed to the owner (including a closing report they need to see); this does not change task status or next actor and never exposes personal read acknowledgment. Set kind=action for actionable work, information for status/progress, summary for verified user activity (source_refs and event_id required). Information and summaries are never done; they fold by recency. When posting a replacement for obsolete instructions, use kind=action, supersedes_post_ids (one or more existing unresolved public action IDs on this card), supersede_reason and a stable event_id. The new action stays open and selected prior posts become superseded, with follow-up links, atomically. Check earlier unresolved actions whenever replying. Leave actions open until independently verified. done=true for an action requires resolution_evidence. Completing actions never closes a card or implicitly hands it off. Explicitly update status=done only when the overall objective is verified; the card transition can activate dependent rules. Omitting kind preserves legacy manual behavior. Optional response_choices on a public unresolved kind=action directed to owner with current expected_revision and stable event_id: named ID, label, actual response text and then {resolve, route: unchanged/owner/assigned_agent}. An owner click alone may execute them, never MCP. Resolve concerns answering only this decision. No external actions or automatic task/card completion. Revoke via wall_revoke_comment_choices or supersede the comment; reissue new defaults in a new comment. Use Markdown for body; see wall_get_guidance.max_post_bytes for the configured UTF-8 byte limit; attach oversized logs/files. images attached to the same comment can be embedded as ![description](attachment:filename.png). External images do not embed."}, func(_ context.Context, _ *mcp.CallToolRequest, v postArgs) (*mcp.CallToolResult, Post, error) {
 		if len(v.Files) > 0 {
 			a.store.mu.Lock()
 			_, e := a.store.get(p, v.ID)
@@ -484,7 +485,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 			total += file.Size
 			files = append(files, file)
 		}
-		x, e := a.store.appendEventMetadataFiles(p, v.ID, v.Body, v.AgentNote, imgs, files, v.EventID, v.UploadIDs, a.cfg.Attachments, PostMetadata{Kind: v.Kind, OwnerAttention: v.OwnerAttention, Labels: v.Labels, SourceRefs: v.SourceRefs, Done: v.Done, ResolutionEvidence: v.ResolutionEvidence, SupersedesPostIDs: v.SupersedesPostIDs, SupersedeReason: v.SupersedeReason, NextActor: v.NextActor, ExpectedRevision: v.ExpectedRevision, Acknowledgement: AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost}})
+		x, e := a.store.appendEventMetadataFiles(p, v.ID, v.Body, v.AgentNote, imgs, files, v.EventID, v.UploadIDs, a.cfg.Attachments, PostMetadata{ResponseChoices: v.ResponseChoices, Kind: v.Kind, OwnerAttention: v.OwnerAttention, Labels: v.Labels, SourceRefs: v.SourceRefs, Done: v.Done, ResolutionEvidence: v.ResolutionEvidence, SupersedesPostIDs: v.SupersedesPostIDs, SupersedeReason: v.SupersedeReason, NextActor: v.NextActor, ExpectedRevision: v.ExpectedRevision, Acknowledgement: AppendAcknowledgement{AcknowledgePriorPosts: v.AcknowledgePriorPosts, ReadThroughPost: v.ReadThroughPost}})
 		for i := range x.Attachments {
 			x.Attachments[i].URL = a.cfg.BaseURL + x.Attachments[i].URL
 		}
@@ -496,6 +497,20 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 			a.changed(v.ID)
 		}
 		return nil, x, safeError(e)
+	})
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_revoke_comment_choices", Annotations: mutableToolHints(true), Description: "Revoke every unexecuted response choice on your own scoped action comment by card id and post id. The original definitions and any executed receipt remain visible. Reissue only on a new comment; there is no MCP choice execution tool."}, func(_ context.Context, _ *mcp.CallToolRequest, v struct {
+		ID     string `json:"id"`
+		PostID int64  `json:"post_id"`
+	}) (*mcp.CallToolResult, struct {
+		Revoked bool `json:"revoked"`
+	}, error) {
+		e := a.store.revokeCommentChoices(p, v.ID, v.PostID)
+		if e == nil {
+			a.changed(v.ID)
+		}
+		return nil, struct {
+			Revoked bool `json:"revoked"`
+		}{e == nil}, safeError(e)
 	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_apply_card_batch", Annotations: mutableToolHints(true), Description: "Apply 1–20 typed card items in input order, up to 512 KiB. Each item has stable event_id and selects one id or namespace/external_id, optional create with required initial_post, revision-guarded update and/or text posts with explicit agent_note. Each item commits atomically with its receipt; failures do not roll back other items. Repeated target items see previous committed revisions. Exact retry does not duplicate mutations. No attachments or arbitrary tool execution."}, func(_ context.Context, _ *mcp.CallToolRequest, v CardBatch) (*mcp.CallToolResult, CardBatchReceipt, error) {
 		out, e := a.store.ApplyCardBatch(p, v)
@@ -619,7 +634,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		return nil, x, safeError(e)
 	})
 	if len(permission) > 0 && !permission[0] {
-		srv.RemoveTools("wall_issue_agent_cli_token", "wall_issue_job_upload", "wall_revoke_job_upload", "wall_add_card_evidence", "wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_claim_card", "wall_accept_card", "wall_card_activity", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_mark_read", "wall_set_post_done", "wall_set_post_labels", "wall_fork_card")
+		srv.RemoveTools("wall_issue_agent_cli_token", "wall_issue_job_upload", "wall_revoke_job_upload", "wall_add_card_evidence", "wall_update_card_reference", "wall_update_collection_note", "wall_schedule_card", "wall_cancel_schedule", "wall_apply_card_batch", "wall_begin_attachment", "wall_upload_attachment_chunk", "wall_attachment_upload_status", "wall_abort_attachment", "wall_claim_card", "wall_accept_card", "wall_card_activity", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_set_card_link", "wall_remove_card_link", "wall_propose_guidance", "wall_observe_resource", "wall_upsert_card", "wall_update_card", "wall_append_post", "wall_revoke_comment_choices", "wall_mark_read", "wall_set_post_done", "wall_set_post_labels", "wall_fork_card")
 	}
 	return srv
 }

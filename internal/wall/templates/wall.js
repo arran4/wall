@@ -205,6 +205,16 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   for(const button of form.querySelectorAll("button[name=action]"))button.disabled=!option;
   form.querySelector("[data-sharing-preview]").textContent=option?"Exact tag "+option.dataset.tag+" covers: "+option.dataset.agents:"Choose a connection to review every agent covered by its exact tag.";
  });
+ // Preview exactly the two editable typed Then fields; never evaluate Markdown
+ // or a general rule string. Reset restores the stored defaults in the modal.
+ function refreshResponseChoicePreview(f){
+  const out=f?.querySelector("[data-response-choice-preview]");if(!out)return;
+  const resolve=f.elements.resolve.checked?"Mark this decision answered":"Leave this decision open";
+  const route={owner:"keep in owner queue",assigned_agent:"send to assigned agent",unchanged:"leave routing unchanged"}[f.elements.route.value];
+  out.textContent="Then: "+resolve+"; "+(route||"invalid routing")+".";
+ }
+ document.addEventListener("change",e=>refreshResponseChoicePreview(e.target.closest?.("form[data-response-choice]")));
+ document.addEventListener("reset",e=>{if(e.target.matches?.("form[data-response-choice]"))queueMicrotask(()=>refreshResponseChoicePreview(e.target))});
  document.addEventListener("keydown",e=>{
   const summary=e.target.closest("details[data-dialog-editor] > summary");
   if(!summary||!["Enter"," "].includes(e.key)||e.repeat||editor||typeof HTMLDialogElement==="undefined"||!HTMLDialogElement.prototype.showModal)return;
@@ -1104,6 +1114,16 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
    e.preventDefault();await submitQueueRowAction(f,e.submitter);return;
   }
   if(f.matches("form[data-search]")){e.preventDefault();if(liveQueueForm(f)){queueSearch(f,true);return}drafts.clearSearch(route());const u=new URL(f.action);const data=new FormData(f,e.submitter);if(f.matches("[data-query-compose]")){data.delete("field");data.delete("value");data.delete("add")}u.search=new URLSearchParams(data);navigate(u.href,true,true);return}
+  const responseChoice=f.matches("form[data-response-choice]");
+  if(responseChoice){
+   // A choice is not a replacement for an unrelated unfinished reply. Never
+   // discard that draft or other unsaved editors while executing a decision.
+   const alert=f.querySelector("[data-response-choice-error]");
+   if(otherDirty(f)||!preserveReply()){
+    e.preventDefault();alert.hidden=false;alert.textContent="Finish other unfinished edits before executing this response.";return;
+   }
+   alert.hidden=true;alert.textContent="";
+  }
   const actionURL=new URL(f.action,location.href);
   const contextual=f.method.toLowerCase()==="post"&&actionURL.origin===location.origin&&/^\/cards\/[a-f0-9]{32}(?:\/.*)?$/.test(actionURL.pathname)&&Boolean(f.elements.origin?.value);
   if(!f.matches("form[data-async]")&&!contextual){dirtyForms.delete(f);dirty=dirtyForms.size>0;return;}
@@ -1127,7 +1147,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
    }catch(e){if(capture){delete f.dataset.captureSubmitting;captureFormError(f,e.message)}else if(f.matches("[data-reply]")){replyError(f,e.message)}else note(e.message)}
    return;
   }
-  e.preventDefault();if(f.dataset.replySubmitting==="true"||f.dataset.statusSubmitting==="true"||f.dataset.captureSubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;const statusForm=f.matches("[data-status-form]"),keepReply=Boolean((statusForm||f.matches("[data-routing-preference]")||f.closest("[data-route-schedule]"))&&[...dirtyForms].some(other=>other.matches("form[data-reply]")));const footerNav=null;if((f.closest(".card-header,.card-actions-menu,.queue-label-editor,[data-sharing-editor],form[data-close-next]")&&(!preserveReply()||otherDirty(f)))&&!confirm("Discard other unsaved edits and continue?"))return;if(footerNav)footerNav.dataset.submitting="true";if(statusForm){clearStatusError(f);f.dataset.statusSubmitting="true";dirtyForms.add(f)}dirty=true;liveSubmitting.add(f);
+  e.preventDefault();if(f.dataset.replySubmitting==="true"||f.dataset.statusSubmitting==="true"||f.dataset.captureSubmitting==="true")return;if(uploading()){note("Wait for the attachment upload to finish.");return}if(f.matches('form[action$="/read"]'))await readOpening;const statusForm=f.matches("[data-status-form]"),keepReply=Boolean((responseChoice||statusForm||f.matches("[data-routing-preference]")||f.closest("[data-route-schedule]"))&&[...dirtyForms].some(other=>other.matches("form[data-reply]")));const footerNav=null;if((f.closest(".card-header,.card-actions-menu,.queue-label-editor,[data-sharing-editor],form[data-close-next]")&&(!preserveReply()||otherDirty(f)))&&!confirm("Discard other unsaved edits and continue?"))return;if(footerNav)footerNav.dataset.submitting="true";if(statusForm){clearStatusError(f);f.dataset.statusSubmitting="true";dirtyForms.add(f)}dirty=true;liveSubmitting.add(f);
   const scheduleSave=Boolean(f.elements.schedule_token&&f.closest("[data-schedule-confirm]"));if(scheduleSave){f.dataset.statusSubmitting="true";dirtyForms.add(f)}
   const cardEdit=(editor?.details.hasAttribute("data-card-edit")||editor?.details.hasAttribute("data-sharing-editor"))&&editor.content.contains(f);
   let cardEditError=null;
@@ -1139,6 +1159,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
     if(isCapture){f.dataset.captureSubmitting="true";dirtyForms.add(f);f.querySelector("[data-capture-inline-error]")?.setAttribute("hidden","");globalCapture?.dialog.querySelector("[data-capture-error]")?.setAttribute("hidden","");if(captureSubmit)captureSubmit.disabled=true}
     const r=await fetch(f.getAttribute("action"),{method:"POST",body,credentials:"same-origin",headers:reply?{"X-Wall-Reply":"1"}:scheduleSave?{"X-Wall-Schedule":"1"}:{}});
     if(!r.ok)throw Error(await responseError(r));
+    if(responseChoice&&(!r.redirected||new URL(r.url).pathname==="/login"))throw Error("Response not confirmed. Sign in separately or retry the unchanged request.");
     if(cardEdit&&(!r.redirected||new URL(r.url).pathname==="/login"))throw Error("Save not confirmed. Sign in or refresh before retrying.");
     if(statusForm&&(!r.redirected||new URL(r.url).pathname==="/login"))throw Error("Status not confirmed. Sign in or reload before retrying.");
     let dest=r.url;
@@ -1155,7 +1176,7 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
     }
     if(scheduleSave){if(r.status!==204||!r.headers.get("X-Wall-Schedule-Location")||!r.headers.get("X-Wall-Schedule-Timer"))throw Error("No timer save receipt received. Stay here and retry the same confirmed preview.");dest=new URL(r.headers.get("X-Wall-Schedule-Location"),location.href).href;}
     const sameCard=new URL(dest,location.href).pathname===location.pathname;
-    const frame=f.closest("[id^=post-]")||f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);if(statusForm)f.closest("[data-status-editor]").open=false;dirtyForms.delete(f);dirty=dirtyForms.size>0;await navigate(dest,splitCardOrigin(dest,location.href).url!==location.href,true,!sameCard&&(reply||scheduleSave),sameCard&&frame?[frame.dataset.wallFrame||frame.id]:[],f.elements.origin?.value||f.elements.compose_context?.value,sameCard&&keepReply?["reply"]:[]);if(statusForm)main()?.querySelector("[data-status-editor] > summary")?.focus({preventScroll:true})}catch(e){if(isCapture)captureFormError(f,e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else if(statusForm)statusError(f,e.message,f.elements.status.value==="route_agent"?f.elements.send_agent:f.elements.status.value==="blocked"&&f.elements.blocker_source?.value?f.elements.blocker_source:f.elements.status);else if(cardEditError){cardEditError.textContent=e.message;cardEditError.hidden=false;note(e.message)}else if(f.closest("[data-schedule-confirm]")){f.closest("[data-schedule-confirm]").querySelector("[data-schedule-confirm-error]").textContent=e.message}else note(e.message)}finally{liveSubmitting.delete(f);delete f.dataset.replySubmitting;delete f.dataset.statusSubmitting;if(!captureSaved){delete f.dataset.captureSubmitting;if(captureSubmit)captureSubmit.disabled=false};if(footerNav)delete footerNav.dataset.submitting}
+    const frame=f.closest("[id^=post-]")||f.closest("[data-wall-frame],#reply");if(editor&&editor.content.contains(f))closeEditor(false);if(globalCapture?.form===f)closeCapture(false);if(statusForm)f.closest("[data-status-editor]").open=false;dirtyForms.delete(f);dirty=dirtyForms.size>0;await navigate(dest,splitCardOrigin(dest,location.href).url!==location.href,true,!sameCard&&(reply||scheduleSave),sameCard&&responseChoice?["thread","card-header"]:sameCard&&frame?[frame.dataset.wallFrame||frame.id]:[],f.elements.origin?.value||f.elements.compose_context?.value,sameCard&&keepReply?["reply"]:[]);if(statusForm)main()?.querySelector("[data-status-editor] > summary")?.focus({preventScroll:true})}catch(e){if(isCapture)captureFormError(f,e.message);else if(f.matches("[data-reply]")){replyError(f,e.message)}else if(statusForm)statusError(f,e.message,f.elements.status.value==="route_agent"?f.elements.send_agent:f.elements.status.value==="blocked"&&f.elements.blocker_source?.value?f.elements.blocker_source:f.elements.status);else if(responseChoice){const alert=f.querySelector("[data-response-choice-error]");alert.textContent=e.message;alert.hidden=false;note(e.message)}else if(cardEditError){cardEditError.textContent=e.message;cardEditError.hidden=false;note(e.message)}else if(f.closest("[data-schedule-confirm]")){f.closest("[data-schedule-confirm]").querySelector("[data-schedule-confirm-error]").textContent=e.message}else note(e.message)}finally{liveSubmitting.delete(f);delete f.dataset.replySubmitting;delete f.dataset.statusSubmitting;if(!captureSaved){delete f.dataset.captureSubmitting;if(captureSubmit)captureSubmit.disabled=false};if(footerNav)delete footerNav.dataset.submitting}
  });
  // An explicitly dismissed stale row editor may need a fresh fragment if
  // its conflict occurred while WSS was disconnected. Never discard another
