@@ -164,6 +164,7 @@ type Card struct {
 	CanClaim              bool            `json:"can_claim,omitempty"`
 	OwnerAttention        bool            `json:"owner_attention,omitempty"`
 	OwnerAttentionPostURL string          `json:"-"`
+	Disposition           cardDisposition `json:"-"`
 }
 type Post struct {
 	BodyRevision            int64           `json:"-"`
@@ -452,17 +453,7 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if e := enrichReadState(q, p, c); e != nil {
 		return e
 	}
-	if p.Owner {
-		var first int64
-		if e := q.QueryRow("SELECT COALESCE(MIN(id),0) FROM posts WHERE card_id=? AND owner_attention=1 AND owner_attention_ack=0 AND private=0 AND actor!=?", c.ID, p.ID).Scan(&first); e != nil {
-			return e
-		}
-		c.OwnerAttention = first > 0
-		if first > 0 {
-			c.OwnerAttentionPostURL = postURL(c.ID, first)
-		}
-	}
-	return nil
+	return enrichCardDisposition(q, p, c)
 }
 func (s *Store) List(p Principal, f Filter) (Page, error) {
 	s.mu.Lock()
