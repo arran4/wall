@@ -1467,9 +1467,14 @@ try {
   await clickCardControl('.card-header [data-status-editor]>summary');
   await evaluate("(()=>{const s=document.querySelector('[data-status-editor][open] select[name=status]');s.value='route_schedule';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
   await waitDOM("document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal [data-schedule-preview]')",'status selector did not open snooze modal');
+  const scheduleDesktopViewport=await evaluate("[innerWidth,innerHeight]");
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:780,deviceScaleFactor:1,mobile:false});
+  await waitDOM("innerWidth===390&&innerHeight===780",'narrow schedule viewport did not settle');
   assert.ok(await evaluate("(()=>{const r=document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.width>=330})()"),'narrow schedule modal is clipped or smaller than expected');
   await send('Emulation.clearDeviceMetricsOverride');
+  // The CDP command can return before the renderer restores the desktop viewport.
+  // Do not calculate trusted pointer coordinates from the old narrow layout.
+  await waitDOM("innerWidth==="+scheduleDesktopViewport[0]+"&&innerHeight==="+scheduleDesktopViewport[1],'desktop schedule viewport did not settle');
   await evaluate("(()=>{const f=document.querySelector('[data-card-schedule-editor] [data-schedule-preview]');const s=f.elements.due_preset;s.value=[...s.options].find(o=>o.textContent.startsWith('Tomorrow 9am')).value;s.dispatchEvent(new Event('change',{bubbles:true}));f.elements.return_actor.value='owner';return true})()");
   assert.ok(await evaluate("document.querySelector('[data-card-schedule-editor] [data-wake-picker]').textContent.includes('Australia/Melbourne')"),'expected Melbourne schedule context');
   await clickCardControl('[data-card-schedule-editor] [data-schedule-preview] button:not([type=reset])');
