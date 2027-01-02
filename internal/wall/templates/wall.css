@@ -275,3 +275,6 @@ button[data-comment-resolution-open]{cursor:pointer;text-align:left;font:inherit
 /* The shared scheduler remains accessible without JavaScript; enhanced card controls open its modal. */
 .has-post-block-controls [data-card-schedule-editor]:not([open]){display:none}
 [data-card-schedule-editor] .wall-editor-dialog{width:min(620px,calc(100% - 24px))}
+
+/* Linked card actions use intrinsic column sizes; do not inherit the generic 48% first column. */
+[data-wall-frame="rules"]>table{table-layout:auto}[data-wall-frame="rules"]>table td{vertical-align:top;overflow-wrap:anywhere}[data-wall-frame="rules"]>table td:first-child{width:auto}
