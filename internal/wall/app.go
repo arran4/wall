@@ -79,6 +79,7 @@ type pageData struct {
 	LoginFactorRequired                                               bool
 	LoginUsername                                                     string
 	CLIGrants                                                         []cliGrant
+	CLIDeviceReview                                                   *cliDeviceReview
 	JobUploadGrants                                                   []JobUploadGrant
 	AgentCLIGrants                                                    []AgentCLIGrant
 	CLIAccessAvailable                                                bool

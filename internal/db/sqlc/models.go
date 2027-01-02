@@ -308,14 +308,17 @@ type ChangeScopeEpoch struct {
 }
 
 type CliDeviceLogin struct {
-	VerifierHash string
-	CodeHash     string
-	ExpiresMs    int64
-	Decision     string
-	Name         string
-	CardID       string
-	Days         int64
-	Permission   string
+	VerifierHash      string
+	CodeHash          string
+	ExpiresMs         int64
+	Decision          string
+	Name              string
+	CardID            string
+	Days              int64
+	Permission        string
+	RequestedJson     string
+	ReviewSessionHash string
+	ApprovedMinutes   int64
 }
 
 type CollectionNoteRevision struct {
