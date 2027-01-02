@@ -1813,7 +1813,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 	return out, nil
 }
 func (s *Store) MarkRead(p Principal, id string, through int64) error {
-	return s.markRead(p, id, through, through == 0, nil, false)
+	return s.markRead(p, id, through, through == 0, false)
 }
 
 // MarkReadThrough is bounded by the card snapshot actually presented to the
@@ -1822,22 +1822,23 @@ func (s *Store) MarkReadThrough(p Principal, id string, through int64) error {
 	if through < 0 {
 		return ErrInvalid
 	}
-	return s.markRead(p, id, through, false, nil, false)
+	return s.markRead(p, id, through, false, false)
 }
 
-// Opening a rendered page acknowledges only the explicit notice IDs it showed.
+// Opening a rendered page updates only read state. Older browser clients may
+// send the visible notice IDs; these are validated but are not acknowledgments.
 func (s *Store) MarkOpened(p Principal, id string, through int64, notices []int64) error {
-	if through < 0 {
+	if through < 0 || len(notices) > 200 {
 		return ErrInvalid
 	}
 	for _, notice := range notices {
-		if notice > through {
+		if notice <= 0 || notice > through {
 			return ErrInvalid
 		}
 	}
-	return s.markRead(p, id, through, false, notices, true)
+	return s.markRead(p, id, through, false, true)
 }
-func (s *Store) markRead(p Principal, id string, through int64, all bool, notices []int64, opened bool) error {
+func (s *Store) markRead(p Principal, id string, through int64, all bool, opened bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e := s.requireWrite(p); e != nil {
@@ -1848,22 +1849,19 @@ func (s *Store) markRead(p Principal, id string, through int64, all bool, notice
 		return e
 	}
 	defer tx.Rollback()
-	if e = markReadTx(tx, p, id, through, all, notices, opened, s.stamp()); e != nil {
+	if e = markReadTx(tx, p, id, through, all, opened, s.stamp()); e != nil {
 		return e
 	}
 	return tx.Commit()
 }
 
 // Shared by single and explicit bounded bulk acknowledgment.
-func markReadTx(tx *sql.Tx, p Principal, id string, through int64, all bool, notices []int64, opened bool, stamp int64) error {
+func markReadTx(tx *sql.Tx, p Principal, id string, through int64, all bool, opened bool, stamp int64) error {
 	if _, e := getCard(tx, p, id); e != nil {
 		return e
 	}
 	var last int64
 	if e := tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (? OR id<=?)", id, p.Owner, p.ID, all, through).Scan(&last); e != nil {
-		return e
-	}
-	if e := acknowledgeOwnerNotices(tx, p, id, notices); e != nil {
 		return e
 	}
 	_, e := tx.Exec(acknowledgeReadSQL, id, p.ID, last, stamp, openedTimestamp(opened, stamp))
