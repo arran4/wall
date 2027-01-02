@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+
+export async function testRapidFooter({base,path,send,evaluate,waitDOM,mcpCall}) {
+ const fixture = async suffix => mcpCall('wall_upsert_card',{title:'Rapid footer proof '+suffix,namespace:'pilot:browser',external_id:'rapid-footer-proof-'+suffix,tags:['pilot:browser'],next_actor:'owner',initial_kind:'action',initial_post:'Owner action '+suffix});
+ const a=await fixture('A'), b=await fixture('B');
+ const second=await mcpCall('wall_append_post',{id:a.id,kind:'action',body:'Another owner action',next_actor:'owner',expected_revision:a.revision,event_id:'rapid-second'});
+ await mcpCall('wall_append_post',{id:a.id,kind:'information',body:'Directed notice',owner_attention:true,event_id:'rapid-notice'});
+ const query='=Text("Rapid footer proof") OrderBy(title,asc)';
+ const cardPath='/cards/'+a.id;
+ await send('Page.navigate',{url:base+'/?q='+encodeURIComponent(query)});
+ await waitDOM('document.querySelector(\'a[href="'+cardPath+'"]\')','rapid fixture missing');
+ await evaluate('document.querySelector(\'a[href="'+cardPath+'"]\').click()');
+ await waitDOM('location.pathname==='+JSON.stringify(cardPath)+'&&document.querySelector("[data-with-reply-control]:not([hidden])")','rapid footer not ready');
+ await evaluate('(()=>{const f=document.querySelector("#reply form"),toggle=document.querySelector("[data-with-reply]");if(!toggle.checked)toggle.click(); f.elements.body.value="Unsent rapid draft";f.elements.body.dispatchEvent(new Event("input",{bubbles:true}));window.confirm=()=>true;toggle.click();f.elements.reply_disposition.value="queue_none";f.elements.reply_disposition.dispatchEvent(new Event("change",{bubbles:true}));f.elements.reply_navigation.value="stay";f.elements.reply_navigation.dispatchEvent(new Event("change",{bubbles:true}));})()');
+ await waitDOM('document.querySelector("[data-rapid-actions]:not([hidden])")&&document.querySelector("[data-rapid-notice]:not([disabled])")','opening did not retain directed notice or rapid footer hidden');
+ const initial=await mcpCall('wall_get_card',{id:a.id});
+ const first=initial.posts.find(p=>p.body==='Owner action A');
+ assert.equal(first.intended_actor,'owner');
+ await evaluate('document.querySelector("[data-rapid-notice]").click()');
+ await waitDOM('!document.querySelector("[data-rapid-notice]")&&!document.querySelector("#reply form")?.dataset.optionSubmitting','notice not explicitly acknowledged');
+ assert.equal(await evaluate('document.querySelector("#reply form").elements.body.value'),'Unsent rapid draft');
+ await evaluate('(()=>{const f=document.querySelector("#reply form");f.elements.option_post_id.value='+JSON.stringify(String(first.id))+';f.elements.option_post_id.dispatchEvent(new Event("change",{bubbles:true}));})()');
+ await waitDOM('!document.querySelector("[data-rapid-done]").disabled','exact action selection did not enable completion');
+ await evaluate('document.querySelector("[data-rapid-done]").click()');
+ await waitDOM('!document.querySelector("#reply form")?.dataset.optionSubmitting&&!document.querySelector(\'select[name=option_post_id] option[value="'+first.id+'"]\')','selected action remained open');
+ const after=await mcpCall('wall_get_card',{id:a.id});
+ assert.equal(after.posts.length,3);assert.equal(after.posts.find(p=>p.id===first.id).done,true);assert.equal(after.posts.find(p=>p.id===second.id).done,false);
+ assert.equal(after.card.next_actor,'owner');assert.equal(after.card.status,'inbox');
+ assert.equal(await evaluate('document.querySelector("#reply form").elements.body.value'),'Unsent rapid draft');
+ await evaluate('document.querySelector(\'[data-rapid-nav][value="nav:next"]\').click()');
+ await waitDOM('location.pathname==='+JSON.stringify('/cards/'+b.id),'pure next did not navigate');
+ await evaluate('document.querySelector(\'[data-rapid-nav][value="nav:previous"]\').click()');
+ await waitDOM('location.pathname==='+JSON.stringify(cardPath)+'&&document.querySelector("#reply form")?.elements.body.value==="Unsent rapid draft"','pure previous did not restore saved draft');
+ assert.equal(await evaluate('document.querySelector("#reply form").elements.reply_disposition.value'),'queue_none');
+ const revisited=await mcpCall('wall_get_card',{id:a.id});assert.equal(revisited.card.next_actor,'owner');assert.equal(revisited.posts.length,3);
+ await evaluate('document.querySelector(\'[data-rapid-nav][value="nav:back"]\').click()');
+ await waitDOM('location.pathname==="/"&&new URL(location.href).searchParams.get("q")==='+JSON.stringify(query),'return did not preserve original search');
+ await send('Page.navigate',{url:base+path});
+ await waitDOM('location.pathname==='+JSON.stringify(path)+'&&document.readyState==="complete"','rapid fixture restore failed');
+ console.log('Native rapid footer exact notice, selected action, draft, navigation and no routing passed');
+}

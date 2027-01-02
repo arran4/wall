@@ -767,7 +767,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	search, tags, labels := q.Get("q"), q.Get("tags"), q.Get("labels")
 	badQuery := func(message string) {
-		a.drawStatus(w, r, pageData{Title: "Wall", View: "queue", CSRF: s.CSRF, Search: search, QueueButtons: queueButtons(shortcuts, v, search, tags, labels), FilterError: message}, http.StatusBadRequest)
+		a.drawStatus(w, r, pageData{Title: "Wall", View: "queue", CSRF: s.CSRF, Search: search, QueueButtons: ownerQueueButtons(shortcuts, v, search, tags, labels), FilterError: message}, http.StatusBadRequest)
 	}
 	if _, _, e := compileTagQuery(tags, false); e != nil {
 		badQuery("Access tag expression is invalid.")
@@ -806,7 +806,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	off, _ := strconv.Atoi(q.Get("offset"))
 	f := Filter{Status: "all", Search: search, Limit: 50, Offset: off}
-	buttons := queueButtons(shortcuts, "all", search, "", "")
+	buttons := ownerQueueButtons(shortcuts, "all", search, "", "")
 	x, e := a.store.List(owner, f)
 	if e != nil {
 		if errors.Is(e, ErrInvalid) {

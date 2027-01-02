@@ -1,0 +1,21 @@
+<div data-rapid-actions class="rapid-footer" aria-label="Without reply">
+<noscript><p class="meta">These buttons apply without posting the reply text. Without JavaScript, save an unfinished draft elsewhere before leaving this page.</p></noscript>
+<div class="reply-actions" aria-label="Navigate only">
+{{if .OriginToken}}
+<button type="submit" name="option_shortcut" value="nav:previous" data-rapid-nav formaction="/cards/{{.Card.ID}}/options" formenctype="application/x-www-form-urlencoded" formnovalidate {{if not .OriginPrev}}disabled{{end}}>Previous</button>
+<button type="submit" name="option_shortcut" value="nav:next" data-rapid-nav formaction="/cards/{{.Card.ID}}/options" formenctype="application/x-www-form-urlencoded" formnovalidate>Next{{if not .OriginNext}} (back to search){{end}}</button>
+<button type="submit" name="option_shortcut" value="nav:top" data-rapid-nav formaction="/cards/{{.Card.ID}}/options" formenctype="application/x-www-form-urlencoded" formnovalidate>Top</button>
+<button type="submit" name="option_shortcut" value="nav:bottom" data-rapid-nav formaction="/cards/{{.Card.ID}}/options" formenctype="application/x-www-form-urlencoded" formnovalidate>Bottom</button>
+<button type="submit" name="option_shortcut" value="nav:back" data-rapid-nav formaction="/cards/{{.Card.ID}}/options" formenctype="application/x-www-form-urlencoded" formnovalidate>Return to search</button>
+{{end}}
+</div>
+{{if .RapidNoticeCount}}<div class="reply-actions"><input type="hidden" name="option_notice_ids" value="{{.AttentionPostIDs}}"><button type="submit" name="option_shortcut" value="ack" data-rapid-notice data-count="{{.RapidNoticeCount}}" formaction="/cards/{{.Card.ID}}/options" formenctype="application/x-www-form-urlencoded" formnovalidate>Acknowledge {{.RapidNoticeCount}} visible notice(s) &amp; continue</button><span class="meta">Acknowledges only these notices; does not complete or route the card.</span></div>{{end}}
+{{with .RapidOwnerActions}}
+<label>Completed owner action<select name="option_post_id"><option value="">Choose the exact action you completed</option>{{range .}}<option value="{{.ID}}">#{{.ID}} · {{.Excerpt}}</option>{{end}}</select></label>
+<div class="reply-actions">
+<button type="submit" name="option_shortcut" value="done" data-rapid-done formaction="/cards/{{$.Card.ID}}/options" formenctype="application/x-www-form-urlencoded" formnovalidate>Mark selected action done &amp; continue</button>
+<button type="submit" name="option_shortcut" value="done-route" data-rapid-done-route formaction="/cards/{{$.Card.ID}}/options" formenctype="application/x-www-form-urlencoded" formnovalidate>Mark done &amp; apply selected queue &amp; continue</button>
+<span class="meta">Completes only the selected action, not the card. Use the second button only to explicitly apply a queue route too.</span>
+</div>
+{{end}}
+</div>

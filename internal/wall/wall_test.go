@@ -261,6 +261,20 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	// Assert the additive agent bootstrap tool separately, preserving the
+	// exact legacy registry expectation (also independently extended by
+	// the action-webhook PR).
+	workQueues := 0
+	list.Tools = slices.DeleteFunc(list.Tools, func(tool *mcp.Tool) bool {
+		if tool.Name != "wall_get_work_queue" {
+			return false
+		}
+		workQueues++
+		return true
+	})
+	if workQueues != 1 {
+		t.Fatal("agent bootstrap tool count", workQueues)
+	}
 	var names []string
 	for _, v := range list.Tools {
 		names = append(names, v.Name)

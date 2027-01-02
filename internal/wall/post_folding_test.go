@@ -187,6 +187,7 @@ func TestDirectedSummaryBreaksHistoricalFoldWithoutPeerReadLeak(t *testing.T) {
 	if e = s.MarkOpened(owner, c.ID, page.ReadThrough, page.AttentionPosts); e != nil {
 		t.Fatal(e)
 	}
+	ackNoticePage(t, s, c.ID, user.ID, page.AttentionPosts)
 	peerAfter, e := s.Get(peer, c.ID, 0, 100)
 	if e != nil || !reflect.DeepEqual(peerBefore.Posts, peerAfter.Posts) {
 		t.Fatal("owner notice acknowledgment leaked into peer projection", e)
