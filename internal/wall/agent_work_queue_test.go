@@ -119,10 +119,14 @@ func TestAgentWorkQueueAndCompactGuidanceMCP(t *testing.T) {
 	server.Config.Handler = app.Handler()
 	server.Start()
 	defer server.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	// Each operation has the same deadline, independent of preceding calls.
+	// StreamableClientTransport detaches session lifetime from Connect's context;
+	// session cleanup and the enclosing go test timeout still bound the fixture.
+	const requestTimeout = 10 * time.Second
 	connect := func(tok string) *mcp.ClientSession {
 		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), requestTimeout)
+		defer cancel()
 		sess, e := mcp.NewClient(&mcp.Implementation{Name: "fixture", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: base + "/mcp", HTTPClient: &http.Client{Transport: bearerTransport{tok}}, DisableStandaloneSSE: true}, nil)
 		if e != nil {
 			t.Fatal(e)
@@ -133,6 +137,8 @@ func TestAgentWorkQueueAndCompactGuidanceMCP(t *testing.T) {
 	client, readClient := connect(token), connect(readerToken)
 	call := func(c *mcp.ClientSession, name string, args map[string]any) []byte {
 		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), requestTimeout)
+		defer cancel()
 		r, e := c.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 		if e != nil || r.IsError {
 			t.Fatal(name, r, e)
@@ -145,7 +151,12 @@ func TestAgentWorkQueueAndCompactGuidanceMCP(t *testing.T) {
 	}
 	reject := func(name string, args map[string]any) {
 		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), requestTimeout)
+		defer cancel()
 		r, e := client.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if ctx.Err() != nil {
+			t.Fatal("request expired rather than being rejected", name, args, ctx.Err())
+		}
 		if e == nil && (r == nil || !r.IsError) {
 			t.Fatal("expected failure", name, args)
 		}
