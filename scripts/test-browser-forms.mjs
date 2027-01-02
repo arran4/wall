@@ -284,7 +284,6 @@ try {
   await waitDOM("document.querySelector('h1').textContent==='Synthetic browser discussion'&&!document.querySelector('.wall-editor-dialog')",'Edit fixture restore failed');
   console.log('Native card edit in Actions, keyboard modal, focus and save passed');
   await testResourceCheckBrowser({base,path,send,evaluate,waitDOM,submit});
-  await testCardDispositionBrowser({base,path,send,evaluate,waitDOM,submit});
   await testTimedBrowser({base,path,send,evaluate,waitDOM,submit});
   // Force a cold navigation module on the handoff queue. Its clean anchors
   // intentionally lose the origin if clicked before the SPA handler exists.
@@ -1618,6 +1617,9 @@ try {
   assert.equal(await evaluate("document.querySelector('footer').textContent"),footer);
   console.log('Native error page and runtime footer passed');
   await testSkippedBrowser({base,send,evaluate,waitDOM,submit});
+  // This scenario deliberately leaves multiple unread/attention fixtures. Run
+  // it after the first-tenant global queue-count/read assertions, before auth tests.
+  await testCardDispositionBrowser({base,path,send,evaluate,waitDOM,submit});
   await send('Page.navigate',{url:base+'/account'});
   await waitDOM("Boolean(document.querySelector('form[action=\"/account\"]'))",'Account form missing');
   const newPassword='synthetic-browser-replacement-password';
