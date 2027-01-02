@@ -11,7 +11,7 @@
 </form>
 <form method="post" action="/cards/{{.Card.ID}}/update" data-async>
 {{template "card-revision.gohtml" .}}<input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">
-{{if terminalStatus .Card.Status}}<button name="status" value="inbox">Reopen to Inbox</button>{{else if eq .Card.Status "hold"}}<input type="hidden" name="next_actor" value="owner"><button name="status" value="inbox">Resume to Inbox</button>{{else}}<button name="status" value="done" {{if .QueueRowCloseReason}}disabled title="{{.QueueRowCloseReason}}"{{end}}>Close card</button>{{if .QueueRowCloseReason}}<small>{{.QueueRowCloseReason}}</small>{{end}}{{end}}
+{{if terminalStatus .Card.Status}}<button name="status" value="inbox">Reopen to Inbox</button>{{else if eq .Card.Status "hold"}}<input type="hidden" name="next_actor" value="owner"><button name="status" value="inbox">Resume to Inbox</button>{{else}}<button name="status" value="done" {{if .QueueRowCloseReason}}disabled title="{{.QueueRowCloseReason}}"{{end}}>Close card</button>{{if .QueueRowCloseReason}}<small>{{.QueueRowCloseReason}}</small>{{if .CanCloseReview}}<a href="{{.CloseReviewURL}}" data-open-close-review>Review and close…</a>{{end}}{{end}}{{end}}
 </form>
 {{template "copy-card-link.gohtml" .}}
 <button type="button" data-close-card-menu>Close menu</button>

@@ -9,7 +9,7 @@ import (
 
 var cliDeviceLoginPath = regexp.MustCompile(`^(/t/[a-f0-9]{32})?/cli-login$`)
 var loginGroupPath = regexp.MustCompile(`^/groups/[a-f0-9]{32}$`)
-var loginCardPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}(/fork|/parent-context)?$`)
+var loginCardPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}(/fork|/parent-context|/close-review)?$`)
 var loginReplacementPath = regexp.MustCompile(`^/cards/[a-f0-9]{32}/posts/[1-9][0-9]{0,18}/replacement$`)
 
 // Only authenticated, read-only UI destinations can be resumed.
@@ -61,7 +61,9 @@ func loginDestination(raw string) string {
 		if !loginCardPath.MatchString(u.Path) {
 			return "/"
 		}
-		if strings.HasSuffix(u.Path, "/parent-context") {
+		if strings.HasSuffix(u.Path, "/close-review") {
+			keys = []string{"origin", "navigation"}
+		} else if strings.HasSuffix(u.Path, "/parent-context") {
 			keys = []string{"before", "origin"}
 		} else {
 			keys = []string{"after", "post_id", "focus", "tab", "origin"}

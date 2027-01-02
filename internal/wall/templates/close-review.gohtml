@@ -1,0 +1,29 @@
+<section class="panel" data-close-review-content>
+<h2>Review and close card</h2>
+<p>Only close this card if its overall objective is complete. Review every remaining public actionable or unclassified comment. A skipped optional step is not a completed step.</p>
+<form method="post" action="/cards/{{.Card.ID}}/close-review" data-close-review-form>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="revision" value="{{.CloseReview.Revision}}">
+<input type="hidden" name="snapshot" value="{{.CloseReview.Digest}}">
+<input type="hidden" name="event" value="{{.CloseReviewEvent}}">
+<input type="hidden" name="origin" value="{{.OriginToken}}">
+<input type="hidden" name="navigation" value="{{.SelectedReplyNavigation}}">
+{{range .CloseReview.Posts}}
+<fieldset>
+<legend>Comment #{{.ID}} · {{.Author}} ({{.Actor}}) · {{.Kind}}</legend>
+<details><summary>{{printf "%.180s" .Body}}{{if gt (len .Body) 180}}…{{end}} · Full comment</summary><pre class="close-review-body">{{.Body}}</pre><a href="/cards/{{$.Card.ID}}#post-{{.ID}}" target="_blank" rel="noopener noreferrer">Open original comment</a></details>
+{{if eq .Outcome "skipped"}}
+<p>Previously skipped by {{.ResolvedBy}}: {{.Evidence}}</p>
+{{else}}
+<input type="hidden" name="post_id" value="{{.ID}}">
+<label>Outcome <select name="outcome_{{.ID}}" required><option value="">Choose outcome</option><option value="completed">Completed (verified)</option><option value="skipped">Optional step waived / skipped</option></select></label>
+<label>Completion evidence or reason for waiving this optional step<textarea name="evidence_{{.ID}}" required maxlength="2000" rows="2"></textarea></label>
+{{end}}
+</fieldset>
+{{end}}
+<label>Overall completion evidence (what confirms the card's objective is complete?)<textarea name="reason" required maxlength="2000" rows="2"></textarea></label>
+<p role="alert" data-close-review-error hidden></p>
+<button type="submit">Record outcomes and close card</button>
+<a href="{{cardOriginLink (.OriginURL (printf "/cards/%s" .Card.ID))}}" data-close-review-cancel>Cancel</a>
+</form>
+</section>

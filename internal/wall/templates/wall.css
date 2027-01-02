@@ -256,3 +256,7 @@ button[data-comment-resolution-open]{cursor:pointer;text-align:left;font:inherit
 /* The shared scheduler remains accessible without JavaScript; enhanced card controls open its modal. */
 .has-post-block-controls [data-card-schedule-editor]:not([open]){display:none}
 [data-card-schedule-editor] .wall-editor-dialog{width:min(620px,calc(100% - 24px))}
+
+.close-review-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-close-review-dialog] { max-width: min(52rem, 92vw); max-height: 88vh; overflow: auto; }
+[data-close-review-content] fieldset { margin-block: .75rem; min-width: 0; }
