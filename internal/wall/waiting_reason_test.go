@@ -115,3 +115,21 @@ func TestWaitingReasonRuleDenialAtomic(t *testing.T) {
 		t.Fatal("denied rule partially changed its target", got)
 	}
 }
+
+func TestWaitingReasonRuleCreatorScope(t *testing.T) {
+	s, _ := newStore(t)
+	p, _ := agent(t, s, "Rule creator", "project:visible")
+	trigger := relationPut(t, s, "Visible trigger", "inbox", "project:visible")
+	target := relationPut(t, s, "Visible target", "inbox", "project:visible")
+	hidden := relationPut(t, s, "Hidden release prerequisite", "inbox", "project:hidden")
+	relationAdd(t, s, Relation{SourceID: hidden.ID, TargetID: target.ID, Condition: Condition{Status: "done"}, TargetCondition: Condition{Status: "blocked"}, Action: RelationAction{Status: "inbox"}})
+	_, err := s.CreateAgentRelation(p, AgentRelationInput{SourceID: trigger.ID, TargetID: target.ID, SourceRevision: trigger.Revision, TargetRevision: target.Revision, EventID: "scoped-trigger", RuleText: "if\n - Source: Status(done)\n - Target: Status(inbox)\nthen\n - Target.SetStatus(blocked)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := "done"
+	relationUpdate(t, s, owner, Update{ID: trigger.ID, Status: &done})
+	if got := relationGet(t, s, target.ID); got.Status != "inbox" || got.Revision != target.Revision {
+		t.Fatal("owner event laundered invisible release evidence into agent rule", got)
+	}
+}

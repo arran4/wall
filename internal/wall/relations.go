@@ -640,7 +640,7 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 					target = next
 				}
 			} else if outcome != "scope_denied" && r.TargetCondition.matches(target) {
-				next, changed, e := s.applyWorkflowAction(tx, target, r.Action, workflowStatusAuthority{Actor: p, Source: "rule", OwnerAuthorized: r.CreatorID == "", TimerEditorID: r.CreatorID})
+				next, changed, e := s.applyWorkflowAction(tx, target, r.Action, workflowStatusAuthority{Actor: p, Source: "rule", OwnerAuthorized: r.CreatorID == "", TimerEditorID: r.CreatorID, Restrictions: nextRestrictions})
 				if errors.Is(e, ErrWorkflowTransition) || errors.Is(e, ErrScope) {
 					outcome = "status_transition_denied"
 				} else if errors.Is(e, ErrOpenActions) {

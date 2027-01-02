@@ -59,6 +59,10 @@ func (s *Store) waitingEvidence(q cardQueryer, before, after Card, auth workflow
 		return nil, nil
 	}
 	var out []queueBlocker
+	principals := append([]Principal{auth.Actor}, auth.Restrictions...)
+	if auth.TimerEditorID != "" {
+		principals = append(principals, Principal{ID: auth.TimerEditorID})
+	}
 	add := func(id, title, status string) {
 		for _, b := range out {
 			if b.ID == id {
@@ -80,7 +84,7 @@ func (s *Store) waitingEvidence(q cardQueryer, before, after Card, auth workflow
 			creator = Principal{ID: r.CreatorID}
 		}
 		denied := false
-		for _, actor := range []Principal{auth.Actor, creator} {
+		for _, actor := range append(append([]Principal{}, principals...), creator) {
 			if err = checkRelationGrant(q, actor, r.SourceID, after.ID); waitingScopeDenied(err) {
 				denied = true
 				break
@@ -133,7 +137,7 @@ func (s *Store) waitingEvidence(q cardQueryer, before, after Card, auth workflow
 				return nil, err
 			}
 			if waitingReleaseStatus(action.Status) {
-				met, err := s.groupSatisfied(q, g, edges, []Principal{auth.Actor})
+				met, err := s.groupSatisfied(q, g, edges, principals)
 				if err != nil && !waitingScopeDenied(err) {
 					return nil, err
 				}
@@ -208,7 +212,7 @@ func (s *Store) waitingEvidence(q cardQueryer, before, after Card, auth workflow
 			}
 			// Navigate to the target card's existing resource detail rather than
 			// inventing a card ID for an external resource.
-			out = append(out, queueBlocker{ID: id, Title: resource.Provider + " " + resource.Repository + " " + resource.Kind + " " + resource.Identifier, Status: m.State, Resource: true})
+			out = append(out, queueBlocker{ID: id, Title: resource.Provider + " " + resource.Repository + " " + resource.Kind + " " + resource.Identifier, Status: "awaiting " + m.State, Resource: true})
 			break
 		}
 	}

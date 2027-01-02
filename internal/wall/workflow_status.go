@@ -42,6 +42,7 @@ type workflowStatusAuthority struct {
 	TimerEditorID   string
 	ManagedGroupID  string
 	WaitingKind     *string
+	Restrictions    []Principal // creators earlier in an automatic rule cascade
 }
 
 // State transitions are checked with the initiating actor and the configured
