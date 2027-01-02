@@ -44,6 +44,8 @@ type scheduleConfirmation struct {
 	PreferenceVersion          string
 	Status, Actor, Zone, Label string
 	Navigation                 string `json:"navigation,omitempty"`
+	ReturnAgent                string `json:"return_agent,omitempty"`
+	RecipientLabel             string `json:"recipient_label,omitempty"`
 	Token, Origin, ReturnTo    string `json:"-"`
 }
 
@@ -170,6 +172,16 @@ func (a *App) previewSchedule(w http.ResponseWriter, r *http.Request, s Session)
 	}
 	status := canonicalStatus(r.PostForm.Get("return_status"))
 	actor := r.PostForm.Get("return_actor")
+	recipient := r.PostForm.Get("return_agent")
+	if len(r.PostForm["return_agent"]) > 1 {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	// A standalone date edit preserves the saved explicit recipient unless
+	// the owner explicitly chooses a different destination.
+	if recipient == "" && actor == NextAssignedAgent && card.Schedule != nil && card.Schedule.ReturnAgent != "" {
+		recipient = card.Schedule.ReturnAgent
+	}
 	if !statusValid(status) || status == "scheduled" || terminalStatus(status) || ownerStatus(status) || !nextActorValid(actor) {
 		a.browserFail(w, r, ErrInvalid)
 		return
@@ -179,7 +191,7 @@ func (a *App) previewSchedule(w http.ResponseWriter, r *http.Request, s Session)
 		a.browserError(w, r, 409, "This wake action would change an unresolved block or terminal card. Choose a permitted destination.")
 		return
 	}
-	if e = validateNextActor(a.store.db, owner, card, actor); e != nil {
+	if e = validateTimerDestination(a.store.db, owner, card, RelationAction{Status: status, NextActor: actor}, recipient); e != nil {
 		a.browserFail(w, r, e)
 		return
 	}
@@ -193,7 +205,16 @@ func (a *App) previewSchedule(w http.ResponseWriter, r *http.Request, s Session)
 			nav = navStay
 		}
 	}
-	c := scheduleConfirmation{Navigation: nav, CardID: id, Revision: revision, DueMS: due, PreferenceVersion: prefs.Version, Zone: prefs.Zone.String(), Status: status, Actor: actor, Label: label, Origin: r.PostForm.Get("origin"), ReturnTo: r.PostForm.Get("return_to")}
+	recipientLabel := ""
+	if recipient == firstAvailableAgent {
+		recipientLabel = "First available eligible agent"
+	} else if recipient != "" {
+		if e = a.store.db.QueryRow("SELECT name FROM agents WHERE id=?", recipient).Scan(&recipientLabel); e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+	}
+	c := scheduleConfirmation{ReturnAgent: recipient, RecipientLabel: recipientLabel, Navigation: nav, CardID: id, Revision: revision, DueMS: due, PreferenceVersion: prefs.Version, Zone: prefs.Zone.String(), Status: status, Actor: actor, Label: label, Origin: r.PostForm.Get("origin"), ReturnTo: r.PostForm.Get("return_to")}
 	c.Token, e = signSchedule(a.store.db, c)
 	if e != nil {
 		a.browserFail(w, r, e)
@@ -222,8 +243,11 @@ func (a *App) scheduleFromBrowser(w http.ResponseWriter, r *http.Request, s Sess
 		a.browserFail(w, r, ErrInvalid)
 		return
 	}
-	in := ScheduleInput{CardID: c.CardID, ExpectedRevision: c.Revision, DueMS: c.DueMS, Action: RelationAction{Status: c.Status, NextActor: c.Actor}}
+	in := ScheduleInput{CardID: c.CardID, ExpectedRevision: c.Revision, DueMS: c.DueMS, Action: RelationAction{Status: c.Status, NextActor: c.Actor}, ReturnAgent: c.ReturnAgent}
 	in.EventID = "browser-schedule:" + hash(fmt.Sprintf("%s|%d|%d|%s|%s", c.CardID, c.Revision, c.DueMS, c.Status, c.Actor))
+	if c.ReturnAgent != "" {
+		in.EventID += ":" + hash(c.ReturnAgent)
+	}
 	result, e := a.store.scheduleCard(owner, in, func(tx *sql.Tx) error {
 		return checkSchedulePreference(tx, c)
 	})

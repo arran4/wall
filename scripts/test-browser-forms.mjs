@@ -19,6 +19,7 @@ import {testStatusPopout} from './test-status-popout-browser.mjs';
 import {testCrossTabReadPush} from './test-cross-tab-read-push-browser.mjs';
 import {testCardTitleCounter} from './test-card-title-counter-browser.mjs';
 import {testStickyRecipients} from './test-sticky-recipients-browser.mjs';
+import {testComposedFooter} from "./test-composed-footer-browser.mjs";
 import {testAfterReplyNavigation} from './test-after-reply-navigation-browser.mjs';
 import {testHeaderOptions} from './test-header-options-browser.mjs';
 import {testKeyboardShortcutsBrowser} from './test-keyboard-shortcuts-browser.mjs';
@@ -307,6 +308,7 @@ try {
   await testStatusPopout({base,path,send,evaluate,waitDOM,submit});
   await testAfterReplyNavigation({base,path,send,evaluate,waitDOM,submit});
   await testStickyRecipients({base,path,send,evaluate,waitDOM,submit});
+  await testComposedFooter({base,path,send,evaluate,waitDOM,submit});
    await testHeaderOptions({base,path,send,evaluate,waitDOM,submit});
   await testKeyboardShortcutsBrowser({base,path,send,evaluate,waitDOM,submit});
   await testQueryActionLinks({base,path,send,evaluate,waitDOM,submit});

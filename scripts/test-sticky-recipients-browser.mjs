@@ -31,12 +31,13 @@ export async function testStickyRecipients({base,path,send,evaluate,waitDOM,subm
  await choose(named,'next',true);
  await evaluate("document.querySelector('#reply form').elements.body.value='Verified named send';document.querySelector('#reply form').requestSubmit()");
  await waitDOM('location.pathname==='+JSON.stringify(c)+"&&document.querySelector('[data-disposition-indicator]:not([hidden])')?.textContent.includes('Saved recipient unavailable')",'named choice failed to signal unavailable on different card');
- assert.equal(await evaluate("document.querySelector('[data-reply-submit]').disabled"),true,'named send silently redirected or posted');
+ assert.equal(await evaluate("document.querySelector('#reply form').elements.reply_disposition.value"),"unchanged","unavailable name did not have explicit safe effective fallback");
+ assert.ok(await evaluate("document.querySelector('[data-lock-label]').textContent.includes('Send')&&!document.querySelector('[data-reply-submit]').disabled"),"fallback overwrote saved named route");
  assert.equal(await evaluate("document.querySelector('[data-reply-agent-picker]').hidden"),false,'recipient reselection hidden');
  await choose('first_available','bottom',false);
  await evaluate("document.querySelector('[data-options-submit]').click()");
  await waitDOM('location.pathname==='+JSON.stringify(d)+"&&document.querySelector('[data-disposition-indicator]:not([hidden])')?.textContent.includes('No eligible')",'generic policy failed to reach empty live bottom');
- assert.equal(await evaluate("document.querySelector('[data-options-submit]').disabled"),true,'empty recipient policy remained executable');
+ assert.ok(await evaluate("document.querySelector('#reply form').elements.reply_disposition.value==='unchanged'&&!document.querySelector('[data-options-submit]').disabled&&document.querySelector('[data-lock-label]').textContent.includes('Send')"),"empty recipient fallback overwrote remembered request");
  await evaluate("(()=>{const f=document.querySelector('#reply form');f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));})()");
  assert.equal(await evaluate("document.querySelector('[data-options-submit]').disabled"),false,'explicit None could not clear unavailable policy');
  // Card B was sent to its named writer. Verify context changes both modes

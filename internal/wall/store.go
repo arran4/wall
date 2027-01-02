@@ -433,6 +433,10 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	c.DeferUntil = 0
 	if c.Schedule != nil {
 		c.DeferUntil = c.Schedule.DueMS
+		if !p.Owner && c.Schedule.ReturnAgent != p.ID && c.Schedule.ReturnAgent != firstAvailableAgent {
+			c.Schedule.ReturnAgent = ""
+			c.Schedule.ReturnAgentLabel = ""
+		}
 	}
 	if e = q.QueryRow("SELECT COALESCE((SELECT reason FROM card_status_history WHERE card_id=? ORDER BY revision DESC LIMIT 1),''),(SELECT created FROM card_status_history WHERE card_id=? AND to_status=? AND from_status<>to_status ORDER BY revision DESC LIMIT 1)", c.ID, c.ID, c.Status).Scan(&c.StatusReason, &c.StatusChanged); e != nil {
 		return e
@@ -1109,6 +1113,15 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		return c, e
 	}
 	before := c
+	if !p.Owner && before.Status == "scheduled" && (v.Status != nil && canonicalStatus(*v.Status) != "scheduled" || v.NextActor != nil && *v.NextActor != before.NextActor || v.DeferUntil != nil) {
+		prior, err := scanTimedAction(tx.QueryRow("SELECT "+timedCols+" FROM timed_actions WHERE card_id=? AND state IN ('pending','needs_review') ORDER BY created DESC,id DESC LIMIT 1", before.ID))
+		if err == nil && prior.ReturnAgent != "" {
+			return c, ErrScope
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return c, err
+		}
+	}
 	if v.Title != nil {
 		c.Title = strings.TrimSpace(*v.Title)
 		if len(c.Title) == 0 || len(c.Title) > 200 {
@@ -1187,12 +1200,13 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 				return c, ErrConflict
 			}
 			var cond Condition
+			recipient := ""
 			if before.Status == "scheduled" {
 				timer, err := pendingTimer(tx, c.ID)
 				if err != nil {
 					return c, ErrConflict
 				}
-				action, cond = timer.Action, timer.Condition
+				action, cond, recipient = timer.Action, timer.Condition, timer.ReturnAgent
 			}
 			if e = checkScheduleAuthority(p, action); e != nil {
 				return c, e
@@ -1200,13 +1214,13 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 			if !p.Owner && (v.ExpectedRevision == nil || v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
 				return c, ErrInvalid
 			}
-			if e = validateTimerReturnActor(tx, p, before, action.NextActor); e != nil {
+			if e = validateTimerDestination(tx, p, before, action, recipient); e != nil {
 				return c, e
 			}
 			if e = cancelPendingTimer(tx, c.ID, "rescheduled by legacy API", s.stamp()); e != nil {
 				return c, e
 			}
-			if _, e = appendTimer(tx, p, c.ID, *v.DeferUntil, s.stamp(), cond, action); e != nil {
+			if _, e = appendTimer(tx, p, c.ID, *v.DeferUntil, s.stamp(), cond, action, recipient); e != nil {
 				return c, e
 			}
 			c.Status = "scheduled"

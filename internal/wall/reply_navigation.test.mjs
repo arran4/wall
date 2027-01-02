@@ -75,3 +75,17 @@ test('contextual owner and no-pending routes preserve stable session values and 
  assert.equal(optionSubmitLabel('queue_owner','stay'),'Move to my queue');
  assert.equal(optionSubmitLabel('queue_none','next'),'No pending action & next');
 });
+
+test('composed snooze and route are independent and remembered route survives unavailable cards',()=>{
+ const model=createFooterChoiceModel(), keep={disposition:'unchanged',agent:''}, named={disposition:'queue_agent',agent:'writer'};
+ model.composeRoute(named);
+ model.composeSnooze(true,model.effective(keep));
+ assert.deepEqual(model.effective(keep),{disposition:'schedule',route:'queue_agent',agent:'writer'});
+ assert.match(resolveFooterAgent(model.effective(keep),[]).error,/unavailable/);
+ assert.deepEqual(model.snapshot().sticky,named);
+ assert.equal(resolveFooterAgent(model.effective(keep),['writer']).agent,'writer');
+ const restored=createFooterChoiceModel(model.snapshot());restored.consume();assert.deepEqual(restored.effective(keep),named);
+ model.composeSnooze(false,model.effective(keep));assert.deepEqual(model.effective(keep),named);
+ model.composeOverride(true,model.effective(keep));model.composeSnooze(true,model.effective(keep));model.composeRoute(keep);
+ assert.deepEqual(model.snapshot().sticky,named);model.consume();assert.deepEqual(model.effective(keep),named);
+});

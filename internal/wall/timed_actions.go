@@ -13,26 +13,29 @@ import (
 const timedDueColumn = "COALESCE((SELECT ta.due_ms FROM timed_actions ta WHERE ta.card_id=c.id AND ta.state IN ('pending','needs_review') ORDER BY ta.created DESC,ta.id DESC LIMIT 1),0)"
 
 type TimedAction struct {
-	ID        string         `json:"id"`
-	CardID    string         `json:"card_id"`
-	Actor     string         `json:"actor"`
-	DueMS     int64          `json:"due_ms"`
-	Condition Condition      `json:"condition"`
-	Action    RelationAction `json:"action"`
-	State     string         `json:"state"`
-	Outcome   string         `json:"outcome,omitempty"`
-	Created   int64          `json:"created_ms"`
-	Finished  int64          `json:"finished_ms,omitempty"`
+	ID          string         `json:"id"`
+	CardID      string         `json:"card_id"`
+	Actor       string         `json:"actor"`
+	DueMS       int64          `json:"due_ms"`
+	Condition   Condition      `json:"condition"`
+	Action      RelationAction `json:"action"`
+	ReturnAgent string         `json:"return_agent,omitempty"`
+	State       string         `json:"state"`
+	Outcome     string         `json:"outcome,omitempty"`
+	Created     int64          `json:"created_ms"`
+	Finished    int64          `json:"finished_ms,omitempty"`
 }
 
 // ScheduledCard is the scoped projection of the current timer, not another
 // stored copy of card state.
 type ScheduledCard struct {
-	DueMS        int64  `json:"due_ms"`
-	ReturnStatus string `json:"return_status,omitempty"`
-	ReturnActor  string `json:"return_actor,omitempty"`
-	State        string `json:"state"`
-	Issue        string `json:"issue,omitempty"`
+	DueMS            int64  `json:"due_ms"`
+	ReturnStatus     string `json:"return_status,omitempty"`
+	ReturnActor      string `json:"return_actor,omitempty"`
+	ReturnAgent      string `json:"return_agent,omitempty"`
+	ReturnAgentLabel string `json:"return_agent_label,omitempty"`
+	State            string `json:"state"`
+	Issue            string `json:"issue,omitempty"`
 }
 
 func currentSchedule(q cardQueryer, cardID string) (*ScheduledCard, error) {
@@ -43,10 +46,22 @@ func currentSchedule(q cardQueryer, cardID string) (*ScheduledCard, error) {
 	if e != nil {
 		return nil, e
 	}
-	return scheduleProjection(v), nil
+	projection := scheduleProjection(v)
+	if v.ReturnAgent == firstAvailableAgent {
+		projection.ReturnAgentLabel = "First available agent"
+	} else if v.ReturnAgent != "" {
+		err := q.QueryRow("SELECT name FROM agents WHERE id=?", v.ReturnAgent).Scan(&projection.ReturnAgentLabel)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if projection.ReturnAgentLabel == "" {
+			projection.ReturnAgentLabel = "Unavailable selected agent"
+		}
+	}
+	return projection, nil
 }
 func scheduleProjection(v TimedAction) *ScheduledCard {
-	return &ScheduledCard{DueMS: v.DueMS, ReturnStatus: v.Action.Status, ReturnActor: v.Action.NextActor, State: v.State, Issue: v.Outcome}
+	return &ScheduledCard{DueMS: v.DueMS, ReturnStatus: v.Action.Status, ReturnActor: v.Action.NextActor, ReturnAgent: v.ReturnAgent, State: v.State, Issue: v.Outcome}
 }
 
 type ScheduleInput struct {
@@ -56,6 +71,7 @@ type ScheduleInput struct {
 	DueMS            int64          `json:"due_ms"`
 	Condition        Condition      `json:"condition,omitempty"`
 	Action           RelationAction `json:"action"`
+	ReturnAgent      string         `json:"return_agent,omitempty"`
 }
 type ScheduleReceipt struct {
 	TimerID string `json:"timer_id"`
@@ -72,7 +88,15 @@ type TimerAudit struct {
 	Outcome      string `json:"outcome,omitempty"`
 	ReturnStatus string `json:"return_status,omitempty"`
 	ReturnActor  string `json:"return_actor,omitempty"`
+	ReturnAgent  string `json:"return_agent,omitempty"`
 	Issue        string `json:"issue"`
+}
+
+// The timer has its own typed extension to the existing durable JSON action.
+// Ordinary linked rules do not acquire an implicit recipient operation.
+type timedActionPayload struct {
+	RelationAction
+	ReturnAgent string `json:"return_agent,omitempty"`
 }
 
 const timedCols = "id,card_id,actor,due_ms,condition_json,action_json,state,outcome,created,finished"
@@ -87,16 +111,22 @@ func scanTimedAction(row scanner) (TimedAction, error) {
 	if e = json.Unmarshal([]byte(c), &v.Condition); e != nil {
 		return v, e
 	}
-	e = json.Unmarshal([]byte(a), &v.Action)
+	var payload timedActionPayload
+	e = json.Unmarshal([]byte(a), &payload)
+	v.Action, v.ReturnAgent = payload.RelationAction, payload.ReturnAgent
 	return v, e
 }
-func appendTimer(tx *sql.Tx, p Principal, cardID string, due, now int64, c Condition, a RelationAction) (string, error) {
+func appendTimer(tx *sql.Tx, p Principal, cardID string, due, now int64, c Condition, a RelationAction, recipient ...string) (string, error) {
 	id, e := randomID(16)
 	if e != nil {
 		return "", e
 	}
 	cj, _ := json.Marshal(c)
-	aj, _ := json.Marshal(a)
+	payload := timedActionPayload{RelationAction: a}
+	if len(recipient) > 0 {
+		payload.ReturnAgent = recipient[0]
+	}
+	aj, _ := json.Marshal(payload)
 	_, e = tx.Exec("INSERT INTO timed_actions(id,card_id,actor,due_ms,condition_json,action_json,state,created) VALUES(?,?,?,?,?,?,'pending',?)", id, cardID, p.ID, due, string(cj), string(aj), now)
 	return id, e
 }
@@ -182,6 +212,15 @@ func (s *Store) scheduleCardTx(tx *sql.Tx, p Principal, before Card, in Schedule
 	if before.Revision != in.ExpectedRevision {
 		return out, ErrConflict
 	}
+	if !p.Owner && before.Status == "scheduled" {
+		prior, err := scanTimedAction(tx.QueryRow("SELECT "+timedCols+" FROM timed_actions WHERE card_id=? AND state IN ('pending','needs_review') ORDER BY created DESC,id DESC LIMIT 1", before.ID))
+		if err == nil && prior.ReturnAgent != "" {
+			return out, ErrScope
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return out, err
+		}
+	}
 	if terminalStatus(before.Status) || before.Status == "hold" && !p.Owner || before.Status == "blocked" && in.Action.Status != "blocked" {
 		return out, ErrConflict
 	}
@@ -208,13 +247,13 @@ func (s *Store) scheduleCardTx(tx *sql.Tx, p Principal, before Card, in Schedule
 			in.Action.StatusReason = prior.Action.StatusReason
 		}
 	}
-	if e = validateTimerReturnActor(tx, p, before, in.Action.NextActor); e != nil {
+	if e = validateTimerDestination(tx, p, before, in.Action, in.ReturnAgent); e != nil {
 		return out, e
 	}
 	if e = cancelPendingTimer(tx, before.ID, "rescheduled", s.stamp()); e != nil {
 		return out, e
 	}
-	id, e := appendTimer(tx, p, before.ID, in.DueMS, s.stamp(), in.Condition, in.Action)
+	id, e := appendTimer(tx, p, before.ID, in.DueMS, s.stamp(), in.Condition, in.Action, in.ReturnAgent)
 	if e != nil {
 		return out, e
 	}
@@ -229,7 +268,7 @@ func (s *Store) scheduleCardTx(tx *sql.Tx, p Principal, before Card, in Schedule
 		}
 	}
 	next.DeferUntil = in.DueMS
-	next.Schedule = &ScheduledCard{DueMS: in.DueMS, ReturnStatus: in.Action.Status, ReturnActor: in.Action.NextActor, State: "pending"}
+	next.Schedule = &ScheduledCard{DueMS: in.DueMS, ReturnStatus: in.Action.Status, ReturnActor: in.Action.NextActor, ReturnAgent: in.ReturnAgent, State: "pending"}
 	if changed {
 		if e = s.applyRelations(tx, p, before, next); e != nil {
 			return out, e
@@ -331,14 +370,19 @@ func (s *Store) CancelSchedule(p Principal, in CancelScheduleInput) (Card, error
 	if timerErr != nil {
 		return out, timerErr
 	}
+	if !p.Owner && timer.ReturnAgent != "" {
+		return out, ErrScope
+	}
 	if timer.State == "needs_review" && in.Action.Status == "" {
 		return out, ErrConflict
 	}
+	recipient := ""
 	if in.Action.Status == "" {
 		if timer.Action.Status == "" || !timer.Condition.matches(before) {
 			return out, ErrConflict
 		}
 		in.Action = timer.Action
+		recipient = timer.ReturnAgent
 	} else if timer.State == "pending" && timer.Action.Status != "" {
 		if in.Action.NextActor == "" {
 			in.Action.NextActor = timer.Action.NextActor
@@ -349,6 +393,7 @@ func (s *Store) CancelSchedule(p Principal, in CancelScheduleInput) (Card, error
 		if string(got) != string(want) || !timer.Condition.matches(before) {
 			return out, ErrConflict
 		}
+		recipient = timer.ReturnAgent
 	}
 	if !p.Owner && timer.Action.Status == "blocked" && in.Action.Status != "blocked" {
 		return out, ErrConflict
@@ -356,7 +401,7 @@ func (s *Store) CancelSchedule(p Principal, in CancelScheduleInput) (Card, error
 	if in.Action.NextActor == "" {
 		in.Action.NextActor = before.NextActor
 	}
-	if e = validateTimerReturnActor(tx, p, before, in.Action.NextActor); e != nil {
+	if e = validateTimerDestination(tx, p, before, in.Action, recipient); e != nil {
 		return out, e
 	}
 	if e = checkScheduleAuthority(p, in.Action); e != nil {
@@ -374,7 +419,7 @@ func (s *Store) CancelSchedule(p Principal, in CancelScheduleInput) (Card, error
 	if e = cancelPendingTimer(tx, before.ID, outcome, s.stamp()); e != nil {
 		return out, e
 	}
-	next, changed, e := s.applyWorkflowAction(tx, before, in.Action, workflowStatusAuthority{Actor: p, Source: "schedule", OwnerAuthorized: p.Owner, ExplicitReopen: true})
+	next, changed, e := s.applyTimerDestination(tx, before, in.Action, recipient, workflowStatusAuthority{Actor: p, Source: "schedule", OwnerAuthorized: p.Owner, ExplicitReopen: true})
 	if e != nil {
 		return out, e
 	}
@@ -486,20 +531,41 @@ func (s *Store) processDueTimer(id string) (string, error) {
 			outcome = "invalid or unauthorized target action"
 		}
 	}
+	if outcome == "" && timer.ReturnAgent != "" {
+		if e = validateTimerDestination(tx, actor, before, timer.Action, timer.ReturnAgent); e != nil {
+			if errors.Is(e, ErrConflict) || errors.Is(e, ErrScope) || errors.Is(e, ErrInvalid) {
+				outcome = "scheduled recipient unavailable or unauthorized"
+			} else {
+				return "", e
+			}
+		}
+	}
 	if outcome == "" {
+		if _, e = tx.Exec("SAVEPOINT timed_destination"); e != nil {
+			return "", e
+		}
 		// Consume first in the same transaction; return/rollback on any
 		// unexpected error, and no cancellation path can consume it twice.
 		if _, e = tx.Exec("UPDATE timed_actions SET state='applied',outcome='applied',finished=? WHERE id=? AND state='pending'", s.stamp(), id); e != nil {
 			return "", e
 		}
-		next, ok, e := s.applyWorkflowAction(tx, before, timer.Action, workflowStatusAuthority{Actor: actor, Source: "schedule", OwnerAuthorized: actor.Owner})
+		next, ok, e := s.applyTimerDestination(tx, before, timer.Action, timer.ReturnAgent, workflowStatusAuthority{Actor: actor, Source: "schedule", OwnerAuthorized: actor.Owner})
 		if e == nil && ok {
 			if e = s.applyRelations(tx, actor, before, next); e != nil {
+				return "", e
+			}
+			if _, e = tx.Exec("RELEASE timed_destination"); e != nil {
 				return "", e
 			}
 			return before.ID, tx.Commit()
 		}
 		if e != nil && !errors.Is(e, ErrWorkflowTransition) && !errors.Is(e, ErrOpenActions) && !errors.Is(e, ErrInvalid) && !errors.Is(e, ErrConflict) && !errors.Is(e, ErrScope) {
+			return "", e
+		}
+		if _, e = tx.Exec("ROLLBACK TO timed_destination"); e != nil {
+			return "", e
+		}
+		if _, e = tx.Exec("RELEASE timed_destination"); e != nil {
 			return "", e
 		}
 		outcome = "target action blocked"
@@ -543,7 +609,8 @@ func timerAudit(ctx context.Context, q cardQueryer, limit int) ([]TimerAudit, er
  WHEN COALESCE(json_extract(t.action_json,'$.status'),'') NOT IN ('inbox','blocked','planned','backlog','hold') OR
  COALESCE(json_extract(t.action_json,'$.next_actor'),'') NOT IN ('owner','assigned_agent','none') OR
  (t.actor!='owner' AND json_extract(t.action_json,'$.status')='hold') THEN 'pending timer return or condition is invalid'
- WHEN json_extract(t.action_json,'$.next_actor')='assigned_agent' AND NOT EXISTS(
+ WHEN COALESCE(json_extract(t.action_json,'$.return_agent'),'')!='' AND (t.actor!='owner' OR json_extract(t.action_json,'$.status')!='inbox' OR json_extract(t.action_json,'$.next_actor')!='assigned_agent' OR NOT EXISTS(SELECT 1 FROM agents a JOIN agent_tags at ON at.agent_id=a.id JOIN tags ct ON ct.tag=at.tag LEFT JOIN oauth_grants o ON o.id=a.id WHERE ct.card_id=t.card_id AND a.revoked=0 AND COALESCE(o.scope=?,a.can_write) AND (json_extract(t.action_json,'$.return_agent')='first_available' OR a.id=json_extract(t.action_json,'$.return_agent')))) THEN 'timer return recipient is unavailable or unauthorized'
+ WHEN COALESCE(json_extract(t.action_json,'$.return_agent'),'')='' AND json_extract(t.action_json,'$.next_actor')='assigned_agent' AND NOT EXISTS(
  SELECT 1 FROM card_assignments x JOIN agents a ON a.id=x.agent_id LEFT JOIN oauth_grants o ON o.id=a.id
  WHERE x.card_id=t.card_id AND a.revoked=0 AND COALESCE(o.scope=?,a.can_write)
  AND EXISTS(SELECT 1 FROM agent_tags at JOIN tags ct ON ct.tag=at.tag WHERE at.agent_id=x.agent_id AND at.tag=x.tag AND ct.card_id=x.card_id))
@@ -551,7 +618,7 @@ func timerAudit(ctx context.Context, q cardQueryer, limit int) ([]TimerAudit, er
  ELSE '' END AS issue
  FROM timed_actions t LEFT JOIN cards c ON c.id=t.card_id WHERE t.state IN ('pending','needs_review'))
  SELECT c.id,c.title,c.status,1,'',0,'missing_timer','','','','scheduled without pending timer' FROM cards c WHERE c.status='scheduled' AND NOT EXISTS(SELECT 1 FROM timed_actions t WHERE t.card_id=c.id AND t.state IN ('pending','needs_review'))
- UNION ALL SELECT * FROM inspected WHERE issue!='' ORDER BY 1,5 LIMIT ?`, oauthScope, oauthScope, limit)
+ UNION ALL SELECT * FROM inspected WHERE issue!='' ORDER BY 1,5 LIMIT ?`, oauthScope, oauthScope, oauthScope, limit)
 	if e != nil {
 		return nil, e
 	}
@@ -564,11 +631,11 @@ func timerAudit(ctx context.Context, q cardQueryer, limit int) ([]TimerAudit, er
 			return nil, e
 		}
 		if a.TimerID != "" {
-			var action RelationAction
+			var action timedActionPayload
 			if e = json.Unmarshal([]byte(actionJSON), &action); e != nil {
 				a.Issue += "; stored return action is invalid"
 			} else {
-				a.ReturnStatus, a.ReturnActor = action.Status, action.NextActor
+				a.ReturnStatus, a.ReturnActor, a.ReturnAgent = action.Status, action.NextActor, action.ReturnAgent
 				if a.Outcome == "legacy destination unknown" {
 					a.Issue = "Legacy scheduled timestamp preserved; return status and next actor were not recorded"
 				} else if a.ReturnStatus == "" || a.ReturnActor == "" {
@@ -614,6 +681,9 @@ func (s *Store) ListTimedActions(p Principal, id string, limit int) ([]TimedActi
 		a, e := scanTimedAction(rows)
 		if e != nil {
 			return nil, e
+		}
+		if !p.Owner && a.ReturnAgent != p.ID && a.ReturnAgent != firstAvailableAgent {
+			a.ReturnAgent = ""
 		}
 		if !p.Owner && a.Actor != p.ID && a.Actor != owner.ID {
 			a.Actor = "agent"
