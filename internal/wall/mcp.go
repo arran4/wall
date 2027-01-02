@@ -96,6 +96,7 @@ type ruleTextArgs struct {
 func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "Wall", Title: "Wall", Version: a.cfg.Version, WebsiteURL: a.cfg.BaseURL, Icons: []mcp.Icon{{Source: a.cfg.BaseURL + "/assets/favicon.svg", MIMEType: "image/svg+xml", Sizes: []string{"any"}}}}, nil)
 	a.registerAgentCLITools(srv, p)
+	a.registerActionWebhookTools(srv, p, len(permission) == 0 || permission[0])
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_identity", Annotations: readToolHints(), Description: "Return current agent identity, exact allowed scope tags, optional primary_tag (owner preference or sole grant), and base URL. Use primary_tag for new own cards; keep explicit namespace for stable retries."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, identityResult, error) {
 		a.store.mu.Lock()
 		defer a.store.mu.Unlock()
@@ -264,6 +265,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 				r := &x.Relations[i]
 				r.SourceCardURL = a.cardCanonicalURL(r.SourceID)
 				r.TargetCardURL = a.cardCanonicalURL(r.TargetID)
+				r.RuleText = explicitLinkedRuleWhen(r.RuleText)
 			}
 		}
 		return nil, x, safeError(e)
@@ -275,7 +277,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		if e != nil {
 			return nil, out, e
 		}
-		out.RuleText = formatRuleDSL(c, t, a, &invalidation)
+		out.RuleText = explicitLinkedRuleWhen(formatRuleDSL(c, t, a, &invalidation))
 		return nil, out, nil
 	})
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(true), Name: "wall_create_relation_rule", Annotations: additiveToolHints(true), Description: "Create a scoped linked-card rule using the validated if/then DSL. Requires a stable event_id, source_id, target_id, source_revision and target_revision. Current write grant must cover both cards at creation and execution; routing the target requires your own eligible assignment. Runs only when source newly meets conditions. Optional lifetime (invalidate) section permanently expires a rule on explicit endpoint transition or after AppliedCount() >= N successful changed actions; a new dependency should generally specify AppliedCount() >= 1. Omitted lifetime remains recurring. Set target blocked first; adding a rule never replays earlier transitions. Read back the rule and target status. No owner approval is needed within your current allowed scope; no scope extension."}, func(_ context.Context, _ *mcp.CallToolRequest, v AgentRelationInput) (*mcp.CallToolResult, Relation, error) {

@@ -61,6 +61,40 @@ type AccountTotpPending struct {
 	Expires     int64
 }
 
+type ActionWebhookCreation struct {
+	Creator  string
+	TargetID string
+	EventID  string
+	Digest   string
+	HookID   string
+}
+
+type ActionWebhookRule struct {
+	ID                string
+	TargetID          string
+	Creator           string
+	Revision          int64
+	GuardJson         string
+	ActionJson        string
+	InvalidationJson  string
+	Created           int64
+	InvalidatedAt     sql.NullInt64
+	InvalidatedReason string
+}
+
+type ActionWebhookRun struct {
+	HookID         string
+	EventID        string
+	Digest         string
+	Outcome        string
+	GuardMatched   int64
+	TargetRevision int64
+	TargetStatus   string
+	AppliedCount   int64
+	EvidenceUrl    string
+	Created        int64
+}
+
 type Agent struct {
 	ID        string
 	Name      string
@@ -619,6 +653,18 @@ type ResourceReceipt struct {
 	EventID    string
 	Digest     string
 	Response   []byte
+}
+
+type RuleTrigger struct {
+	ID               string
+	Kind             string
+	RelationID       sql.NullInt64
+	ActionRuleID     sql.NullString
+	SigningKey       []byte
+	DisplayLabel     string
+	MetadataRevision int64
+	Expires          sql.NullInt64
+	RevokedAt        sql.NullInt64
 }
 
 type Session struct {

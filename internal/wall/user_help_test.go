@@ -28,6 +28,19 @@ func TestUserRuleReferenceExamplesParse(t *testing.T) {
 			t.Fatalf("documented example invalid: %v\n%s", err, rule)
 		}
 	}
+	webhookSections := strings.Split(docs.RuleReference, "```wall-webhook-rule\n")
+	if len(webhookSections) < 2 {
+		t.Fatal("missing callback example")
+	}
+	for _, section := range webhookSections[1:] {
+		rule, _, ok := strings.Cut(section, "\n```")
+		if !ok {
+			t.Fatal("unclosed webhook example")
+		}
+		if _, err := parseWebhookRule(rule); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, tc := range []struct {
 		query string
 		card  Card

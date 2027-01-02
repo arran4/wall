@@ -66,6 +66,7 @@ type RelationView struct {
 	AppliedCount   *int64          `json:"applied_count,omitempty"`
 	LastOutcome    string          `json:"last_outcome,omitempty"`
 	RuleText       string          `json:"rule_text"`
+	When           string          `json:"when"`
 }
 type RelationList struct {
 	Relations []RelationView `json:"relations"`
@@ -510,7 +511,7 @@ func (s *Store) ListRelations(p Principal, cardID string) (RelationList, error) 
 		if !p.Owner && !r.Enabled && (r.CreatorID != p.ID || r.InvalidatedAt == 0) {
 			continue
 		}
-		v := RelationView{Relation: r, TargetRevision: target.Revision, SourceTitle: source.Title, TargetTitle: target.Title, SourceStatus: source.Status, TargetStatus: target.Status, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target), RuleText: formatRuleDSL(r.Condition, r.TargetCondition, r.Action, r.Invalidation)}
+		v := RelationView{Relation: r, TargetRevision: target.Revision, SourceTitle: source.Title, TargetTitle: target.Title, SourceStatus: source.Status, TargetStatus: target.Status, SourceMatches: r.Condition.matches(source), TargetMatches: r.TargetCondition.matches(target), SourceChips: r.Condition.chips(source), TargetChips: r.TargetCondition.chips(target), RuleText: formatRuleDSL(r.Condition, r.TargetCondition, r.Action, r.Invalidation), When: "Source.BecomesMatching()"}
 		if !p.Owner && r.GroupID != "" {
 			if !slices.ContainsFunc(visibleGroups, func(g PrerequisiteGroup) bool { return g.ID == r.GroupID }) {
 				v.GroupID = ""
@@ -573,10 +574,13 @@ func (s *Store) applyRelations(tx *sql.Tx, p Principal, before, after Card) erro
 	attempts := 0
 	var visit func(cardTransition, []Principal) error
 	visit = func(event cardTransition, restrictions []Principal) error {
+		if e := s.invalidateWebhooksOnTransition(tx, event, restrictions); e != nil {
+			return e
+		}
 		if e := s.invalidateOnTransition(tx, event, restrictions); e != nil {
 			return e
 		}
-		rules, e := readRelations(tx, "source_id=? AND enabled=1", event.after.ID)
+		rules, e := readRelations(tx, "source_id=? AND enabled=1 AND EXISTS(SELECT 1 FROM rule_triggers WHERE relation_id=card_relations.id AND kind='source_becomes_matching')", event.after.ID)
 		if e != nil {
 			return e
 		}
