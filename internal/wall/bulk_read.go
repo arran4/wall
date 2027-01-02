@@ -114,7 +114,7 @@ func (s *Store) bulkRead(p Principal, action string, tokens []string) (bulkReadR
 	stamp := s.stamp()
 	for _, v := range snapshots {
 		if action == "read" {
-			e = markReadTx(tx, p, v.ID, v.Through, false, nil, false, stamp)
+			e = markReadTx(tx, p, v.ID, v.Through, false, false, stamp)
 		} else {
 			e = markUnreadDB(tx, p, v.ID, stamp)
 		}
