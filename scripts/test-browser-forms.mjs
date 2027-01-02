@@ -4,6 +4,7 @@ import {nativeDOMCondition} from './native-browser-readiness.mjs';
 import {testSharingBrowser} from './test-sharing-browser.mjs';
 import {testCardEditBrowser} from './test-card-edit-browser.mjs';
 import {testCardLayout} from './test-card-layout-browser.mjs';
+import {testReplySizingBrowser} from './test-reply-sizing-browser.mjs';
 import {testVersionReloadBrowser} from './test-version-reload-browser.mjs';
 import {testReplyRecoveryBrowser} from './test-reply-recovery-browser.mjs';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
@@ -288,6 +289,7 @@ try {
   await evaluate("(()=>{const f=document.querySelector('.wall-editor-dialog form');f.elements.title.value='Synthetic browser discussion';f.requestSubmit();return true})()");
   await waitDOM("document.querySelector('h1').textContent==='Synthetic browser discussion'&&!document.querySelector('.wall-editor-dialog')",'Edit fixture restore failed');
   console.log('Native card edit in Actions, keyboard modal, focus and save passed');
+  await testReplySizingBrowser({base,path,send,evaluate,waitDOM,submit});
   await testResourceCheckBrowser({base,path,send,evaluate,waitDOM,submit});
   await testTimedBrowser({base,path,send,evaluate,waitDOM,submit});
   // Force a cold navigation module on the handoff queue. Its clean anchors
