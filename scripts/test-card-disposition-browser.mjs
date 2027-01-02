@@ -32,28 +32,39 @@ export async function testCardDispositionBrowser({base,path,send,evaluate,waitDO
 
  const nav=async(q)=>{await send('Page.navigate',{url:base+'/?'+new URLSearchParams({q})});await waitDOM("document.querySelector('[data-wall-frame=queue]')",'disposition queue missing')};
  const cardRow=id=>`document.querySelector(${JSON.stringify('tr[data-bulk-id="'+id+'"]')})`;
- const inspect=id=>evaluate(`(()=>{const n=${cardRow(id)};return n?{text:n.querySelector('[data-card-disposition]').textContent,kind:n.querySelector('[data-card-disposition]').dataset.cardDisposition,hrefs:[...n.querySelectorAll('[data-card-disposition] a')].map(a=>a.getAttribute('href')),notice:!!n.querySelector('[data-pending-notice]'),read:n.querySelector('[data-wall-frame=read-state]>summary').textContent}:null})()`);
+ const inspect=id=>evaluate(`(()=>{const n=${cardRow(id)};return n?{text:n.textContent,turn:n.querySelector('[data-queue-turn]')?.dataset.queueTurn,hrefs:[...n.querySelectorAll('a[data-queue-turn],a[data-pending-notice]')].map(a=>a.getAttribute('href')),notice:!!n.querySelector('[data-pending-notice]'),callout:!!n.querySelector('[data-card-disposition],.disposition-excerpt'),read:n.querySelector('[data-wall-frame=read-state]>summary').textContent,height:n.getBoundingClientRect().height}:null})()`);
  const inbox='=AND(Text("Disposition proof") Status(inbox) OR(ActionFor(owner) AttentionFor(owner)))';
+ await send('Emulation.setDeviceMetricsOverride',{width:1972,height:880,deviceScaleFactor:1,mobile:false});
  await nav(inbox);
  await waitDOM(`${cardRow(mixed.id)}&&${cardRow(legacy.id)}`,'owner action/legacy missing');
  let item=await inspect(mixed.id);
- assert.equal(item.kind,'action');
- assert.ok(item.text.includes('Action required — your turn')&&item.text.includes('2 actions')&&item.text.includes('Decision needed: choose forward merges.')&&!item.text.includes('misleading prose')&&!item.text.includes('Private working detail'));
+ assert.equal(item.turn,'owner');
+ assert.ok(!item.callout&&item.text.includes('Your turn')&&!item.text.includes('Decision needed: choose forward merges.')&&!item.text.includes('misleading prose')&&!item.text.includes('Private working detail'),'expanded action content leaked into index');
+ console.log('Compact index desktop row '+Math.round(item.height)+'px at 1972px viewport');
  const exact='/cards/'+mixed.id+'?after='+(first.id-1)+'#post-'+first.id;
  assert.ok(item.hrefs.includes(exact),'exact oldest action deep link absent');
  const legacyView=await inspect(legacy.id);
- assert.ok(legacyView.text.includes('unclassified')&&!legacyView.text.includes('1 action'));
+ assert.ok(!legacyView.callout&&legacyView.turn==='owner'&&!legacyView.text.includes('1 action')&&!legacyView.text.includes('Unclassified old context'));
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:820,deviceScaleFactor:1,mobile:false});
+ assert.ok(await evaluate(`(()=>{const n=${cardRow(mixed.id)},pill=n.querySelector('[data-queue-turn]'),r=pill.getBoundingClientRect();return r.height<=40&&r.left>=0&&r.right<=innerWidth+1&&!n.querySelector('[data-card-disposition]')})()`),'mobile index turn pill wraps or overflows');
+ console.log('Compact index mobile row '+Math.round((await inspect(mixed.id)).height)+'px at 390px viewport');
+ await send('Emulation.clearDeviceMetricsOverride');
  assert.equal(await inspect(closing.id),null,'closed report leaked into active Inbox');
 
  // Hand work back without resolving the preceding owner actions. It stays
  // in the unified Inbox only because of the independently directed notice.
+ await evaluate('window.dispositionProofDocument=true');
  const agentAction=await append(mixed.id,'action','Verify CI as the agent.',{next_actor:'assigned_agent'});
  await append(mixed.id,'information','I will recheck CI. No owner action needed now.',{owner_attention:true});
- await waitDOM(`${cardRow(mixed.id)}?.querySelector('[data-card-disposition]')?.dataset.cardDisposition==='update'&&${cardRow(mixed.id)}.querySelector('[data-pending-notice]')`,'live handoff/notice projection not refreshed');
+ await waitDOM(`${cardRow(mixed.id)}?.querySelector('[data-queue-turn]')?.dataset.queueTurn==='assigned_agent'&&${cardRow(mixed.id)}.querySelector('[data-pending-notice]')`,'live handoff/notice projection not refreshed');
+ assert.equal(await evaluate('window.dispositionProofDocument'),true,'queue updated by full page reload instead of live fragment');
  item=await inspect(mixed.id);
- assert.ok(item.text.includes('Update — agent continuing')&&item.text.includes('Owner work still open (not your current turn)')&&item.text.includes('2 actions')&&item.text.includes('Agent\'s open request')&&item.hrefs.includes(exact)&&item.hrefs.some(h=>h.endsWith('#post-'+agentAction.id)));
- await evaluate(`${cardRow(mixed.id)}.querySelector('[data-card-disposition] a').click()`);
- await waitDOM(`location.pathname===${JSON.stringify('/cards/'+mixed.id)}&&document.querySelector('#post-${first.id}')&&document.querySelector('.card-header [data-card-disposition="update"]')`,'exact post navigation/card header failed');
+ assert.ok(!item.callout&&item.text.includes("Agent's turn")&&item.notice&&!item.text.includes('Owner work still open')&&!item.text.includes('Verify CI as the agent.'));
+ await evaluate(`${cardRow(mixed.id)}.querySelector('.queue-card-title a[data-nav]').click()`);
+ await waitDOM(`location.pathname===${JSON.stringify('/cards/'+mixed.id)}&&document.querySelector('.card-header [data-card-disposition="update"]')`,'card header disposition missing after opening index row');
+ assert.ok(await evaluate(`[...document.querySelectorAll('.card-header [data-card-disposition] a')].some(a=>a.getAttribute('href').endsWith('#post-${agentAction.id}'))`),'detailed agent action absent from card');
+ await evaluate(`[...document.querySelectorAll('.card-header [data-card-disposition] a')].find(a=>a.getAttribute('href').endsWith('#post-${first.id}')).click()`);
+ await waitDOM(`location.pathname===${JSON.stringify('/cards/'+mixed.id)}&&location.hash===${JSON.stringify('#post-'+first.id)}&&document.querySelector('#post-${first.id}')&&document.querySelector('.card-header [data-card-disposition="update"]')`,'exact post navigation/card header failed');
  assert.equal(await evaluate('location.hash'),'#post-'+first.id);
  assert.ok(await evaluate(`document.querySelector('#post-${first.id} [data-post-disposition]').textContent.includes('Open action — for you')`));
  assert.ok(await evaluate(`document.querySelector('.card-header [data-card-disposition]').textContent.includes('Owner work still open (not your current turn)')`));
@@ -67,8 +78,7 @@ export async function testCardDispositionBrowser({base,path,send,evaluate,waitDO
  await nav(reports);
  await waitDOM(`${cardRow(closing.id)}&&document.querySelector('.queue-report-count.pending')`,'completed reports missing');
  item=await inspect(closing.id);
- assert.ok(item.text.includes('Completed report — no action required')&&item.notice&&item.hrefs.some(h=>h.endsWith('#post-'+notice.id)));
- assert.equal(item.kind,'complete');
+ assert.ok(!item.callout&&item.notice&&item.hrefs.some(h=>h.endsWith('#post-'+notice.id))&&!item.turn&&!item.text.includes('Verified complete. No human action required.'),'completed report must stay compact and link to notice');
  await evaluate(`(()=>{const r=${cardRow(closing.id)};const d=r.querySelector('[data-wall-frame=read-state]');d.open=true;d.querySelector('form button').click()})()`);
  await waitDOM(`${cardRow(closing.id)}?.querySelector('[data-wall-frame=read-state]>summary')?.textContent==='Read'&&${cardRow(closing.id)}.querySelector('[data-pending-notice]')`,'ordinary read incorrectly dismissed report');
  // Non-discussion header includes a pending notice but doesn't acknowledge
@@ -82,5 +92,5 @@ export async function testCardDispositionBrowser({base,path,send,evaluate,waitDO
  assert.equal(saved.card.next_actor,'none');
  assert.equal(saved.posts.find(p=>p.id===notice.id).done,false);
  if(path){await send('Page.navigate',{url:base+path});await waitDOM(`location.pathname===${JSON.stringify(path)}`,'disposition fixture return failed')}
- console.log('Native disposition callouts, mixed handoff, exact action links, legacy, mobile and independent completed report/read passed');
+ console.log('Native compact index rows, live mixed handoff, exact card action links, legacy, mobile, discussion callouts and independent completed report/read passed');
 }
