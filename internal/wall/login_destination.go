@@ -61,7 +61,9 @@ func loginDestination(raw string) string {
 		if !loginCardPath.MatchString(u.Path) {
 			return "/"
 		}
-		if strings.HasSuffix(u.Path, "/parent-context") {
+		if strings.HasSuffix(u.Path, "/close-review") {
+			keys = []string{"origin", "navigation"}
+		} else if strings.HasSuffix(u.Path, "/parent-context") {
 			keys = []string{"before", "origin"}
 		} else {
 			keys = []string{"after", "post_id", "focus", "tab", "origin"}

@@ -43,10 +43,19 @@ func (d pageData) CanCloseReview() bool { return closeReviewAllowed(d.Card) }
 
 func (d pageData) CloseReviewURL() string {
 	path := "/cards/" + d.Card.ID + "/close-review"
-	if d.OriginToken == "" {
+	origin := d.OriginToken
+	q := url.Values{}
+	if d.QueueView() {
+		origin = d.queueContext().forCard(d.Card).token()
+		q.Set("navigation", navBack)
+	}
+	if origin != "" {
+		q.Set("origin", origin)
+	}
+	if len(q) == 0 {
 		return path
 	}
-	return path + "?" + url.Values{"origin": {d.OriginToken}}.Encode()
+	return path + "?" + q.Encode()
 }
 
 func readCloseReview(q cardQueryer, c Card) (closeReviewSnapshot, error) {

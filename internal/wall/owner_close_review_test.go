@@ -143,12 +143,26 @@ func TestOwnerCloseReviewHTTP(t *testing.T) {
 		return w
 	}
 	path := "/cards/" + c.ID + "/close-review"
+	queue := pageData{View: "queue", Search: "=Status(inbox)", Card: c}
+	reviewURL, e := url.Parse(queue.CloseReviewURL())
+	if e != nil {
+		t.Fatal(e)
+	}
+	token := reviewURL.Query().Get("origin")
+	origin, e := parseQueueOrigin(token)
+	if e != nil || origin.ID != c.ID || origin.Search != queue.Search || reviewURL.Query().Get("navigation") != navBack {
+		t.Fatal(reviewURL, e)
+	}
+
 	w := do("GET", path, nil, true)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Visible required task") || strings.Contains(w.Body.String(), "PRIVATE SENTINEL") || !strings.Contains(w.Body.String(), "Optional step waived") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if w = do("GET", "/cards/"+c.ID, nil, true); w.Code != 200 || !strings.Contains(w.Body.String(), "data-close-review-dialog") || !strings.Contains(w.Body.String(), "Review and close…") {
 		t.Fatal(w.Code)
+	}
+	if w = do("GET", "/?q="+url.QueryEscape(queue.Search), nil, true); w.Code != 200 || !strings.Contains(w.Body.String(), "navigation=back") || !strings.Contains(w.Body.String(), "Review and close…") {
+		t.Fatal(w.Code, "missing queue review link")
 	}
 	if w = do("GET", path, nil, false); w.Code != 303 {
 		t.Fatal(w.Code)
@@ -158,7 +172,7 @@ func TestOwnerCloseReviewHTTP(t *testing.T) {
 		t.Fatal(e)
 	}
 	raw := fmt.Sprint(p.ID)
-	form := url.Values{"csrf": {sess.CSRF}, "revision": {fmt.Sprint(c.Revision)}, "snapshot": {snap.Digest()}, "event": {"test-owner-close"}, "reason": {"Verified objective"}, "origin": {""}, "navigation": {"stay"}, "post_id": {raw}, "outcome_" + raw: {"completed"}, "evidence_" + raw: {"Verified required step"}}
+	form := url.Values{"csrf": {sess.CSRF}, "revision": {fmt.Sprint(c.Revision)}, "snapshot": {snap.Digest()}, "event": {"test-owner-close"}, "reason": {"Verified objective"}, "origin": {token}, "navigation": {"back"}, "post_id": {raw}, "outcome_" + raw: {"completed"}, "evidence_" + raw: {"Verified required step"}}
 	if w = do("POST", path, form, false); w.Code != 401 {
 		t.Fatal(w.Code)
 	}
@@ -167,8 +181,8 @@ func TestOwnerCloseReviewHTTP(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	form.Set("csrf", sess.CSRF)
-	if w = do("POST", path, form, true); w.Code != 303 {
-		t.Fatal(w.Code, w.Body.String())
+	if w = do("POST", path, form, true); w.Code != 303 || w.Header().Get("Location") != origin.BackURL() {
+		t.Fatal(w.Code, w.Header().Get("Location"), w.Body.String())
 	}
 	if w = do("POST", path, form, true); w.Code != 303 {
 		t.Fatal(w.Code)
