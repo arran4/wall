@@ -61,6 +61,40 @@ type AccountTotpPending struct {
 	Expires     int64
 }
 
+type ActionWebhookCreation struct {
+	Creator  string
+	TargetID string
+	EventID  string
+	Digest   string
+	HookID   string
+}
+
+type ActionWebhookRule struct {
+	ID                string
+	TargetID          string
+	Creator           string
+	Revision          int64
+	GuardJson         string
+	ActionJson        string
+	InvalidationJson  string
+	Created           int64
+	InvalidatedAt     sql.NullInt64
+	InvalidatedReason string
+}
+
+type ActionWebhookRun struct {
+	HookID         string
+	EventID        string
+	Digest         string
+	Outcome        string
+	GuardMatched   int64
+	TargetRevision int64
+	TargetStatus   string
+	AppliedCount   int64
+	EvidenceUrl    string
+	Created        int64
+}
+
 type Agent struct {
 	ID        string
 	Name      string
@@ -286,15 +320,16 @@ type CardRelation struct {
 }
 
 type CardStatusHistory struct {
-	ID         int64
-	CardID     string
-	FromStatus string
-	ToStatus   string
-	Revision   int64
-	Actor      string
-	Source     string
-	Reason     string
-	Created    int64
+	ID          int64
+	CardID      string
+	FromStatus  string
+	ToStatus    string
+	Revision    int64
+	Actor       string
+	Source      string
+	Reason      string
+	Created     int64
+	WaitingKind sql.NullString
 }
 
 type ChangeCursorKey struct {
@@ -308,14 +343,17 @@ type ChangeScopeEpoch struct {
 }
 
 type CliDeviceLogin struct {
-	VerifierHash string
-	CodeHash     string
-	ExpiresMs    int64
-	Decision     string
-	Name         string
-	CardID       string
-	Days         int64
-	Permission   string
+	VerifierHash      string
+	CodeHash          string
+	ExpiresMs         int64
+	Decision          string
+	Name              string
+	CardID            string
+	Days              int64
+	Permission        string
+	RequestedJson     string
+	ReviewSessionHash string
+	ApprovedMinutes   int64
 }
 
 type CollectionNoteRevision struct {
@@ -364,17 +402,18 @@ type GuidanceRevision struct {
 }
 
 type JobUploadGrant struct {
-	ID        string
-	Actor     string
-	CardID    string
-	JobID     string
-	TokenHash string
-	CreatedMs int64
-	ExpiresMs int64
-	RevokedMs sql.NullInt64
-	PostID    sql.NullInt64
-	Digest    sql.NullString
-	Receipt   sql.NullString
+	ID             string
+	Actor          string
+	CardID         string
+	JobID          string
+	TokenHash      string
+	CreatedMs      int64
+	ExpiresMs      int64
+	RevokedMs      sql.NullInt64
+	PostID         sql.NullInt64
+	Digest         sql.NullString
+	Receipt        sql.NullString
+	ReturnRevision sql.NullInt64
 }
 
 type MutationReceipt struct {
@@ -616,6 +655,18 @@ type ResourceReceipt struct {
 	EventID    string
 	Digest     string
 	Response   []byte
+}
+
+type RuleTrigger struct {
+	ID               string
+	Kind             string
+	RelationID       sql.NullInt64
+	ActionRuleID     sql.NullString
+	SigningKey       []byte
+	DisplayLabel     string
+	MetadataRevision int64
+	Expires          sql.NullInt64
+	RevokedAt        sql.NullInt64
 }
 
 type Session struct {

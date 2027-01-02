@@ -62,6 +62,7 @@ func conditionAtom(p *queryParser[conditionPredicate], t queryToken) (conditionP
 // One condition line belongs to exactly one endpoint. Source and target
 // expressions must remain separable so only source transitions trigger rules.
 func parseRuleDSL(text string, policy ...*RelationInvalidation) (Condition, Condition, RelationAction, error) {
+	text = stripDefaultRuleWhen(text)
 	var invalidation RelationInvalidation
 	var source, target Condition
 	var action RelationAction

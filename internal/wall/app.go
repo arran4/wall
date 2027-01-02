@@ -79,6 +79,7 @@ type pageData struct {
 	LoginFactorRequired                                               bool
 	LoginUsername                                                     string
 	CLIGrants                                                         []cliGrant
+	CLIDeviceReview                                                   *cliDeviceReview
 	JobUploadGrants                                                   []JobUploadGrant
 	AgentCLIGrants                                                    []AgentCLIGrant
 	CLIAccessAvailable                                                bool
@@ -103,6 +104,8 @@ type pageData struct {
 	QueueOffset                                                       int
 	Prerequisites                                                     []PrerequisiteGroup
 	Relations                                                         []RelationView
+	ActionWebhooks                                                    []ActionWebhook
+	RulesCount                                                        int
 	Guidance                                                          Guidance
 	GuidanceProposals                                                 []GuidanceProposal
 	ErrorStatus                                                       int
@@ -338,6 +341,10 @@ func (a *App) Handler() http.Handler {
 	a.oauthRoutes(m)
 	a.cliRoutes(m)
 	a.jobUploadRoutes(m)
+	m.HandleFunc("POST "+webhookPath+"{hook}", a.actionWebhookDelivery)
+	m.HandleFunc("POST /cards/{id}/action-webhooks", a.action(a.createWebhookBrowser))
+	m.HandleFunc("POST /cards/{id}/action-webhooks/{hook}/revoke", a.action(a.revokeWebhookBrowser))
+	m.HandleFunc("POST /cards/{id}/action-webhooks/{hook}/metadata", a.action(a.updateWebhookBrowser))
 	a.agentCLIRoutes(m)
 	if a.installation != nil {
 		m.HandleFunc("GET /invitations", a.view(a.installation.invitesPage))
@@ -918,6 +925,20 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
+	var webhooks []ActionWebhook
+	var webhookCount int
+	if e = a.store.db.QueryRow("SELECT count(*) FROM action_webhook_rules WHERE target_id=?", x.Card.ID).Scan(&webhookCount); e != nil {
+		a.browserFail(w, r, e)
+		return
+	}
+	if tab == "rules" {
+		webhooks, e = a.store.ListActionWebhooks(owner, x.Card.ID)
+		if e != nil {
+			a.browserFail(w, r, e)
+			return
+		}
+		a.webhookURLs(webhooks)
+	}
 	resources, e := a.store.ListResources(owner, ResourceFilter{CardID: x.Card.ID, Limit: 100})
 	if e != nil {
 		a.browserFail(w, r, e)
@@ -990,7 +1011,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 		a.browserFail(w, r, e)
 		return
 	}
-	a.draw(w, r, pageData{SupersedeChoices: supersedeChoices, PostLabelCatalog: postLabels, AttentionPostIDs: strings.Join(attentionIDs, ","), ReplyEventID: replyEvent, RuleCreateEventID: ruleEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), GroupOriginID: o.groupID(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, QueueBlockers: map[string][]queueBlocker{x.Card.ID: queueBlockersFrom(x.Card, x.Prerequisites, rules.Relations)}, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, OtherPostCount: x.OtherPostCount, Posts: x.Posts, MetadataHistory: x.MetadataHistory, MetadataBefore: metadataBefore, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
+	a.draw(w, r, pageData{SupersedeChoices: supersedeChoices, PostLabelCatalog: postLabels, AttentionPostIDs: strings.Join(attentionIDs, ","), ReplyEventID: replyEvent, RuleCreateEventID: ruleEvent, ReplyDisposition: replyDisposition, ReplyExpectedRevision: x.Card.Revision, ReplyKind: CommentInformation, Title: x.Card.Title, View: "card", CardTab: tab, CardReference: x.Reference, CardReferenceHistory: history, EvidencePage: evidence, EvidenceSearch: evidenceSearch, ReferencePost: referencePost, Search: o.Search, Collection: o.collection(), GroupOriginID: o.groupID(), OriginToken: o.token(), OriginName: o.Name, OriginBack: o.BackURL(), OriginPrev: prevURL, OriginNext: nextURL, LinksCount: linksCount, CSRF: s.CSRF, Card: x.Card, QueueBlockers: map[string][]queueBlocker{x.Card.ID: queueBlockersFrom(x.Card, x.Prerequisites, rules.Relations)}, Deferred: x.Card.DeferUntil > a.store.stamp(), ReadThrough: x.ReadThrough, OtherPostCount: x.OtherPostCount, Posts: x.Posts, MetadataHistory: x.MetadataHistory, MetadataBefore: metadataBefore, NextAfter: x.NextAfter, DiscussionAfter: after, Parent: x.Parent, Children: x.Children, Relations: rules.Relations, ActionWebhooks: webhooks, RulesCount: len(rules.Relations) + webhookCount, Prerequisites: x.Prerequisites, Resources: resources.Resources, CardLinks: x.Links, AssignmentChoices: choices, AccessTagCatalog: accessCatalog, LabelCatalog: labelCatalog})
 }
 func (a *App) agents(w http.ResponseWriter, r *http.Request, s Session) {
 	a.drawAgents(w, r, s, "", "")
@@ -1067,6 +1088,13 @@ func (a *App) newCard(w http.ResponseWriter, r *http.Request, s Session) {
 		files = r.MultipartForm.File["attachment"]
 	}
 	v := Put{Title: r.FormValue("title"), Status: r.FormValue("status"), StatusReason: r.FormValue("status_reason"), Link: r.FormValue("link"), Tags: splitTags(r.FormValue("tags")), Labels: splitTags(r.FormValue("labels")), Namespace: r.FormValue("namespace"), ExternalID: r.FormValue("external"), DeferUntil: d}
+	if len(r.PostForm["waiting_kind"]) > 1 {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	if kind := r.PostForm.Get("waiting_kind"); kind != "" {
+		v.WaitingKind = &kind
+	}
 	var c Card
 	ids := r.PostForm["upload_id"]
 	if len(ids) > 0 {
@@ -1109,6 +1137,14 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 	}
 	// Contextual Move to routes are explicit owner actions, not lifecycle
 	// status aliases. They share the same transaction as reply-and-send.
+	if len(r.PostForm["waiting_kind"]) > 1 {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	if kind := r.PostForm.Get("waiting_kind"); kind != "" && r.PostForm.Get("status") != "blocked" {
+		a.browserFail(w, r, fmt.Errorf("%w: waiting kind applies only to blocked status", ErrInvalid))
+		return
+	}
 	switch selected := r.PostForm.Get("status"); selected {
 	case "route_owner", "route_none", "route_agent":
 		if len(r.PostForm["status"]) != 1 || len(r.PostForm["send_agent"]) > 1 {
@@ -1132,7 +1168,7 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		return
 	}
 	if r.PostForm.Get("status") == "blocked" && strings.TrimSpace(r.PostForm.Get("blocker_source")) != "" {
-		if len(r.PostForm["blocker_source"]) != 1 || len(r.PostForm["blocker_return_actor"]) != 1 || strings.TrimSpace(r.PostForm.Get("status_reason")) != "" {
+		if len(r.PostForm["blocker_source"]) != 1 || len(r.PostForm["blocker_return_actor"]) != 1 || strings.TrimSpace(r.PostForm.Get("status_reason")) != "" || r.PostForm.Get("waiting_kind") != "" {
 			a.browserFail(w, r, fmt.Errorf("%w: choose a linked prerequisite or a manual reason", ErrInvalid))
 			return
 		}
@@ -1173,6 +1209,9 @@ func (a *App) updateCard(w http.ResponseWriter, r *http.Request, s Session) {
 		value := r.PostForm.Get("status")
 		v.Status = &value
 		v.StatusReason = r.PostForm.Get("status_reason")
+		if kind := r.PostForm.Get("waiting_kind"); kind != "" {
+			v.WaitingKind = &kind
+		}
 	}
 	if r.PostForm.Has("next_actor") {
 		value := r.PostForm.Get("next_actor")

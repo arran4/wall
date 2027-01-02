@@ -148,7 +148,7 @@ Do not discard local evidence until the receipt is confirmed. If the
 installation advertises `wall_issue_job_upload` in the current MCP tool list,
 use a stable job ID and exact card for that narrower result flow instead of
 demanding an owner login. Its private response contains absolute UTC expiry
-(`expires_ms`) and a presigned fragment URL. The matching repository's
+(`expires_ms`) and a presigned fragment URL. Prefer `wall-cli job submit --hostname HOST --grant-file PRIVATE_JSON --body-file RESULT CARD` if supported by the installed binary/server. The operator needs only the CLI and the agent-issued private grant; do not require user login, profile setup or logout. Existing logins remain untouched. Use protected stdin or mode 0600 grant JSON; never embed raw credentials in shared commands or cards. Optional `return_revision` at issuance pre-binds a return to the eligible issuing assignee; confirm `returned` or review a `guard_rejected` receipt without resubmitting altered evidence. The matching repository's
 `scripts/upload-job-result.sh` helper verifies intended HTTPS origin and
 expiry, sends the fragment as Authorization rather than a query/path, and
 verifies the upload receipt. Use it only if that server supports the protocol;
