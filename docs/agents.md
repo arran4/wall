@@ -43,7 +43,7 @@ Instead of repeating a long history, send a stable card URL and a clear instruct
 
 An agent with access can read the current card before beginning, check assignment and scope, accept eligible directly addressed work and post durable progress. A second agent can inspect the parts you explicitly share without assuming it is the next actor. Use a separate linked card when their work has a genuinely independent outcome.
 
-Ask the agent to keep current Notes updated with a concise goal, evidence, state and next step, rather than endlessly expanding an initial comment or using the conversation as the only task memory. A comment about a result should identify the real evidence: exact PR, CI run, recorded observation or attached log. Record blockers as such.
+Ask the agent to preserve the Long Card Description as the durable goal, requirements, relevant context and verified lasting outcomes. Use dated comments for agent notes, progress, blockers and communication; private agent-note comments are available when appropriate. Do not turn the Long Card Description into a rolling work log. A comment about a result should identify the real evidence: exact PR, CI run, recorded observation or attached log. Record blockers as such.
 
 See [workflows and best practices](workflows.md) for full examples and routing guidance.
 

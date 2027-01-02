@@ -13,7 +13,7 @@ wall scenario serve --listen localhost:8081 demonstration
 
 Use `wall-cli` instead of `wall` if that is the installed binary. Open the printed local address and read the generated synthetic owner credentials from the private mode-0600 scenario result manifest. The manifest also contains the named card URLs. Do not publish that file or its generated tokens. Stop the server when finished.
 
-The built-in demonstration is a fictional product launch involving Sam (the owner), Avery (engineering) and Morgan (design). It includes a mixed queue, assigned work, a blocked dependent, a scheduled follow-up, a closed card, a working note and attached evidence. The scenario uses actual domain actions and a migrated SQLite database. It starts fresh, does not reuse your configured Wall instance and cannot bind to a public listener. It does not require external AI providers, Git hosting accounts or real customer information.
+The built-in demonstration is a fictional product launch involving Sam (the owner), Avery (engineering) and Morgan (design). It includes a mixed queue, assigned work, a blocked dependent, a scheduled follow-up, a closed card, a Long Card Description and attached evidence. The scenario uses actual domain actions and a migrated SQLite database. It starts fresh, does not reuse your configured Wall instance and cannot bind to a public listener. It does not require external AI providers, Git hosting accounts or real customer information.
 
 ## Suggested screenshot sequence
 

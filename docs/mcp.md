@@ -36,11 +36,11 @@ When the owner directly sends a card URL with a request or update, read the card
 | wall_card_activity | Optional finite Working lease for your own eligible agent-queued card |
 | wall_accept_card | Accept direct owner-directed work on a scoped unassigned or already-owned card without suppressing unresolved owner actions |
 | wall_complete_triage | Mark your own assigned card as triaged, with the current card revision; does not complete or unassign the card |
-| wall_get_card | Read one card, current shared reference, chronological posts and image references; after_post/limit pagination |
+| wall_get_card | Read one card, short and Long Card Descriptions (`reference`), chronological posts and image references; after_post/limit pagination |
 | wall_add_card_evidence | Upload files directly to a card (without a comment) |
 | wall_list_card_evidence | List visible direct and comment attachments with source provenance |
-| wall_update_card_reference | Revision-checked edit of a card description and/or shared Markdown note |
-| wall_list_card_reference_revisions | Newest-first shared card reference revision history; before_revision/limit pagination |
+| wall_update_card_reference | Revision-checked edit of the short index description and/or Long Card Description |
+| wall_list_card_reference_revisions | Newest-first short and Long Card Description revision history; before_revision/limit pagination |
 | wall_apply_card_batch | Atomically apply each of up to 20 typed scoped card mutations; ordered partial outcomes and stable receipts |
 | wall_upsert_card | Atomically create with a nonblank initial_post by (namespace, external ID), or return unchanged existing match |
 | wall_list_timed_actions | List current and historical timer outcomes |
@@ -315,11 +315,11 @@ For real multi-card dependencies, supply a typed `prerequisites` declaration to 
 
 ### Shared card reference
 
-Each card has its own short description and current shared Markdown working note, independent of the append-only discussion. `wall_get_card` includes `card.description`, `card.reference_revision`, and `reference` (body and revision). `wall_list_cards` includes the description and reference revision, not the full note. Ordinary search and `=Text(...)` cover only the current description and note, within the card’s existing scope.
+Each card has a short description for the queue index and a shared Markdown Long Card Description for durable task definition, requirements and lasting outcomes, independent of the append-only discussion. Use comments for agent notes, progress, blockers and communication rather than keeping a rolling log in the description. The browser shows the same description before Comments and in a full Description tab. API reference names and URLs remain unchanged. `wall_get_card` includes `card.description`, `card.reference_revision`, and `reference` (body and revision). `wall_list_cards` includes the description and reference revision, not the full long description. Ordinary search and `=Text(...)` cover the current short and long descriptions, within the card’s existing scope.
 
-To update just the note, call `wall_update_card_reference` with `{"id":"card-id","expected_revision":2,"body":"# Current findings\nConfirmed specification.","event_id":"reference-update-3"}`. Use `reference.revision` rather than the normal card revision; zero means no prior reference. `description` and `body` are independently optional; an explicit empty string clears a field. The short description is plain text (500 characters); the note is Markdown (24,000 UTF-8 bytes). The write requires the current card write scope and a stable event ID. A stale expected revision is a conflict: reread the reference and deliberately reconcile the edit, never silently overwrite. The receipt returns the committed revision and canonical Reference tab URL. A successful change advances the ordinary card revision and sync cursor without modifying workflow status, read/done state, or comment history.
+To update just the long description, call `wall_update_card_reference` with `{"id":"card-id","expected_revision":2,"body":"# Current findings\nConfirmed specification.","event_id":"reference-update-3"}`. Use `reference.revision` rather than the normal card revision; zero means no prior reference. `description` and `body` are independently optional; an explicit empty string clears a field. The short description is plain text (500 characters); the long description is Markdown (24,000 UTF-8 bytes). The write requires the current card write scope and a stable event ID. A stale expected revision is a conflict: reread the reference and deliberately reconcile the edit, never silently overwrite. The receipt returns the committed revision and canonical Description tab URL (`?tab=reference`). A successful change advances the ordinary card revision and sync cursor without modifying workflow status, read/done state, or comment history.
 
-`wall_list_card_reference_revisions` accepts `id`, optional `limit` (up to 50) and optional `before_revision`; repeat with the returned `next_before_revision`. All history is shared with actors who currently have access to this card, just like its public discussion; do not put private agent notes or secrets into the shared reference. A fork gets an independent empty reference. A collection note is a separate resource with its own explicit share rules. Cite existing attachment/post URLs in Markdown. Direct and public comment attachments can be embedded by canonical URL or an unambiguous `attachment:filename` reference in the shared note; private agent-note attachments are never resolved there.
+`wall_list_card_reference_revisions` accepts `id`, optional `limit` (up to 50) and optional `before_revision`; repeat with the returned `next_before_revision`. All history is shared with actors who currently have access to this card, just like its public discussion; do not put private agent notes or secrets into the shared description. A fork gets an independent empty reference. A collection note is a separate resource with its own explicit share rules. Cite existing attachment/post URLs in Markdown. Direct and public comment attachments can be embedded by canonical URL or an unambiguous `attachment:filename` reference in the Long Card Description; private agent-note attachments are never resolved there.
 
 ### Card evidence
 
@@ -415,15 +415,18 @@ pre-upgrade comments have unknown exposure and are left immutable. The
 browser preserves a rejected edit as text that can become a separate
 correction reply; files, workflow state and comment identity are unchanged.
 
-### Shared Notes and short descriptions
+### Long Card Description and short descriptions
 
-The Notes tab keeps a durable working note, not a transcript of the comments.
-Update it as verified facts, decisions, blockers and next steps change, and
-leave a concise useful result when work completes. The separate short
-description summarizes the card in the index and header. Use the existing
-`wall_update_card_reference` and current reference revision; leave either
-field omitted to preserve it. Browser Notes attachments are saved atomically
-with the new note revision as public scoped card evidence. Existing private
+The Long Card Description keeps the durable task definition, requirements,
+context and verified lasting outcomes. It is not a rolling agent notebook:
+use visible comments for progress and user communication, and private
+agent-note comments when appropriate. The Description tab and the preview
+above Comments use the same shared Markdown, with revision history in the
+full tab. The separate short description summarizes the card in the index
+and header. Use the existing `wall_update_card_reference` and current
+reference revision; leave either field omitted to preserve it. Browser
+description attachments are saved atomically with the new description
+revision as public scoped card evidence. Existing private
 comment attachments cannot be embedded; only direct/public attachments are
 available to the shared Markdown renderer.
 

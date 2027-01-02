@@ -899,7 +899,7 @@ func (a *App) card(w http.ResponseWriter, r *http.Request, s Session) {
 			return
 		}
 	}
-	if tab == "reference" {
+	if tab == "reference" || (tab == "discussion" && x.Reference.Body != "") {
 		referencePost, e = a.store.referenceEvidence(owner, x.Card.ID, x.Reference.Body)
 		if e != nil {
 			a.browserFail(w, r, e)
