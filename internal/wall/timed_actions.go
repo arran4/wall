@@ -23,6 +23,17 @@ type TimedAction struct {
 	Outcome   string         `json:"outcome,omitempty"`
 	Created   int64          `json:"created_ms"`
 	Finished  int64          `json:"finished_ms,omitempty"`
+	// Only inferred agent self-wakes bind the scheduling agent's stable
+	// assignment. Explicit and historical return actions stay relative.
+	requiredAssignee string
+}
+
+// Stored alongside the existing action fields, not accepted as a caller
+// action or exposed as a peer agent's identity. The zero value has exactly
+// the historical action_json representation.
+type storedTimedAction struct {
+	RelationAction
+	RequiredAssignee string `json:"required_assignee,omitempty"`
 }
 
 // ScheduledCard is the scoped projection of the current timer, not another
@@ -87,16 +98,21 @@ func scanTimedAction(row scanner) (TimedAction, error) {
 	if e = json.Unmarshal([]byte(c), &v.Condition); e != nil {
 		return v, e
 	}
-	e = json.Unmarshal([]byte(a), &v.Action)
+	var action storedTimedAction
+	e = json.Unmarshal([]byte(a), &action)
+	v.Action, v.requiredAssignee = action.RelationAction, action.RequiredAssignee
 	return v, e
 }
 func appendTimer(tx *sql.Tx, p Principal, cardID string, due, now int64, c Condition, a RelationAction) (string, error) {
+	return appendTimerWithAssignee(tx, p, cardID, due, now, c, a, "")
+}
+func appendTimerWithAssignee(tx *sql.Tx, p Principal, cardID string, due, now int64, c Condition, a RelationAction, requiredAssignee string) (string, error) {
 	id, e := randomID(16)
 	if e != nil {
 		return "", e
 	}
 	cj, _ := json.Marshal(c)
-	aj, _ := json.Marshal(a)
+	aj, _ := json.Marshal(storedTimedAction{RelationAction: a, RequiredAssignee: requiredAssignee})
 	_, e = tx.Exec("INSERT INTO timed_actions(id,card_id,actor,due_ms,condition_json,action_json,state,created) VALUES(?,?,?,?,?,?,'pending',?)", id, cardID, p.ID, due, string(cj), string(aj), now)
 	return id, e
 }
@@ -190,8 +206,26 @@ func (s *Store) scheduleCardTx(tx *sql.Tx, p Principal, before Card, in Schedule
 	if before.Status == "scheduled" && before.Schedule != nil && before.Schedule.ReturnStatus == "blocked" && in.Action.Status != "blocked" {
 		return out, ErrConflict
 	}
+	requiredAssignee := ""
 	if in.Action.NextActor == "" {
-		in.Action.NextActor = before.NextActor
+		if in.Action.Status != "inbox" {
+			// Non-actionable destinations remain advanced lifecycle actions.
+			in.Action.NextActor = before.NextActor
+		} else if p.Owner {
+			in.Action.NextActor = NextOwner
+		} else {
+			// A default Inbox wake is a self-follow-up. A writable peer or
+			// unassigned agent can still choose an explicitly permitted
+			// destination, but omission must not route or claim their work.
+			assigned, eligible, err := actionAssignee(tx, before.ID)
+			if err != nil {
+				return out, err
+			}
+			if !eligible || assigned != p.ID {
+				return out, fmt.Errorf("%w: default Inbox wake requires your eligible assignment; choose an authorized next_actor explicitly", ErrScope)
+			}
+			in.Action.NextActor, requiredAssignee = NextAssignedAgent, p.ID
+		}
 	}
 	if in.Action.Status == "blocked" && before.Status == "blocked" {
 		// A timer does not assert that an independent prerequisite succeeded.
@@ -214,7 +248,7 @@ func (s *Store) scheduleCardTx(tx *sql.Tx, p Principal, before Card, in Schedule
 	if e = cancelPendingTimer(tx, before.ID, "rescheduled", s.stamp()); e != nil {
 		return out, e
 	}
-	id, e := appendTimer(tx, p, before.ID, in.DueMS, s.stamp(), in.Condition, in.Action)
+	id, e := appendTimerWithAssignee(tx, p, before.ID, in.DueMS, s.stamp(), in.Condition, in.Action, requiredAssignee)
 	if e != nil {
 		return out, e
 	}
@@ -264,6 +298,23 @@ func validateTimerReturnActor(q cardQueryer, p Principal, card Card, desired str
 		return nil
 	}
 	return validateNextActor(q, p, card, desired)
+}
+
+// A saved self-wake must still return to the scheduling agent, not
+// silently follow a replacement assignee. Legacy and explicit actions have
+// no such binding and retain their established authorization rules.
+func validateTimedAssignee(q cardQueryer, cardID string, timer TimedAction) error {
+	if timer.requiredAssignee == "" {
+		return nil
+	}
+	assigned, eligible, e := actionAssignee(q, cardID)
+	if e != nil {
+		return e
+	}
+	if timer.Action.Status != "inbox" || timer.Action.NextActor != NextAssignedAgent || !eligible || assigned != timer.requiredAssignee {
+		return fmt.Errorf("%w: self-scheduled return agent is no longer the eligible assignee", ErrConflict)
+	}
+	return nil
 }
 
 func (s *Store) touchTimedCard(tx *sql.Tx, before Card) (Card, error) {
@@ -333,6 +384,13 @@ func (s *Store) CancelSchedule(p Principal, in CancelScheduleInput) (Card, error
 	}
 	if timer.State == "needs_review" && in.Action.Status == "" {
 		return out, ErrConflict
+	}
+	// Do not execute or restore a pending self-wake to a replacement agent.
+	// A needs_review timer can still be explicitly recovered as before.
+	if timer.State == "pending" {
+		if e = validateTimedAssignee(tx, before.ID, timer); e != nil {
+			return out, e
+		}
 	}
 	if in.Action.Status == "" {
 		if timer.Action.Status == "" || !timer.Condition.matches(before) {
@@ -482,6 +540,14 @@ func (s *Store) processDueTimer(id string) (string, error) {
 		outcome = "target condition not met"
 	}
 	if outcome == "" {
+		if e = validateTimedAssignee(tx, before.ID, timer); e != nil {
+			if !errors.Is(e, ErrConflict) {
+				return "", e
+			}
+			outcome = "self-scheduled return agent is no longer the eligible assignee"
+		}
+	}
+	if outcome == "" {
 		if e = checkScheduleAuthority(actor, timer.Action); e != nil {
 			outcome = "invalid or unauthorized target action"
 		}
@@ -543,6 +609,10 @@ func timerAudit(ctx context.Context, q cardQueryer, limit int) ([]TimerAudit, er
  WHEN COALESCE(json_extract(t.action_json,'$.status'),'') NOT IN ('inbox','blocked','planned','backlog','hold') OR
  COALESCE(json_extract(t.action_json,'$.next_actor'),'') NOT IN ('owner','assigned_agent','none') OR
  (t.actor!='owner' AND json_extract(t.action_json,'$.status')='hold') THEN 'pending timer return or condition is invalid'
+ WHEN COALESCE(json_extract(t.action_json,'$.required_assignee'),'')!='' AND
+ (json_extract(t.action_json,'$.status')!='inbox' OR json_extract(t.action_json,'$.next_actor')!='assigned_agent' OR NOT EXISTS(
+ SELECT 1 FROM card_assignments x WHERE x.card_id=t.card_id AND x.agent_id=json_extract(t.action_json,'$.required_assignee')))
+ THEN 'self-scheduled return agent is no longer the eligible assignee'
  WHEN json_extract(t.action_json,'$.next_actor')='assigned_agent' AND NOT EXISTS(
  SELECT 1 FROM card_assignments x JOIN agents a ON a.id=x.agent_id LEFT JOIN oauth_grants o ON o.id=a.id
  WHERE x.card_id=t.card_id AND a.revoked=0 AND COALESCE(o.scope=?,a.can_write)

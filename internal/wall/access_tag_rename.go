@@ -250,13 +250,16 @@ func renameSnapshot(q cardQueryer, source, destination string) (string, error) {
 func validateRenameRules(q cardQueryer) error {
 	// Current DSL is label/status based. Unknown fields or unsupported query
 	// syntax would make classification unsafe and block the migration.
-	for _, query := range []string{
-		"SELECT condition_json,action_json FROM card_relations UNION ALL SELECT target_condition_json,action_json FROM card_relations",
-		"SELECT condition_json,action_json FROM resource_mappings",
-		"SELECT condition_json,action_json FROM timed_actions",
-		`SELECT '{}',action_json FROM relation_groups`,
+	for _, query := range []struct {
+		sql   string
+		timer bool
+	}{
+		{"SELECT condition_json,action_json FROM card_relations UNION ALL SELECT target_condition_json,action_json FROM card_relations", false},
+		{"SELECT condition_json,action_json FROM resource_mappings", false},
+		{"SELECT condition_json,action_json FROM timed_actions", true},
+		{`SELECT '{}',action_json FROM relation_groups`, false},
 	} {
-		rows, e := q.Query(query)
+		rows, e := q.Query(query.sql)
 		if e != nil {
 			return e
 		}
@@ -268,7 +271,18 @@ func validateRenameRules(q cardQueryer) error {
 				rows.Close()
 				return e
 			}
-			if strictJSON(c, &condition) != nil || strictJSON(a, &action) != nil || condition.validate() != nil {
+			if strictJSON(c, &condition) != nil || condition.validate() != nil {
+				rows.Close()
+				return ErrInvalid
+			}
+			if query.timer {
+				var stored storedTimedAction
+				if strictJSON(a, &stored) != nil || stored.RequiredAssignee != "" && (stored.Status != "inbox" || stored.NextActor != NextAssignedAgent) {
+					rows.Close()
+					return ErrInvalid
+				}
+				action = stored.RelationAction
+			} else if strictJSON(a, &action) != nil {
 				rows.Close()
 				return ErrInvalid
 			}

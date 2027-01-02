@@ -89,6 +89,28 @@ func TestWritableScopeTimerAndBlockerMCP(t *testing.T) {
 			t.Fatal("accepted", name, args)
 		}
 	}
+	// Reproduce an assigned Gemini-style CI follow-up on an owner-routed
+	// card through the public MCP entry point, rather than raw store calls.
+	ciCard, e := s.Put(assignee, Put{Title: "CI follow-up", Namespace: "project:timer", ExternalID: "ci-followup", Tags: []string{"project:timer"}, NextActor: NextOwner})
+	if e != nil {
+		t.Fatal(e)
+	}
+	self := ScheduleInput{CardID: ciCard.ID, ExpectedRevision: ciCard.Revision, EventID: "ci-self-wake", DueMS: now.Add(time.Minute).UnixMilli(), Action: RelationAction{Status: "inbox"}}
+	reject(w, "wall_schedule_card", self)
+	reject(reader, "wall_schedule_card", self)
+	var selfReceipt ScheduleReceipt
+	call(peer, "wall_schedule_card", self, &selfReceipt)
+	if selfReceipt.Card.Schedule == nil || selfReceipt.Card.Schedule.ReturnActor != NextAssignedAgent {
+		t.Fatal(selfReceipt)
+	}
+	*now = now.Add(time.Minute)
+	if ids, e := s.ProcessDueTimers(100); e != nil || len(ids) != 1 || ids[0] != ciCard.ID {
+		t.Fatal(ids, e)
+	}
+	ciCard = relationGet(t, s, ciCard.ID)
+	if ciCard.Status != "inbox" || ciCard.NextActor != NextAssignedAgent || ciCard.Assignment.AgentID != assignee.ID {
+		t.Fatal(ciCard)
+	}
 	legacy := relationPut(t, s, "legacy unassigned", "inbox", "project:timer")
 	args := ScheduleInput{CardID: legacy.ID, ExpectedRevision: legacy.Revision, EventID: "snooze", DueMS: now.Add(time.Hour).UnixMilli(), Action: RelationAction{Status: "inbox", NextActor: NextOwner}}
 	for _, c := range []*mcp.ClientSession{reader, invalid, foreign} {
@@ -96,6 +118,8 @@ func TestWritableScopeTimerAndBlockerMCP(t *testing.T) {
 	}
 	bad := args
 	bad.Action.NextActor = NextAssignedAgent
+	reject(w, "wall_schedule_card", bad)
+	bad.Action.NextActor = ""
 	reject(w, "wall_schedule_card", bad)
 	var first, retry ScheduleReceipt
 	call(w, "wall_schedule_card", args, &first)
