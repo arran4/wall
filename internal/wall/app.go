@@ -1055,7 +1055,7 @@ func parseDefer(s string) (int64, error) {
 func (a *App) composePage(w http.ResponseWriter, r *http.Request, s Session) {
 	o, e := parseQueueContext(r.URL.Query().Get("context"), true)
 	if e != nil {
-		o = defaultOrigin()
+		o = a.configuredDefaultOrigin()
 	}
 	choices, e := a.store.assignmentChoices()
 	if e != nil {

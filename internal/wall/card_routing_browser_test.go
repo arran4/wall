@@ -117,7 +117,7 @@ func TestDerivedQueuePillKeepsWireStatesAndFriendlyChoices(t *testing.T) {
 		t.Fatal(e)
 	}
 	d := pageData{Card: c, View: "card", AssignmentChoices: choices, CSRF: "test"}
-	if d.QueuePillLabel() != "Inbox" || d.NextDisplay() != "you" {
+	if d.QueuePillLabel() != "My queue" || d.NextDisplay() != "you" {
 		t.Fatal(d.QueuePillLabel(), d.NextDisplay())
 	}
 	for _, ch := range d.ReplyAgentChoices() {

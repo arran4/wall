@@ -255,7 +255,17 @@ func queueTitle(buttons []queueButton, search string) string {
 }
 func defaultOrigin() queueOrigin {
 	q, _ := queueViewSearch("inbox", "")
-	return queueOrigin{Search: q, Name: "Inbox", Path: "/"}
+	return queueOrigin{Search: q, Name: "Search", Path: "/"}
+}
+
+// The default query is a queue, but its displayed name belongs to the
+// owner's configurable quick searches, not to the lifecycle state.
+func (a *App) configuredDefaultOrigin() queueOrigin {
+	o := defaultOrigin()
+	if shortcuts, err := a.store.queueShortcuts(owner); err == nil {
+		o.Name = queueTitle(ownerQueueButtons(shortcuts, "all", o.Search, "", ""), o.Search)
+	}
+	return o
 }
 func (p pageData) ComposeToken() string {
 	if p.ComposeContext != "" {
@@ -289,7 +299,7 @@ func (p pageData) OriginURL(raw string) string { return originURL(raw, p.OriginT
 func (a *App) cardOrigin(r *http.Request, c Card) (queueOrigin, Card, Card, error) {
 	o, e := parseQueueContext(cardOriginRequestToken(r), true)
 	if e != nil {
-		o = defaultOrigin()
+		o = a.configuredDefaultOrigin()
 	}
 	if o.Opened == 0 {
 		o.Opened = a.store.stamp()
@@ -299,7 +309,7 @@ func (a *App) cardOrigin(r *http.Request, c Card) (queueOrigin, Card, Card, erro
 	}
 	prev, e := a.store.adjacentQueueCard(owner, o, true)
 	if errors.Is(e, ErrNotFound) && o.groupID() != "" {
-		o = defaultOrigin().forCard(c)
+		o = a.configuredDefaultOrigin().forCard(c)
 		o.Opened = a.store.stamp()
 		prev, e = a.store.adjacentQueueCard(owner, o, true)
 	}
@@ -370,7 +380,7 @@ func (a *App) agentQueueButtons(search, path string) ([]queueButton, error) {
 			if e != nil {
 				return nil, e
 			}
-			add(q, name, "Inbox", "Only actionable cards routed to this active assigned agent", true)
+			add(q, name, "Queue", "Only actionable cards routed to this active assigned agent", true)
 		}
 		if !agent.Revoked {
 			q, e := addCardSearchTerm(assigned, "triagepending", "", false)

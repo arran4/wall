@@ -194,7 +194,7 @@ func (d pageData) QueuePillLabel() string {
 	}
 	switch d.NextDisplay() {
 	case "you":
-		return "Inbox"
+		return "My queue"
 	case "any agent":
 		return "Any agent"
 	case "no pending action":
@@ -263,7 +263,7 @@ func (d pageData) ReplyAgentQueueLabel() string {
 }
 func (d pageData) ReplyOwnerQueueReason() string {
 	if d.Card.Status != "inbox" {
-		return "Return the card to Inbox explicitly first."
+		return "Return the card to an active queue explicitly first."
 	}
 	return ""
 }
