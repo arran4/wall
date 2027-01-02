@@ -124,6 +124,9 @@ async function submit(path, fields) {
       const input=form.elements.namedItem(name);
       if (!input) throw Error('missing field '+name);
       input.value=value;
+      // Match a real capture status selection: its change event enables or
+      // disables the reason field before the remaining fixture values are set.
+      if(name==="status"&&form.matches('form[action="/cards"]'))input.dispatchEvent(new Event('change',{bubbles:true}));
     }
     form.requestSubmit(submitter);
     return true;
