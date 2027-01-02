@@ -224,7 +224,7 @@ func TestAgentQueueQuickFillUsesActiveID(t *testing.T) {
 		}
 		actual := u.Query().Get("q")
 		if b.AgentID == reader.ID || b.AgentID == revoked.ID {
-			if b.MenuLabel == "Inbox" {
+			if b.MenuLabel == "Queue" {
 				t.Fatal("non-writer offered actionable inbox", b)
 			}
 		}
@@ -248,5 +248,32 @@ func TestAgentQueueQuickFillUsesActiveID(t *testing.T) {
 	collectionButtons, e := a.agentQueueButtons(q, collectionURL("project:fixture"))
 	if e != nil || !strings.HasPrefix(collectionButtons[0].URL, collectionURL("project:fixture")+"?") {
 		t.Fatal(collectionButtons, e)
+	}
+}
+
+func TestConfiguredDefaultOriginUsesSavedQuickSearchName(t *testing.T) {
+	s, _ := newStore(t)
+	if err := s.Bootstrap("synthetic-queue-password"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := NewApp(s, Config{BaseURL: "http://example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := defaultOrigin().Search
+	if got := a.configuredDefaultOrigin(); got.Name != "Inbox" || got.Search != q {
+		t.Fatalf("default: %+v", got)
+	}
+	if err := s.saveQueueShortcuts(owner, []QueueShortcut{{Name: "Personal review", View: "all", Search: q}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.configuredDefaultOrigin(); got.Name != "Personal review" || got.Search != q {
+		t.Fatalf("renamed: %+v", got)
+	}
+	if err := s.saveQueueShortcuts(owner, []QueueShortcut{{Name: "Everything", View: "all", Search: "another"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.configuredDefaultOrigin(); got.Name != "Search" || got.Search != q {
+		t.Fatalf("unmatched: %+v", got)
 	}
 }

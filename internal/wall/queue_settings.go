@@ -348,7 +348,7 @@ func queueButtonHelp(q string) string {
 	if e != nil {
 		return "Open this saved filter"
 	}
-	for _, v := range []struct{ view, help string }{{"inbox", "Active Inbox cards with owner work or pending directed notices"}, {"agent-queues", "Actionable Inbox cards routed to active assigned agents"}, {"triage", "Cards with an assignment pending triage"}} {
+	for _, v := range []struct{ view, help string }{{"inbox", "Actionable cards routed to your queue or with pending directed notices"}, {"agent-queues", "Actionable cards routed to active assigned agents"}, {"triage", "Cards with an assignment pending triage"}} {
 		query, _ := queueViewSearch(v.view, "")
 		pred, sort, e := canonicalCardSearch(query)
 		if e == nil && t == pred && order == sort {

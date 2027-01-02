@@ -75,7 +75,7 @@ func TestActiveOwnerInboxKeepsAttentionIndependentOfLifecycle(t *testing.T) {
 	if err != nil || shortcut[0].Name != "Inbox" || shortcut[0].Search != activeInboxQuery {
 		t.Fatal(shortcut, err)
 	}
-	if help := queueButtonHelp(query); help != "Active Inbox cards with owner work or pending directed notices" {
+	if help := queueButtonHelp(query); help != "Actionable cards routed to your queue or with pending directed notices" {
 		t.Fatal(help)
 	}
 	actual := func(q string) []string {
