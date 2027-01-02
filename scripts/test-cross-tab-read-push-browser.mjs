@@ -3,13 +3,14 @@ import {setTimeout as delay} from "node:timers/promises";
 
 // A real background target must never be visible before activation. The
 // foreground queue keeps its original socket and document throughout.
-async function connectCDP(url){
+export async function connectCDP(url){
  const ws=new WebSocket(url);
  await new Promise((resolve,reject)=>{ws.addEventListener("open",resolve,{once:true});ws.addEventListener("error",reject,{once:true})});
- let seq=0;const pending=new Map();const requests=[];
+ let seq=0;const pending=new Map();const requests=[],frames=[];
  ws.addEventListener("message",event=>{
   const m=JSON.parse(event.data);
   if(m.method==="Network.requestWillBeSent")requests.push(m.params.request);
+  if(m.method==="Network.webSocketFrameReceived"){try{const f=JSON.parse(m.params.response.payloadData);if(f.type==="fragment")frames.push(f)}catch{}}
   const p=pending.get(m.id);if(!p)return;
   pending.delete(m.id);clearTimeout(p.timer);
   if(m.error)p.reject(Error(m.error.message));else p.resolve(m.result);
@@ -18,7 +19,7 @@ async function connectCDP(url){
   const id=++seq,timer=setTimeout(()=>{pending.delete(id);reject(Error(method+" timed out"))},10000);
   pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params}));
  });
- return {send,requests,async evaluate(expression){
+ return {send,requests,frames,async evaluate(expression){
   const r=await send("Runtime.evaluate",{expression,returnByValue:true});
   if(r.exceptionDetails)throw Error(r.exceptionDetails.text);
   return r.result?.value;
