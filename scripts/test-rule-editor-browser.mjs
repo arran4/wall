@@ -87,6 +87,16 @@ export async function testRuleEditorBrowser({base,send,evaluate,waitDOM,submit})
  await raw(submittedRule);await save();
  await waitDOM("!document.querySelector('.wall-editor-dialog') && document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-] strong')?.textContent==='Unblock on closure → owner inbox'",'rule save receipt not rendered');
  assert.equal(await evaluate("document.querySelectorAll('[data-wall-frame=rules] tbody tr[id^=rule-]').length"),1,'retry created duplicate rule');
+ // Exercise the actual rules-table CSS with deliberately asymmetric content.
+ // Unlike the global 48% first-column rule, the browser must be free to
+ // give the longer target column substantially more room than the source.
+ const layout=await evaluate(`(()=>{const original=document.querySelector('[data-wall-frame=rules]>table'),probe=original.cloneNode(false);
+  probe.append(original.tHead.cloneNode(true));const row=probe.createTBody().insertRow();
+  for(const value of ['A','A target with considerably more descriptive content '.repeat(12),'Move','Enabled'])row.insertCell().textContent=value;
+  original.after(probe);try{return {layout:getComputedStyle(probe).tableLayout,source:row.cells[0].getBoundingClientRect().width,target:row.cells[1].getBoundingClientRect().width,align:getComputedStyle(row.cells[0]).verticalAlign}}finally{probe.remove()}})()`);
+ assert.equal(layout.layout,'auto','linked action table must use automatic layout');
+ assert.ok(layout.target>layout.source*1.25,'linked action table is still forcing the first column width');
+ assert.equal(layout.align,'top','linked action cells should align naturally at the top');
  assert.equal(await evaluate("document.querySelector('[data-wall-frame=rules] tbody tr[id^=rule-]').id"),'rule-'+await evaluate('window.ruleLostID'));
  assert.notEqual(await evaluate("document.querySelector('[data-wall-frame=rules] form input[name=rule_event]').value"),submissionEvent,'confirmed commit did not rotate its submission token');
  assert.equal(await evaluate('window.ruleDocumentProbe'),true,'rule save navigated full document');

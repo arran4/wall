@@ -27,11 +27,13 @@ import {testKeyboardShortcutsBrowser} from './test-keyboard-shortcuts-browser.mj
 import {testQueryActionLinks} from './test-query-action-links-browser.mjs';
 import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testResourceCheckBrowser} from './test-resource-check-browser.mjs';
+import {testCardDispositionBrowser} from './test-card-disposition-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 import {testGroupBrowser} from './test-group-browser.mjs';
 import {testQueryTrayBrowser} from './test-query-tray-browser.mjs';
 import {testShortcutEditorBrowser} from './test-shortcut-editor-browser.mjs';
 import {testBulkReadBrowser} from "./test-bulk-read-browser.mjs";
+import {testRapidFooter} from "./test-rapid-footer-browser.mjs";
 import {testQueueRowActions} from './test-queue-row-actions-browser.mjs';
 import {testActivityLeaseBrowser} from './test-activity-lease-browser.mjs';
 
@@ -1625,6 +1627,7 @@ try {
   assert.ok(await evaluate(`new URL(document.querySelector('.card-header .blocker-summary a').href).pathname==='/cards/${counted.id}'`),'blocker link wrong card');
   console.log('Native actual prerequisite blocker summary and canonical link passed');
   await testBulkReadBrowser({base,send,evaluate,waitDOM,mcpCall});
+  await testRapidFooter({base,path,send,evaluate,waitDOM,mcpCall});
   await testQueueRowActions({base,send,evaluate,waitDOM,mcpCall});
   await testActivityLeaseBrowser({base,send,evaluate,waitDOM,mcpCall});
   await testOwnerCommentEditBrowser({base,send,evaluate,waitDOM,submit,mcpCall});
@@ -1637,6 +1640,9 @@ try {
   assert.equal(await evaluate("document.querySelector('footer').textContent"),footer);
   console.log('Native error page and runtime footer passed');
   await testSkippedBrowser({base,send,evaluate,waitDOM,submit});
+  // This scenario deliberately leaves multiple unread/attention fixtures. Run
+  // it after the first-tenant global queue-count/read assertions, before auth tests.
+  await testCardDispositionBrowser({base,path,send,evaluate,waitDOM,submit});
   await send('Page.navigate',{url:base+'/account'});
   await waitDOM("Boolean(document.querySelector('form[action=\"/account\"]'))",'Account form missing');
   const newPassword='synthetic-browser-replacement-password';

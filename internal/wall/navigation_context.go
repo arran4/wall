@@ -205,7 +205,7 @@ func (a *App) navigationContextName(o queueOrigin) (string, error) {
 		if e != nil {
 			return "", e
 		}
-		buttons = queueButtons(shortcuts, "all", o.Search, "", "")
+		buttons = ownerQueueButtons(shortcuts, "all", o.Search, "", "")
 	}
 	if err != nil {
 		return "", err
