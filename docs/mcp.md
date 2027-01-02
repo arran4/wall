@@ -415,3 +415,55 @@ field omitted to preserve it. Browser Notes attachments are saved atomically
 with the new note revision as public scoped card evidence. Existing private
 comment attachments cannot be embedded; only direct/public attachments are
 available to the shared Markdown renderer.
+
+### Experimental outbound MCP Events
+
+Wall advertises the `io.modelcontextprotocol/events` Beta extension to eligible
+writable agent clients using the SDK's capability negotiation. This is separate
+from incoming signed action webhooks. The first catalog entry is
+`wall.card.actionable`, for the authenticated agent's own actionable queue,
+optionally filtered by `card_id`. No owner or peer queue is exposed.
+The receiver subscribes over the authenticated MCP endpoint with
+`events/subscribe`, its verified public HTTPS callback and a Standard Webhooks
+`whsec_` signing secret. Renew before the returned absolute expiry (seven days).
+Unsubscribe with the original event name, arguments and callback. The first
+adapter supports webhook delivery, not stream or client-driven replay; new or
+expired subscriptions start from now. Ordinary queue polling still discovers
+all outstanding work. The database retains pending deliveries across a restart.
+
+The stored event contains the card ID, resulting revision, reason and an opaque
+delivery ID; it never copies comment bodies, credentials or instructions.
+On delivery, Wall rechecks current card and agent eligibility. The receiving
+agent must read its own current queue and use the usual assignment/claim checks.
+A successful callback is not proof of work, completion or even that the host
+started a turn. Repeated delivery uses the same ID, current authorization and
+bounded retry/backoff. Repeated changes to one card coalesce; normal delivery
+is rate-limited per subscription. Agents' own progress, private notes and
+informational or summary posts do not wake them. Existing cards are not
+replayed during migration. No callbacks leave Wall until an authorized client
+subscribes and answers the signature-verified challenge; private destinations
+and redirects are refused. Secrets and callback URLs are not logged.
+
+A linked, timed or action-webhook rule can explicitly publish the same event:
+
+    if
+     - Source: Status(done)
+     - Target: Status(blocked)
+    then
+     - Target.SetStatus(inbox)
+     - Target.SetNextActor(assigned_agent)
+     - Target.EmitEvent("wall.card.actionable")
+
+The actual target supplies event context; no URL or payload can be embedded in
+a rule. Explicit and automatic publication for the same target revision use
+one occurrence. Emit-only rules on an eligible actionable target count as an
+applied action when committing the event, not when the callback accepts it;
+on a non-actionable target they are no-ops. Normal queue transitions publish
+automatically, without configuring a rule on every card.
+
+Protocol references: [MCP Events](https://modelcontextprotocol.io/extensions/events/overview)
+and [OpenAI plugin events](https://developers.openai.com/plugins/build/mcp-events).
+The adapter advertises the published Beta extension and the direct capability
+documented by OpenAI. Provider-specific compatibility and an actual hosted agent
+wake must be verified before enabling a production pilot. Unsupported clients
+continue to poll and use scheduled CI follow-ups.

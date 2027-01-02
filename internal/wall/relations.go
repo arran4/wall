@@ -20,6 +20,7 @@ type Condition struct {
 }
 
 type RelationAction struct {
+	EmitEvent    string   `json:"emit_event,omitempty"`
 	StatusReason string   `json:"status_reason,omitempty"`
 	NextActor    string   `json:"next_actor,omitempty"`
 	Status       string   `json:"status,omitempty"`
@@ -195,7 +196,10 @@ func (a *RelationAction) validate() error {
 	if a.Remove, e = tagsValid(a.Remove); e != nil {
 		return e
 	}
-	if a.Status == "" && a.NextActor == "" && len(a.Add) == 0 && len(a.Remove) == 0 {
+	if a.EmitEvent != "" && a.EmitEvent != eventCardActionable {
+		return ErrInvalid
+	}
+	if a.Status == "" && a.NextActor == "" && len(a.Add) == 0 && len(a.Remove) == 0 && a.EmitEvent == "" {
 		return ErrInvalid
 	}
 	for _, t := range a.Add {
@@ -741,7 +745,16 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 	}
 	labelsChanged := !slices.Equal(labels, target.Labels)
 	if next.Status == target.Status && next.NextActor == target.NextActor && !labelsChanged {
-		return target, false, nil
+		if action.EmitEvent == "" {
+			return target, false, nil
+		}
+		agent, _, _, err := eligibleWakeAgent(tx, target.ID)
+		if err != nil {
+			return target, false, err
+		}
+		if agent == "" {
+			return target, false, nil
+		}
 	}
 	next.Revision++
 	next.Updated = s.stamp()
@@ -775,6 +788,9 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 		return target, false, e
 	}
 	if e = recordChange(tx, next.ID, "card_updated", 0, "", ""); e != nil {
+		return target, false, e
+	}
+	if _, e = emitContextualEvent(tx, next, action.EmitEvent); e != nil {
 		return target, false, e
 	}
 	if e = enrichCard(tx, owner, &next); e != nil {

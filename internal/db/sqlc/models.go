@@ -138,6 +138,11 @@ type AgentTag struct {
 	Tag     string
 }
 
+type AgentWakeState struct {
+	CardID  string
+	AgentID string
+}
+
 type Attachment struct {
 	ID          string
 	PostID      sql.NullInt64
@@ -468,6 +473,33 @@ type OauthToken struct {
 	Kind    string
 	Expires int64
 	Used    int64
+}
+
+type OutboundEvent struct {
+	Seq           int64
+	ID            string
+	CardID        string
+	CardRevision  int64
+	AgentID       string
+	Name          string
+	Reason        string
+	OccurrenceKey string
+	Created       int64
+}
+
+type OutboundSubscription struct {
+	ID            string
+	AgentID       string
+	Name          string
+	CardID        string
+	CallbackUrl   string
+	SigningSecret []byte
+	Expires       int64
+	Cursor        int64
+	NextAttempt   int64
+	AttemptCount  int64
+	LastOutcome   string
+	Generation    string
 }
 
 type Owner struct {

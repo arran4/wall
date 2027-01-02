@@ -94,7 +94,18 @@ type ruleTextArgs struct {
 }
 
 func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "Wall", Title: "Wall", Version: a.cfg.Version, WebsiteURL: a.cfg.BaseURL, Icons: []mcp.Icon{{Source: a.cfg.BaseURL + "/assets/favicon.svg", MIMEType: "image/svg+xml", Sizes: []string{"any"}}}}, nil)
+	eventsEnabled := !p.Owner && (len(permission) == 0 || permission[0])
+	var opts *mcp.ServerOptions
+	if eventsEnabled {
+		caps := &mcp.ServerCapabilities{Logging: &mcp.LoggingCapabilities{}}
+		caps.AddExtension(mcpEventsExtension, nil)
+		opts = &mcp.ServerOptions{Capabilities: caps}
+	}
+	srv := mcp.NewServer(&mcp.Implementation{Name: "Wall", Title: "Wall", Version: a.cfg.Version, WebsiteURL: a.cfg.BaseURL, Icons: []mcp.Icon{{Source: a.cfg.BaseURL + "/assets/favicon.svg", MIMEType: "image/svg+xml", Sizes: []string{"any"}}}}, opts)
+	if eventsEnabled {
+		a.registerOutboundEvents(srv, p, sendOutboundEvent)
+		srv.AddReceivingMiddleware(legacyEventCapability)
+	}
 	a.registerAgentCLITools(srv, p)
 	a.registerActionWebhookTools(srv, p, len(permission) == 0 || permission[0])
 	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_identity", Annotations: readToolHints(), Description: "Return current agent identity, exact allowed scope tags, optional primary_tag (owner preference or sole grant), and base URL. Use primary_tag for new own cards; keep explicit namespace for stable retries."}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, identityResult, error) {
@@ -270,7 +281,7 @@ func (a *App) mcpServer(p Principal, permission ...bool) *mcp.Server {
 		}
 		return nil, x, safeError(e)
 	})
-	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_validate_relation_rule", Annotations: readToolHints(), Description: "Validate and format proposed linked-card rule text without writing. Use if bullets Source: and Target: with exact label/Status()/Label() Boolean queries; then bullets Target.SetStatus(...), Target.SetNextActor(owner|assigned_agent|none), Target.AddLabel(...), Target.RemoveLabel(...), or Target.StatusReason(\"reason\"). For an agent evaluation after a prerequisite, use Source: Status(done), Target: Status(blocked), then Target.SetStatus(inbox) and Target.SetNextActor(assigned_agent). Status(skipped) is a distinct owner-authorized waiver; explicitly accept it only when the next task genuinely may proceed without successful execution. Optional lifetime (invalidate) section supports AppliedCount() >= N (positive integer; only committed changed actions count), AfterApplied() (legacy once), Source.NoLongerMatches(), Target.NoLongerMatches() or Source:/Target: query newly matching; any clause suffices. Dependency templates explicitly use Once; omitted lifetime remains recurring. Individual group members cannot expire. Authorized agents may create scoped rules. No external actions."}, func(_ context.Context, _ *mcp.CallToolRequest, v ruleTextArgs) (*mcp.CallToolResult, ruleTextArgs, error) {
+	mcp.AddTool(srv, &mcp.Tool{Meta: oauthToolMeta(false), Name: "wall_validate_relation_rule", Annotations: readToolHints(), Description: "Validate and format proposed linked-card rule text without writing. Use if bullets Source: and Target: with exact label/Status()/Label() Boolean queries; then bullets Target.SetStatus(...), Target.SetNextActor(owner|assigned_agent|none), Target.AddLabel(...), Target.RemoveLabel(...), Target.StatusReason(\"reason\"), or Target.EmitEvent(\"wall.card.actionable\"). For an agent evaluation after a prerequisite, use Source: Status(done), Target: Status(blocked), then Target.SetStatus(inbox) and Target.SetNextActor(assigned_agent). Status(skipped) is a distinct owner-authorized waiver; explicitly accept it only when the next task genuinely may proceed without successful execution. Optional lifetime (invalidate) section supports AppliedCount() >= N (positive integer; only committed changed actions count), AfterApplied() (legacy once), Source.NoLongerMatches(), Target.NoLongerMatches() or Source:/Target: query newly matching; any clause suffices. Dependency templates explicitly use Once; omitted lifetime remains recurring. Individual group members cannot expire. Authorized agents may create scoped rules. EmitEvent publishes only the registered contextual notification; no arbitrary URLs or external commands."}, func(_ context.Context, _ *mcp.CallToolRequest, v ruleTextArgs) (*mcp.CallToolResult, ruleTextArgs, error) {
 		var invalidation RelationInvalidation
 		c, t, a, e := parseRuleDSL(v.RuleText, &invalidation)
 		var out ruleTextArgs
