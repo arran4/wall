@@ -2,6 +2,7 @@ package wall
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -34,7 +35,22 @@ func (a *App) jobUploadPost(w http.ResponseWriter, r *http.Request) {
 		cliAPIError(w, http.StatusUnauthorized, "invalid_job_upload")
 		return
 	}
-	a.withResultMultipart(w, r, map[string]bool{"body": true}, func(files []FileInput, limits AttachmentLimits) {
+	a.withResultMultipart(w, r, map[string]bool{"body": true, "card_id": true, "job_id": true, "return_revision": true, "issuer_id": true, "expires_ms": true}, func(files []FileInput, limits AttachmentLimits) {
+		// Native submission independently pins every non-secret grant field.
+		// Preserve compatibility with older append-only shell clients.
+		for _, name := range []string{"card_id", "job_id", "return_revision", "issuer_id", "expires_ms"} {
+			if _, ok := r.MultipartForm.Value[name]; ok {
+				if firstCLIValue(r, "card_id") != v.CardID ||
+					firstCLIValue(r, "job_id") != v.JobID ||
+					firstCLIValue(r, "return_revision") != strconv.FormatInt(v.ReturnRevision, 10) ||
+					firstCLIValue(r, "issuer_id") != v.Actor ||
+					firstCLIValue(r, "expires_ms") != strconv.FormatInt(v.Expires, 10) {
+					cliAPIError(w, http.StatusBadRequest, "wrong_job_grant")
+					return
+				}
+				break
+			}
+		}
 		out, err := a.store.submitJobUpload(id, token, firstCLIValue(r, "body"), files, limits)
 		if err != nil {
 			cliAPIStoreError(w, err)

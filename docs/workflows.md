@@ -68,6 +68,14 @@ A few tips for dependency design:
 - Use groups for real multi-source requirements, not separate unconditional rules that independently unblock the same target.
 - Review the rule preview, direction and actual target result. If a source already satisfied an ordinary rule at creation, no historical transition is replayed. Resolve the current target deliberately instead of reopening a finished source merely to trigger the rule.
 
+## Classify a manual wait
+
+When moving a card to Blocked with a manual reason, optionally choose a category. Use **External reply** when waiting for a human or external service response; **Access or capability** when required credentials, permissions, tooling or an execution capability are missing; **Agent unavailable (reported)** only when you actually know this from a report or other evidence; **Other manual wait** for anything else. Always write the specific reason and what would resolve it. Existing unclassified Blocked cards retain their exact text and do not acquire a guessed category.
+
+The same optional `waiting_kind` field is available in MCP card create/update and batch item metadata using `external_reply`, `access_or_capability`, `agent_unavailable` or `manual_other`. Supply `status: "blocked"` and a nonempty `status_reason`; agent updates require the current `expected_revision` and a stable `event_id`. Omitting the field preserves the existing classification on an already blocked card; explicitly choosing `unknown` clears it with the stated reason. When leaving Blocked, no waiting classification remains in the current card projection. History is retained. Card summaries return `waiting_kind: "unknown"` for blocked cards without an explicit category; this does not mean no linked prerequisite exists. Real prerequisite groups, timed actions and external resource verification remain the authoritative representations of those dependencies.
+
+The separate `routing_issue: "assigned_agent_not_eligible"` (visible to the owner or the visible assignee as appropriate) means the current assignment lacks its required access or write grant; it is not a probe of whether a human or agent is online. Neither a manual category nor this routing diagnostic changes routing, schedules a check or automatically blocks/unblocks a card. Review the actual cause and explicitly resolve or hand work off as necessary.
+
 ## Make your daily queue useful
 
 - Review the actual owner Inbox first. Agent queries should use `ActionFor(me)` with all lifecycle statuses rather than assuming every Inbox card belongs to them. The owner can inspect agent queues without broadening agent access.

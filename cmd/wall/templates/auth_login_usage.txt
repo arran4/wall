@@ -5,10 +5,15 @@ Save a verified owner CLI credential.
 
 
 Flags:
-    {{formatFlagRow 19 0 "--hostname string" "" "Wall HTTPS origin (or loopback development origin)"}}
-    {{formatFlagRow 19 0 "--with-token" "" "Read the token from stdin instead of a hidden terminal prompt"}}
-    {{formatFlagRow 19 0 "--replace" "" "Explicitly replace a local credential for the same account (does not revoke the old token)"}}
-    {{formatFlagRow 19 0 "--web" "" "Authorize in the browser"}}
-    {{formatFlagRow 19 0 "--no-browser" "" "Print the browser URL without opening it"}}
-    {{formatFlagRow 19 0 "--tenant string" "" "Explicit tenant ID for web login (empty for first account)"}}
-    {{formatFlagRow 19 0 "-h, --help" "" "Print this help message"}}
+    {{formatFlagRow 22 0 "--hostname string" "" "Wall HTTPS origin (or loopback development origin)"}}
+    {{formatFlagRow 22 0 "--with-token" "" "Read the token from stdin instead of a hidden terminal prompt"}}
+    {{formatFlagRow 22 0 "--replace" "" "Explicitly replace a local credential for the same account (does not revoke the old token)"}}
+    {{formatFlagRow 22 0 "--web" "" "Authorize in the browser"}}
+    {{formatFlagRow 22 0 "--no-browser" "" "Print the browser URL without opening it"}}
+    {{formatFlagRow 22 0 "--tenant string" "" "Explicit tenant ID for web login (empty for first account)"}}
+    {{formatFlagRow 22 0 "--card string" "" "Request a single card ID or same-origin URL"}}
+    {{formatFlagRow 22 0 "--all-cards" "" "Explicitly request all-card scope for the limited owner CLI capabilities"}}
+    {{formatFlagRow 22 0 "--permission string" "" "Request append, read (attachments only), or append_read"}}
+    {{formatFlagRow 22 0 "--duration string" "" "Request 15m, 1h, 4h, 12h, 24h, 7d, 30d, 90d or 365d"}}
+    {{formatFlagRow 22 0 "--device-name string" "" "Request a descriptive device name (default hostname)"}}
+    {{formatFlagRow 22 0 "-h, --help" "" "Print this help message"}}

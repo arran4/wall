@@ -207,6 +207,18 @@ func (c *Client) appendTo(ctx context.Context, endpoint, cardRef, body, event st
 	if len(body) > maxBodyBytes || (strings.TrimSpace(body) == "" && len(paths) == 0) {
 		return out, errors.New("provide nonempty comment text or attachment files")
 	}
+	if e = c.submitMultipart(ctx, endpoint+"/cards/"+card+"/posts", [][2]string{{"event_id", event}, {"body", body}}, paths, &out); e != nil {
+		return PostResult{}, e
+	}
+
+	if out.ID <= 0 || out.CardURL != c.origin+"/cards/"+card || !strings.HasPrefix(out.PostURL, c.origin+"/cards/"+card+"?") {
+		return PostResult{}, errors.New("Wall returned an unexpected post receipt; retry with the same event ID")
+	}
+	return out, nil
+}
+
+// submitMultipart is shared by persistent append and one-shot job submission.
+func (c *Client) submitMultipart(ctx context.Context, path string, fields [][2]string, paths []string, out any) error {
 	// Open files before transmitting anything. Only regular files are accepted.
 	// The operator explicitly identifies each file; never recursively read paths.
 	var files []*os.File
@@ -220,21 +232,21 @@ func (c *Client) appendTo(ctx context.Context, endpoint, cardRef, body, event st
 	for _, path := range paths {
 		info, err := os.Stat(path)
 		if err != nil || !info.Mode().IsRegular() {
-			return out, errors.New("attachment must be a readable regular file")
+			return errors.New("attachment must be a readable regular file")
 		}
 		f, err := os.Open(path)
 		if err != nil {
-			return out, errors.New("could not open attachment")
+			return errors.New("could not open attachment")
 		}
 		actual, err := f.Stat()
 		if err != nil || !actual.Mode().IsRegular() {
 			f.Close()
-			return out, errors.New("attachment changed or is not a regular file")
+			return errors.New("attachment changed or is not a regular file")
 		}
 		name := filepath.Base(path)
 		if strings.IndexFunc(name, unicode.IsControl) >= 0 || len(name) > 255 || actual.Size() <= 0 || actual.Size() > (512<<20)-total {
 			f.Close()
-			return out, errors.New("attachment name or size exceeds direct upload limits")
+			return errors.New("attachment name or size exceeds direct upload limits")
 		}
 		total += actual.Size()
 		files = append(files, f)
@@ -248,23 +260,26 @@ func (c *Client) appendTo(ctx context.Context, endpoint, cardRef, body, event st
 	var length byteCounter
 	counter := multipart.NewWriter(&length)
 	_ = counter.SetBoundary(m.Boundary())
-	_ = counter.WriteField("event_id", event)
-	_ = counter.WriteField("body", body)
+	for _, field := range fields {
+		_ = counter.WriteField(field[0], field[1])
+	}
 	for i, f := range files {
-		_, e = counter.CreateFormFile("files", filepath.Base(f.Name()))
+		_, e := counter.CreateFormFile("files", filepath.Base(f.Name()))
 		if e != nil {
 			_ = read.Close()
 			_ = write.Close()
-			return out, errors.New("invalid attachment name")
+			return errors.New("invalid attachment name")
 		}
 		length += byteCounter(fileSizes[i])
 	}
 	_ = counter.Close()
 	done := make(chan error, 1)
 	go func() {
-		err := m.WriteField("event_id", event)
-		if err == nil {
-			err = m.WriteField("body", body)
+		var err error
+		for _, field := range fields {
+			if err = m.WriteField(field[0], field[1]); err != nil {
+				break
+			}
 		}
 		for _, f := range files {
 			if err != nil {
@@ -282,19 +297,16 @@ func (c *Client) appendTo(ctx context.Context, endpoint, cardRef, body, event st
 		_ = write.CloseWithError(err)
 		done <- err
 	}()
-	e = c.request(ctx, "POST", endpoint+"/cards/"+card+"/posts", m.FormDataContentType(), read, int64(length), &out)
+	e := c.request(ctx, "POST", path, m.FormDataContentType(), read, int64(length), out)
 	_ = read.Close()
 	sendErr := <-done
 	if e != nil {
-		return PostResult{}, e
+		return e
 	}
 	if sendErr != nil {
-		return PostResult{}, errors.New("attachment transfer incomplete; retry using the same event ID")
+		return errors.New("attachment transfer incomplete; retry using the same event ID")
 	}
-	if out.ID <= 0 || out.CardURL != c.origin+"/cards/"+card || !strings.HasPrefix(out.PostURL, c.origin+"/cards/"+card+"?") {
-		return PostResult{}, errors.New("Wall returned an unexpected post receipt; retry with the same event ID")
-	}
-	return out, nil
+	return nil
 }
 
 type byteCounter int64

@@ -16,6 +16,7 @@ import {testAtomicSupersede} from './test-atomic-supersede-browser.mjs';
 import {testIntegrityBrowser} from './test-integrity-browser.mjs';
 import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
 import {testStatusPopout} from './test-status-popout-browser.mjs';
+import {testWaitingKindBrowser} from './test-waiting-kind-browser.mjs';
 import {testCrossTabReadPush} from './test-cross-tab-read-push-browser.mjs';
 import {testCardTitleCounter} from './test-card-title-counter-browser.mjs';
 import {testStickyRecipients} from './test-sticky-recipients-browser.mjs';
@@ -40,6 +41,7 @@ import {testOwnerCommentEditBrowser} from './test-owner-comment-edit-browser.mjs
 import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
 import {testStagedAttachmentsBrowser} from './test-staged-attachments-browser.mjs';
 import {testRuleEditorBrowser} from './test-rule-editor-browser.mjs';
+import {testActionWebhookBrowser} from './test-action-webhook-browser.mjs';
 import {createHash,createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
@@ -303,6 +305,7 @@ try {
   await testLocalCommentPills({base,path,send,evaluate,waitDOM,submit});
   await testAtomicSupersede({base,path,send,evaluate,waitDOM,submit});
   await testStatusPopout({base,path,send,evaluate,waitDOM,submit});
+  await testWaitingKindBrowser({base,send,evaluate,waitDOM,submit,returnPath:path});
   await testAfterReplyNavigation({base,path,send,evaluate,waitDOM,submit});
   await testStickyRecipients({base,path,send,evaluate,waitDOM,submit});
   await testKeyboardShortcutsBrowser({base,path,send,evaluate,waitDOM,submit});
@@ -1727,6 +1730,7 @@ try {
   console.log('Native two-tenant passkey isolation and revocation passed');
   await testStagedAttachmentsBrowser({base,send,evaluate,waitDOM});
   await testRuleEditorBrowser({base,send,evaluate,waitDOM,submit});
+  await testActionWebhookBrowser({base,send,evaluate,waitDOM,submit});
   await testMarkdownTable({base,send,evaluate,waitDOM,submit});
 
 
