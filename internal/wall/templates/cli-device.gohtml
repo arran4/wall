@@ -1,18 +1,41 @@
 <section class="panel auth"><h1>Authorize Wall CLI</h1>
 <p>Account: <strong>{{.AccountName}}</strong></p>
-<p>Only authorize a login you initiated. Enter the code displayed in your own terminal. Choose whether the credential may append comments and files, read attachments, or both. It cannot modify card status or act as an agent.</p>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
+{{if not .CLIDeviceReview}}
+<p>Step 1 of 2. Enter the short code shown in your own terminal to inspect its pending request. The code lasts up to 10 minutes.</p>
 <form method="post" action="{{.ProtocolPrefix}}/cli-login">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Terminal code<input name="code" required maxlength="12" autocomplete="off" spellcheck="false"></label>
-<label>Device name<input name="name" maxlength="65" placeholder="My desktop"></label>
-<fieldset><legend>Choose the cards this device may access</legend>
-<label><input type="radio" name="scope" value="card"> Single card</label>
-<label>Card ID<input name="card_id" maxlength="32"></label>
-<label><input type="radio" name="scope" value="all"> All cards (including future cards)</label></fieldset>
-<label>Access<select name="permission"><option value="append">Append only</option><option value="read">Read attachments only</option><option value="append_read">Append and read attachments</option></select></label>
-<label>Credential expiry<select name="days"><option>30</option><option>90</option><option>365</option></select> days</label>
+<button name="decision" value="lookup">Review request</button>
+</form>
+{{else}}{{$r := .CLIDeviceReview}}{{$v := $r.Effective}}
+<p>Step 2 of 2. Review or narrow the requested credential before authorizing. Only this signed-in account can approve.</p>
+{{if $r.Requested}}<p>Requested: <strong>{{$v.Name}}</strong> · {{if $r.CardTitle}}{{$r.CardTitle}} ({{$v.CardID}}){{else}}All cards (including future cards){{end}} · {{if eq $v.Permission "read"}}Read attachments{{else if eq $v.Permission "append"}}Append information/files{{else}}Append information/files and read attachments{{end}} · {{$r.RequestedDurationLabel}}.</p>
+{{else}}<p>This terminal did not supply request details. Select each grant explicitly; nothing is preapproved.</p>{{end}}
+<p>Current owner CLI capabilities: append informational comments/files or read attachments. It cannot read arbitrary card data, modify status or act as an agent.</p>
+<form method="post" action="{{.ProtocolPrefix}}/cli-login" data-cli-device-review>
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="code" value="{{$r.Code}}">
+<label>Device name<input name="name" maxlength="65" value="{{$v.Name}}" required></label>
+<fieldset><legend>Access scope</legend>
+<label><input type="radio" name="scope" value="card" {{if eq $v.Scope "card"}}checked{{end}}> Single card</label>
+<label>Card ID<input name="card_id" maxlength="32" value="{{$v.CardID}}"></label>
+<label><input type="radio" name="scope" value="all" {{if eq $v.Scope "all"}}checked{{end}}> All cards (including future cards; limited to selected capabilities)</label></fieldset>
+<label>Capabilities<select name="permission" required><option value="">Choose access</option><option value="append" {{if eq $v.Permission "append"}}selected{{end}}>Append information and files</option><option value="read" {{if eq $v.Permission "read"}}selected{{end}}>Read attachments only</option><option value="append_read" {{if eq $v.Permission "append_read"}}selected{{end}}>Append information/files and read attachments</option></select></label>
+<label>Credential expiry (from terminal exchange)<select name="lifetime_minutes" required><option value="">Choose duration</option>
+<option value="15" {{if eq $v.Minutes 15}}selected{{end}}>15 minutes (short)</option>
+<option value="60" {{if eq $v.Minutes 60}}selected{{end}}>1 hour (short)</option>
+<option value="240" {{if eq $v.Minutes 240}}selected{{end}}>4 hours (short)</option>
+<option value="720" {{if eq $v.Minutes 720}}selected{{end}}>12 hours (short)</option>
+<option value="1440" {{if eq $v.Minutes 1440}}selected{{end}}>24 hours (mid)</option>
+<option value="10080" {{if eq $v.Minutes 10080}}selected{{end}}>7 days (mid)</option>
+<option value="43200" {{if eq $v.Minutes 43200}}selected{{end}}>30 days (mid)</option>
+<option value="129600" {{if eq $v.Minutes 129600}}selected{{end}}>90 days (long)</option>
+<option value="525600" {{if eq $v.Minutes 525600}}selected{{end}}>365 days (long)</option>
+</select></label>
+<div data-cli-device-step-up><p>Required for all-card access or credentials longer than 12 hours. Short single-card grants need only the current authenticated session.</p>
 <label>Confirm current password<input name="current" type="password" autocomplete="current-password"></label>
-{{if .TOTPEnabled}}<label>Authenticator or unused recovery code<input name="factor" autocomplete="one-time-code"></label>{{end}}
-<button name="decision" value="approve">Authorize</button><button name="decision" value="deny">Deny</button>
-</form><p>Revoke a device at any time from Account settings.</p></section>
+{{if .TOTPEnabled}}<label>Authenticator or unused recovery code<input name="factor" autocomplete="one-time-code"></label>{{end}}</div>
+<button name="decision" value="approve">Authorize selected access</button><button name="decision" value="deny" formnovalidate>Deny</button>
+</form>
+<p>Wider access than a concrete request requires a new terminal request. Revoke the credential any time in Account settings.</p>
+{{end}}</section>

@@ -43,7 +43,7 @@ Instead of repeating a long history, send a stable card URL and a clear instruct
 
 An agent with access can read the current card before beginning, check assignment and scope, accept eligible directly addressed work and post durable progress. A second agent can inspect the parts you explicitly share without assuming it is the next actor. Use a separate linked card when their work has a genuinely independent outcome.
 
-Ask the agent to keep current Notes updated with a concise goal, evidence, state and next step, rather than endlessly expanding an initial comment or using the conversation as the only task memory. A comment about a result should identify the real evidence: exact PR, CI run, recorded observation or attached log. Record blockers as such.
+Ask the agent to preserve the Long Card Description as the durable goal, requirements, relevant context and verified lasting outcomes. Use dated comments for agent notes, progress, blockers and communication; private agent-note comments are available when appropriate. Do not turn the Long Card Description into a rolling work log. A comment about a result should identify the real evidence: exact PR, CI run, recorded observation or attached log. Record blockers as such.
 
 See [workflows and best practices](workflows.md) for full examples and routing guidance.
 
@@ -55,7 +55,9 @@ An agent using MCP should:
 2. List actionable work using `wall_list_cards` with `status=all` and `search=ActionFor(me)`; follow pagination. Check assigned triage separately rather than claiming every visible card.
 3. Get the complete relevant discussion, references and current revision. Only accept writable eligible cards that the owner directed to it, or atomically claim a first-available offer when appropriate.
 4. Act using supported capabilities, keeping any separate tool permissions, user approvals and actual verification intact.
-5. Post the outcome and explicitly route the next action. Do not close an independent overall objective merely because one action is done.
+5. End each pass by recording the card's actual disposition, not merely a progress report. If work remains runnable, leave it in the agent's Inbox and describe the next step. If complete, resolve independently verified steps and explicitly close the verified overall objective. A merged PR, closed issue, owner waiver or empty action count is not enough if release, deployment or acceptance remains.
+6. If blocked, record the reason, prerequisite (card or external resource) and a real check path. Prefer a native prerequisite group or one-shot linked rule for a release barrier. Schedule only a genuine fixed-time action; a recurring check can schedule its actual next run. Route to the human owner only if there is a specific action or decision for them, using the current revision and stable event ID.
+7. Occasionally query only the agent's own Blocked cards using `{"status":"blocked","assigned":true}`, following pagination. Review reasons, prerequisites and due checks; return work to Inbox only upon independently verifying that it can proceed. Avoid extra reminder cards, repetitive acknowledgements or bulk automatic corrections. The Blocked review is separate from the actionable queue.
 
 The [Wall skill and CLI](cli.md#bundled-agent-skill) supply reusable instructions to compatible local agents. The skill does not grant access or provide credentials. The [MCP reference](mcp.md) provides the current tool contract.
 

@@ -89,6 +89,7 @@ type Principal struct {
 var owner = Principal{"owner", "Owner", true}
 
 type Store struct {
+	outboundMu   sync.Mutex
 	maxPostBytes atomic.Int64
 	disk         *diskGate
 	diskPath     string
@@ -166,6 +167,7 @@ type Card struct {
 	CanClaim              bool            `json:"can_claim,omitempty"`
 	OwnerAttention        bool            `json:"owner_attention,omitempty"`
 	OwnerAttentionPostURL string          `json:"-"`
+	Disposition           cardDisposition `json:"-"`
 }
 type Post struct {
 	BodyRevision            int64           `json:"-"`
@@ -279,9 +281,9 @@ type Put struct {
 type Update struct {
 	Prerequisites    *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
 	StatusReason     string                   `json:"status_reason,omitempty"`
-	NextActor        *string                  `json:"next_actor,omitempty"`
-	ExpectedRevision *int64                   `json:"expected_revision,omitempty"`
-	EventID          string                   `json:"event_id,omitempty"`
+	NextActor        *string                  `json:"next_actor,omitempty" jsonschema:"Route to owner (human account owner, not creator), assigned_agent or none. Requires current expected_revision and stable event_id for agent updates."`
+	ExpectedRevision *int64                   `json:"expected_revision,omitempty" jsonschema:"Current card revision from wall_get_card; required when next_actor or event_id is set."`
+	EventID          string                   `json:"event_id,omitempty" jsonschema:"Stable caller-generated event ID; required with next_actor for agent updates. Reuse exact payload and ID when retrying."`
 	ID               string                   `json:"id"`
 	Title            *string                  `json:"title,omitempty"`
 	Status           *string                  `json:"status,omitempty"`
@@ -474,17 +476,7 @@ func enrichCard(q cardQueryer, p Principal, c *Card) error {
 	if e := enrichReadState(q, p, c); e != nil {
 		return e
 	}
-	if p.Owner {
-		var first int64
-		if e := q.QueryRow("SELECT COALESCE(MIN(id),0) FROM posts WHERE card_id=? AND owner_attention=1 AND owner_attention_ack=0 AND private=0 AND actor!=?", c.ID, p.ID).Scan(&first); e != nil {
-			return e
-		}
-		c.OwnerAttention = first > 0
-		if first > 0 {
-			c.OwnerAttentionPostURL = postURL(c.ID, first)
-		}
-	}
-	return nil
+	return enrichCardDisposition(q, p, c)
 }
 func (s *Store) List(p Principal, f Filter) (Page, error) {
 	s.mu.Lock()
@@ -1003,13 +995,13 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	if e = recordStatusTransition(tx, Card{}, Card{ID: id, Status: v.Status, Revision: 1}, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner, ExplicitReopen: p.Owner, WaitingKind: v.WaitingKind}, now); e != nil {
 		return c, e
 	}
-	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
-		return c, e
-	}
 	if assignment != nil {
 		if _, e = tx.Exec("INSERT INTO card_assignments(card_id,agent_id,tag,pending) VALUES(?,?,?,?)", id, assignment.AgentID, assignment.Tag, assignment.Pending); e != nil {
 			return c, e
 		}
+	}
+	if e = recordChange(tx, id, "card_created", 0, "", ""); e != nil {
+		return c, e
 	}
 	var metadataPost int64
 	if body != "" || len(files) > 0 || len(v.browserCaptureStages) > 0 {
@@ -1116,8 +1108,22 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 	if v.Prerequisites != nil && (v.ExpectedRevision == nil || (!p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) || v.Status != nil || v.NextActor != nil || v.DeferUntil != nil) {
 		return c, ErrInvalid
 	}
-	if v.ExpectedRevision != nil && *v.ExpectedRevision < 1 || v.EventID != "" && v.ExpectedRevision == nil {
-		return c, ErrInvalid
+	if v.NextActor != nil {
+		if v.ExpectedRevision == nil {
+			return c, fmt.Errorf("%w: expected_revision is required with next_actor", ErrInvalid)
+		}
+		if !p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0]) {
+			return c, fmt.Errorf("%w: event_id is required with next_actor; reuse a stable event ID for retries", ErrInvalid)
+		}
+		if !nextActorValid(*v.NextActor) {
+			return c, fmt.Errorf("%w: next_actor must be owner, assigned_agent or none", ErrInvalid)
+		}
+	}
+	if v.ExpectedRevision != nil && *v.ExpectedRevision < 1 {
+		return c, fmt.Errorf("%w: expected_revision must be a positive card revision", ErrInvalid)
+	}
+	if v.EventID != "" && v.ExpectedRevision == nil {
+		return c, fmt.Errorf("%w: expected_revision is required with event_id", ErrInvalid)
 	}
 	digest, e := mutationDigest(v.EventID, v)
 	if e != nil {
@@ -1179,9 +1185,6 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		return c, ErrInvalid
 	}
 	if v.NextActor != nil {
-		if v.ExpectedRevision == nil || (!p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
-			return c, ErrInvalid
-		}
 		if c.Status == "blocked" && *v.NextActor == before.NextActor {
 			e = validateTimerReturnActor(tx, p, before, *v.NextActor)
 		} else {
@@ -1612,17 +1615,26 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 			return out, e
 		}
 	} else if meta.NextActor != "" {
-		if private || eventID == "" || meta.ExpectedRevision == nil || *meta.ExpectedRevision < 1 {
-			return out, ErrInvalid
+		if private {
+			return out, fmt.Errorf("%w: agent_note cannot be combined with next_actor", ErrInvalid)
+		}
+		if eventID == "" {
+			return out, fmt.Errorf("%w: event_id is required with next_actor; reuse a stable event ID for retries", ErrInvalid)
+		}
+		if meta.ExpectedRevision == nil || *meta.ExpectedRevision < 1 {
+			return out, fmt.Errorf("%w: expected_revision must be the current positive card revision with next_actor", ErrInvalid)
+		}
+		if !nextActorValid(meta.NextActor) {
+			return out, fmt.Errorf("%w: next_actor must be owner, assigned_agent or none", ErrInvalid)
 		}
 		if *meta.ExpectedRevision != card.Revision {
-			return out, ErrConflict
+			return out, fmt.Errorf("%w: card revision changed; refresh the card", ErrConflict)
 		}
 		if e = validateNextActor(tx, p, card, meta.NextActor); e != nil {
 			return out, e
 		}
 	} else if meta.ExpectedRevision != nil {
-		return out, ErrInvalid
+		return out, fmt.Errorf("%w: expected_revision on append requires next_actor", ErrInvalid)
 	}
 	route := meta.NextActor
 	if meta.ReplyDisposition == ReplySchedule && meta.ReplySchedule != nil {
@@ -1792,7 +1804,7 @@ func (s *Store) appendEventMetadataFilesTx(tx *sql.Tx, p Principal, id, body str
 	return out, nil
 }
 func (s *Store) MarkRead(p Principal, id string, through int64) error {
-	return s.markRead(p, id, through, through == 0, nil, false)
+	return s.markRead(p, id, through, through == 0, false)
 }
 
 // MarkReadThrough is bounded by the card snapshot actually presented to the
@@ -1801,22 +1813,23 @@ func (s *Store) MarkReadThrough(p Principal, id string, through int64) error {
 	if through < 0 {
 		return ErrInvalid
 	}
-	return s.markRead(p, id, through, false, nil, false)
+	return s.markRead(p, id, through, false, false)
 }
 
-// Opening a rendered page acknowledges only the explicit notice IDs it showed.
+// Opening a rendered page updates only read state. Older browser clients may
+// send the visible notice IDs; these are validated but are not acknowledgments.
 func (s *Store) MarkOpened(p Principal, id string, through int64, notices []int64) error {
-	if through < 0 {
+	if through < 0 || len(notices) > 200 {
 		return ErrInvalid
 	}
 	for _, notice := range notices {
-		if notice > through {
+		if notice <= 0 || notice > through {
 			return ErrInvalid
 		}
 	}
-	return s.markRead(p, id, through, false, notices, true)
+	return s.markRead(p, id, through, false, true)
 }
-func (s *Store) markRead(p Principal, id string, through int64, all bool, notices []int64, opened bool) error {
+func (s *Store) markRead(p Principal, id string, through int64, all bool, opened bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e := s.requireWrite(p); e != nil {
@@ -1827,22 +1840,19 @@ func (s *Store) markRead(p Principal, id string, through int64, all bool, notice
 		return e
 	}
 	defer tx.Rollback()
-	if e = markReadTx(tx, p, id, through, all, notices, opened, s.stamp()); e != nil {
+	if e = markReadTx(tx, p, id, through, all, opened, s.stamp()); e != nil {
 		return e
 	}
 	return tx.Commit()
 }
 
 // Shared by single and explicit bounded bulk acknowledgment.
-func markReadTx(tx *sql.Tx, p Principal, id string, through int64, all bool, notices []int64, opened bool, stamp int64) error {
+func markReadTx(tx *sql.Tx, p Principal, id string, through int64, all bool, opened bool, stamp int64) error {
 	if _, e := getCard(tx, p, id); e != nil {
 		return e
 	}
 	var last int64
 	if e := tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM posts WHERE card_id=? AND (? OR private=0 OR actor=?) AND (? OR id<=?)", id, p.Owner, p.ID, all, through).Scan(&last); e != nil {
-		return e
-	}
-	if e := acknowledgeOwnerNotices(tx, p, id, notices); e != nil {
 		return e
 	}
 	_, e := tx.Exec(acknowledgeReadSQL, id, p.ID, last, stamp, openedTimestamp(opened, stamp))

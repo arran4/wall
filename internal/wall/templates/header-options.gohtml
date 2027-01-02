@@ -1,0 +1,29 @@
+<section class="header-options" data-header-options hidden data-current-next-actor="{{.Card.NextActor}}" data-current-claim="{{if .Card.ClaimPending}}true{{else}}false{{end}}" data-current-agent="{{if .Card.Assignment}}{{.Card.Assignment.AgentID}}{{end}}">
+<div class="header-action-group" role="group" aria-label="Navigate current search">
+<p class="meta">Navigate current search</p>
+<button type="button" data-header-navigation="previous">Previous</button>
+<button type="button" data-header-navigation="next">Next</button>
+<button type="button" data-header-navigation="top">Top of search (live)</button>
+<button type="button" data-header-navigation="bottom">Bottom of search (live)</button>
+<button type="button" data-header-navigation="back">Back to search</button>
+</div>
+<div class="header-action-group" role="group" aria-label="Queue action without reply">
+<p class="meta">Queue action (no reply)</p>
+<label>Next action<select data-header-disposition>
+<option value="">Choose an action</option>
+<option value="queue_owner" {{if .ReplyOwnerQueueReason}}disabled{{end}}>{{.ReplyOwnerQueueLabel}}{{if .ReplyOwnerQueueReason}} ({{.ReplyOwnerQueueReason}}){{end}}</option>
+<option value="queue_none" {{if .ReplyOwnerQueueReason}}disabled{{end}}>{{.ReplyNoneQueueLabel}}{{if .ReplyOwnerQueueReason}} ({{.ReplyOwnerQueueReason}}){{end}}</option>
+<option value="queue_agent" {{if .ReplySendReason}}disabled{{end}}>{{.ReplyAgentQueueLabel}}{{if .ReplySendReason}} ({{.ReplySendReason}}){{end}}</option>
+<option value="complete" {{if .OptionCloseReason}}disabled{{end}}>Close card{{if .OptionCloseReason}} ({{.OptionCloseReason}}){{end}}</option>
+</select></label>
+<label data-header-agent-picker hidden>Send to<select data-header-agent>{{template "reply-agent-options.gohtml" .}}</select></label>
+<div class="header-apply-actions"><button type="button" data-header-apply="stay">Apply</button><button type="button" data-header-apply="next">Apply &amp; next</button></div>
+<p class="meta">These explicit actions are for this card only; your footer preferences are unchanged.</p>
+<button type="button" data-open-routing="route_schedule" data-snooze-next data-header-schedule-next {{if or (terminalStatus .Card.Status) (eq .Card.Status "hold")}}hidden{{end}}>Snooze / Schedule &amp; next</button>
+</div>
+<p class="meta" role="status" data-header-option-status hidden></p>
+<p role="alert" data-header-option-error hidden></p>
+<button type="button" data-header-option-reset hidden>Review latest options</button>
+<button type="button" data-header-option-retry hidden>Retry action</button>
+</section>
+<noscript>{{if .OriginPrev}}<a href="{{cardOriginLink (.OriginPrev)}}" data-wall-origin="{{cardOriginLinkToken (.OriginPrev)}}">Previous</a>{{end}}{{if .OriginNext}}<a href="{{cardOriginLink (.OriginNext)}}" data-wall-origin="{{cardOriginLinkToken (.OriginNext)}}">Next</a>{{end}}</noscript>

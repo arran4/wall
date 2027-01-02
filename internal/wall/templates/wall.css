@@ -55,12 +55,28 @@ input[type=checkbox][name=post_done]{width:auto}
 
 .capture-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:12px}.capture-actions button{margin:0;flex:0 0 auto}form[action="/cards"]>details>summary{cursor:pointer;margin:8px 0}.capture-actions button[data-capture-cancel]{background:white;color:var(--ink)}[data-capture-reason][hidden]{display:none!important}
 
+.card-actions-menu>div{max-height:65vh;overflow-y:auto;overscroll-behavior:contain;overflow-anchor:none}main[data-card-sticky] .card-actions-menu>div{max-height:min(65vh,calc(100dvh - var(--card-context-height,0px) - 12px))}.card-actions-menu [hidden]{display:none!important}.header-options{width:min(20rem,calc(100vw - 54px));max-width:100%;box-sizing:border-box;max-height:35vh;overflow-y:auto;overscroll-behavior:contain;overflow-anchor:none}.header-action-group{border-top:1px solid var(--border);padding:6px 5px;display:grid;gap:4px;min-width:0}.header-action-group p{margin:0}.header-action-group label,.header-action-group select{max-width:100%;min-width:0;box-sizing:border-box}.header-action-group button{min-width:0;max-width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}.header-apply-actions{display:grid;grid-template-columns:1fr 1fr;gap:4px}.header-options [data-header-option-error]{color:#832c1b}.header-options>p{padding:0 5px}
 .card-actions-menu>div>.card-menu>summary{cursor:pointer;padding:6px 10px}.card-actions-menu .card-popover{right:0}.card-actions-menu>div>form{margin:0}.card-actions-menu>div>form button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:6px 10px}.card-actions-menu>div>form button:hover{background:#eef3f8}
 
 .comment-labels{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}.comment-labels .pill{padding:3px 7px;font-size:12px}.comment-labels .card-popover{left:0;right:auto}.reply-advanced{margin:8px 0}.comment-action-options [data-supersede-result] select{white-space:normal}
 /* Keep the title, description and actionable labels together; let chips wrap. */
 .queue td:first-child{width:auto;min-width:0;font-weight:normal;vertical-align:top;overflow-wrap:anywhere}.queue-card-title{font-weight:600;margin-bottom:4px}.queue-card-description{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 5px;color:#56687e;font-size:13px;line-height:1.35}.queue-updated{width:1%;min-width:7rem;vertical-align:top;overflow-wrap:normal}.queue-filter-count{font-size:.85em;white-space:nowrap;font-variant-numeric:tabular-nums}.blocker-summary p{margin:4px 0 0}.blocker-summary:empty{display:none}@media(max-width:640px){.queue-updated{min-width:5rem;font-size:12px}}
 .agent-queue-options{max-height:65vh;overflow:auto}.agent-queue-options fieldset{border:1px solid var(--border);margin:3px;padding:5px;display:flex;flex-direction:column;gap:3px}.agent-queue-options legend{font-weight:600}
+/* Responsibility/notice callouts are independent of lifecycle and ordinary read chips. */
+.disposition-callout{border-inline-start:3px solid #7894ae;background:#eef3f8;padding:5px 9px;margin:5px 0;line-height:1.35;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.disposition-action{border-inline-start-color:#a16207;background:#fff4db;color:#654008}
+.disposition-complete{border-inline-start-color:#377a61;background:#e9f4ee;color:#25513f}
+.disposition-waiting{background:#f3f1ee;border-inline-start-color:#9b876a}
+.disposition-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px}
+.disposition-detail,.disposition-post{font-size:.94em;font-weight:400}
+.disposition-post,.disposition-notice{margin-top:3px}
+.disposition-post a,.disposition-notice a{white-space:nowrap;font-weight:600}
+.disposition-excerpt{display:block;font-weight:400;overflow-wrap:anywhere;margin-top:1px}
+.disposition-notice{border-inline-start:2px solid #a33340;color:#822231;background:#fce9ec;padding:3px 6px}
+.disposition-notice a{color:inherit}
+.post-disposition{font-size:13px;color:#4b657f;margin:0 0 7px;line-height:1.35}
+.post-disposition-notice{border-inline-start:2px solid #a33340;color:#822231;padding-inline-start:6px}
+.queue-report-count.pending{background:#fce9ec;color:#822231;border-radius:3px;padding:0 3px;font-weight:700}
 .card-header>.card-heading{display:block}.card-header>.card-heading h1{display:inline}.card-header>.card-heading .card-copy-control{display:inline-block;vertical-align:middle;margin-inline-start:.25em}.card-copy-menu-button{display:none}.has-card-copy .card-copy-menu-button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:6px 10px}.card-copy-menu-button:hover{background:#eef3f8}
 .card-copy-control{white-space:nowrap}.card-copy-button,.queue-source-reference{box-sizing:border-box;inline-size:1.8rem;block-size:1.7rem;align-items:center;justify-content:center;vertical-align:middle;padding:3px;line-height:1}.card-copy-button{display:none;position:relative}.has-card-copy .card-copy-button,.queue-source-reference{display:inline-flex}.card-copy-button .card-copy-success-icon,.card-copy-button[data-copy-state="copied"] .card-copy-icon{display:none}.card-copy-button[data-copy-state="copied"] .card-copy-success-icon{display:block}.queue-source-reference:focus-visible{outline:2px solid currentColor;outline-offset:1px}.card-copy-button svg,.queue-source-reference svg{flex:none;pointer-events:none}
 
@@ -259,3 +275,14 @@ button[data-comment-resolution-open]{cursor:pointer;text-align:left;font:inherit
 /* The shared scheduler remains accessible without JavaScript; enhanced card controls open its modal. */
 .has-post-block-controls [data-card-schedule-editor]:not([open]){display:none}
 [data-card-schedule-editor] .wall-editor-dialog{width:min(620px,calc(100% - 24px))}
+
+/* Long description remains outside the sticky card header and tabs. */
+.long-card-description .card-heading h2{margin:0;font-size:1.08rem}
+.long-card-description-preview{padding:10px 14px;margin-bottom:12px}
+.long-card-description-preview [data-card-reference-body]{max-height:min(16rem,40vh);overflow:auto;overscroll-behavior:contain}
+.long-card-description-preview [data-card-reference-body]>:first-child{margin-top:0}
+.long-card-description-preview [data-card-reference-body]>:last-child{margin-bottom:0}
+.long-card-description-preview>.meta{margin:6px 0 0}
+
+/* Linked card actions use intrinsic column sizes; do not inherit the generic 48% first column. */
+[data-wall-frame="rules"]>table{table-layout:auto}[data-wall-frame="rules"]>table td{vertical-align:top;overflow-wrap:anywhere}[data-wall-frame="rules"]>table td:first-child{width:auto}

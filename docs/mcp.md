@@ -36,11 +36,11 @@ When the owner directly sends a card URL with a request or update, read the card
 | wall_card_activity | Optional finite Working lease for your own eligible agent-queued card |
 | wall_accept_card | Accept direct owner-directed work on a scoped unassigned or already-owned card without suppressing unresolved owner actions |
 | wall_complete_triage | Mark your own assigned card as triaged, with the current card revision; does not complete or unassign the card |
-| wall_get_card | Read one card, current shared reference, chronological posts and image references; after_post/limit pagination |
+| wall_get_card | Read one card, short and Long Card Descriptions (`reference`), chronological posts and image references; after_post/limit pagination |
 | wall_add_card_evidence | Upload files directly to a card (without a comment) |
 | wall_list_card_evidence | List visible direct and comment attachments with source provenance |
-| wall_update_card_reference | Revision-checked edit of a card description and/or shared Markdown note |
-| wall_list_card_reference_revisions | Newest-first shared card reference revision history; before_revision/limit pagination |
+| wall_update_card_reference | Revision-checked edit of the short index description and/or Long Card Description |
+| wall_list_card_reference_revisions | Newest-first short and Long Card Description revision history; before_revision/limit pagination |
 | wall_apply_card_batch | Atomically apply each of up to 20 typed scoped card mutations; ordered partial outcomes and stable receipts |
 | wall_upsert_card | Atomically create with a nonblank initial_post by (namespace, external ID), or return unchanged existing match |
 | wall_list_timed_actions | List current and historical timer outcomes |
@@ -99,7 +99,7 @@ Use `wall_get_attachment` with its attachment ID, optional `offset_bytes` (defau
 
 ### User-run job result upload
 
-An agent that needs a user's local job result can issue a narrow, 48-hour presigned capability without borrowing the owner's authenticated CLI credentials. Call `wall_issue_job_upload` with `{"card_id":"<exact card ID>","job_id":"deployment.20261231"}`. Choose a stable job ID of 1–120 ASCII letters, digits, periods, underscores, colons or hyphens (starting with an alphanumeric). Current issuer write and exact card scope are required. The response names the issuer, card and grant, includes issued/expiry milliseconds and absolute UTC expiry, and returns an HTTPS result URL with a **client-only fragment** containing the secret. The secret is returned once and stored as a hash. Deliver it privately to the intended script runner, not in shared posts, logs or shell arguments.
+An agent that needs a user's local job result can issue a narrow, 48-hour presigned capability without borrowing the owner's authenticated CLI credentials. Call `wall_issue_job_upload` with `{"card_id":"<exact card ID>","job_id":"deployment.20261231"}`. Choose a stable job ID of 1–120 ASCII letters, digits, periods, underscores, colons or hyphens (starting with an alphanumeric). Current issuer write and exact card scope are required. The response names the issuer, card and grant, includes issued/expiry milliseconds and absolute UTC expiry, and returns an HTTPS result URL with a **client-only fragment** containing the secret. The secret is returned once and stored as a hash. Deliver it privately to the intended script runner, not in shared posts, logs or shell arguments. Prefer the native `wall-cli job submit` command with protected grant JSON and exact hostname/card; it leaves all saved CLI login profiles untouched. See [CLI documentation](cli.md#single-job-result-submission-without-logging-in).
 
 A supplied helper, `scripts/upload-job-result.sh`, requires POSIX sh, curl and jq. Save the private grant response JSON in a file with mode 600; put sanitized output in a local body file and optional attachments. Run:
 
@@ -109,7 +109,7 @@ A supplied helper, `scripts/upload-job-result.sh`, requires POSIX sh, curl and j
 
 The helper validates the intended HTTPS origin, checks the exact 48-hour lifetime and compares the absolute expiry against the local UTC clock. It extracts the fragment and passes the bearer on stdin into curl's Authorization header; no credential in the request URL or process arguments, no redirect or curl configuration file. It sends multipart `body` and repeatable `files` fields only. The server uses its own clock and current issuer scope independently both before receiving bytes and at commit. An expired, revoked or otherwise rejected credential preserves all local files. The helper checks the HTTP status, card/job/grant identifiers and matching result post/attachment receipt, printing JSON only on success. Do not rerun the underlying job solely because the upload was interrupted: rerun the upload with **identical** result data while its grant is valid.
 
-The first accepted request appends one informational, visibly **unverified script result** with immutable job/issuer/grant provenance and attached files. The posting agent is the issuer, not the owner; the capability cannot read cards or files, close actions, mark read, change next actor, route work or issue other grants. It uses the same direct upload limits as the owner CLI (configured file/count limits and a 512 MiB hard aggregate transfer bound). An identical replay returns HTTP 200 and the original post/attachment IDs (`replayed:true`); a different submission after completion is HTTP 409. First commit returns 201. No replay is authorized after expiry or revocation. Use `wall_list_job_uploads` on the original card to discover the committed result post ID without a secret even after expiry. The receipt proves upload, not the correctness of the result or completion of the job.
+The first accepted request appends one informational, visibly **unverified script result** with immutable job/issuer/grant provenance and attached files. The posting agent is the issuer, not the owner; the capability cannot read cards or files, close actions, mark read, change next actor or issue other grants by default. An optional `return_revision` at issuance preauthorizes only a return to the issuing eligible assignee from an inbox card awaiting the owner, at that exact revision. If the guard fails, evidence commits and the receipt reports `guard_rejected`; otherwise it reports `returned`. The grant cannot choose a destination during submission. It uses the same direct upload limits as the owner CLI (configured file/count limits and a 512 MiB hard aggregate transfer bound). An identical replay returns HTTP 200 and the original post/attachment IDs (`replayed:true`); a different submission after completion is HTTP 409. First commit returns 201. No replay is authorized after expiry or revocation. Use `wall_list_job_uploads` on the original card to discover the committed result post ID without a secret even after expiry. The receipt proves upload, not the correctness of the result or completion of the job.
 
 If issuance was interrupted, list existing grants first; issuing the same job again conflicts rather than returning the secret. Revoke an unconsumed grant with `wall_revoke_job_upload` using card_id and grant id; then explicitly `replace:true` with the original job ID. An expired unconsumed grant can also be explicitly replaced. A committed result cannot be replaced, and any further real job attempt should have its own new job ID. The owner can revoke any grant under Settings / Account / Job result upload capabilities; agent revocation or loss of write/card scope also denies submission. Previously committed evidence is retained.
 
@@ -275,7 +275,9 @@ Search includes reference labels and exact URLs in ordinary text queries and the
 
 ### Sorting the unified search
 
-Date boundaries use `Updated.before("2026-12-29T00:00:00Z")`, `Updated.after(...)`, `Created.before(...)` and `Created.after(...)`. They compare stored timestamps strictly before (<) or after (>), excluding equality. Supply absolute RFC3339 with an explicit UTC offset and up to three fractional digits; offsets are normalized to UTC. The browser's date/time helper uses the account time zone, treating date-only input as local midnight and rejecting nonexistent or ambiguous daylight-saving times. Saved queries contain UTC instants and are not reinterpreted when time zones change. No relative dates are implied. These predicates operate within the existing card scope and can be combined with other conditions or sorting.
+Date boundaries use `Updated.before("2026-12-29T00:00:00Z")`, `Updated.after(...)`, `Created.before(...)`, `Created.after(...)`, `Unread.before(...)` and `Unread.after(...)`. They compare stored timestamps strictly before (<) or after (>), excluding equality. Supply absolute RFC3339 with an explicit UTC offset and up to three fractional digits; offsets are normalized to UTC. The browser's date/time helper uses the account time zone, treating date-only input as local midnight and rejecting nonexistent or ambiguous daylight-saving times. Saved queries contain UTC instants and are not reinterpreted when time zones change. No relative dates are implied. These predicates operate within the existing card scope and can be combined with other conditions or sorting.
+
+`Unread.before` and `Unread.after` select cards currently unread for the calling viewer (including New), comparing the same unread-since instant reported by `read_state_since_ms`. This is the earliest incoming visible post beyond the current read cursor, or the recorded instant of an explicit Mark unread. Later posts or metadata updates do not reset an existing unread age; a partial read advances the boundary to the next unread visible incoming post. Own comments and other agents’ private comments never start an agent’s unread age. Read cards and legacy manually unread cards whose dates are unknown match neither positive boundary. `NOT(Unread.before(...))` is the complement, including read/undated cards; combine with `Unread()` to exclude read cards (undated unread cards still match the complement). Use `ReadState(new)` or `ReadState(unread)` to narrow the two kinds. For example, `=AND(Unread.before("2027-01-01T00:00:00Z"), ActionFor(me)) OrderBy(Updated, asc)` finds older currently unread actionable work for the caller. Existing updated and created dates are unaffected.
 
 A formula can end with a single `OrderBy(field, direction)` clause, outside Boolean predicates. For example, `=AND(Label(review), NOT(New())) OrderBy(Updated, desc)`. Functional groups accept either commas or the original space-separated predicates; `New()` remains a compatibility alias for `Unread()` (all unread cards). For three mutually exclusive states use `ReadState(new)` (unread with no read cursor or own comments), `ReadState(unread)` (previously read or participated, now unread), and `ReadState(read)`. Queue counts show new cards as a subset of all unread cards. These predicates use the caller’s identity and only visible comments. The optional `read_state_since_ms` reports the recorded cursor acknowledgment or explicit unread date, or the earliest visible unread post date; `first_recorded_open_ms` records actual browser opening where known. Legacy cursor dates and unrecorded status transitions remain absent instead of inventing historical dates. `status_changed_ms` comes from the persisted status transition history. The sort can also stand alone as `=OrderBy(Title, asc)`. Available fields: Updated, Created, Title (case-insensitive), Status and Deferred (timestamp, zero for no deferral). Use asc or desc. The unique card ID breaks ties consistently. Omitting the clause preserves the existing updated-newest-first order.
 
@@ -297,7 +299,7 @@ Omitting kind preserves legacy manual comment behavior. The owner can explicitly
 
 ### Explicit next-action destination
 
-`next_actor` is independent of status, assignment, permissions, and read state. New MCP discussions include a chosen destination and stable creating principal assignment. Use `ActionFor(me)` with `status=all` for the caller’s own actionable inbox, independently of shared visibility; `Status(inbox)` and the legacy status filter describe lifecycle only. Use `ActionFor(owner)` for eligible owner inbox work, `ActionFor(assigned_agent)` for agent-active work and `AssignedTo("<stable-id>")` to inspect an individual registered agent as owner. A scoped agent can specify only its own ID. `ActionFor(none)` means no current destination. A write-enabled assigned agent can explicitly route its own work via `wall_update_card` or `wall_append_post` with the current `expected_revision` and stable `event_id`. An actionable post records the addressed actor when routing is explicit. Unknown legacy cards stay owner-routed; no automatic permission changes. The owner can reassign independently. Status reports and read acknowledgements never resolve actions.
+`next_actor` is independent of status, assignment, permissions, and read state. New MCP discussions include a chosen destination and stable creating principal assignment. Use `ActionFor(me)` with `status=all` for the caller’s own actionable inbox, independently of shared visibility; `Status(inbox)` and the legacy status filter describe lifecycle only. Use `ActionFor(owner)` for eligible owner inbox work, `ActionFor(assigned_agent)` for agent-active work and `AssignedTo("<stable-id>")` to inspect an individual registered agent as owner. A scoped agent can specify only its own ID. `ActionFor(none)` means no current destination. A write-enabled assigned agent can explicitly route its own work via `wall_update_card` or `wall_append_post` with the current `expected_revision` and stable `event_id`. Both fields are mandatory whenever the agent supplies `next_actor` (even if the desired actor is unchanged). The wire value `owner` means the human account owner, not the creator of the card, including when the card was created by an agent. For example, append an explicit owner action using `{"id":"card-id","kind":"action","body":"Please verify the report.","next_actor":"owner","expected_revision":42,"event_id":"review-request-42"}`. A metadata-only handoff uses `wall_update_card` with `{"id":"card-id","next_actor":"owner","expected_revision":42,"event_id":"handoff-42"}`. On an append with no routing, omit `expected_revision`; the event ID can still deduplicate the post. Do not route an agent-only note. On a stale revision, refresh and reconcile before submitting a new event; on a lost response, retry the exact original request and event ID. An actionable post records the addressed actor when routing is explicit. Unknown legacy cards stay owner-routed; no automatic permission changes. The owner can reassign independently. Status reports and read acknowledgements never resolve actions.
 
 ### Workflow outcomes
 
@@ -329,11 +331,11 @@ For real multi-card dependencies, supply a typed `prerequisites` declaration to 
 
 ### Shared card reference
 
-Each card has its own short description and current shared Markdown working note, independent of the append-only discussion. `wall_get_card` includes `card.description`, `card.reference_revision`, and `reference` (body and revision). `wall_list_cards` includes the description and reference revision, not the full note. Ordinary search and `=Text(...)` cover only the current description and note, within the card’s existing scope.
+Each card has a short description for the queue index and a shared Markdown Long Card Description for durable task definition, requirements and lasting outcomes, independent of the append-only discussion. Use comments for agent notes, progress, blockers and communication rather than keeping a rolling log in the description. The browser shows the same description before Comments and in a full Description tab. API reference names and URLs remain unchanged. `wall_get_card` includes `card.description`, `card.reference_revision`, and `reference` (body and revision). `wall_list_cards` includes the description and reference revision, not the full long description. Ordinary search and `=Text(...)` cover the current short and long descriptions, within the card’s existing scope.
 
-To update just the note, call `wall_update_card_reference` with `{"id":"card-id","expected_revision":2,"body":"# Current findings\nConfirmed specification.","event_id":"reference-update-3"}`. Use `reference.revision` rather than the normal card revision; zero means no prior reference. `description` and `body` are independently optional; an explicit empty string clears a field. The short description is plain text (500 characters); the note is Markdown (24,000 UTF-8 bytes). The write requires the current card write scope and a stable event ID. A stale expected revision is a conflict: reread the reference and deliberately reconcile the edit, never silently overwrite. The receipt returns the committed revision and canonical Reference tab URL. A successful change advances the ordinary card revision and sync cursor without modifying workflow status, read/done state, or comment history.
+To update just the long description, call `wall_update_card_reference` with `{"id":"card-id","expected_revision":2,"body":"# Current findings\nConfirmed specification.","event_id":"reference-update-3"}`. Use `reference.revision` rather than the normal card revision; zero means no prior reference. `description` and `body` are independently optional; an explicit empty string clears a field. The short description is plain text (500 characters); the long description is Markdown (24,000 UTF-8 bytes). The write requires the current card write scope and a stable event ID. A stale expected revision is a conflict: reread the reference and deliberately reconcile the edit, never silently overwrite. The receipt returns the committed revision and canonical Description tab URL (`?tab=reference`). A successful change advances the ordinary card revision and sync cursor without modifying workflow status, read/done state, or comment history.
 
-`wall_list_card_reference_revisions` accepts `id`, optional `limit` (up to 50) and optional `before_revision`; repeat with the returned `next_before_revision`. All history is shared with actors who currently have access to this card, just like its public discussion; do not put private agent notes or secrets into the shared reference. A fork gets an independent empty reference. A collection note is a separate resource with its own explicit share rules. Cite existing attachment/post URLs in Markdown. Direct and public comment attachments can be embedded by canonical URL or an unambiguous `attachment:filename` reference in the shared note; private agent-note attachments are never resolved there.
+`wall_list_card_reference_revisions` accepts `id`, optional `limit` (up to 50) and optional `before_revision`; repeat with the returned `next_before_revision`. All history is shared with actors who currently have access to this card, just like its public discussion; do not put private agent notes or secrets into the shared description. A fork gets an independent empty reference. A collection note is a separate resource with its own explicit share rules. Cite existing attachment/post URLs in Markdown. Direct and public comment attachments can be embedded by canonical URL or an unambiguous `attachment:filename` reference in the Long Card Description; private agent-note attachments are never resolved there.
 
 ### Card evidence
 
@@ -380,7 +382,7 @@ The owner can remove a group without removing cards, labels, or working notes.
 
 ### Directed owner notices and descriptive comment labels
 
-The owner's default Inbox over the website uses `=AND(Status(inbox) OR(ActionFor(owner) AttentionFor(owner)))`: ready owner work plus explicit directed unread public notices on active Inbox cards only. Blocked, Scheduled, Hold, Planned/backlog and terminal cards are excluded even when they have outstanding directed notices. Closed cards remain available under Closed unread (when unread) and Closed; explicit AttentionFor(owner) queries remain independent of lifecycle status. Existing exact previously shipped Inbox presets are upgraded once; custom searches are preserved. Agents retrieve their own eligible work with `status=all, search=ActionFor(me)`; `Status(inbox)` alone is not an actor's queue. Agents may set `owner_attention: true` on a public comment (or `initial_owner_attention` on creation) when the owner genuinely needs to see a notice, including a completed card's closing report. A routine informational comment does not create owner attention. This metadata does not change routing, resolution, status, or permissions. The actual notice acknowledgment and AttentionFor query are private to the owner; opening a paged card acknowledges only the directed comments displayed on that page. Marking a card unread does not resurrect already acknowledged notices.
+The owner's default Inbox over the website uses `=AND(Status(inbox) OR(ActionFor(owner) AttentionFor(owner)))`: ready owner work plus explicit directed unread public notices on active Inbox cards only. Blocked, Scheduled, Hold, Planned/backlog and terminal cards are excluded even when they have outstanding directed notices. Closed cards remain available under Closed unread (when unread) and Closed; explicit AttentionFor(owner) queries remain independent of lifecycle status. Existing exact previously shipped Inbox presets are upgraded once; custom searches are preserved. Agents retrieve their own eligible work with `status=all, search=ActionFor(me)`; `Status(inbox)` alone is not an actor's queue. Agents may set `owner_attention: true` on a public comment (or `initial_owner_attention` on creation) when the owner genuinely needs to see a notice, including a completed card's closing report. A routine informational comment does not create owner attention. This metadata does not change routing, resolution, status, or permissions. The actual notice acknowledgment and AttentionFor query are private to the owner; opening a paged card marks ordinary read progress only; the explicit Acknowledge & then control acknowledges the selected directed comments displayed on that page. Marking a card unread does not resurrect already acknowledged notices.
 
 Comment content labels are optional and use the same exact label syntax as workflow labels, but never change card labels or access. For example `wall_append_post` may include `"labels":["question","review"]` with `kind:"action"`, or `["report","task"]` for a comment describing required work. Initial posts accept `initial_post_labels` (not the card's `labels` field); batch posts accept `labels` too. `Post.Label(review)` finds cards with a visible review-labelled comment; `Post.Labels("question AND review")` requires both labels on the same visible comment. A private note is searchable only by its author and owner. `wall_set_post_labels` replaces labels on your own visible comment (or via the owner UI on any visible comment), requiring exact expected_labels and a stable event_id; a retry returns the original labels, revision and canonical URLs. Use actual action intent and evidence separately from labels.
 
@@ -429,14 +431,69 @@ pre-upgrade comments have unknown exposure and are left immutable. The
 browser preserves a rejected edit as text that can become a separate
 correction reply; files, workflow state and comment identity are unchanged.
 
-### Shared Notes and short descriptions
+### Long Card Description and short descriptions
 
-The Notes tab keeps a durable working note, not a transcript of the comments.
-Update it as verified facts, decisions, blockers and next steps change, and
-leave a concise useful result when work completes. The separate short
-description summarizes the card in the index and header. Use the existing
-`wall_update_card_reference` and current reference revision; leave either
-field omitted to preserve it. Browser Notes attachments are saved atomically
-with the new note revision as public scoped card evidence. Existing private
+The Long Card Description keeps the durable task definition, requirements,
+context and verified lasting outcomes. It is not a rolling agent notebook:
+use visible comments for progress and user communication, and private
+agent-note comments when appropriate. The Description tab and the preview
+above Comments use the same shared Markdown, with revision history in the
+full tab. The separate short description summarizes the card in the index
+and header. Use the existing `wall_update_card_reference` and current
+reference revision; leave either field omitted to preserve it. Browser
+description attachments are saved atomically with the new description
+revision as public scoped card evidence. Existing private
 comment attachments cannot be embedded; only direct/public attachments are
 available to the shared Markdown renderer.
+
+### Experimental outbound MCP Events
+
+Wall advertises the `io.modelcontextprotocol/events` Beta extension to eligible
+writable agent clients using the SDK's capability negotiation. This is separate
+from incoming signed action webhooks. The first catalog entry is
+`wall.card.actionable`, for the authenticated agent's own actionable queue,
+optionally filtered by `card_id`. No owner or peer queue is exposed.
+The receiver subscribes over the authenticated MCP endpoint with
+`events/subscribe`, its verified public HTTPS callback and a Standard Webhooks
+`whsec_` signing secret. Renew before the returned absolute expiry (seven days).
+Unsubscribe with the original event name, arguments and callback. The first
+adapter supports webhook delivery, not stream or client-driven replay; new or
+expired subscriptions start from now. Ordinary queue polling still discovers
+all outstanding work. The database retains pending deliveries across a restart.
+
+The stored event contains the card ID, resulting revision, reason and an opaque
+delivery ID; it never copies comment bodies, credentials or instructions.
+On delivery, Wall rechecks current card and agent eligibility. The receiving
+agent must read its own current queue and use the usual assignment/claim checks.
+A successful callback is not proof of work, completion or even that the host
+started a turn. Repeated delivery uses the same ID, current authorization and
+bounded retry/backoff. Repeated changes to one card coalesce; normal delivery
+is rate-limited per subscription. Agents' own progress, private notes and
+informational or summary posts do not wake them. Existing cards are not
+replayed during migration. No callbacks leave Wall until an authorized client
+subscribes and answers the signature-verified challenge; private destinations
+and redirects are refused. Secrets and callback URLs are not logged.
+
+A linked, timed or action-webhook rule can explicitly publish the same event:
+
+    if
+     - Source: Status(done)
+     - Target: Status(blocked)
+    then
+     - Target.SetStatus(inbox)
+     - Target.SetNextActor(assigned_agent)
+     - Target.EmitEvent("wall.card.actionable")
+
+The actual target supplies event context; no URL or payload can be embedded in
+a rule. Explicit and automatic publication for the same target revision use
+one occurrence. Emit-only rules on an eligible actionable target count as an
+applied action when committing the event, not when the callback accepts it;
+on a non-actionable target they are no-ops. Normal queue transitions publish
+automatically, without configuring a rule on every card.
+
+Protocol references: [MCP Events](https://modelcontextprotocol.io/extensions/events/overview)
+and [OpenAI plugin events](https://developers.openai.com/plugins/build/mcp-events).
+The adapter advertises the published Beta extension and the direct capability
+documented by OpenAI. Provider-specific compatibility and an actual hosted agent
+wake must be verified before enabling a production pilot. Unsupported clients
+continue to poll and use scheduled CI follow-ups.

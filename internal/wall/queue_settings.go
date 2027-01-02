@@ -37,9 +37,17 @@ type queueButton struct {
 	Help, AgentID, AgentName, MenuLabel string
 	Current                             bool
 	Count                               *queueCount
+	ReportCount                         *int
 }
 
-var queueViews = []string{"inbox", "agent-queues", "blocked", "scheduled", "hold", "planned", "backlog", "done", "abandoned", "failed", "skipped", "all", "triage", "completed-unread"}
+func (v queueButton) PendingReportCount() int {
+	if v.ReportCount == nil {
+		return 0
+	}
+	return *v.ReportCount
+}
+
+var queueViews = []string{"inbox", "agent-queues", "blocked", "scheduled", "hold", "planned", "backlog", "done", "abandoned", "failed", "skipped", "all", "triage", "completed-unread", "completed-reports"}
 
 // Legacy views are translated into the same editable formula as every saved
 // button. The store receives Status=all; authorization remains independent.
@@ -57,6 +65,12 @@ func queueViewSearch(view, search string) (string, error) {
 		return addCardSearchTerm(search, "actionfor", NextAssignedAgent, false)
 	case "unread":
 		return addCardSearchTerm(search, "new", "", false)
+	case "completed-reports":
+		q, order, e := canonicalCardSearch(search)
+		if e != nil {
+			return "", e
+		}
+		return withCardSort(combineSearchParts(q, `status("done")`, `attentionfor("owner")`), order), nil
 	case "completed-unread", "closed-unread":
 		q, e := addCardSearchTerm(search, "status", "done", false)
 		if e != nil {
@@ -91,6 +105,8 @@ func defaultQueueShortcuts() []QueueShortcut {
 			name = "Agent queues"
 		} else if view == "completed-unread" {
 			name = "Closed unread"
+		} else if view == "completed-reports" {
+			name = "Completed reports"
 		} else if view == "done" {
 			name = "Closed"
 		}
@@ -221,6 +237,30 @@ func queueButtons(shortcuts []QueueShortcut, view, search, tags, labels string) 
 	return buttons
 }
 
+// Keep custom saved filters exactly as stored. Existing installations also
+// gain the built-in report view without rewriting their preferences; if a
+// saved shortcut already opens the same expression, no duplicate is shown.
+func ownerQueueButtons(shortcuts []QueueShortcut, view, search, tags, labels string) []queueButton {
+	for _, shortcut := range shortcuts {
+		if q, e := effectiveShortcut(shortcut); e == nil && completedReportsQuery(q) {
+			return queueButtons(shortcuts, view, search, tags, labels)
+		}
+	}
+	q, _ := queueViewSearch("completed-reports", "")
+	shortcuts = append(append([]QueueShortcut(nil), shortcuts...), QueueShortcut{Name: "Completed reports", View: "all", Search: q})
+	return queueButtons(shortcuts, view, search, tags, labels)
+}
+
+func completedReportsQuery(q string) bool {
+	expected, _ := queueViewSearch("completed-reports", "")
+	want, _, e := canonicalCardSearch(expected)
+	if e != nil {
+		return false
+	}
+	got, _, e := canonicalCardSearch(q)
+	return e == nil && want == got
+}
+
 func (a *App) settings(w http.ResponseWriter, r *http.Request, s Session) {
 	a.draw(w, r, pageData{Title: "Settings", View: "settings", CSRF: s.CSRF})
 }
@@ -301,6 +341,9 @@ func (a *App) saveSettings(w http.ResponseWriter, r *http.Request, s Session) {
 }
 
 func queueButtonHelp(q string) string {
+	if completedReportsQuery(q) {
+		return "Completed cards with unacknowledged directed reports, independent of ordinary read state"
+	}
 	t, order, e := canonicalCardSearch(q)
 	if e != nil {
 		return "Open this saved filter"

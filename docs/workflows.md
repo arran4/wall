@@ -4,7 +4,7 @@ A card is a lasting record of work, not just a message. A chat can help you disc
 
 ## Work from the next action
 
-Start with a clear card title, a one-line description, the intended outcome and the evidence already available. Use Notes for current context that should survive many replies. Use comments for dated observations, choices, questions, work performed and its result. Attach the exact file or log that supports a claim, or add a typed reference to the external issue, pull request, repository or source document.
+Start with a clear card title, a one-line description, the intended outcome and the evidence already available. Use the Long Card Description for the durable task definition, requirements, context and lasting outcomes. Use comments for agent notes, dated observations, choices, questions, work performed, blockers and communication. Attach the exact file or log that supports a claim, or add a typed reference to the external issue, pull request, repository or source document.
 
 Use one card for one coherent objective. Fork an independent related task when its outcome and lifecycle genuinely differ. Link related cards without a dependency when there is no necessary ordering. A detailed discussion can remain in one card; every individual comment need not become a separate task.
 
@@ -38,7 +38,7 @@ The consequence of separating lifecycle, responsibility and evidence is that you
 
 ## The same pattern beyond development
 
-- **Research and purchase decisions.** Track comparison criteria, separate claims from sources, and compile options in Notes. Assign one assistant to research and another to check a specific claim. Keep the actual decision with the human. A price or availability check is a timed or externally verified event, not a standing authorization to transact.
+- **Research and purchase decisions.** Track comparison criteria, separate claims from sources, and record stable decision criteria in the Long Card Description and options/evidence in comments. Assign one assistant to research and another to check a specific claim. Keep the actual decision with the human. A price or availability check is a timed or externally verified event, not a standing authorization to transact.
 - **Self-hosted operations.** Track hosts, version and observed state in cards. Record a read-only diagnostic first, then the exact command to run, expected effects, rollback information and actual output. Keep a genuine outage or missing prerequisite Blocked; schedule later verification when the time matters.
 - **Planning.** Capture a stream of ideas, use saved-query groups for overlapping areas, fork an independently owned deliverable, and use Planned or Hold for work that is not ready. A grouped view is not a dependency or access grant.
 - **Long-running tasks.** Put the durable target and current evidence in a card. A human or agent can later re-read the context, check current facts and pick up the next action. Do not mistake a recent Working signal for guaranteed execution.
@@ -79,6 +79,8 @@ The separate `routing_issue: "assigned_agent_not_eligible"` (visible to the owne
 ## Make your daily queue useful
 
 - Review the actual owner Inbox first. Agent queries should use `ActionFor(me)` with all lifecycle statuses rather than assuming every Inbox card belongs to them. The owner can inspect agent queues without broadening agent access.
+- The responsibility callout on each queue row and card header comes from the card's actual next actor and status. It links the selected unanswered action comment and shows a brief excerpt; a legacy/unclassified comment or missing explicit action is identified as such. An agent's turn can coexist with still-open owner actions. Ordinary progress updates and private agent notes do not create human tasks, and comment prose or labels do not prove completion.
+- **Completed reports** is the editable query `=AND(Status(done) AttentionFor(owner))`. It counts closed cards with unacknowledged directed notices independently of ordinary New/Unread. **Closed unread** remains the ordinary unread view. Existing custom filters are preserved; the built-in Completed reports link is available even if it has not been added to your saved filters. A completed report is not another task and acknowledging it does not close or reopen the card.
 - Configure the quick filters around decisions you actually make, such as project, next actor, status, unread or updated date. Use the search context in a card to continue through a queue, or top/bottom traversal when processing a changing list.
 - Keep both an actionable view and an informational/unread view. Resolve or supersede an obsolete action with its reason; do not use bulk mark-read as a completion operation.
 - Use workflow labels and Groups for organisation; use Access to decide who may see or change a card. The same project label can include cards with different access grants.
