@@ -18,6 +18,7 @@ import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
 import {testStatusPopout} from './test-status-popout-browser.mjs';
 import {testWaitingKindBrowser} from './test-waiting-kind-browser.mjs';
 import {testCrossTabReadPush} from './test-cross-tab-read-push-browser.mjs';
+import {testSameCardReplyPush} from './test-same-card-reply-push-browser.mjs';
 import {testCardTitleCounter} from './test-card-title-counter-browser.mjs';
 import {testStickyRecipients} from './test-sticky-recipients-browser.mjs';
 import {testAfterReplyNavigation} from './test-after-reply-navigation-browser.mjs';
@@ -1577,6 +1578,7 @@ try {
   console.log('Native owner history runs, real MCP agent boundaries, WSS expansion, unresolved action and paginated anchor passed');
 
   await testCrossTabReadPush({base,path,port,send,evaluate,waitDOM,waitFor,observedFrames,mcpCall});
+  await testSameCardReplyPush({base,path,port,send,evaluate,waitDOM,waitFor,mcpCall});
 
   // New counts are a subset of unread, not an alias. Test actual live MCP
   // creation/first opening/later reply against the named saved pilot filter.

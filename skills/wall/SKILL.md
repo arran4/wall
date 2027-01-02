@@ -116,7 +116,15 @@ credential.
    operation it describes happened. Changed input needs a new intentional
    action, not a disguised retry.
 4. Keep informational reports and user activity summaries distinct from
-   actionable steps. Apply current Wall guidance to any completion; verified
+   actionable steps. Lead a real human request with a brief bold callout and
+   exact request (e.g. **Decision needed:** choose between two review options),
+   then the recommendation and relevant evidence. Meaningful public updates
+   say what happened/is happening, what comes next, and **No action required**
+   where true. Use useful optional comment labels (decision, review, command,
+   report), not a rigid template or taxonomy. Typed action/recipient, directed
+   owner notice and resolution are independent of prose/labels. Keep your
+   own scheduled checks and working notes with your own queue; don't ask the
+   owner to monitor them. Apply current Wall guidance to any completion; verified
    action resolution and explicit card closure are different. Do not auto-close
    from a comment, mark everything read, or hand known blocked/CI work back to
    the owner. At the end of each work pass, keep only runnable work in

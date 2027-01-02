@@ -167,13 +167,26 @@ func TestDispositionPreservesTypedWorkAndIndependentNotice(t *testing.T) {
 		return w.Body.String()
 	}
 	html := pageHTML(queueSearchURL(q))
-	for _, part := range []string{"Completed reports", "Completed report — no action required", "Closing notice · 2 unacknowledged", "queue-report-count pending", postURL(report.ID, notice.ID)} {
+	for _, part := range []string{"Completed reports", `class="pill state-pill done"`, "Notice · 2", "data-pending-notice", "queue-report-count pending", postURL(report.ID, notice.ID)} {
 		if !strings.Contains(html, part) {
 			t.Fatalf("missing %q in reports page", part)
 		}
 	}
 	if strings.Contains(html, ordinary.Title) || strings.Contains(html, mixed.Title) {
 		t.Fatal("unrelated work in report query")
+	}
+	for _, part := range []string{`class="disposition-callout`, "Completed report — no action required", "Closing notice · 2 unacknowledged", "Verified completion"} {
+		if strings.Contains(html, part) {
+			t.Fatalf("expanded responsibility content %q leaked into compact reports index", part)
+		}
+	}
+	// The card's detailed summary remains available even outside the
+	// discussion, without rendering/acknowledging the pending notice.
+	html = pageHTML("/cards/" + report.ID + "?tab=reference")
+	for _, part := range []string{`class="disposition-callout disposition-complete"`, "Completed report — no action required", "Closing notice · 2 unacknowledged", postURL(report.ID, notice.ID)} {
+		if !strings.Contains(html, part) {
+			t.Fatalf("missing %q in completed card details", part)
+		}
 	}
 	html = pageHTML(postURL(mixed.ID, second.ID))
 	for _, part := range []string{"Update — agent continuing", "Owner work still open (not your current turn)", postURL(mixed.ID, second.ID), "Review needed: verify build.", "Open action — for you"} {
