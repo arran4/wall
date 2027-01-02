@@ -109,7 +109,7 @@ credential.
    `triage_pending=true`. The human inbox is distinct. Read the specified card,
    its relevant comments, accessible attachments and dependency/rule context.
 2. Reuse existing card IDs and external references rather than create duplicate
-   tasks. Preserve shared notes, unrelated labels, status, next actor, history
+   tasks. Preserve the Long Card Description, unrelated labels, status, next actor, history
    and existing scope. For uncertain facts, explain the concrete blocker.
 3. Use expected revisions and stable event IDs for retryable mutations. A
    duplicate exact result receipt is success for that upload, not proof the

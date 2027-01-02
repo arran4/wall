@@ -175,7 +175,7 @@ Open the printed local URL. The process prints a path to private
 scoped demo agent credentials, and named card IDs. Each card is at
 `/cards/<id>`. This file is mode 0600. Never share it or use its credentials on
 another server. `demonstration` shows mixed queue states, scoped agents, a
-blocked dependency, an upcoming timer, Notes and textual evidence;
+blocked dependency, an upcoming timer, a Long Card Description and textual evidence;
 `minimal` creates one user and one card. `serve` ignores normal Wall data,
 base URL, secret and bootstrap environment settings, binds only loopback,
 and removes its temporary SQLite and manifest on normal shutdown. No
