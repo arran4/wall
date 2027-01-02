@@ -21,8 +21,20 @@ export async function testCardReferenceBrowser({path,evaluate,waitDOM,submit}) {
   await open();
   await evaluate(`(()=>{const f=document.querySelector('.wall-editor-dialog form[data-note-attachments]'),b=f.elements.body,transfer=new DataTransfer();const raw=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVTsAAAAASUVORK5CYII='),c=>c.charCodeAt(0));transfer.items.add(new File([raw],'notes-proof.png',{type:'image/png'}));b.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));return true})()`);
   await waitDOM("document.querySelector('.wall-editor-dialog textarea').value.includes('new-attachment:notes-proof.png')&&document.querySelector('.wall-editor-dialog input[type=file]').files.length===1",'note paste did not create pending inline attachment');
+  await evaluate(`(()=>{const f=document.querySelector('.wall-editor-dialog form[data-note-attachments]'),area=f.querySelector('[data-attachment-drop]'),hint=area.querySelector('.attachment-hint'),picker=f.elements.attachment,style=getComputedStyle(hint);
+    if(!area.contains(picker)||style.fontStyle!=='italic'||Number(style.fontWeight)>=600||area.getBoundingClientRect().height<=0)throw Error('long description attachment hint is not a visible picker');
+    const drop=new DataTransfer();drop.items.add(new File(['long description dropped proof'],'description-dropped.txt',{type:'text/plain'}));
+    if(hint.dispatchEvent(new DragEvent('dragover',{dataTransfer:drop,bubbles:true,cancelable:true})))throw Error('long description hint dragover not handled');
+    if(hint.dispatchEvent(new DragEvent('drop',{dataTransfer:drop,bubbles:true,cancelable:true})))throw Error('long description hint drop not handled');
+    const paste=new DataTransfer();paste.items.add(new File(['long description pasted proof'],'description-pasted.txt',{type:'text/plain'}));picker.focus();
+    if(picker.dispatchEvent(new ClipboardEvent('paste',{clipboardData:paste,bubbles:true,cancelable:true})))throw Error('long description picker paste not handled');
+    return true;
+  })()`);
+  await waitDOM("document.querySelector('.wall-editor-dialog input[type=file]').files.length===3&&document.querySelector('.wall-editor-dialog textarea').value.includes('new-attachment:description-dropped.txt')&&document.querySelector('.wall-editor-dialog textarea').value.includes('new-attachment:description-pasted.txt')",'long description picker did not stage dropped and pasted files');
+
   await evaluate("document.querySelector('.wall-editor-dialog form[data-note-attachments]').requestSubmit()");
   await waitDOM("!document.querySelector('.wall-editor-dialog')&&document.querySelector('[data-card-reference-body] img[src^=\"/attachments/\"]')",'atomic note image did not render');
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('[data-card-reference-body] a')).filter(a=>a.href.includes('/attachments/')&&['description-dropped.txt','description-pasted.txt'].includes(a.textContent)).length"),2,'long description picker files did not render after save');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Comments').click()");
   await waitDOM("!location.search.includes('tab=reference')&&document.querySelector('[data-card-reference-body] img[src^=\\\"/attachments/\\\"]')&&document.querySelector('[data-wall-frame=thread]')",'shared inline image missing from Comments description');
   await evaluate("Array.from(document.querySelectorAll('.card-tabs a')).find(a=>a.textContent==='Description').click()");
