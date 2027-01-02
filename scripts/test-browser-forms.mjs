@@ -321,7 +321,7 @@ try {
   await waitDOM("document.querySelector('[data-status-editor][open] select[name=status]')&&!document.querySelector('.wall-editor-dialog:modal')", 'status editor not local');
   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await waitDOM("!document.querySelector('[data-status-editor][open]') && document.activeElement.matches('.state-pill')", 'Escape did not restore status pill focus');
-  await evaluate("document.querySelector('.card-pills .state-pill').click();(()=>{const f=document.querySelector('[data-status-editor][open] form');f.elements.status.value='blocked';f.elements.status.dispatchEvent(new Event('change',{bubbles:true}));f.requestSubmit()})()");
+  await evaluate("document.querySelector('.card-pills .state-pill').click();(()=>{const f=document.querySelector('[data-status-editor][open] form');f.elements.status.value='blocked';f.elements.status.dispatchEvent(new Event('change',{bubbles:true}));f.elements.status_reason.value='Synthetic prerequisite wait';f.requestSubmit()})()");
   await waitDOM("document.querySelector('.state-pill').classList.contains('blocked') && document.querySelector('h1').textContent==='Synthetic browser discussion'",'contextual status change failed');
   await evaluate("document.querySelector('.card-pills .state-pill').parentElement.open=true;(()=>{const f=document.querySelector('[data-status-editor][open] form');f.elements.status.value='inbox';f.elements.status.dispatchEvent(new Event('change',{bubbles:true}));f.requestSubmit()})()");
   await waitDOM("document.querySelector('.state-pill').classList.contains('inbox')",'contextual status restore failed');
