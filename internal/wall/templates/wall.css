@@ -256,3 +256,6 @@ button[data-comment-resolution-open]{cursor:pointer;text-align:left;font:inherit
 /* The shared scheduler remains accessible without JavaScript; enhanced card controls open its modal. */
 .has-post-block-controls [data-card-schedule-editor]:not([open]){display:none}
 [data-card-schedule-editor] .wall-editor-dialog{width:min(620px,calc(100% - 24px))}
+
+/* The entire native file-picker label is the browser click/drop/paste surface. */
+.attachment-drop{display:flex;flex-direction:column;align-items:stretch;gap:4px;min-width:0;padding:9px;font-weight:400;border:1px dashed var(--border);border-radius:4px;cursor:pointer}.attachment-drop:focus-within{outline:2px solid currentColor;outline-offset:2px}.attachment-drop .attachment-hint{font-size:12px;font-style:italic;font-weight:400;color:#56687e;overflow-wrap:anywhere}.attachment-drop input[type=file]{width:100%;min-width:0;border:0;padding:3px 0;cursor:pointer;font-weight:400}

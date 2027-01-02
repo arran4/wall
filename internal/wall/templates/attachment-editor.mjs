@@ -79,7 +79,7 @@ function addFiles(form,files){
 export function installAttachmentEditor(root=document){
  if(typeof DataTransfer!=="function"||typeof File!=="function")return;
  const find=target=>target.closest?.("form[data-attachment-editor]");
- const dropTarget=(form,target)=>target===form.elements.body||form.hasAttribute("data-evidence-upload")&&target.closest?.("[data-evidence-drop]");
+ const dropTarget=(form,target)=>target===form.elements.body||target.closest?.("[data-attachment-drop]");
  root.addEventListener("reset",event=>{
   const form=event.target;
   if(!form.matches?.("form[data-note-attachments]"))return;

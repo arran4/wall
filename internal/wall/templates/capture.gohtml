@@ -46,7 +46,6 @@
 <label class="capture-comment">Initial comment<textarea rows="6" name="body" required maxlength="{{.MaxPostBytes}}" placeholder="Capture the thought, task or issue here."></textarea></label>
 <div class="capture-tools">
 <details class="capture-files" data-capture-files><summary class="pill">Attach files</summary>{{template "attachment-fields.gohtml" .}}</details>
-<span class="meta">Paste or drop files in the comment.</span>
 <details class="capture-advanced"><summary class="pill">Advanced</summary>
 <label>Comment type<select name="post_kind"><option value="legacy">Unclassified (manual)</option><option value="action">Actionable step</option><option value="information">Information / progress</option></select></label>
 <p class="meta">Initial comment is required (max {{.MaxPostBytes}} UTF-8 bytes). Record verified completion after capture.</p>
