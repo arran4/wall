@@ -106,7 +106,7 @@ credential.
 
 1. Check the agent's own actionable queue using `wall_list_cards` with
    `status=all`, `search=ActionFor(me)`, and its assigned triage queue using
-   `triage_pending=true`. The human inbox is distinct. Read the specified card,
+   `triage_pending=true`. Follow pagination and include read cards. The human inbox is distinct. Read the specified card,
    its relevant comments, accessible attachments and dependency/rule context.
    Progress your own eligible assigned-agent cards to verified completion, a
    real blocker, a fixed scheduled wait or an owner question, then continue

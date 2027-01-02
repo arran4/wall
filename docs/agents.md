@@ -52,7 +52,7 @@ See [workflows and best practices](workflows.md) for full examples and routing g
 An agent using MCP should:
 
 1. Discover the caller's own scope and effective guidance.
-2. List actionable work using `wall_list_cards` with `status=all` and `search=ActionFor(me)`; follow pagination. Check assigned triage separately rather than claiming every visible card.
+2. List actionable work using `wall_list_cards` with `status=all` and `search=ActionFor(me)`; follow pagination, including already-read actionable cards. Check assigned triage separately rather than claiming every visible card.
 3. Get the complete relevant discussion, references and current revision. Only accept writable eligible cards that the owner directed to it, or atomically claim a first-available offer when appropriate.
 4. Act using supported capabilities, keeping any separate tool permissions, user approvals and actual verification intact. Progress your own eligible assigned-agent cards to verified completion, a real blocker, a fixed scheduled wait or an owner question; then continue other actionable cards.
 5. End each pass by recording the card's actual disposition, not merely a progress report. If work remains runnable, leave it in the agent's Inbox and describe the next step. If complete, resolve independently verified steps and explicitly close the verified overall objective. A merged PR, closed issue, owner waiver or empty action count is not enough if release, deployment or acceptance remains.
