@@ -257,3 +257,14 @@ button[data-comment-resolution-open]{cursor:pointer;text-align:left;font:inherit
 /* The shared scheduler remains accessible without JavaScript; enhanced card controls open its modal. */
 .has-post-block-controls [data-card-schedule-editor]:not([open]){display:none}
 [data-card-schedule-editor] .wall-editor-dialog{width:min(620px,calc(100% - 24px))}
+
+/* Composed footer controls have native, compact hit targets. The general
+   form input width must not make radios/checkboxes full-width. */
+[data-composed-actions]{min-width:0;max-width:100%;margin:0 0 8px;padding:8px 10px;border:1px solid var(--border);border-radius:4px}
+[data-composed-actions] legend{font-weight:600;padding:0 4px}
+[data-composed-actions] .disposition-choices{gap:6px 12px;margin-bottom:6px}
+[data-composed-actions] .disposition-choices>label{display:inline-flex;align-items:center;gap:5px;min-height:32px;max-width:100%;font-weight:500}
+[data-composed-actions] input[type=radio],[data-composed-actions] input[type=checkbox]{width:auto;flex:none;margin:0;padding:0}
+[data-composed-actions] input:disabled+span,[data-composed-actions] label:has(input:disabled){opacity:.65}
+[data-composed-actions] [data-close-review-trigger]{font-weight:600;overflow-wrap:anywhere}
+@media(max-width:640px){[data-composed-actions] .disposition-choices{flex-direction:row;align-items:center}[data-composed-actions] .disposition-choices>label{min-height:36px}}

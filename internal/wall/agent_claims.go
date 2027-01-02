@@ -100,6 +100,15 @@ func clearClaimOffer(tx *sql.Tx, id string) error {
 }
 
 func (s *Store) openClaimOffer(tx *sql.Tx, before Card) error {
+	if e := prepareClaimOffer(tx, before); e != nil {
+		return e
+	}
+	return s.finishClaimRoute(tx, owner, before, NextNone)
+}
+
+// Prepare assignment metadata only; timer wake commits the final lifecycle
+// and route in the same shared workflow transition.
+func prepareClaimOffer(tx *sql.Tx, before Card) error {
 	candidates, e := eligibleReplyAgents(tx, before.ID)
 	if e != nil {
 		return e
@@ -128,7 +137,7 @@ func (s *Store) openClaimOffer(tx *sql.Tx, before Card) error {
 			return e
 		}
 	}
-	return s.finishClaimRoute(tx, owner, before, NextNone)
+	return nil
 }
 
 // Revise once even if the visible next actor did not change (assignment or
@@ -190,6 +199,14 @@ func (s *Store) sendReplyToAgent(tx *sql.Tx, before Card, agentID string) error 
 	if before.NextActor == NextAssignedAgent && before.Assignment != nil && before.Assignment.AgentID == agentID && !before.ClaimPending {
 		return nil
 	}
+	if e := prepareNamedReplyAssignment(tx, before, agentID, tag); e != nil {
+		return e
+	}
+	return s.finishClaimRoute(tx, owner, before, NextAssignedAgent)
+}
+
+func prepareNamedReplyAssignment(tx *sql.Tx, before Card, agentID, tag string) error {
+	var e error
 	pending := false
 	if before.Assignment != nil && before.Assignment.AgentID == agentID {
 		// Keep the existing valid access anchor, and its triage state.
@@ -208,7 +225,7 @@ func (s *Store) sendReplyToAgent(tx *sql.Tx, before Card, agentID string) error 
 	if _, e = tx.Exec("INSERT INTO card_assignments(card_id,agent_id,tag,pending) VALUES(?,?,?,?) ON CONFLICT(card_id) DO UPDATE SET agent_id=excluded.agent_id,tag=excluded.tag,pending=excluded.pending", before.ID, agentID, tag, pending); e != nil {
 		return e
 	}
-	return s.finishClaimRoute(tx, owner, before, NextAssignedAgent)
+	return nil
 }
 
 type ClaimCardInput struct {

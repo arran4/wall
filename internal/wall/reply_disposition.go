@@ -58,6 +58,11 @@ func validateReplyDisposition(q cardQueryer, p Principal, card Card, meta PostMe
 		if card.Status == "blocked" && c.Actor != card.NextActor {
 			return ErrConflict
 		}
+		if c.ReturnAgent != "" {
+			if e := validateTimerDestination(q, p, card, RelationAction{Status: c.Status, NextActor: c.Actor}, c.ReturnAgent); e != nil {
+				return e
+			}
+		}
 		return checkSchedulePreference(q, *c)
 
 	case ReplyQueueOwner, ReplyQueueNone:
@@ -131,7 +136,7 @@ func (s *Store) applyReplyDisposition(tx *sql.Tx, p Principal, id string, meta P
 	}
 	if disposition == ReplySchedule {
 		c := meta.ReplySchedule
-		result, e := s.scheduleCardTx(tx, p, before, ScheduleInput{CardID: id, ExpectedRevision: c.Revision, DueMS: c.DueMS, Action: RelationAction{Status: c.Status, NextActor: c.Actor}})
+		result, e := s.scheduleCardTx(tx, p, before, ScheduleInput{CardID: id, ExpectedRevision: c.Revision, DueMS: c.DueMS, Action: RelationAction{Status: c.Status, NextActor: c.Actor}, ReturnAgent: c.ReturnAgent})
 		return result.TimerID, e
 	}
 	if disposition == ReplyQueueOwner {

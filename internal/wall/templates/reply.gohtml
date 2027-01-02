@@ -26,7 +26,7 @@
 <div data-footer-common-panel>
 <div class="disposition-tray" data-disposition-tray>
 <div class="disposition-choices">
-<label>Next action<select name="reply_disposition">
+<label data-legacy-next-action>Next action<select name="reply_disposition">
 <option value="queue_owner" {{if eq .SelectedReplyDisposition "queue_owner"}}selected{{end}} {{if .ReplyOwnerQueueReason}}disabled{{end}}>{{.ReplyOwnerQueueLabel}}{{if .ReplyOwnerQueueReason}} ({{.ReplyOwnerQueueReason}}){{end}}</option>
 <option value="queue_none" {{if eq .SelectedReplyDisposition "queue_none"}}selected{{end}} {{if .ReplyOwnerQueueReason}}disabled{{end}}>{{.ReplyNoneQueueLabel}}{{if .ReplyOwnerQueueReason}} ({{.ReplyOwnerQueueReason}}){{end}}</option>
 <option value="queue_agent" {{if eq .SelectedReplyDisposition "queue_agent"}}selected{{end}} {{if .ReplySendReason}}disabled{{end}}>{{.ReplyAgentQueueLabel}}{{if .ReplySendReason}} ({{.ReplySendReason}}){{end}}</option>
@@ -34,6 +34,20 @@
 <option value="unchanged" {{if eq .SelectedReplyDisposition "unchanged"}}selected{{end}}>None — keep current queue</option>
 {{if .ScheduleSettings}}<option value="schedule" {{if eq .SelectedReplyDisposition "schedule"}}selected{{end}} {{if not .ReplyScheduleToken}}disabled{{end}} data-reply-schedule-option {{if .ReplyScheduleReason}}data-unavailable="true"{{end}}>Snooze / Schedule{{if .ReplyScheduleReason}} ({{.ReplyScheduleReason}}){{end}}</option>{{end}}
 </select></label>
+<fieldset data-composed-actions hidden><legend>Next action</legend>
+<div class="disposition-choices" role="group" aria-label="Queue after action">
+<label><input type="radio" name="compose_route" value="unchanged" checked> Keep current queue</label>
+<label><input type="radio" name="compose_route" value="queue_owner"> {{.ReplyOwnerQueueLabel}}</label>
+<label><input type="radio" name="compose_route" value="queue_agent"> {{.ReplyAgentQueueLabel}}</label>
+<label><input type="radio" name="compose_route" value="queue_none"> {{.ReplyNoneQueueLabel}}</label>
+</div>
+<div class="disposition-choices"><label><input type="checkbox" data-compose-snooze> Snooze</label>
+<label><input type="checkbox" data-compose-close> Close card</label>
+<span data-composed-close-reason class="meta" hidden></span>
+{{if .OptionCloseReason}}<a data-open-close-review data-close-review-trigger hidden href="{{.OriginURL (printf "/cards/%s/close-review" .Card.ID)}}">Review remaining actions and close…</a>{{end}}
+</div>
+<small class="meta">Snooze only applies to this card. A selected queue becomes the wake destination.</small>
+</fieldset>
 <div data-lock-controls hidden><label><input type="checkbox" data-action-once aria-describedby="footer-remembered"> This time only</label><span id="footer-remembered" data-lock-label>Session default: automatic</span></div>
 <span role="status" class="meta" data-disposition-indicator hidden></span>
 </div></div>
@@ -55,8 +69,8 @@
 <input type="hidden" name="preference_version" value="{{.ScheduleSettings.Version}}">
 {{template "schedule-wake-fields" .}}
 {{if .ScheduleStatus}}<input type="hidden" name="return_status" value="{{.ScheduleStatus}}"><p>Return status: {{.ScheduleStatus}}</p>{{else}}<label>Return status<select name="return_status"><option value="">Choose safe destination</option><option value="inbox">Inbox</option><option value="blocked">Blocked</option><option value="planned">Planned</option><option value="backlog">Backlog</option></select></label>{{end}}
-<label>Return queue<select name="return_actor"><option value="owner" {{if eq .ScheduleActor "owner"}}selected{{end}}>Owner</option>{{if .Card.Assignment}}<option value="assigned_agent" {{if eq .ScheduleActor "assigned_agent"}}selected{{end}}>Assigned agent</option>{{end}}<option value="none" {{if eq .ScheduleActor "none"}}selected{{end}}>No actionable queue</option></select></label>
-</div><div data-reply-schedule-confirm {{if not .ReplyScheduleToken}}hidden{{end}}><p data-reply-schedule-time>{{with .ReplySchedule}}{{.Label}} · {{.Local}} · {{.Zone}} · Absolute time: {{.UTC}}. Return to {{.Status}} / {{.Actor}}.{{end}}</p><button type="button" data-reply-schedule-edit>Change wake time</button></div>
+<label data-schedule-return-queue>Return queue<select name="return_actor"><option value="owner" {{if eq .ScheduleActor "owner"}}selected{{end}}>Owner</option>{{if or .Card.Assignment .AssignmentChoices (and .Card.Schedule .Card.Schedule.ReturnAgent)}}<option value="assigned_agent" {{if eq .ScheduleActor "assigned_agent"}}selected{{end}}>Assigned agent</option>{{end}}<option value="none" {{if eq .ScheduleActor "none"}}selected{{end}}>No actionable queue</option></select></label>
+</div><div data-reply-schedule-confirm {{if not .ReplyScheduleToken}}hidden{{end}}><p data-reply-schedule-time>{{with .ReplySchedule}}{{.Label}} · {{.Local}} · {{.Zone}} · Absolute time: {{.UTC}}. Return to {{.Status}} / {{if .RecipientLabel}}{{.RecipientLabel}}{{else}}{{.Actor}}{{end}}.{{end}}</p><button type="button" data-reply-schedule-edit>Change wake time</button></div>
 </div>
 <noscript><p class="meta">Reply and schedule together requires JavaScript to preview the exact time without losing attachments. Alternatively post the reply and use the separate schedule form.</p></noscript>
 {{end}}

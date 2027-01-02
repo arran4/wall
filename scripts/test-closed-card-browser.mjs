@@ -18,12 +18,18 @@ export async function testClosedCardBrowser({base,path,send,evaluate,waitDOM,sub
   await evaluate("document.querySelector('a[href="+JSON.stringify(cards[suffix])+"]').click()");
   await waitDOM("location.pathname==="+JSON.stringify(cards[suffix])+"&&document.querySelector('#reply[data-enhanced]')",'options origin missing');
  }
- const choose=async(disposition,navigation)=>evaluate(`(()=>{const f=document.querySelector('#reply form');f.elements.reply_disposition.value=${JSON.stringify(disposition)};f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value=${JSON.stringify(navigation)};f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+ const choose=async(disposition,navigation)=>evaluate(`(()=>{
+  const f=document.querySelector('#reply form'),choice=${JSON.stringify(disposition)},close=f.querySelector('[data-compose-close]');
+  if(choice==='complete'){if(!close.checked)close.click()}
+  else {if(close.checked)close.click();const route=[...f.querySelectorAll('input[name=compose_route]')].find(r=>r.value===choice);if(!route.checked)route.click()}
+  f.elements.reply_navigation.value=${JSON.stringify(navigation)};
+  f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));return true
+ })()`);
  const commit=()=>evaluate("((t)=>{if(t.checked)t.click()})(document.querySelector('[data-with-reply]'));document.querySelector('[data-options-submit]').click()");
  const check=async(suffix,value)=>waitDOM("document.querySelector('h1')?.textContent==="+JSON.stringify('Options fixture '+suffix)+"&&document.querySelector('#reply form')?.elements.reply_disposition.value==="+JSON.stringify(value),'choice or navigation mismatch '+suffix+' '+value);
  await open('A');
  await check('A','unchanged');
- assert.ok(await evaluate("document.querySelector('[data-with-reply]').checked&&!document.querySelector('[data-footer-reply-panel]').hidden&&document.querySelector('select[name=reply_disposition]').getClientRects().length>0&&document.querySelector('select[name=reply_navigation]').getClientRects().length>0"));
+ assert.ok(await evaluate("document.querySelector('[data-with-reply]').checked&&!document.querySelector('[data-footer-reply-panel]').hidden&&document.querySelector('[data-composed-actions]').getClientRects().length>0&&document.querySelector('[data-compose-close]').getClientRects().length>0&&document.querySelector('input[name=compose_route][value=unchanged]').checked&&document.querySelector('select[name=reply_disposition]').getClientRects().length===0&&document.querySelector('select[name=reply_navigation]').getClientRects().length>0"));
  // Native checkbox toggles by Space; the shared editor and footer remain stable.
  await evaluate("document.querySelector('[data-with-reply]').focus()");
  await send('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',windowsVirtualKeyCode:32});

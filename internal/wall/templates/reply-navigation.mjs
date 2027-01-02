@@ -12,11 +12,12 @@ export function replySubmitLabel(disposition,navigation,confirmed=false){
 // departure from its card. Snooze is always temporary and requires a preview.
 const picks=new Set(["unchanged","complete","queue_agent","queue_owner","queue_none","schedule"]);
 const directions=new Set(["stay","next","previous","top","bottom","back"]);
-const validChoice=c=>c&&picks.has(c.disposition)&&typeof c.agent==="string"&&c.agent.length<=160;
-const copy=c=>c&&{disposition:c.disposition,agent:c.disposition==="queue_agent"&&!c.agent?"first_available":c.agent};
+const routes=new Set(["unchanged","queue_agent","queue_owner","queue_none"]);
+const validChoice=c=>c&&picks.has(c.disposition)&&typeof c.agent==="string"&&c.agent.length<=160&&(!c.route||(c.disposition==="schedule"&&routes.has(c.route)));
+const copy=c=>c&&{disposition:c.disposition,agent:(c.disposition==="queue_agent"||c.route==="queue_agent")&&!c.agent?"first_available":c.agent,...(c.route?{route:c.route}:{}),...(c.routeOnce?{routeOnce:true}:{})};
 // Pure policy resolution: only explicitly selected named recipients are sticky identities.
 export function resolveFooterAgent(choice,eligible){
- if(choice.disposition!=="queue_agent")return {agent:"",error:""};
+ if(choice.disposition!=="queue_agent"&&choice.route!=="queue_agent")return {agent:"",error:""};
  const agent=choice.agent||"first_available";
  if(eligible.includes(agent))return {agent,error:""};
  return {agent:"",error:agent==="first_available"?"No eligible writing agent on this card. Choose another action.":"Saved recipient unavailable on this card. Choose an eligible recipient or another action."};
@@ -32,6 +33,20 @@ export function createFooterChoiceModel(saved={}){
   choose(c){if(!validChoice(c))return;if(once||c.disposition==="schedule")once=copy(c);else sticky=copy(c)},
   override(c){if(validChoice(c))once=copy(c)},
   cancelOverride(){once=null},
+  // Snooze is a per-card action independent of the remembered route.
+  composeSnooze(on,choice){
+   if(on){const route=routes.has(choice.disposition)?choice.disposition:"unchanged";once=copy({disposition:"schedule",route,agent:route==="queue_agent"?choice.agent:"",routeOnce:Boolean(once&&once.disposition!=="schedule")})}
+   else if(once?.disposition==="schedule"){const previous=once;once=previous.routeOnce?copy({disposition:previous.route||"unchanged",agent:previous.agent}):null}
+  },
+  composeRoute(choice){
+   if(!validChoice(choice)||!routes.has(choice.disposition))return;
+   if(once?.disposition==="schedule"){if(!once.routeOnce)sticky=copy(choice);once=copy({...once,route:choice.disposition,agent:choice.agent})}
+   else if(once)once=copy(choice);else sticky=copy(choice);
+  },
+  composeOverride(on,current){
+   if(once?.disposition==="schedule"){once=copy({...once,routeOnce:on});if(!on&&sticky&&routes.has(sticky.disposition))once=copy({...once,route:sticky.disposition,agent:sticky.agent});return;}
+   if(on&&validChoice(current))once=copy(current);else if(!on)once=null;
+  },
   direction(v){if(directions.has(v))navigation=v},
   consume(){once=null},
  }

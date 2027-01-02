@@ -283,7 +283,7 @@ Omitting kind preserves legacy manual comment behavior. The owner can explicitly
 Use `wall_schedule_card` when a real future instant is known, with the current
 card revision, a stable event ID, an absolute `due_ms` and a typed `action`.
 The persisted action specifies the return status and, when appropriate, the
-next actor. Rescheduling replaces the prior pending timer atomically; an
+next actor. An owner-programmed optional `return_agent` identifies a named eligible writer or the explicit `first_available` policy for an Inbox/assigned_agent wake; eligibility is checked again at wake time, not assumed from the prior assignment. Scoped agents cannot replace or cancel the owner’s exact recipient policy, and they cannot inspect another agent’s named identity through the timer. Rescheduling replaces the prior pending timer atomically; an
 identical request is safe to retry. A blocked card cannot be woken into the
 inbox by a timer alone. The card remains scheduled and in need of owner review
 if a condition, assignment or permission changes before execution.
