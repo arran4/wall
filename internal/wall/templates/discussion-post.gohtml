@@ -21,9 +21,9 @@
 <button type="button" class="comment-menu-trigger comment-menu-bottom" data-comment-menu-bottom aria-label="Comment actions for #{{.ID}}" aria-expanded="false" aria-controls="comment-actions-{{.ID}}" hidden>⋯</button>
 </aside>
 <div>
-{{$rendered := postMarkdown .}}<div class="post-body markdown-body">{{$rendered.HTML}}</div>
+{{$rendered := postMarkdown . $.ExternalLinkMode}}<div class="post-body markdown-body">{{$rendered.HTML}}</div>
 {{if eq .ResolutionOutcome "superseded"}}<p class="meta">Superseded by <a data-nav href="{{cardOriginLink ($.OriginURL .FollowUpPostURL)}}" data-wall-origin="{{cardOriginLinkToken ($.OriginURL .FollowUpPostURL)}}">comment #{{.FollowUpPostID}}</a> (not completed).</p>{{else if eq .ResolutionOutcome "skipped"}}<p class="meta">Skipped by owner (not completed).</p>{{end}}{{if .ResolvedEvidence}}<p class="meta">Resolution evidence/reason: {{.ResolvedEvidence}}</p>{{end}}
-{{if .SourceRefs}}<p class="meta">Summary sources:</p><ul class="summary-sources">{{range .SourceRefs}}<li>{{if summaryRefURL .}}<a href="{{.}}" title="{{.}}" target="_blank" rel="noreferrer noopener">{{summaryRefLabel .}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}
+{{if .SourceRefs}}<p class="meta">Summary sources:</p><ul class="summary-sources">{{range .SourceRefs}}<li>{{if summaryRefURL .}}<a href="{{.}}" title="{{.}}" {{if externalLinkNewTab $.ExternalLinkMode . true}}target="_blank" {{end}}rel="noreferrer noopener">{{summaryRefLabel .}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}
 {{template "post-attachments.gohtml" $rendered}}
 </div></article>
 {{if .Folded}}</details>{{end}}

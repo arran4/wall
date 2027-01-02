@@ -20,7 +20,7 @@
 {{if not .Relations}}<p>No linked card rules.</p>{{else}}<p><a data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=rules" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?tab=rules" .Card.ID))}}">View rule conditions and actions</a></p>{{end}}
 {{if .Resources}}<h3>Structured external resources</h3>
 <p class="meta">Provider references and confirmed observations are distinct from card dependencies.</p>
-<ul>{{range .Resources}}<li><a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Provider}} {{.Kind}} · {{.Repository}} / {{.Identifier}} ↗</a> · {{if .Verified}}Verified {{.Verified.State}}{{else}}No verified state{{end}}{{if .Pending}} · Pending owner verification{{end}}{{if .Paused}} · Checks paused{{end}}</li>{{end}}</ul>
+<ul>{{range .Resources}}<li><a href="{{.URL}}" {{if externalLinkNewTab $.ExternalLinkMode .URL true}}target="_blank" {{end}}rel="noopener noreferrer">{{.Provider}} {{.Kind}} · {{.Repository}} / {{.Identifier}} ↗</a> · {{if .Verified}}Verified {{.Verified.State}}{{else}}No verified state{{end}}{{if .Pending}} · Pending owner verification{{end}}{{if .Paused}} · Checks paused{{end}}</li>{{end}}</ul>
 <p><a data-nav href="{{cardOriginLink (.OriginURL (printf "/cards/%s?tab=external" .Card.ID))}}" data-wall-origin="{{cardOriginLinkToken (.OriginURL (printf "/cards/%s?tab=external" .Card.ID))}}">View external resource actions</a></p>{{end}}
 
 </section>

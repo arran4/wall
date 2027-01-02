@@ -7,8 +7,8 @@
 {{template "pill-catalogs.gohtml" .}}<section class="panel" data-wall-frame="collection-notes">
 <h2>Working notes</h2>
 <p class="meta">Private by default. Sharing the current note requires an existing access tag and membership of this group; sharing does not grant card access or expose older drafts.</p>
-{{if .CollectionNote.SourceURL}}<p>Source: <a href="{{.CollectionNote.SourceURL}}" rel="noopener noreferrer">{{.CollectionNote.SourceURL}}</a> {{.CollectionNote.SourceRevision}}</p>{{end}}
-{{if .CollectionNote.Body}}<div class="markdown-body">{{collectionMarkdown .CollectionNote.Body}}</div>{{end}}
+{{if .CollectionNote.SourceURL}}<p>Source: <a href="{{.CollectionNote.SourceURL}}" {{if externalLinkNewTab .ExternalLinkMode .CollectionNote.SourceURL false}}target="_blank" {{end}}rel="noopener noreferrer">{{.CollectionNote.SourceURL}}</a> {{.CollectionNote.SourceRevision}}</p>{{end}}
+{{if .CollectionNote.Body}}<div class="markdown-body">{{collectionMarkdown .CollectionNote.Body .ExternalLinkMode}}</div>{{end}}
 <details><summary>Edit working notes</summary>
 <form method="post" action="{{.Collection.URL}}/notes">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return_to" value="{{.QueueCurrentURL}}">
@@ -19,5 +19,5 @@
 <label>Source revision (optional)<input name="source_revision" value="{{.CollectionNote.SourceRevision}}" maxlength="200"></label>
 <button>Save revision</button>
 </form></details>
-{{if .CollectionHistory}}<details><summary>Previous revisions</summary>{{range .CollectionHistory}}<article><h3>Revision {{.Revision}} · {{.Author}}</h3><p>{{time .Updated $.Timezone}}</p><div class="markdown-body">{{collectionMarkdown .Body}}</div></article>{{end}}</details>{{end}}
+{{if .CollectionHistory}}<details><summary>Previous revisions</summary>{{range .CollectionHistory}}<article><h3>Revision {{.Revision}} · {{.Author}}</h3><p>{{time .Updated $.Timezone}}</p><div class="markdown-body">{{collectionMarkdown .Body $.ExternalLinkMode}}</div></article>{{end}}</details>{{end}}
 </section>

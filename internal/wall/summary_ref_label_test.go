@@ -20,7 +20,7 @@ func TestSummarySourceLabelsRetainExactLink(t *testing.T) {
 	generic := "https://example.org/" + strings.Repeat("path", 80)
 	p := Post{ID: 42, Kind: CommentSummary, Body: "[A useful descriptive label](https://example.org/" + strings.Repeat("a", 100) + ")", SourceRefs: []string{chat, github, generic, "source:" + strings.Repeat("x", 100)}}
 	var b bytes.Buffer
-	if e = app.tmpl.ExecuteTemplate(&b, "discussion-post.gohtml", newDiscussionPostView(p, "synthetic-card", "test", "", 0, time.UTC)); e != nil {
+	if e = app.tmpl.ExecuteTemplate(&b, "discussion-post.gohtml", newDiscussionPostView(p, "synthetic-card", "test", "", 0, time.UTC, externalLinksExisting)); e != nil {
 		t.Fatal(e)
 	}
 	root, e := html.Parse(strings.NewReader(b.String()))

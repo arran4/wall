@@ -21,7 +21,7 @@ func TestRenderedCommentAndInvitationTimezones(t *testing.T) {
 	resolved := created + int64(time.Hour/time.Millisecond)
 	post := Post{ID: 1, Body: "Synthetic", Kind: CommentAction, Created: created, ResolvedAt: resolved, Done: true, Folded: true}
 	var out bytes.Buffer
-	if err := app.tmpl.ExecuteTemplate(&out, "discussion-post.gohtml", newDiscussionPostView(post, "card", "csrf", "", 0, zone)); err != nil {
+	if err := app.tmpl.ExecuteTemplate(&out, "discussion-post.gohtml", newDiscussionPostView(post, "card", "csrf", "", 0, zone, externalLinksExisting)); err != nil {
 		t.Fatal(err)
 	}
 	html := out.String()

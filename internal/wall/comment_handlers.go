@@ -14,10 +14,11 @@ type discussionPostView struct {
 	CardID, CSRF, OriginToken string
 	DiscussionAfter           int64
 	Timezone                  *time.Location
+	ExternalLinkMode          string
 }
 
-func newDiscussionPostView(post Post, cardID, csrf, origin string, after int64, zone *time.Location) discussionPostView {
-	return discussionPostView{post, cardID, csrf, origin, after, zone}
+func newDiscussionPostView(post Post, cardID, csrf, origin string, after int64, zone *time.Location, mode string) discussionPostView {
+	return discussionPostView{post, cardID, csrf, origin, after, zone, mode}
 }
 func (v discussionPostView) OriginURL(raw string) string { return originURL(raw, v.OriginToken) }
 
