@@ -82,7 +82,7 @@ func TestScopedEndOfWorkDisposition(t *testing.T) {
 	}
 	assertOnly(a, inbox, runnable.ID, waiting.ID, scheduled.ID)
 	g, err := s.GetGuidance(a)
-	if err != nil || g.DefaultVersion != "wall-basics-v21" {
+	if err != nil || g.DefaultVersion != defaultGuidanceVersion {
 		t.Fatal(g, err)
 	}
 	for _, phrase := range []string{"At the end of each work pass", "Runnable:", "Verified complete:", "Blocked:", "Scheduled:", "User action:", `{"status":"blocked","assigned":true}`, "not a new mandatory queue", "not proof of completion", "stable event_id"} {

@@ -138,7 +138,7 @@ function submitDirectAttachmentEditor(form){
     progress.value=Math.round(event.loaded/event.total*100);tell(form,"Uploading attachments: "+progress.value+"%.");
    }
   };
-  xhr.upload.onload=()=>{progress.removeAttribute("value");tell(form,form.hasAttribute("data-note-attachments")?"Upload sent; saving Notes and attachments...":form.hasAttribute("data-evidence-upload")?"Upload sent; saving evidence...":"Upload sent; saving comment and files...")};
+  xhr.upload.onload=()=>{progress.removeAttribute("value");tell(form,form.hasAttribute("data-note-attachments")?"Upload sent; saving long description and attachments...":form.hasAttribute("data-evidence-upload")?"Upload sent; saving evidence...":"Upload sent; saving comment and files...")};
   function finish(message,success=false){
    if(settled)return;settled=true;
    controls.forEach(v=>v.disabled=false);delete form.dataset.uploading;progress.hidden=true;tell(form,message);
@@ -148,7 +148,7 @@ function submitDirectAttachmentEditor(form){
    if(xhr.status>=200&&xhr.status<300){
     if(new URL(xhr.responseURL).pathname==="/login"){finish("Session expired. Your staged draft is retained; sign in before retrying.");return}
     if(reply&&(xhr.status!==204||!xhr.getResponseHeader("X-Wall-Reply-Location")||!xhr.getResponseHeader("X-Wall-Reply-Post"))){finish("No save receipt received. Draft and files retained; check the thread or retry the same submission.");return}
-    finish(form.hasAttribute("data-note-attachments")?"Notes and attachments saved.":form.hasAttribute("data-evidence-upload")?"Evidence saved.":"Comment and attachments saved.",true);return;
+    finish(form.hasAttribute("data-note-attachments")?"Long description and attachments saved.":form.hasAttribute("data-evidence-upload")?"Evidence saved.":"Comment and attachments saved.",true);return;
    }
    const doc=new DOMParser().parseFromString(xhr.responseText,"text/html");
    finish((doc.querySelector("[data-wall-error]")?.textContent.trim()||"Upload failed ("+xhr.status+").")+" Draft and files retained.");
