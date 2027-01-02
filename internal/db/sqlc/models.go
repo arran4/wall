@@ -401,17 +401,18 @@ type GuidanceRevision struct {
 }
 
 type JobUploadGrant struct {
-	ID        string
-	Actor     string
-	CardID    string
-	JobID     string
-	TokenHash string
-	CreatedMs int64
-	ExpiresMs int64
-	RevokedMs sql.NullInt64
-	PostID    sql.NullInt64
-	Digest    sql.NullString
-	Receipt   sql.NullString
+	ID             string
+	Actor          string
+	CardID         string
+	JobID          string
+	TokenHash      string
+	CreatedMs      int64
+	ExpiresMs      int64
+	RevokedMs      sql.NullInt64
+	PostID         sql.NullInt64
+	Digest         sql.NullString
+	Receipt        sql.NullString
+	ReturnRevision sql.NullInt64
 }
 
 type MutationReceipt struct {

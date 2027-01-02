@@ -33,7 +33,7 @@ func run(args []string) error {
 			return fmt.Errorf("do not pass Wall credentials as command arguments; use auth login")
 		}
 	}
-	if len(args) > 0 && (args[0] == "auth" || args[0] == "post" || args[0] == "attachment" || args[0] == "skill" || args[0] == "agent" || args[0] == "scenario" || args[0] == "help" || args[0] == "--help") {
+	if len(args) > 0 && (args[0] == "auth" || args[0] == "post" || args[0] == "attachment" || args[0] == "skill" || args[0] == "job" || args[0] == "agent" || args[0] == "scenario" || args[0] == "help" || args[0] == "--help") {
 		return runClient(args)
 	}
 	if len(args) > 0 && args[0] == "version" {

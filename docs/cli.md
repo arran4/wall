@@ -246,3 +246,44 @@ linked actions and positive/negative visibility checks. It deliberately does
 not bypass authentication or simulate cross-tenant sharing. Extend the
 scenario registry alongside the domain operations, and execute every built-in
 in CI so it continues to create meaningful current application state.
+
+## Single-job result submission without logging in
+
+Use `wall job submit` (packaged as `wall-cli job submit` on Gentoo) for a
+specific task's result. It uses the existing agent-issued 48-hour job grant,
+not the owner's or agent's stored credentials. The operator needs only the installed CLI and the privately supplied job grant, no prior account login or CLI setup. Do not run auth login/logout
+around it. The full private JSON returned by `wall_issue_job_upload` must be
+delivered through a separately authorised protected handoff to the operator
+(a mode 0600 regular file or protected redirected stdin). Never paste the grant
+or secret in a card comment, shared script, URL, shell argument, or log.
+
+For example, a script's non-secret portion can contain:
+
+```sh
+wall-cli job submit --hostname https://wall.example \
+  --grant-file "$HOME/tmp/private-job-grant.json" \
+  --body-file "$HOME/tmp/result.md" \
+  --attach "$HOME/tmp/result.log" EXACT_CARD_ID
+```
+
+Use `--grant-file -` and redirect the private grant into stdin instead of
+reading the file by name. The result body can independently use stdin if the
+grant is a file. The server and client check expiry and exact endpoint/card;
+the server also rechecks issuer write/card scope, revocation and quotas.
+No login profiles are loaded, created, replaced, or revoked. The first
+successful submission appends one unverified informational job result as the
+issuing agent, not as the owner. The verified JSON receipt includes the
+grant/job, exact post and attachments, expiry, replay indication and optional
+routing disposition. Retain the same result files and grant for an unchanged
+retry after a lost response. Remove the private grant yourself when no longer
+needed. This command does not read, acknowledge, resolve or close cards.
+
+At issuance, an agent can optionally pass `return_revision` equal to the
+current revision of an inbox card awaiting its owner and currently assigned to
+that agent. This binds a narrowly authorised return to that agent, not a
+user-selectable destination. The receipt is `returned` if the exact guard
+still applies, or `guard_rejected` if it no longer applies (the evidence
+still committed; review the card before routing it). Omitting
+`return_revision` creates an append-only grant, as before. Legacy grants
+remain append-only. A lost response replays the original disposition without
+rerouting the card.

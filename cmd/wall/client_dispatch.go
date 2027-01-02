@@ -72,3 +72,7 @@ func (clientCommands) ScenarioApply(dataDir, anchor, scenario string) error {
 func (clientCommands) ScenarioServe(listen, anchor, scenario string) error {
 	return wallclient.ServeScenarioVersion(listen, anchor, scenario, version)
 }
+
+func (clientCommands) JobSubmit(hostname, grantFile, bodyFile string, attach []string, card string) error {
+	return wallclient.JobSubmit(hostname, grantFile, bodyFile, attach, card)
+}
