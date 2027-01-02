@@ -287,7 +287,7 @@ func validateRenameRules(q cardQueryer) error {
 				return ErrInvalid
 			}
 			// Legacy parked timers may have no action. These cannot reference tags.
-			if action.Status != "" || action.NextActor != "" || len(action.Add)+len(action.Remove) > 0 {
+			if action.Status != "" || action.NextActor != "" || len(action.Add)+len(action.Remove) > 0 || action.EmitEvent != "" {
 				if action.validate() != nil {
 					rows.Close()
 					return ErrInvalid

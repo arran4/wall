@@ -15,9 +15,9 @@ func ownerAttentionPredicate(p Principal, value string) (string, []any, error) {
 	return "(EXISTS(SELECT 1 FROM posts notice WHERE notice.card_id=c.id AND notice.owner_attention=1 AND notice.owner_attention_ack=0 AND notice.private=0 AND notice.actor!=?))", []any{p.ID}, nil
 }
 
-// Acknowledgment is exact and idempotent, never a range that could include
-// unread notices on an earlier page. This is called only for the owner after
-// the current rendered card page supplies its actual visible post IDs.
+// Acknowledgment is an explicit owner disposition, exact and never a range.
+// A retry is handled by the surrounding mutation receipt. An already
+// acknowledged or non-visible target requires a fresh review.
 func acknowledgeOwnerNotices(tx *sql.Tx, p Principal, id string, ids []int64) error {
 	if len(ids) == 0 {
 		return nil
@@ -32,7 +32,7 @@ func acknowledgeOwnerNotices(tx *sql.Tx, p Principal, id string, ids []int64) er
 		if pid <= 0 {
 			return ErrInvalid
 		}
-		r, e := tx.Exec("UPDATE posts SET owner_attention_ack=1 WHERE id=? AND card_id=? AND owner_attention=1 AND private=0 AND actor!=?", pid, id, p.ID)
+		r, e := tx.Exec("UPDATE posts SET owner_attention_ack=1 WHERE id=? AND card_id=? AND owner_attention=1 AND owner_attention_ack=0 AND private=0 AND actor!=?", pid, id, p.ID)
 		if e != nil {
 			return e
 		}
@@ -41,7 +41,7 @@ func acknowledgeOwnerNotices(tx *sql.Tx, p Principal, id string, ids []int64) er
 			return e
 		}
 		if n != 1 {
-			return ErrInvalid
+			return ErrConflict
 		}
 	}
 	return nil

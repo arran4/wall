@@ -25,6 +25,11 @@ type AuthLogin struct {
 	web         bool
 	noBrowser   bool
 	tenant      string
+	card        string
+	allCards    bool
+	permission  string
+	duration    string
+	deviceName  string
 	SubCommands map[string]func() Cmd
 }
 
@@ -146,6 +151,61 @@ func (c *AuthLogin) Execute(args []string) (err error) {
 					}
 				}
 				c.tenant = value
+
+			case "card":
+				if !hasValue {
+					if i+1 < len(args) {
+						value = args[i+1]
+						i++
+					} else {
+						return c.usageError(cmd.UsageMissingFlagValue, name, nil, "flag %s requires a value", name)
+					}
+				}
+				c.card = value
+
+			case "allCards", "all-cards":
+				if hasValue {
+					b, err := strconv.ParseBool(value)
+					if err != nil {
+						return c.usageError(cmd.UsageInvalidValue, name, err, "invalid boolean value for flag %s: %s", name, value)
+					}
+					c.allCards = b
+				} else {
+					c.allCards = true
+				}
+
+			case "permission":
+				if !hasValue {
+					if i+1 < len(args) {
+						value = args[i+1]
+						i++
+					} else {
+						return c.usageError(cmd.UsageMissingFlagValue, name, nil, "flag %s requires a value", name)
+					}
+				}
+				c.permission = value
+
+			case "duration":
+				if !hasValue {
+					if i+1 < len(args) {
+						value = args[i+1]
+						i++
+					} else {
+						return c.usageError(cmd.UsageMissingFlagValue, name, nil, "flag %s requires a value", name)
+					}
+				}
+				c.duration = value
+
+			case "deviceName", "device-name":
+				if !hasValue {
+					if i+1 < len(args) {
+						value = args[i+1]
+						i++
+					} else {
+						return c.usageError(cmd.UsageMissingFlagValue, name, nil, "flag %s requires a value", name)
+					}
+				}
+				c.deviceName = value
 			default:
 				return c.usageError(cmd.UsageUnknownFlag, name, nil, "unknown flag: --%s", name)
 			}
@@ -197,13 +257,13 @@ func (c *AuthLogin) Execute(args []string) (err error) {
 		return c.usageError(cmd.UsageInvalidArguments, "", nil, "expected at most 0 positional arguments, got %d", len(remainingArgs))
 	}
 	dispatcher, ok := c.RootCmd.dispatcher.(interface {
-		AuthLogin(string, bool, bool, bool, bool, string) error
+		AuthLogin(string, bool, bool, bool, bool, string, string, bool, string, string, string) error
 	})
 	if !ok {
 		return &ErrDispatcherMethodNotImplemented{Command: "wall auth login", Method: "AuthLogin"}
 	}
 
-	actionErr := dispatcher.AuthLogin(c.hostname, c.withToken, c.replace, c.web, c.noBrowser, c.tenant)
+	actionErr := dispatcher.AuthLogin(c.hostname, c.withToken, c.replace, c.web, c.noBrowser, c.tenant, c.card, c.allCards, c.permission, c.duration, c.deviceName)
 	if actionErr != nil {
 		var exitCode *cmd.ErrExitCode
 		if errors.As(actionErr, &exitCode) {
@@ -246,6 +306,16 @@ func (c *Auth) NewAuthLogin() *AuthLogin {
 	set.BoolVar(&v.noBrowser, "no-browser", false, "Print the browser URL without opening it")
 
 	set.StringVar(&v.tenant, "tenant", "", "Explicit tenant ID for web login (empty for first account)")
+
+	set.StringVar(&v.card, "card", "", "Request a single card ID or same-origin URL")
+
+	set.BoolVar(&v.allCards, "all-cards", false, "Explicitly request all-card scope for the limited owner CLI capabilities")
+
+	set.StringVar(&v.permission, "permission", "", "Request append, read (attachments only), or append_read")
+
+	set.StringVar(&v.duration, "duration", "", "Request 15m, 1h, 4h, 12h, 24h, 7d, 30d, 90d or 365d")
+
+	set.StringVar(&v.deviceName, "device-name", "", "Request a descriptive device name (default hostname)")
 	set.Usage = v.Usage
 
 	v.SubCommands["help"] = func() Cmd {

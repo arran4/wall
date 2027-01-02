@@ -17,7 +17,7 @@ import (
 const maxCardDescription = 500
 const maxCardReferenceBody = 24000
 
-// CardReference is a snapshot of the card's shared reference, not a comment.
+// CardReference is a snapshot of the short and Long Card Descriptions, not a comment.
 // Revision zero denotes an empty reference on a newly created or migrated card.
 type CardReference struct {
 	Revision      int64  `json:"revision"`
@@ -188,8 +188,24 @@ func (s *Store) updateCardReferenceTx(tx *sql.Tx, p Principal, in CardReferenceI
 }
 
 func (a *App) saveCardReference(w http.ResponseWriter, r *http.Request, s Session) {
-	for _, key := range []string{"expected_revision", "description", "body", "event_id"} {
+	for _, key := range []string{"expected_revision", "description", "body", "event_id", "description_view", "description_after"} {
 		if len(r.PostForm[key]) > 1 {
+			a.browserFail(w, r, ErrInvalid)
+			return
+		}
+	}
+	// Only this browser editor can request a return to the same comments page.
+	// Keep the API receipt and existing /reference URL stable.
+	view := r.PostForm.Get("description_view")
+	after := int64(0)
+	if view != "" && view != "discussion" {
+		a.browserFail(w, r, ErrInvalid)
+		return
+	}
+	if raw := r.PostForm.Get("description_after"); raw != "" {
+		var err error
+		after, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || after < 0 || view != "discussion" {
 			a.browserFail(w, r, ErrInvalid)
 			return
 		}
@@ -230,7 +246,7 @@ func (a *App) saveCardReference(w http.ResponseWriter, r *http.Request, s Sessio
 		out, e = a.store.UpdateCardReference(owner, in)
 	}
 	if errors.Is(e, ErrConflict) {
-		a.browserError(w, r, http.StatusConflict, "The Notes revision changed. Refresh and reconcile your unsaved changes before saving.")
+		a.browserError(w, r, http.StatusConflict, "The Long Card Description revision changed. Refresh and reconcile your unsaved changes before saving.")
 		return
 	}
 	if e != nil {
@@ -243,6 +259,12 @@ func (a *App) saveCardReference(w http.ResponseWriter, r *http.Request, s Sessio
 		return
 	}
 	destination := out.URL
+	if view == "discussion" {
+		destination = "/cards/" + out.ID
+		if after > 0 {
+			destination += "?after=" + strconv.FormatInt(after, 10)
+		}
+	}
 	if o, e := parseQueueOrigin(r.PostForm.Get("origin")); e == nil && o.ID == out.ID {
 		destination = originURL(destination, o.token())
 	}

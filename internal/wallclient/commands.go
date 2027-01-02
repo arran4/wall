@@ -37,23 +37,31 @@ func inputToken(reader io.Reader) (string, error) {
 //	noBrowser: --no-browser Print the browser URL without opening it
 //	tenant: --tenant Explicit tenant ID for web login (empty for first account)
 //	replace: --replace Explicitly replace a local credential for the same account (does not revoke the old token)
-func AuthLogin(hostname string, withToken, replace, web, noBrowser bool, tenant string) error {
+//	card: --card Request a single card ID or same-origin URL
+//	allCards: --all-cards Explicitly request all-card scope for the limited owner CLI capabilities
+//	permission: --permission Request append, read (attachments only), or append_read
+//	duration: --duration Request 15m, 1h, 4h, 12h, 24h, 7d, 30d, 90d or 365d
+//	deviceName: --device-name Request a descriptive device name (default hostname)
+func AuthLogin(hostname string, withToken, replace, web, noBrowser bool, tenant, card string, allCards bool, permission, duration, deviceName string) error {
 	origin, e := Origin(hostname)
 	if e != nil {
 		return e
 	}
-	if withToken && (web || noBrowser || tenant != "") {
+	requestFlags := card != "" || allCards || permission != "" || duration != "" || deviceName != ""
+	if withToken && (web || noBrowser || tenant != "" || requestFlags) {
 		return errors.New("choose web or token login, not both")
 	}
-	if noBrowser || tenant != "" {
+	if noBrowser || tenant != "" || requestFlags {
 		web = true
 	}
+	reader := bufio.NewReader(os.Stdin)
+	interactive := term.IsTerminal(int(os.Stdin.Fd()))
 	if !withToken && !web {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
 			return errors.New("choose --web or --with-token for non-interactive login")
 		}
 		fmt.Fprint(os.Stderr, "Authenticate with: [1] Web (default) [2] Token: ")
-		answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		answer, err := reader.ReadString('\n')
 		if err != nil {
 			return errors.New("could not read login choice")
 		}
@@ -66,8 +74,14 @@ func AuthLogin(hostname string, withToken, replace, web, noBrowser bool, tenant 
 		}
 	}
 	var token string
+	var requested *deviceRequestDetails
 	if web {
-		token, e = webLogin(origin, tenant, noBrowser)
+		var err error
+		requested, err = requestedDevice(origin, card, permission, duration, deviceName, allCards, interactive, reader)
+		if err != nil {
+			return err
+		}
+		token, e = webLogin(origin, tenant, noBrowser, requested)
 	} else if withToken {
 		token, e = inputToken(os.Stdin)
 	} else {
@@ -107,6 +121,17 @@ func AuthLogin(hostname string, withToken, replace, web, noBrowser bool, tenant 
 	}
 	if web && id.TenantID != tenant {
 		return errors.New("authenticated identity does not match browser login tenant")
+	}
+	if requested != nil {
+		if (requested.Scope == "card" && id.Credential.CardID != requested.CardID) || id.Credential.Expires > time.Now().Add(time.Duration(requested.Minutes)*time.Minute+time.Minute).UnixMilli() {
+			return errors.New("issued credential exceeds requested card or lifetime")
+		}
+		for _, scope := range id.Scope {
+			if (scope == "post:append" && requested.Permission != "read") || (scope == "attachment:read" && requested.Permission != "append") {
+				continue
+			}
+			return errors.New("issued credential exceeds requested capabilities")
+		}
 	}
 	dir, e := ConfigDir()
 	if e != nil {

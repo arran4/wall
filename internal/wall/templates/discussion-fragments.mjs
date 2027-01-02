@@ -9,7 +9,7 @@ const queueNavSkeletons = new WeakMap();
 const key = node => node.dataset.wallFrame || node.id;
 // Fresh server-generated event tokens alone are not a changed view. Keep
 // an unsent or ambiguously committed form's original token across WSS.
-const signatureOf=node=>node.outerHTML.replace(/<input type="hidden" name="(reply_event|option_event|rule_event)" value="[a-f0-9]{32}">/g,'<input type="hidden" name="$1" value="">');
+const signatureOf=node=>node.outerHTML.replace(/<input type="hidden" name="(reply_event|option_event|rule_event)" value="[a-f0-9]{32}">/g,'<input type="hidden" name="$1" value="">').replace(/<input type="hidden" name="event_id" value="browser-note-[a-f0-9]{32}">/g,'<input type="hidden" name="event_id" value="browser-note-">');
 
 function keyedChildren(parent) {
  const nodes = Array.from(parent.children), records = new Map();
@@ -249,12 +249,16 @@ export function patchCatalogue(current,next,forceFrames=[],preserveSearch=false,
 
 // Return the real fragment mutation footprint. A fallback whole-view replacement
 // is a changed region too; never infer safety from an unrecognised frame.
-export function liveFragmentImpact(current,next){
+export function liveFragmentImpact(current,next,preserveFrames=[]){
  const impact={changed:new Set(),insertions:[]};
  if(!current||sameServerFragment(current,next))return impact;
- if(!next||!(patchDiscussion(current,next,[],"",[],false,impact)||patchQueue(current,next,[],false,impact)||patchCatalogue(current,next,[],false,impact)))impact.changed.add(current);
+ if(!next||!(patchDiscussion(current,next,[],"",preserveFrames,false,impact)||(!preserveFrames.length&&(patchQueue(current,next,[],false,impact)||patchCatalogue(current,next,[],false,impact)))))impact.changed.add(current);
  return impact;
 }
+// The latest thread may be shown while an old, protected footer is retained.
+// Do not consider a partially applied snapshot identical to the full server view.
+export function invalidateServerFragment(current){if(current)snapshots.delete(current)}
+
 export function protectedFragmentImpact(impact,nodes,selection){
  const ranges=[];
  if(selection&&!selection.isCollapsed)for(let n=0;n<selection.rangeCount;n++)ranges.push(selection.getRangeAt(n));

@@ -50,6 +50,7 @@ func (s *Store) countQueueButtons(p Principal, buttons []queueButton, collection
 			return ErrInvalid
 		}
 		q := u.Query().Get("q")
+		completedReports := completedReportsQuery(q)
 		if id, ok := groupPathID(u); ok {
 			membership, ok := memberships[id]
 			if !ok {
@@ -73,6 +74,16 @@ func (s *Store) countQueueButtons(p Principal, buttons []queueButton, collection
 				return e
 			}
 		}
+		if completedReports {
+			// Acknowledged read state and directed notice state are distinct:
+			// count every matching card, not just New/Unread.
+			count, e := s.queueMatchCountLocked(p, q)
+			if e != nil {
+				return e
+			}
+			buttons[i].ReportCount = &count
+			continue
+		}
 		counts, e := s.queueCountLocked(p, q)
 		if e != nil {
 			return e
@@ -80,6 +91,21 @@ func (s *Store) countQueueButtons(p Principal, buttons []queueButton, collection
 		buttons[i].Count = &counts
 	}
 	return nil
+}
+
+func (s *Store) queueMatchCountLocked(p Principal, search string) (int, error) {
+	predicate, args, _, e := compileCardSearchOrder(p, search, s.stamp())
+	if e != nil {
+		return 0, e
+	}
+	visible, scopeArgs := scope(p)
+	if predicate != "" {
+		visible += " AND " + predicate
+		scopeArgs = append(scopeArgs, args...)
+	}
+	var count int
+	e = s.db.QueryRow("SELECT count(*) FROM cards c WHERE "+visible, scopeArgs...).Scan(&count)
+	return count, e
 }
 
 type queueBlocker struct{ ID, Title, Status string }

@@ -235,6 +235,8 @@ func (i *Installation) Handler() http.Handler {
 			b.handlers[app].ServeHTTP(w, r)
 		case strings.HasPrefix(path, "/t/"), strings.HasPrefix(path, "/.well-known/oauth-protected-resource/t/"), strings.HasPrefix(path, "/.well-known/oauth-authorization-server/t/"):
 			b.serveProtocol(w, r)
+		case strings.HasPrefix(path, webhookPath):
+			b.handlers[i.first].ServeHTTP(w, r)
 		case path == "/login", passkeyLoginRoute(path), path == "/bootstrap", path == "/mcp", path == "/invite", strings.HasPrefix(path, "/invitations"), strings.HasPrefix(path, "/oauth/"), strings.HasPrefix(path, "/.well-known/"), strings.HasPrefix(path, "/assets/"), path == "/healthz":
 			if path == "/login" && r.Method == "GET" && r.URL.Query().Get("oauth") == "" && r.URL.Query().Get("next") != "/cli-login" {
 				if app, e := b.selectSession(r); e == nil {

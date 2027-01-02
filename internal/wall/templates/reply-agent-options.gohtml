@@ -1,0 +1,4 @@
+<option value="" {{if eq .SelectedReplyAgent ""}}selected{{else}}hidden{{end}}>{{if .ReplyRetryURL}}Original assigned agent (legacy reply){{else}}Choose recipient{{end}}</option>
+{{if not .ReplyAgentAvailable}}{{if .SelectedReplyAgent}}<option value="{{.SelectedReplyAgent}}" selected disabled>Previous choice unavailable; review and choose another</option>{{end}}{{end}}
+{{if gt (len .ReplyAgentChoices) 0}}<option value="first_available" {{if eq .SelectedReplyAgent "first_available"}}selected{{end}}>First available on this card</option>{{end}}
+{{range .ReplyAgentChoices}}<option value="{{.AgentID}}" {{if eq $.SelectedReplyAgent .AgentID}}selected{{end}}>{{$.AgentChoiceLabel .}}{{if and $.Card.Assignment (eq $.Card.NextActor "assigned_agent") (eq $.Card.Assignment.AgentID .AgentID)}} (current queue){{end}}</option>{{end}}

@@ -9,7 +9,7 @@
 <summary class="pill state-pill inbox" data-capture-status-pill>Inbox</summary>
 <div class="card-popover">
 <label>Status<select name="status"><option value="inbox">Inbox</option><option value="blocked">Blocked</option><option value="planned">Planned</option><option value="backlog">Backlog</option><option value="hold">Hold</option><option value="abandoned">Abandoned</option><option value="failed">Failed</option><option value="skipped">Skipped</option></select></label>
-<label data-capture-reason>Reason (required for abandoned, failed or skipped)<input name="status_reason" maxlength="2000"></label>
+<label data-capture-reason>Reason (required for abandoned, failed or skipped)<input name="status_reason" maxlength="2000"></label>{{template "waiting-kind-select.gohtml" .}}
 <button type="button" data-close-card-menu>Done</button>
 </div></details>
 <details class="card-menu capture-local-editor">
@@ -46,7 +46,6 @@
 <label class="capture-comment">Initial comment<textarea rows="6" name="body" required maxlength="{{.MaxPostBytes}}" placeholder="Capture the thought, task or issue here."></textarea></label>
 <div class="capture-tools">
 <details class="capture-files" data-capture-files><summary class="pill">Attach files</summary>{{template "attachment-fields.gohtml" .}}</details>
-<span class="meta">Paste or drop files in the comment.</span>
 <details class="capture-advanced"><summary class="pill">Advanced</summary>
 <label>Comment type<select name="post_kind"><option value="legacy">Unclassified (manual)</option><option value="action">Actionable step</option><option value="information">Information / progress</option></select></label>
 <p class="meta">Initial comment is required (max {{.MaxPostBytes}} UTF-8 bytes). Record verified completion after capture.</p>

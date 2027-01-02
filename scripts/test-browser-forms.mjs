@@ -4,6 +4,7 @@ import {nativeDOMCondition} from './native-browser-readiness.mjs';
 import {testSharingBrowser} from './test-sharing-browser.mjs';
 import {testCardEditBrowser} from './test-card-edit-browser.mjs';
 import {testCardLayout} from './test-card-layout-browser.mjs';
+import {testReplySizingBrowser} from './test-reply-sizing-browser.mjs';
 import {testVersionReloadBrowser} from './test-version-reload-browser.mjs';
 import {testReplyRecoveryBrowser} from './test-reply-recovery-browser.mjs';
 import {testClosedCardBrowser} from './test-closed-card-browser.mjs';
@@ -16,19 +17,24 @@ import {testAtomicSupersede} from './test-atomic-supersede-browser.mjs';
 import {testIntegrityBrowser} from './test-integrity-browser.mjs';
 import {testEffectiveGuidanceCopy} from './test-guidance-copy-browser.mjs';
 import {testStatusPopout} from './test-status-popout-browser.mjs';
+import {testWaitingKindBrowser} from './test-waiting-kind-browser.mjs';
 import {testCrossTabReadPush} from './test-cross-tab-read-push-browser.mjs';
+import {testSameCardReplyPush} from './test-same-card-reply-push-browser.mjs';
 import {testCardTitleCounter} from './test-card-title-counter-browser.mjs';
 import {testStickyRecipients} from './test-sticky-recipients-browser.mjs';
 import {testAfterReplyNavigation} from './test-after-reply-navigation-browser.mjs';
+import {testHeaderOptions} from './test-header-options-browser.mjs';
 import {testKeyboardShortcutsBrowser} from './test-keyboard-shortcuts-browser.mjs';
 import {testQueryActionLinks} from './test-query-action-links-browser.mjs';
 import {testTimedBrowser} from './test-timed-browser.mjs';
 import {testResourceCheckBrowser} from './test-resource-check-browser.mjs';
+import {testCardDispositionBrowser} from './test-card-disposition-browser.mjs';
 import {testSkippedBrowser} from './test-skipped-browser.mjs';
 import {testGroupBrowser} from './test-group-browser.mjs';
 import {testQueryTrayBrowser} from './test-query-tray-browser.mjs';
 import {testShortcutEditorBrowser} from './test-shortcut-editor-browser.mjs';
 import {testBulkReadBrowser} from "./test-bulk-read-browser.mjs";
+import {testRapidFooter} from "./test-rapid-footer-browser.mjs";
 import {testQueueRowActions} from './test-queue-row-actions-browser.mjs';
 import {testActivityLeaseBrowser} from './test-activity-lease-browser.mjs';
 
@@ -40,6 +46,7 @@ import {testOwnerCommentEditBrowser} from './test-owner-comment-edit-browser.mjs
 import {testCardEvidenceBrowser} from './test-card-evidence-browser.mjs';
 import {testStagedAttachmentsBrowser} from './test-staged-attachments-browser.mjs';
 import {testRuleEditorBrowser} from './test-rule-editor-browser.mjs';
+import {testActionWebhookBrowser} from './test-action-webhook-browser.mjs';
 import {createHash,createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
@@ -282,6 +289,7 @@ try {
   await evaluate("(()=>{const f=document.querySelector('.wall-editor-dialog form');f.elements.title.value='Synthetic browser discussion';f.requestSubmit();return true})()");
   await waitDOM("document.querySelector('h1').textContent==='Synthetic browser discussion'&&!document.querySelector('.wall-editor-dialog')",'Edit fixture restore failed');
   console.log('Native card edit in Actions, keyboard modal, focus and save passed');
+  await testReplySizingBrowser({base,path,send,evaluate,waitDOM,submit});
   await testResourceCheckBrowser({base,path,send,evaluate,waitDOM,submit});
   await testTimedBrowser({base,path,send,evaluate,waitDOM,submit});
   // Force a cold navigation module on the handoff queue. Its clean anchors
@@ -303,8 +311,10 @@ try {
   await testLocalCommentPills({base,path,send,evaluate,waitDOM,submit});
   await testAtomicSupersede({base,path,send,evaluate,waitDOM,submit});
   await testStatusPopout({base,path,send,evaluate,waitDOM,submit});
+  await testWaitingKindBrowser({base,send,evaluate,waitDOM,submit,returnPath:path});
   await testAfterReplyNavigation({base,path,send,evaluate,waitDOM,submit});
   await testStickyRecipients({base,path,send,evaluate,waitDOM,submit});
+   await testHeaderOptions({base,path,send,evaluate,waitDOM,submit});
   await testKeyboardShortcutsBrowser({base,path,send,evaluate,waitDOM,submit});
   await testQueryActionLinks({base,path,send,evaluate,waitDOM,submit});
   await testAccountMenuLayer({base,path,send,evaluate,waitDOM,submit});
@@ -541,7 +551,7 @@ try {
   assert.deepEqual(await visiblePosts(),[...priorPosts,pagedPosts.at(-1)],'full reload changed durable post IDs');
   console.log('Native resolution, reopen, reconnect, paged reply and permalink retain discussion history');
 
-  const longCommand=Array.from({length:100},(_,i)=>'echo synthetic line '+i).join('\n')+'\n';
+  const longCommand=Array.from({length:100},(_,i)=>'echo synthetic line '+i+(i===50?' '+ 'x'.repeat(2400):'')).join('\n')+'\n';
   await submit(path+'/posts',{body:'```copy\n'+longCommand+'```'});
   await waitDOM("Array.from(document.querySelectorAll('[data-post-block]')).some(b=>b.querySelector('[data-post-text]')?.textContent.includes('echo synthetic line 99') && b.querySelector('[data-post-expand]')?.getClientRects().length)",'long code block or visible expand control missing');
   await evaluate(`(() => {
@@ -554,6 +564,47 @@ try {
     window.fullTextTrigger.click();
   })()`);
   await waitDOM("document.querySelector('.post-block-dialog').open && document.activeElement.hasAttribute('data-post-dialog-close')",'full code dialog or initial focus missing');
+  // Match the user's wide desktop, an ultrawide display and a narrow phone.
+  // Keep the page and dialog horizontally bounded; only the unwrapped pre
+  // scrolls horizontally, and the sticky close remains visible on long text.
+  const fullTextLayout=()=>evaluate(`(()=>{
+    const d=document.querySelector('.post-block-dialog'),r=d.getBoundingClientRect(),code=d.querySelector('.post-block-scroll'),heading=d.querySelector('.post-block-dialog-heading').getBoundingClientRect();
+    return {width:r.width,left:r.left,right:r.right,top:r.top,bottom:r.bottom,client:document.documentElement.clientWidth,page:document.documentElement.scrollWidth,win:innerWidth,height:innerHeight,
+      dialogClient:d.clientWidth,dialogScroll:d.scrollWidth,dialogTop:d.scrollTop,dialogHeight:d.clientHeight,dialogScrollHeight:d.scrollHeight,
+      codeClient:code.clientWidth,codeScroll:code.scrollWidth,codeLeft:code.scrollLeft,headingTop:heading.top,headingBottom:heading.bottom,pressed:d.querySelector('[data-post-wrap]').getAttribute('aria-pressed')};
+  })()`);
+  const fullTextViewport={height:1024,deviceScaleFactor:1,mobile:false};
+  const fullTextSizes=[];
+  try {
+    for(const width of [1972,3840,375]){
+      await send('Emulation.setDeviceMetricsOverride',{...fullTextViewport,width,height:width===375?780:1024});
+      await waitDOM('innerWidth==='+width+' && document.querySelector(".post-block-dialog:modal")','full text viewport not applied');
+      const size=await fullTextLayout();
+      fullTextSizes.push({viewport:width,dialogWidth:size.width,left:size.left,right:size.right});
+      assert.ok(size.width>=width-80&&size.width<=width-14&&size.left>=7&&size.right<=size.win-7,JSON.stringify(size));
+      assert.ok(size.top>=0&&size.bottom<=size.height+1&&size.page<=size.client+1&&size.dialogScroll<=size.dialogClient+1,JSON.stringify(size));
+      assert.ok(size.codeScroll>size.codeClient&&size.pressed==='false',JSON.stringify(size));
+      await evaluate("(()=>{const code=document.querySelector('.post-block-dialog .post-block-scroll');code.focus();code.scrollLeft=code.scrollWidth;return true})()");
+      const unwrapped=await fullTextLayout();
+      assert.ok(unwrapped.codeLeft>0&&await evaluate("document.activeElement===document.querySelector('.post-block-dialog .post-block-scroll')"),'unwrapped code must support keyboard focus and local horizontal scrolling');
+      await evaluate("document.querySelector('.post-block-dialog [data-post-wrap]').click()");
+      await waitDOM("(()=>{const d=document.querySelector('.post-block-dialog'),code=d.querySelector('.post-block-scroll');return d.querySelector('[data-post-wrap]').getAttribute('aria-pressed')==='true'&&code.scrollWidth<=code.clientWidth+1})()",'wrapped code still overflows');
+      assert.equal(await evaluate("document.querySelector('.post-block-dialog [data-post-text]').textContent"),longCommand,'wrapping changed source bytes');
+      const wrapped=await fullTextLayout();
+      assert.ok(wrapped.dialogScroll<=wrapped.dialogClient+1&&wrapped.page<=wrapped.client+1,JSON.stringify(wrapped));
+      await evaluate("(()=>{const d=document.querySelector('.post-block-dialog');d.scrollTop=d.scrollHeight;return true})()");
+      const scrolled=await fullTextLayout();
+      assert.ok(scrolled.dialogScrollHeight>scrolled.dialogHeight&&scrolled.dialogTop>0&&scrolled.headingTop>=scrolled.top&&scrolled.headingBottom<scrolled.bottom,JSON.stringify(scrolled));
+      await evaluate("(()=>{const d=document.querySelector('.post-block-dialog');d.scrollTop=0;d.querySelector('[data-post-wrap]').click();return true})()");
+      await waitDOM("(()=>{const d=document.querySelector('.post-block-dialog'),code=d.querySelector('.post-block-scroll');return d.querySelector('[data-post-wrap]').getAttribute('aria-pressed')==='false'&&code.scrollWidth>code.clientWidth})()",'unwrapping did not restore local horizontal scrolling');
+    }
+    assert.ok(fullTextSizes[1].dialogWidth>fullTextSizes[0].dialogWidth+1000,JSON.stringify(fullTextSizes));
+    console.log('Native responsive full text dialog widths:',JSON.stringify(fullTextSizes));
+  } finally {
+    await send('Emulation.clearDeviceMetricsOverride');
+  }
+  assert.equal(await evaluate("document.querySelector('.post-block-dialog').getAttribute('aria-label')"),'Full text block');
+  assert.ok(await evaluate("window.fullTextTrigger.closest('[data-post-block]').querySelector('[data-post-wrap]').getAttribute('aria-pressed')==='false'"),'dialog wrapping changed the original post');
   await evaluate("document.querySelector('.post-block-dialog [data-post-copy]').click()");
   await waitDOM("window.expandedCopied?.includes('echo synthetic line 99')",'dialog copy omitted full text');
   assert.equal(await evaluate('window.expandedCopied'),longCommand);
@@ -574,7 +625,7 @@ try {
   })()`);
   await waitDOM("document.querySelector('#reply input[name=attachment]').files.length===2 && document.querySelector('#reply textarea').value.includes('attachment:report%20%282%29.txt')",'editor did not stage duplicate files uniquely');
   assert.equal(await evaluate("document.querySelector('#reply input[name=attachment]').files[1].name"),'report (2).txt');
-  assert.ok(await evaluate("document.querySelector('[data-attachment-status]').textContent.includes('not uploaded')"));
+  assert.ok(await evaluate("document.querySelector('#reply form [data-attachment-status]').textContent.includes('not uploaded')"));
   await evaluate("((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));document.querySelector('#reply form').requestSubmit()");
   await waitDOM("document.querySelectorAll('.markdown-body a[href^=\"/attachments/\"]').length>=2 && document.body.textContent.includes('Synthetic staged draft')",'staged files did not become authorized attachment links');
   const downloaded=await send('Runtime.evaluate',{expression:`Promise.all(Array.from(document.querySelectorAll('.markdown-body a[href^="/attachments/"]')).map(a=>fetch(a.href).then(r=>r.text())))`,awaitPromise:true,returnByValue:true});
@@ -1334,8 +1385,12 @@ try {
   await waitDOM("document.querySelector('input[name=q]').value.includes('tag(\"pilot:browser\")') && document.querySelector('input[name=q]')===window.queryPickerInput && window.queryPickerDocument===true",'unified picker navigated instead of editing formula');
   await evaluate("const f=document.querySelector('form[data-query-compose]');f.elements.field.value='created.before';f.elements.field.dispatchEvent(new Event('change',{bubbles:true}));f.querySelector('[data-query-day]').value='2099-12-31';f.querySelector('button[value=include]').click()");
   await waitDOM("document.querySelector('input[name=q]').value.includes('created.before') && document.querySelector('input[name=q]')===window.queryPickerInput && window.queryPickerDocument===true",'date helper did not append locally');
+  for(const [field,date] of [['unread.before','2000-01-01'],['unread.after','2099-12-31']]){
+    await evaluate(`(()=>{const f=document.querySelector('form[data-query-compose]');f.elements.field.value='${field}';f.elements.field.dispatchEvent(new Event('change',{bubbles:true}));f.querySelector('[data-query-day]').value='${date}';f.querySelector('button[value=exclude]').click()})()`);
+    await waitDOM(`document.querySelector('input[name=q]').value.includes('${field}') && document.querySelector('input[name=q]')===window.queryPickerInput`,'Unread date helper did not append locally');
+  }
   await evaluate("document.querySelector('form[data-query-compose] button:not([name])').click()");
-  await waitDOM("new URL(location.href).searchParams.get('q')?.includes('tag(\"pilot:browser\")') && new URL(location.href).searchParams.get('q')?.includes('created.before') && document.body.textContent.includes('Synthetic browser discussion')",'explicit Find did not apply composed filters');
+  await waitDOM("new URL(location.href).searchParams.get('q')?.includes('tag(\"pilot:browser\")') && new URL(location.href).searchParams.get('q')?.includes('created.before') && new URL(location.href).searchParams.get('q')?.includes('unread.before') && new URL(location.href).searchParams.get('q')?.includes('unread.after') && document.body.textContent.includes('Synthetic browser discussion')",'explicit Find did not apply composed filters');
   console.log('Native unified query picker passed');
   await testQueryTrayBrowser({base,send,evaluate,waitDOM});
   // Start authorization from a different loopback origin; verify the browser
@@ -1425,7 +1480,7 @@ try {
     await clickCardControl('.card-actions-menu>summary');
     await waitDOM("document.querySelector('.card-actions-menu').open",'Actions popout did not open with a pointer');
     assert.ok(await evaluate("(()=>{const pop=document.querySelector('.card-actions-menu>div'),r=pop.getBoundingClientRect(),b=[...pop.querySelectorAll(':scope > button[data-open-routing]')].map(e=>e.getBoundingClientRect());return r.left>=0&&r.right<=innerWidth+1&&b.every((v,i)=>v.left>=r.left&&v.right<=r.right&&(i===0||v.top>=b[i-1].bottom-1))})()"),'routing buttons must be separate rows within the popout');
-    await clickCardControl('.card-actions-menu button[data-open-routing='+mode+']');
+    await clickCardControl('.card-actions-menu>div>button[data-open-routing='+mode+']');
   }
   await openActions('preference');
   await waitDOM("document.querySelector('[data-status-editor][open] .routing-preference[open] select[name=preferred_agent]')",'preference picker did not remain open');
@@ -1453,6 +1508,16 @@ try {
   await clickCardControl('[data-card-schedule-editor] .dialog-close');
   await waitDOM("!document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal')",'snooze cancel did not close');
   assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.status,'inbox','opening/cancelling snooze changed status');
+  // The distinct new header schedule-and-next command uses the same modal
+  // but selects the next mode. Scroll the long command section independently.
+  await clickCardControl('.card-actions-menu>summary');
+  await waitDOM("document.querySelector('.card-actions-menu').open",'Actions did not reopen after cancelling ordinary snooze');
+  await clickCardControl('.card-actions-menu [data-header-schedule-next]');
+  await waitDOM("document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal [data-schedule-preview]')?.elements.schedule_navigation.value==='next'",'header snooze-and-next did not open exact next-mode modal');
+  await clickCardControl('[data-card-schedule-editor] .dialog-close');
+  await waitDOM("!document.querySelector('[data-card-schedule-editor] .wall-editor-dialog:modal')",'snooze-and-next cancel did not close');
+  assert.equal((await mcpCall('wall_get_card',{id:directAgentCard.id})).card.status,'inbox','opening/cancelling snooze-and-next changed status');
+
   await openActions('route_agent');
   await waitDOM("document.querySelector('[data-status-editor][open] select[name=status]')?.value==='route_agent'&&!document.querySelector('[data-route-agent-fields]').hidden",'direct handoff picker did not reveal eligible writers');
   assert.ok(await evaluate("document.querySelector('[data-wall-frame=next-actor-display]').dataset.nextActor==='owner'"),'opening send picker routed work prematurely');
@@ -1515,6 +1580,7 @@ try {
   console.log('Native owner history runs, real MCP agent boundaries, WSS expansion, unresolved action and paginated anchor passed');
 
   await testCrossTabReadPush({base,path,port,send,evaluate,waitDOM,waitFor,observedFrames,mcpCall});
+  await testSameCardReplyPush({base,path,port,send,evaluate,waitDOM,waitFor,mcpCall});
 
   // New counts are a subset of unread, not an alias. Test actual live MCP
   // creation/first opening/later reply against the named saved pilot filter.
@@ -1604,6 +1670,7 @@ try {
   assert.ok(await evaluate(`new URL(document.querySelector('.card-header .blocker-summary a').href).pathname==='/cards/${counted.id}'`),'blocker link wrong card');
   console.log('Native actual prerequisite blocker summary and canonical link passed');
   await testBulkReadBrowser({base,send,evaluate,waitDOM,mcpCall});
+  await testRapidFooter({base,path,send,evaluate,waitDOM,mcpCall});
   await testQueueRowActions({base,send,evaluate,waitDOM,mcpCall});
   await testActivityLeaseBrowser({base,send,evaluate,waitDOM,mcpCall});
   await testOwnerCommentEditBrowser({base,send,evaluate,waitDOM,submit,mcpCall});
@@ -1616,6 +1683,9 @@ try {
   assert.equal(await evaluate("document.querySelector('footer').textContent"),footer);
   console.log('Native error page and runtime footer passed');
   await testSkippedBrowser({base,send,evaluate,waitDOM,submit});
+  // This scenario deliberately leaves multiple unread/attention fixtures. Run
+  // it after the first-tenant global queue-count/read assertions, before auth tests.
+  await testCardDispositionBrowser({base,path,send,evaluate,waitDOM,submit});
   await send('Page.navigate',{url:base+'/account'});
   await waitDOM("Boolean(document.querySelector('form[action=\"/account\"]'))",'Account form missing');
   const newPassword='synthetic-browser-replacement-password';
@@ -1727,6 +1797,7 @@ try {
   console.log('Native two-tenant passkey isolation and revocation passed');
   await testStagedAttachmentsBrowser({base,send,evaluate,waitDOM});
   await testRuleEditorBrowser({base,send,evaluate,waitDOM,submit});
+  await testActionWebhookBrowser({base,send,evaluate,waitDOM,submit});
   await testMarkdownTable({base,send,evaluate,waitDOM,submit});
 
 

@@ -136,9 +136,13 @@ func TestOwnerAttentionIsIndependentOfRoutingAndRead(t *testing.T) {
 		t.Fatal(e)
 	}
 	check("AttentionFor(owner)", c.ID)
+	ackNoticePage(t, s, c.ID, 0, ownerView.AttentionPosts)
+	check("AttentionFor(owner)", c.ID)
 	if e = s.MarkOpened(owner, c.ID, newer.ID, []int64{newer.ID}); e != nil {
 		t.Fatal(e)
 	}
+	check("AttentionFor(owner)", c.ID)
+	ackNoticePage(t, s, c.ID, 0, []int64{newer.ID})
 	check("AttentionFor(owner)")
 	check(inbox, other.ID)
 	if e = s.MarkUnread(owner, c.ID); e != nil {
@@ -229,6 +233,7 @@ func TestOwnerAttentionDeepLinkDoesNotAcknowledgeUnrenderedPage(t *testing.T) {
 	if e = s.MarkOpened(owner, c.ID, page.ReadThrough, page.AttentionPosts); e != nil {
 		t.Fatal(e)
 	}
+	ackNoticePage(t, s, c.ID, second.ID-1, page.AttentionPosts)
 	page, e = s.Get(owner, c.ID, 0, 1)
 	if e != nil || !page.Card.OwnerAttention || len(page.AttentionPosts) != 1 || page.AttentionPosts[0] != first.ID || page.Card.OwnerAttentionPostURL != postURL(c.ID, first.ID) {
 		t.Fatal(page, e)
@@ -243,6 +248,7 @@ func TestOwnerAttentionDeepLinkDoesNotAcknowledgeUnrenderedPage(t *testing.T) {
 	if e = s.MarkOpened(owner, c.ID, page.ReadThrough, page.AttentionPosts); e != nil {
 		t.Fatal(e)
 	}
+	ackNoticePage(t, s, c.ID, 0, page.AttentionPosts)
 	page, e = s.Get(owner, c.ID, third.ID-1, 1)
 	if e != nil || len(page.AttentionPosts) != 1 || page.AttentionPosts[0] != third.ID || page.Card.OwnerAttentionPostURL != postURL(c.ID, third.ID) {
 		t.Fatal(page, e)
@@ -250,11 +256,24 @@ func TestOwnerAttentionDeepLinkDoesNotAcknowledgeUnrenderedPage(t *testing.T) {
 	if e = s.MarkOpened(owner, c.ID, page.ReadThrough, page.AttentionPosts); e != nil {
 		t.Fatal(e)
 	}
+	ackNoticePage(t, s, c.ID, third.ID-1, page.AttentionPosts)
 	if e = s.MarkUnread(owner, c.ID); e != nil {
 		t.Fatal(e)
 	}
 	page, e = s.Get(owner, c.ID, 0, 10)
 	if e != nil || page.Card.OwnerAttention || !page.Card.Unread {
 		t.Fatal(page, e)
+	}
+}
+
+func ackNoticePage(t *testing.T, s *Store, id string, after int64, ids []int64) {
+	t.Helper()
+	page, e := s.Get(owner, id, after, 100)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, e = s.applyOptionDisposition(id, "ack-"+strconv.FormatInt(ids[0], 10), optionDispositionInput{Revision: page.Card.Revision, Disposition: ReplyUnchanged, Navigation: navStay, NoticeIDs: ids, PageAfter: after})
+	if e != nil {
+		t.Fatal(e)
 	}
 }

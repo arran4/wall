@@ -261,11 +261,25 @@ func TestHTTPMCPWebsocket(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	// Assert the additive agent bootstrap tool separately, preserving the
+	// exact legacy registry expectation (also independently extended by
+	// the action-webhook PR).
+	workQueues := 0
+	list.Tools = slices.DeleteFunc(list.Tools, func(tool *mcp.Tool) bool {
+		if tool.Name != "wall_get_work_queue" {
+			return false
+		}
+		workQueues++
+		return true
+	})
+	if workQueues != 1 {
+		t.Fatal("agent bootstrap tool count", workQueues)
+	}
 	var names []string
 	for _, v := range list.Tools {
 		names = append(names, v.Name)
 	}
-	want := []string{"wall_abort_attachment", "wall_accept_card", "wall_add_card_evidence", "wall_append_post", "wall_apply_card_batch", "wall_attachment_upload_status", "wall_begin_attachment", "wall_cancel_schedule", "wall_card_activity", "wall_claim_card", "wall_complete_triage", "wall_create_relation_rule", "wall_disable_own_relation", "wall_fork_card", "wall_get_attachment", "wall_get_card", "wall_get_collection_note", "wall_get_group", "wall_get_guidance", "wall_get_image", "wall_identity", "wall_issue_agent_cli_token", "wall_issue_job_upload", "wall_list_agent_cli_tokens", "wall_list_card_evidence", "wall_list_card_reference_revisions", "wall_list_cards", "wall_list_changes", "wall_list_collections", "wall_list_due_resource_checks", "wall_list_groups", "wall_list_job_uploads", "wall_list_relations", "wall_list_resources", "wall_list_timed_actions", "wall_mark_read", "wall_observe_resource", "wall_propose_guidance", "wall_remove_card_link", "wall_revoke_agent_cli_token", "wall_revoke_job_upload", "wall_schedule_card", "wall_set_card_link", "wall_set_post_done", "wall_set_post_labels", "wall_update_card", "wall_update_card_reference", "wall_update_collection_note", "wall_upload_attachment_chunk", "wall_upsert_card", "wall_validate_relation_rule"}
+	want := []string{"wall_abort_attachment", "wall_accept_card", "wall_add_card_evidence", "wall_append_post", "wall_apply_card_batch", "wall_attachment_upload_status", "wall_begin_attachment", "wall_cancel_schedule", "wall_card_activity", "wall_claim_card", "wall_complete_triage", "wall_create_action_webhook", "wall_create_relation_rule", "wall_disable_own_relation", "wall_fork_card", "wall_get_attachment", "wall_get_card", "wall_get_collection_note", "wall_get_group", "wall_get_guidance", "wall_get_image", "wall_identity", "wall_issue_agent_cli_token", "wall_issue_job_upload", "wall_list_action_webhooks", "wall_list_agent_cli_tokens", "wall_list_card_evidence", "wall_list_card_reference_revisions", "wall_list_cards", "wall_list_changes", "wall_list_collections", "wall_list_due_resource_checks", "wall_list_groups", "wall_list_job_uploads", "wall_list_relations", "wall_list_resources", "wall_list_timed_actions", "wall_mark_read", "wall_observe_resource", "wall_propose_guidance", "wall_remove_card_link", "wall_revoke_action_webhook", "wall_revoke_agent_cli_token", "wall_revoke_job_upload", "wall_schedule_card", "wall_set_card_link", "wall_set_post_done", "wall_set_post_labels", "wall_update_action_webhook", "wall_update_card", "wall_update_card_reference", "wall_update_collection_note", "wall_upload_attachment_chunk", "wall_upsert_card", "wall_validate_action_webhook", "wall_validate_relation_rule"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("tool list %v", names)
 	}

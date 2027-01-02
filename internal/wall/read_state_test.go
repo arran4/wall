@@ -117,4 +117,19 @@ func TestReadTimestampMigrationLeavesLegacyUnknown(t *testing.T) {
 	if c.Card.ReadState != "unread" || c.Card.ReadStateSince != nil || c.Card.FirstRecordedOpen != nil || c.Card.StatusChanged != nil {
 		t.Fatal(c.Card)
 	}
+	// Legacy mark-unread remains unread but not fabricated into a date range.
+	for _, tc := range []struct {
+		query string
+		count int
+	}{
+		{`=Unread()`, 1},
+		{`=Unread.before("2027-01-01T00:00:00Z")`, 0},
+		{`=Unread.after("1970-01-01T00:00:00Z")`, 0},
+		{`=NOT(Unread.before("2027-01-01T00:00:00Z"))`, 1},
+	} {
+		page, err := s.List(owner, Filter{Status: "all", Search: tc.query})
+		if err != nil || len(page.Cards) != tc.count {
+			t.Fatal(tc, page, err)
+		}
+	}
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {rememberDiscussion, patchDiscussion, sameServerFragment, patchQueue, patchCatalogue, liveFragmentImpact, protectedFragmentImpact} from "./templates/discussion-fragments.mjs";
+import {rememberDiscussion, patchDiscussion, sameServerFragment, patchQueue, patchCatalogue, liveFragmentImpact, protectedFragmentImpact, invalidateServerFragment} from "./templates/discussion-fragments.mjs";
 
 // Minimal DOM abstraction to verify identity and placement, independent of
 // clipboard, browser APIs and implementation-specific HTML serialization.
@@ -244,4 +244,22 @@ test("unrecognised fragments protect selected or edited descendants before full 
  const unknown=new Node("other","new");
  assert.equal(protectedFragmentImpact(liveFragmentImpact(old,unknown),[input],null),true);
  assert.equal(protectedFragmentImpact(liveFragmentImpact(old,unknown),[],null),false);
+});
+
+test("partial discussion displays new post while preserved footer remains pending",()=>{
+ const make=(posts,revision)=>{const main=card(posts);const edit=new Node("reply","guard "+revision);main.children[2].remove();main.insertBefore(new Node("","footer",[edit],"card-footer"),null);return main};
+ const old=make([new Node("post-1","existing")],1);rememberDiscussion(old);
+ const footer=old.children[2],reply=footer.children[0];reply.localState={draft:"held",files:["file"]};
+ const fresh=()=>make([new Node("post-1","existing"),new Node("post-2","new")],2);
+ assert.equal(protectedFragmentImpact(liveFragmentImpact(old,fresh()),[reply],null),true);
+ assert.equal(protectedFragmentImpact(liveFragmentImpact(old,fresh(),["card-footer"]),[reply],null),false);
+ assert.ok(patchDiscussion(old,fresh(),[],"",["card-footer"]));invalidateServerFragment(old);
+ assert.equal(old.children[1].children[1].id,"post-2");
+ assert.equal(old.children[2],footer);assert.equal(footer.children[0],reply);
+ assert.equal(reply.html,"guard 1");assert.deepEqual(reply.localState,{draft:"held",files:["file"]});
+ assert.equal(sameServerFragment(old,fresh()),false,"partial snapshot must not swallow the pending full update");
+ assert.equal(protectedFragmentImpact(liveFragmentImpact(old,fresh()),[reply],null),true);
+ assert.ok(patchDiscussion(old,fresh()));
+ assert.equal(old.children[1].children.length,2);assert.equal(old.children[2].children[0].html,"guard 2");
+ assert.ok(sameServerFragment(old,fresh()));
 });

@@ -51,12 +51,13 @@ func TestMCPTermAndAuthorizationHints(t *testing.T) {
 	mutable := hints{false, true, false, true}
 	mutableStable := hints{false, true, true, true}
 	expected := map[string]hints{
-		"wall_identity": read, "wall_issue_agent_cli_token": mutable, "wall_list_agent_cli_tokens": read, "wall_revoke_agent_cli_token": {false, true, true, false}, "wall_list_job_uploads": read, "wall_issue_job_upload": mutable, "wall_revoke_job_upload": mutableStable, "wall_get_guidance": read, "wall_list_cards": read, "wall_list_changes": read,
+		"wall_get_work_queue": read,
+		"wall_identity":       read, "wall_issue_agent_cli_token": mutable, "wall_list_agent_cli_tokens": read, "wall_revoke_agent_cli_token": {false, true, true, false}, "wall_list_job_uploads": read, "wall_issue_job_upload": mutable, "wall_revoke_job_upload": mutableStable, "wall_get_guidance": read, "wall_list_cards": read, "wall_list_changes": read,
 		"wall_list_collections": read, "wall_list_groups": read, "wall_get_group": read, "wall_get_collection_note": read, "wall_update_collection_note": mutableStable,
 		"wall_list_card_reference_revisions": read, "wall_update_card_reference": mutableStable,
 		"wall_list_card_evidence": read, "wall_add_card_evidence": additive,
 		"wall_list_timed_actions": read, "wall_list_resources": read, "wall_list_due_resource_checks": read, "wall_list_relations": read,
-		"wall_validate_relation_rule": read, "wall_get_card": read, "wall_get_image": read, "wall_get_attachment": read,
+		"wall_validate_relation_rule": read, "wall_validate_action_webhook": read, "wall_list_action_webhooks": read, "wall_create_action_webhook": additive, "wall_revoke_action_webhook": mutableStable, "wall_update_action_webhook": mutable, "wall_get_card": read, "wall_get_image": read, "wall_get_attachment": read,
 		// Reading an upload is nonmutating but remains restricted to its
 		// uploader and the existing write grant.
 		"wall_attachment_upload_status": {true, false, false, true},

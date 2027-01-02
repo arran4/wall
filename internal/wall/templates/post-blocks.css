@@ -20,7 +20,8 @@
 /* Long blocks retain their full scrollable text; View full opens a native dialog. */
 .post-block-scroll,.post-quote-text{max-height:min(24rem,55vh);overflow:auto}
 .post-block-expanded .post-block-scroll,.post-block-expanded .post-quote-text{max-height:none}
-.post-block-dialog{width:min(90vw,1000px);max-width:90vw;max-height:90vh;padding:0 14px 14px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--ink);overflow:auto}
+/* The full viewer uses the viewport, not the narrower discussion measure. */
+.post-block-dialog{width:calc(100vw - clamp(16px,4vw,64px));max-width:calc(100% - 16px);max-height:90vh;padding:0 14px 14px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--ink);overflow:auto}
 .post-block-dialog::backdrop{background:#15283c88}
 .post-block-dialog-heading{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:10px 0;background:#fff}
 .post-block-dialog .post-block-scroll,.post-block-dialog .post-quote-text{max-height:none}
