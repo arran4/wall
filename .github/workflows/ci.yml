@@ -202,6 +202,7 @@ jobs:
         with:
           node-version: '22'
       - name: Verify archives and launch the candidate
+        timeout-minutes: 15
         run: bash scripts/smoke-release-artifacts.sh --browser
 
   container-smoke:

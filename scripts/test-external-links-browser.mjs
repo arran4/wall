@@ -2,6 +2,26 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
 
+// Chrome can preconnect without sending an HTTP request. Node's server.close
+// waits for those sockets (and stops the request-timeout checker); tear down
+// all fixture connections explicitly before the browser itself is closed.
+export function trackFixtureShutdown(server) {
+  const sockets=new Set();
+  server.on('connection',socket=>{
+    sockets.add(socket);
+    socket.once('close',()=>sockets.delete(socket));
+  });
+  return ()=>new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('external HTTP fixture shutdown timed out')),3000);
+    server.close(error=>{
+      clearTimeout(timer);
+      if(error)reject(error);else resolve();
+    });
+    server.closeAllConnections();
+    for(const socket of sockets)socket.destroy();
+  });
+}
+
 // Local second origin proves native navigation without accessing real external
 // websites. This exercises real clicks, HTTP forms and the browser's targets.
 export async function testExternalLinksBrowser({base,send,evaluate,waitDOM,submit}) {
@@ -11,6 +31,7 @@ export async function testExternalLinksBrowser({base,send,evaluate,waitDOM,submi
     res.setHeader('Content-Type','text/html');
     res.end('<!doctype html><title>External fixture</title><script>document.title=window.opener?"External with opener":"External without opener"</script>');
   });
+  const shutdown=trackFixtureShutdown(external);
   await new Promise((resolve,reject)=>external.once('error',reject).listen(0,'127.0.0.1',resolve));
   const destination='http://127.0.0.1:'+external.address().port+'/external-link-proof';
   const setting='/settings/external-links';
@@ -68,5 +89,5 @@ export async function testExternalLinksBrowser({base,send,evaluate,waitDOM,submi
     await preference('new-tab');
     await openCard();
     console.log('Native external link opening, same-origin navigation, no opener/referrer and saved preference passed');
-  } finally { await new Promise(resolve=>external.close(resolve)); }
+  } finally { await shutdown(); }
 }
