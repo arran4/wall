@@ -22,7 +22,7 @@ func parseQueryInstant(raw string) (time.Time, error) {
 }
 func dateQueryField(field string) bool {
 	switch strings.ToLower(field) {
-	case "updated.before", "updated.after", "created.before", "created.after":
+	case "updated.before", "updated.after", "created.before", "created.after", "unread.before", "unread.after":
 		return true
 	}
 	return false
