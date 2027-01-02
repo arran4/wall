@@ -284,5 +284,8 @@ button[data-comment-resolution-open]{cursor:pointer;text-align:left;font:inherit
 .long-card-description-preview [data-card-reference-body]>:last-child{margin-bottom:0}
 .long-card-description-preview>.meta{margin:6px 0 0}
 
+/* The entire native file-picker label is the browser click/drop/paste surface. */
+.attachment-drop{display:flex;flex-direction:column;align-items:stretch;gap:4px;min-width:0;padding:9px;font-weight:400;border:1px dashed var(--border);border-radius:4px;cursor:pointer}.attachment-drop:focus-within{outline:2px solid currentColor;outline-offset:2px}.attachment-drop .attachment-hint{font-size:12px;font-style:italic;font-weight:400;color:#56687e;overflow-wrap:anywhere}.attachment-drop input[type=file]{width:100%;min-width:0;border:0;padding:3px 0;cursor:pointer;font-weight:400}
+
 /* Linked card actions use intrinsic column sizes; do not inherit the generic 48% first column. */
 [data-wall-frame="rules"]>table{table-layout:auto}[data-wall-frame="rules"]>table td{vertical-align:top;overflow-wrap:anywhere}[data-wall-frame="rules"]>table td:first-child{width:auto}
