@@ -5,8 +5,8 @@
 {{template "card-revision.gohtml" .}}
 <input type="hidden" name="reference_revision" value="{{.CardReference.Revision}}">
 <label>Title<input name="title" required maxlength="200" value="{{.Card.Title}}"></label>
-<label>Short description<input name="description" maxlength="500" value="{{.CardReference.Description}}"></label>
-<p class="meta">The shared working note is unchanged.</p>
+<label>Short description (queue index)<input name="description" maxlength="500" value="{{.CardReference.Description}}"></label>
+<p class="meta">The Long Card Description is unchanged.</p>
 <button>Save details</button><button type="reset" data-close-card-menu>Cancel</button>
 </form>
 <p class="meta">Optional sections save separately; saving one does not apply edits from another. Save a section before editing another.</p>

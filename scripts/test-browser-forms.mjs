@@ -622,7 +622,7 @@ try {
   })()`);
   await waitDOM("document.querySelector('#reply input[name=attachment]').files.length===2 && document.querySelector('#reply textarea').value.includes('attachment:report%20%282%29.txt')",'editor did not stage duplicate files uniquely');
   assert.equal(await evaluate("document.querySelector('#reply input[name=attachment]').files[1].name"),'report (2).txt');
-  assert.ok(await evaluate("document.querySelector('[data-attachment-status]').textContent.includes('not uploaded')"));
+  assert.ok(await evaluate("document.querySelector('#reply form [data-attachment-status]').textContent.includes('not uploaded')"));
   await evaluate("((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));document.querySelector('#reply form').requestSubmit()");
   await waitDOM("document.querySelectorAll('.markdown-body a[href^=\"/attachments/\"]').length>=2 && document.body.textContent.includes('Synthetic staged draft')",'staged files did not become authorized attachment links');
   const downloaded=await send('Runtime.evaluate',{expression:`Promise.all(Array.from(document.querySelectorAll('.markdown-body a[href^="/attachments/"]')).map(a=>fetch(a.href).then(r=>r.text())))`,awaitPromise:true,returnByValue:true});

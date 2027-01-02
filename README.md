@@ -15,7 +15,7 @@ Keep using whichever assistant is best for the job. Keep the work in Wall.
 | Benefit | How Wall helps |
 | --- | --- |
 | Keep your attention on the work that needs you | Separate your own actionable Inbox from work assigned to agents, blocked dependencies, scheduled follow-ups and closed work. |
-| Pick up where you left off | A stable card URL, current Notes, discussion, evidence and external references keep context together across sessions and tools. |
+| Pick up where you left off | A stable card URL, Long Card Description, discussion, evidence and external references keep context together across sessions and tools. |
 | Make handoffs explicit | Route a task to an eligible agent, or let an eligible agent claim an unassigned offer; return it to a human only when their next action is ready. |
 | Know what happened and why | Keep comments, action outcomes, workflow changes, attached results and dependency outcomes together. Reading a comment is not the same as completing it. |
 | Keep control of your information and decisions | Self-host the service, grant exact read/write scopes to each connection, revoke access, and retain owner control over consequential external actions. |
@@ -24,7 +24,7 @@ Keep using whichever assistant is best for the job. Keep the work in Wall.
 ## What can you do with it?
 
 - **Develop and maintain software:** investigate a bug, split work across assistants, record a PR and its actual test evidence, ask the human to merge or deploy when necessary, and unblock the next task once the prerequisite is verified.
-- **Coordinate projects and ongoing research:** capture an idea in a card, keep the current facts in Notes, attach supporting documents, ask a different assistant for a second opinion, and schedule a follow-up without losing the discussion.
+- **Coordinate projects and ongoing research:** capture an idea in a card, set its durable goal and requirements in the Long Card Description, use comments for progress and notes, attach supporting documents, ask a different assistant for a second opinion, and schedule a follow-up without losing the discussion.
 - **Run personal work on your own infrastructure:** keep records of maintenance, configuration changes, exact commands, and results; route actionable items separately from parked ideas or informational notices.
 - **Bridge chat, the browser and the command line:** connect compatible MCP clients, use a browser to inspect the same work, or use a card-scoped CLI credential for verified attachments and script results.
 

@@ -276,5 +276,13 @@ button[data-comment-resolution-open]{cursor:pointer;text-align:left;font:inherit
 .has-post-block-controls [data-card-schedule-editor]:not([open]){display:none}
 [data-card-schedule-editor] .wall-editor-dialog{width:min(620px,calc(100% - 24px))}
 
+/* Long description remains outside the sticky card header and tabs. */
+.long-card-description .card-heading h2{margin:0;font-size:1.08rem}
+.long-card-description-preview{padding:10px 14px;margin-bottom:12px}
+.long-card-description-preview [data-card-reference-body]{max-height:min(16rem,40vh);overflow:auto;overscroll-behavior:contain}
+.long-card-description-preview [data-card-reference-body]>:first-child{margin-top:0}
+.long-card-description-preview [data-card-reference-body]>:last-child{margin-bottom:0}
+.long-card-description-preview>.meta{margin:6px 0 0}
+
 /* Linked card actions use intrinsic column sizes; do not inherit the generic 48% first column. */
 [data-wall-frame="rules"]>table{table-layout:auto}[data-wall-frame="rules"]>table td{vertical-align:top;overflow-wrap:anywhere}[data-wall-frame="rules"]>table td:first-child{width:auto}

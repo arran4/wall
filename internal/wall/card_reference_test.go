@@ -165,6 +165,10 @@ func TestCardReferenceBrowserAndMCP(t *testing.T) {
 		return w
 	}
 	path := "/cards/" + c.ID + "/reference"
+	commentsPath := "/cards/" + c.ID
+	if w := request("GET", commentsPath, nil, base, token); w.Code != 200 || !strings.Contains(w.Body.String(), "Long Card Description") || !strings.Contains(w.Body.String(), "Add long description") || !strings.Contains(w.Body.String(), `data-wall-frame="thread"`) || strings.Count(w.Body.String(), `data-wall-frame="card-reference"`) != 1 {
+		t.Fatal("empty Long Card Description missing from Comments", w.Code)
+	}
 	form := url.Values{"csrf": {session.CSRF}, "expected_revision": {"0"}, "description": {"Visible description"}, "body": {"# Working note\n<script>unsafe()</script>\n![remote](https://example.test/tracker.png)"}}
 	if w := request("POST", path, form, "http://untrusted.test", token); w.Code != 403 {
 		t.Fatal("cross origin", w.Code)
@@ -182,6 +186,20 @@ func TestCardReferenceBrowserAndMCP(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "<h1>Working note</h1>") || !strings.Contains(w.Body.String(), "Visible description") || strings.Contains(w.Body.String(), "<script>unsafe()") || strings.Contains(w.Body.String(), `src="https://example.test/tracker.png"`) {
 		t.Fatal("unsafe or missing rendering", w.Code)
 	}
+	if w := request("GET", commentsPath, nil, base, token); w.Code != 200 || !strings.Contains(w.Body.String(), "<h1>Working note</h1>") || !strings.Contains(w.Body.String(), "Edit long description") || strings.Contains(w.Body.String(), `src="https://example.test/tracker.png"`) {
+		t.Fatal("current description missing or unsafe on Comments", w.Code)
+	}
+	badView := url.Values{"csrf": {session.CSRF}, "expected_revision": {"1"}, "description_view": {"https://example.test/"}, "body": {"Invalid return view"}}
+	if w := request("POST", path, badView, base, token); w.Code != 400 {
+		t.Fatal("invalid description return view accepted", w.Code)
+	}
+	inline := url.Values{"csrf": {session.CSRF}, "expected_revision": {"1"}, "description_view": {"discussion"}, "description_after": {"3"}, "body": {"Updated from Comments"}}
+	if w := request("POST", path, inline, base, token); w.Code != 303 || w.Header().Get("Location") != commentsPath+"?after=3" {
+		t.Fatal("description edit did not return to Comments", w.Code, w.Header().Get("Location"))
+	}
+	if w := request("GET", cardReferenceURL(c.ID), nil, base, token); w.Code != 200 || !strings.Contains(w.Body.String(), "Updated from Comments") || !strings.Contains(w.Body.String(), "Visible description") {
+		t.Fatal("shared description edit did not propagate", w.Code)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	client, e := mcp.NewClient(&mcp.Implementation{Name: "synthetic", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: base + "/mcp", HTTPClient: &http.Client{Transport: bearerTransport{agentToken}}, DisableStandaloneSSE: true}, nil)
@@ -196,14 +214,14 @@ func TestCardReferenceBrowserAndMCP(t *testing.T) {
 		}
 		return r
 	}
-	call("wall_update_card_reference", map[string]any{"id": c.ID, "expected_revision": 1, "body": "MCP replacement", "event_id": "mcp-1"})
+	call("wall_update_card_reference", map[string]any{"id": c.ID, "expected_revision": 2, "body": "MCP replacement", "event_id": "mcp-1"})
 	r := call("wall_get_card", map[string]any{"id": c.ID})
 	data, e := json.Marshal(r.StructuredContent)
 	if e != nil {
 		t.Fatal(e)
 	}
 	var thread Thread
-	if e = json.Unmarshal(data, &thread); e != nil || thread.Reference.Body != "MCP replacement" || thread.Card.Description != "Visible description" || thread.Reference.Revision != 2 {
+	if e = json.Unmarshal(data, &thread); e != nil || thread.Reference.Body != "MCP replacement" || thread.Card.Description != "Visible description" || thread.Reference.Revision != 3 {
 		t.Fatal(thread, e)
 	}
 	call("wall_list_card_reference_revisions", map[string]any{"id": c.ID, "limit": 1})
