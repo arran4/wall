@@ -48,7 +48,8 @@ When the owner directly sends a card URL with a request or update, read the card
 | wall_issue_job_upload | Issue a single-job capability for one scoped card, expiring in 48 hours |
 | wall_list_job_uploads | Read own grant metadata and submitted result post IDs, no token |
 | wall_revoke_job_upload | Revoke own result upload grant by ID and card |
-| wall_append_post | Append post (normal reply or agent-only note), optional initial done state, up to three validated base64 images |
+| wall_append_post | Append post (normal reply or agent-only note), optional typed owner decision choices, optional initial done state, up to three validated base64 images |
+| wall_revoke_comment_choices | Revoke your own comment’s unexecuted response choices; defaults and historical receipts remain |
 | wall_mark_read | Advance this agent's read cursor through a post ID or latest visible post |
 | wall_set_post_done | Set a visible comment's shared done state by card ID and post ID, or reopen |
 | wall_fork_card | Create a separate discussion from a visible card or public comment with a stable idempotency key |
@@ -415,3 +416,74 @@ field omitted to preserve it. Browser Notes attachments are saved atomically
 with the new note revision as public scoped card evidence. Existing private
 comment attachments cannot be embedded; only direct/public attachments are
 available to the shared Markdown renderer.
+
+
+## Trial: contextual owner response choices
+
+Ordinary Markdown and ordinary replies remain the default. Only offer choices when
+the owner really needs to make a specific decision. A choice is an explicit
+structured field of a public, unresolved `kind: "action"` comment addressed to
+`next_actor: "owner"` by its currently assigned write-eligible agent. The card
+must be in the inbox. Supply the live `expected_revision` and a stable
+`event_id` as for other routing mutations. For example:
+
+```json
+{
+  "id": "<card-id>",
+  "kind": "action",
+  "body": "**Decision needed:** Forward merge or rebase the reviewed PRs?",
+  "next_actor": "owner",
+  "expected_revision": 12,
+  "event_id": "pr-review-decision-1",
+  "response_choices": [
+    {
+      "id": "forward",
+      "label": "Use forward merges",
+      "response": "Use forward merges; preserve review history.",
+      "then": {"resolve": true, "route": "assigned_agent"}
+    },
+    {
+      "id": "rebase",
+      "label": "Use true rebase",
+      "response": "Rebase the remaining branches and verify their patches.",
+      "then": {"resolve": true, "route": "assigned_agent"}
+    }
+  ]
+}
+```
+
+Supply one to six distinct lowercase IDs (ASCII letters, digits, hyphen or
+underscore, 1–64 bytes), concise labels (80 UTF-8 bytes), nonblank actual
+responses (2,000 UTF-8 bytes, also subject to the configured post limit) and a
+typed Then. `resolve` only marks **this decision** answered; never use it to
+claim external work has been done. `route` is one of `unchanged`, `owner` or
+`assigned_agent`; no complete/skip/schedule/access/label/external or arbitrary
+commands. The latter route cannot strand other outstanding owner actions.
+
+Each choice button shows its actual default reply and Then. Clicking it as the
+signed-in owner creates an actual owner-authored comment; **Inspect / edit**
+opens a modal with the contextual source `When Comment(id).Action("choice")`,
+editable reply text and typed Then, and explicit Execute. Those edits change
+only this invocation, not stored defaults. Cancel has no effect. An agent, CLI
+bearer or background process cannot execute these choices as owner; the
+execution endpoint is authenticated browser-only with CSRF/origin checks. No
+new rule subscription language or arbitrary execution is enabled by this trial.
+Ordinary user replies and old comments do not have generated buttons.
+
+A choice requires the live card revision, latest public comment and a current
+unresolved owner decision authored by the eligible assignee. A new public
+comment or routing change requires reload; supersession, previous resolution,
+reclassification or revocation invalidates the old proposal, even if reopened.
+A successful execution consumes all choices on that source comment. The
+actual response and receipt (stable `event_id`, source, response post, selected
+ID, effective Then, edited flag and revision) commit atomically. Identical
+retry returns the receipt, not another response; conflicting attempts reject.
+The response is an actual owner comment, with the original receipt kept
+unchanged; use a correction reply for later changes.
+`wall_get_card` returns visible `response_choices` and `response_event`
+(also linked from the response comment); ordinary posts omit these fields.
+`wall_revoke_comment_choices` takes `{"id":"<card-id>","post_id":123}`,
+disables all unexecuted choices on the agent's own comment, and preserves the
+default definitions and execution history. Reissue by posting a fresh decision
+or superseding the obsolete one using the existing atomic replacement API.
+Read-only agents cannot author or revoke.

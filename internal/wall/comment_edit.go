@@ -60,6 +60,7 @@ func (s *Store) editOwnerComment(p Principal, id string, postID, revision int64,
 	e = tx.QueryRow(`SELECT p.body,e.body_revision,e.agent_seen_ms FROM posts p JOIN owner_comment_edits e ON e.post_id=p.id
          WHERE p.id=? AND p.card_id=? AND p.actor='owner' AND p.private=0 AND p.kind<>'summary'
          AND NOT EXISTS(SELECT 1 FROM owner_cli_posts WHERE post_id=p.id)
+         AND NOT EXISTS(SELECT 1 FROM post_response_events WHERE response_post_id=p.id)
          AND NOT EXISTS(SELECT 1 FROM job_upload_grants WHERE post_id=p.id)`, postID, id).Scan(&old, &current, &seen)
 	if errors.Is(e, sql.ErrNoRows) {
 		return ErrConflict

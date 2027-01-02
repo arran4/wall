@@ -23,6 +23,7 @@ var errSupersedeFields = fmt.Errorf("%w: superseding requires a new unresolved p
 var errSupersedeSelection = fmt.Errorf("%w: selected replacement targets must be unresolved public actions on this discussion", ErrInvalid)
 
 type PostMetadata struct {
+	ResponseChoices []CommentChoiceDefinition
 	// ReplyDisposition is browser-owner-only. MCP uses the existing typed routing.
 	ReplyDisposition      string
 	ReplyAgent            string
@@ -97,6 +98,15 @@ func normalizePostMetadata(p Principal, private bool, eventID string, meta PostM
 		return meta, "", false, fmt.Errorf("%w: verified completion evidence is required", ErrInvalid)
 	}
 
+	if len(meta.ResponseChoices) > 0 {
+		if p.Owner || private || kind != CommentAction || done || eventID == "" || meta.NextActor != NextOwner || meta.ExpectedRevision == nil || !meta.allowSupersession {
+			return meta, "", false, fmt.Errorf("%w: response choices require an unresolved public owner-directed agent action, event ID and current revision", ErrInvalid)
+		}
+		meta.ResponseChoices, e = normalizeCommentChoices(meta.ResponseChoices)
+		if e != nil {
+			return meta, "", false, e
+		}
+	}
 	meta.SupersedeReason = strings.TrimSpace(meta.SupersedeReason)
 	if len(meta.SupersedesPostIDs) != 0 || meta.SupersedeReason != "" {
 		if !meta.allowSupersession || private || kind != CommentAction || done || eventID == "" || len(meta.SupersedesPostIDs) == 0 || len(meta.SupersedesPostIDs) > 100 || meta.SupersedeReason == "" || len(meta.SupersedeReason) > 2000 {

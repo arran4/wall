@@ -256,3 +256,13 @@ button[data-comment-resolution-open]{cursor:pointer;text-align:left;font:inherit
 /* The shared scheduler remains accessible without JavaScript; enhanced card controls open its modal. */
 .has-post-block-controls [data-card-schedule-editor]:not([open]){display:none}
 [data-card-schedule-editor] .wall-editor-dialog{width:min(620px,calc(100% - 24px))}
+
+/* Optional agent-authored decision choices remain a separate part of the post. */
+.comment-response-choices{margin:.65rem 0;padding:.65rem;border:1px solid var(--border);border-radius:6px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:.65rem}
+.comment-response-choices>strong,.response-choice-revoke{grid-column:1/-1}
+.response-choice{min-width:0;border:1px solid var(--border);border-radius:5px;padding:.6rem}
+.response-choice .meta{overflow-wrap:anywhere;white-space:pre-wrap}
+.response-choice-inspect>summary{cursor:pointer;display:inline-block;text-decoration:underline;font-size:.92rem}
+.wall-editor-dialog form[data-response-choice] label:has(input[type=checkbox]){display:flex;align-items:flex-start;gap:.5rem;margin:.45rem 0}
+.wall-editor-dialog form[data-response-choice] label input[type=checkbox]{width:auto;flex:none;margin:.25em 0 0}
+.comment-choice-receipt{overflow-wrap:anywhere}

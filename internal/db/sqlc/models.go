@@ -522,6 +522,32 @@ type PostResolutionHistory struct {
 	Created        int64
 }
 
+type PostResponseChoice struct {
+	PostID    int64
+	ChoiceID  string
+	Position  int64
+	Label     string
+	Response  string
+	Resolve   int64
+	Route     string
+	RevokedMs int64
+}
+
+type PostResponseEvent struct {
+	PostID         int64
+	ChoiceID       string
+	ResponsePostID int64
+	EventID        string
+	Digest         string
+	Actor          string
+	Response       string
+	Edited         int64
+	Resolve        int64
+	Route          string
+	Revision       int64
+	CreatedMs      int64
+}
+
 type QueueSetting struct {
 	Principal string
 	Shortcuts string
