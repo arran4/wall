@@ -12,7 +12,7 @@ import {installCardCopy} from "./card-copy.mjs";
 import { installImageViewer } from "./image-viewer.mjs";
 import { openRuleEditor, markRuleError } from "./rule-editor.mjs";
 import { installChipEditor } from "./chip-editor.mjs";
-import { patchDiscussion, patchQueue, patchCatalogue, sameServerFragment, rememberDiscussion, liveFragmentImpact, protectedFragmentImpact } from "./discussion-fragments.mjs";
+import { patchDiscussion, patchQueue, patchCatalogue, sameServerFragment, rememberDiscussion, liveFragmentImpact, protectedFragmentImpact, invalidateServerFragment } from "./discussion-fragments.mjs";
 import { installAttachmentEditor, submitAttachmentEditor } from "./attachment-editor.mjs";
 import {installScheduleFields} from "./schedule-fields.mjs";
 
@@ -604,10 +604,10 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   if(pendingTimer)return;
   pendingTimer=setTimeout(()=>{pendingTimer=null;if(validPending(pending))applyLive(pending);else{pending=null;clearLiveNotice()}},250);
  }
- function offer(event){
+ function offer(event,threadUpdated=false){
   pending=event;
   if(!status().querySelector("[data-apply-live-update]")){
-   note("New activity. ");
+   note(threadUpdated?"New replies shown. Your draft and original revision are retained. Review the changed card before applying updated actions. ":"New activity. ");
    const button=document.createElement("button");button.type="button";button.textContent="Apply update";button.dataset.applyLiveUpdate="";
    button.addEventListener("click",()=>{
     if(!validPending(pending))return;
@@ -641,7 +641,23 @@ import {createCardTitleCounter} from "./card-title-counter.mjs";
   // The shared Options/Reply model is synchronized after applying the same
   // incoming server frame inspected by the affected-fragment planner.
   const local=localProtection(),impact=liveFragmentImpact(main(),next);
-  if(protectedFragmentImpact(impact,local.nodes,local.selection)){offer(event);return}
+  if(protectedFragmentImpact(impact,local.nodes,local.selection)){
+   const f=dirtyReply(),current=main();
+   // A new comment can arrive together with a card revision change. Read
+   // the new discussion now without detaching or rebasing an unsent reply;
+   // the affected footer remains an explicit pending update.
+   if(f&&!uploading()&&!footerAttempt&&!liveSubmitting.has(f)&&current?.dataset.card===next.dataset.card&&current.dataset.draftScope===next.dataset.draftScope&&protectedFragmentImpact(impact,[f],null)){
+    const existingPosts=new Set([...current.querySelectorAll("[data-wall-frame=thread] > [id^='post-']")].map(node=>node.id));
+    const newPost=[...next.querySelectorAll("[data-wall-frame=thread] > [id^='post-']")].some(node=>!existingPosts.has(node.id));
+    if(newPost){
+     const preserved=["card-footer"],partial=liveFragmentImpact(current,next,preserved);
+     if(!protectedFragmentImpact(partial,local.nodes,local.selection)&&!protectedFragmentImpact(partial,[...liveSubmitting].filter(form=>form.isConnected),null)&&replace(event.html,true,[],preserved)){
+      invalidateServerFragment(main());offer(event,true);return;
+     }
+    }
+   }
+   offer(event);return
+  }
   // A generic submit may be between request and response without a tracked
   // edit. Wait silently only if this fragment would detach its active form.
   if(protectedFragmentImpact(impact,[...liveSubmitting].filter(f=>f.isConnected),null)){pending=event;clearLiveNotice();schedulePending();return}

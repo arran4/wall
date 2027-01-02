@@ -10,10 +10,18 @@ export async function testStagedAttachmentsBrowser({base,send,evaluate,waitDOM})
       f.dataset.directTransferBytes='65536';
       if(f.elements.body){f.elements.body.value=${JSON.stringify(body)};f.elements.body.setSelectionRange(f.elements.body.value.length,f.elements.body.value.length);}
       if(f.elements.reply_disposition){((t)=>{if(t.checked!==true)t.click()})(document.querySelector('[data-with-reply]'));f.elements.reply_disposition.value='unchanged';f.elements.reply_disposition.dispatchEvent(new Event('change',{bubbles:true}));f.elements.reply_navigation.value='stay';f.elements.reply_navigation.dispatchEvent(new Event('change',{bubbles:true}));}
+      if(f.querySelector('[data-capture-files]'))f.querySelector('[data-capture-files]').open=true;
+      const area=f.querySelector('[data-attachment-drop]'),hint=area.querySelector('.attachment-hint'),picker=f.elements.attachment;
+      const style=getComputedStyle(hint),box=area.getBoundingClientRect();
+      if(!area.contains(picker)||style.fontStyle!=='italic'||Number(style.fontWeight)>=600||box.width<=0||box.height<=0)throw Error('attachment hint not inside visible picker or not italic');
       const dt=new DataTransfer();
       dt.items.add(new File(['A'.repeat(90000)],${JSON.stringify(prefix+'-a.log')},{type:'text/plain'}));
-      dt.items.add(new File(['B'.repeat(90000)],${JSON.stringify(prefix+'-b.log')},{type:'text/plain'}));
-      f.elements.attachment.files=dt.files;f.elements.attachment.dispatchEvent(new Event('change',{bubbles:true}));
+      if(hint.dispatchEvent(new DragEvent('dragover',{dataTransfer:dt,bubbles:true,cancelable:true})))throw Error('attachment hint is not a drop target');
+      if(hint.dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true})))throw Error('attachment hint drop not handled');
+      const pasted=new DataTransfer();
+      pasted.items.add(new File(['B'.repeat(90000)],${JSON.stringify(prefix+'-b.log')},{type:'text/plain'}));
+      picker.focus();
+      if(picker.dispatchEvent(new ClipboardEvent('paste',{clipboardData:pasted,bubbles:true,cancelable:true})))throw Error('attachment picker paste not handled');
       window.stagedNativeCalls=[];const original=window.stagedNativeFetch||window.fetch;window.stagedNativeFetch=original;window.fetch=async (...args)=>{
         const r=await original(...args);const url=String(args[0]);
         if(url.includes('/attachment-staging/')||args[1]?.headers?.['X-Wall-Staged']==='1')window.stagedNativeCalls.push({url,status:r.status});
