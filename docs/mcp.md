@@ -4,6 +4,14 @@ Register an agent using the owner's Agents page. Give it the minimum exact tags 
 
 On **Agents**, choose existing access tags or create new exact tags; workflow labels never grant access. Direct bearer agents may be read-only or read/write. Editing a registered agent changes its display name, exact tags and permissions without changing its ID or rewriting historical attribution. Comments and the Agents page use the current descriptive name (for example, Gemini without an OAuth prefix); expand Agent ID to copy the stable identifier. Names and access tags do not identify or authorize a principal; use the stored ID to distinguish duplicate names. Tag or permission changes invalidate that agent's activity cursor. OAuth grants can be narrowed immediately; reconnect through the authorization flow to obtain additional OAuth permissions. Choose a primary access tag independently from the display name. It must be among the current exact grants, does not change access or assignments, and is cleared if its grant is removed; an account-wide tag rename updates the preference. A sole grant is inferred automatically; multiple grants without a preference have no primary. Revoked agents with retained history cannot be removed. An unused, revoked agent can be removed explicitly after the server rechecks its references.
 
+## Compact work-session bootstrap
+
+Start an agent session with `wall_get_guidance {"format":"compact"}` and poll `wall_get_work_queue {}`. This replaces three separate queue calls with one bounded read-only response: your actionable Inbox, active assigned capture/triage and eligible first-available offers. The same card may appear in actionable and capture; complete triage first, and never work on it twice. The result contains IDs, canonical URLs, current revisions, status, next actor, updated time, waiting reason, explicit waiting_kind (unknown for unclassified Blocked), due time and scoped routing_issue where present, but not discussion contents. Read the complete scoped card before acting, and claim offers with current revision and stable event ID; listing never claims or acknowledges any card.
+
+Default limit is 20 cards **per view**, maximum 50. Each view with further results has its own `next_offset`; supply the corresponding `actionable_offset`, `capture_offset`, `claimable_offset`, `blocked_offset` or `scheduled_offset`. Offset pages are current live sorted results, not a frozen snapshot. Occasional separate review may use `{"include_waiting":true}` for your own assigned Blocked and Scheduled cards, not an actionable queue. Read-only agents have `write_available:false` and no claimable offers; an ineligible own assignment diagnostic is separate from its recorded waiting condition and never reveals another agent’s eligibility. The existing advanced list queries remain available, including capture outside the active Inbox.
+
+Compact guidance returns versioned basic workflow, exact shared owner additions, current allowed tags, canonical effective revision and discoverable topic IDs. Retrieve one topic with `wall_get_guidance {"format":"topic","topic":"waiting"}`; it returns the matching verbatim sections from full guidance, not a separate copy. Full guidance and no-argument `wall_get_guidance {}` retain their previous response. All operations and authorization checks remain available; there is no new permission.
+
 ## Triage assignments
 
 An owner can capture a new card and assign it to a registered agent. The owner chooses an exact tag that the assignee is already authorized to access. Other agents granted the same tag can see the card, but assignment identity is separate and is visible only to the owner and assignee. Assigning never creates credentials or invokes an external AI service.
@@ -21,6 +29,7 @@ When the owner directly sends a card URL with a request or update, read the card
 | Tool | Purpose |
 | --- | --- |
 | wall_identity | Current identity, allowed exact tags, optional primary_tag, base URL |
+| wall_get_work_queue | One bounded read-only agent work queue with independent paging and optional assigned waiting views |
 | wall_list_cards | Scoped list/search/filter by status, access tag, workflow label, external namespace/ID, unread, deferred, updated_since_ms; limit/offset pagination |
 | wall_get_guidance | Read versioned built-in basics and owner-approved shared additions, with current exact access tags and optional primary_tag |
 | wall_propose_guidance | Suggest installation-wide additions or amendments for owner approval (write scope) |
