@@ -22,7 +22,7 @@ func TestGroupQuickFiltersScopeAndOrigin(t *testing.T) {
 	agentB, _ := agent(t, s, "beta", "agent:b")
 	create := func(title, status, tag string, labels ...string) Card {
 		t.Helper()
-		c, e := s.Put(owner, Put{Title: title, Status: status, Tags: []string{tag}, Labels: labels})
+		c, e := s.Put(owner, Put{Title: title, Status: status, StatusReason: fixtureWaitingReason(status), Tags: []string{tag}, Labels: labels})
 		if e != nil {
 			t.Fatal(e)
 		}

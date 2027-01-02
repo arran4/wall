@@ -69,7 +69,7 @@ func TestQueueOriginHTTPAndNativeRedirect(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	c, e := s.Put(owner, Put{Title: "Fixture", Status: "blocked"})
+	c, e := s.Put(owner, Put{Title: "Fixture", Status: "blocked", StatusReason: "Fixture waiting reason"})
 	if e != nil {
 		t.Fatal(e)
 	}

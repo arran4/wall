@@ -1,0 +1,97 @@
+package wall
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+func fixtureWaitingReason(status string) string {
+	if status == "blocked" || status == "hold" || status == "deferred" {
+		return "Fixture waiting reason"
+	}
+	return ""
+}
+
+func TestWaitingReasonTransitions(t *testing.T) {
+	s, now := newStore(t)
+	for _, status := range []string{"blocked", "hold"} {
+		if _, err := s.Put(owner, Put{Title: "Missing", Status: status, StatusReason: "  "}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "status_reason") {
+			t.Fatalf("%s: %v", status, err)
+		}
+		c := relationPut(t, s, "Manual", "inbox")
+		if _, err := s.Update(owner, Update{ID: c.ID, Status: &status, ExpectedRevision: &c.Revision}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s update: %v", status, err)
+		}
+		if got := relationGet(t, s, c.ID); got.Status != "inbox" || got.Revision != c.Revision {
+			t.Fatal("denial mutated card", got)
+		}
+		c = relationUpdate(t, s, owner, Update{ID: c.ID, Status: &status, StatusReason: "Owner review or explicit wait", ExpectedRevision: &c.Revision})
+		title := "Updated title"
+		c = relationUpdate(t, s, owner, Update{ID: c.ID, Title: &title})
+		if c.StatusReason != "Owner review or explicit wait" {
+			t.Fatal("unrelated edit lost reason", c)
+		}
+	}
+	// Legacy data remains readable and editable; no migration/backfill.
+	legacy := relationPut(t, s, "Historical", "inbox")
+	if _, err := s.db.Exec("UPDATE cards SET status='blocked' WHERE id=?", legacy.ID); err != nil {
+		t.Fatal(err)
+	}
+	title := "Legacy edit"
+	if _, err := s.Update(owner, Update{ID: legacy.ID, Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	legacy = relationGet(t, s, legacy.ID)
+	if _, err := s.ScheduleCard(owner, ScheduleInput{CardID: legacy.ID, ExpectedRevision: legacy.Revision, EventID: "legacy-wait", DueMS: now.Add(time.Hour).UnixMilli(), Action: RelationAction{Status: "blocked", NextActor: NextOwner}}); err != nil {
+		t.Fatal("legacy restore authoring", err)
+	}
+}
+
+func TestWaitingReasonEffectivePrerequisite(t *testing.T) {
+	s, _ := newStore(t)
+	p, _ := agent(t, s, "Scoped peer", "project:visible")
+	source := relationPut(t, s, "Hidden source", "inbox", "project:hidden")
+	target := relationPut(t, s, "Visible target", "inbox", "project:visible")
+	relationAdd(t, s, Relation{SourceID: source.ID, TargetID: target.ID, Condition: Condition{Status: "done"}, TargetCondition: Condition{Status: "blocked"}, Action: RelationAction{Status: "inbox"}})
+	blocked := "blocked"
+	if _, err := s.Update(p, Update{ID: target.ID, Status: &blocked}); !errors.Is(err, ErrInvalid) {
+		t.Fatal("hidden prerequisite justified block", err)
+	}
+	target = relationUpdate(t, s, owner, Update{ID: target.ID, Status: &blocked})
+	th, err := s.Get(owner, target.ID, 0, 10)
+	if err != nil || len(th.WaitingEvidence) != 1 || th.WaitingEvidence[0].ID != source.ID {
+		t.Fatal(th.WaitingEvidence, err)
+	}
+	th, err = s.Get(p, target.ID, 0, 10)
+	if err != nil || len(th.WaitingEvidence) != 0 {
+		t.Fatal("scope leak", th.WaitingEvidence, err)
+	}
+	done := "done"
+	relationUpdate(t, s, owner, Update{ID: source.ID, Status: &done})
+	if got := relationGet(t, s, target.ID); got.Status != "inbox" {
+		t.Fatal("prerequisite did not release", got)
+	}
+	if _, err = s.Update(owner, Update{ID: target.ID, Status: &blocked}); !errors.Is(err, ErrInvalid) {
+		t.Fatal("fulfilled prerequisite justified new block", err)
+	}
+}
+
+func TestWaitingReasonResourceMapping(t *testing.T) {
+	s, _ := newStore(t)
+	target := relationPut(t, s, "Resource target", "inbox")
+	resource := resourceAdd(t, s, target, "issue", "42")
+	blocked := "blocked"
+	if _, err := s.Update(owner, Update{ID: target.ID, Status: &blocked}); !errors.Is(err, ErrInvalid) {
+		t.Fatal("unmapped resource justified block", err)
+	}
+	if err := s.SetResourceMapping(owner, resource.ID, resource.Revision, ResourceMapping{State: "completed", Condition: Condition{Status: "blocked"}, Action: RelationAction{Status: "inbox"}}); err != nil {
+		t.Fatal(err)
+	}
+	target = relationUpdate(t, s, owner, Update{ID: target.ID, Status: &blocked})
+	th, err := s.Get(owner, target.ID, 0, 10)
+	if err != nil || len(th.WaitingEvidence) != 1 || !th.WaitingEvidence[0].Resource {
+		t.Fatal(th.WaitingEvidence, err)
+	}
+}

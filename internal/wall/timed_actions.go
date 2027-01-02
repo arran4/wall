@@ -208,6 +208,14 @@ func (s *Store) scheduleCardTx(tx *sql.Tx, p Principal, before Card, in Schedule
 			in.Action.StatusReason = prior.Action.StatusReason
 		}
 	}
+	if before.Status != "scheduled" && before.Status != in.Action.Status {
+		prospective := before
+		prospective.Status = in.Action.Status
+		prospective.NextActor = in.Action.NextActor
+		if e = s.validateWaitingReason(tx, before, prospective, in.Action.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner}); e != nil {
+			return out, e
+		}
+	}
 	if e = validateTimerReturnActor(tx, p, before, in.Action.NextActor); e != nil {
 		return out, e
 	}

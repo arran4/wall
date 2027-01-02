@@ -161,7 +161,7 @@ func TestFooterGuardsAndPreferenceRollback(t *testing.T) {
 	assign := &CardAssignment{AgentID: p.ID, Tag: "access:footer"}
 	add := func(title, status string) Card {
 		t.Helper()
-		c, e := s.Capture(Put{Title: title, Status: status, Tags: []string{"access:footer"}}, "", assign)
+		c, e := s.Capture(Put{Title: title, Status: status, StatusReason: fixtureWaitingReason(status), Tags: []string{"access:footer"}}, "", assign)
 		if e != nil {
 			t.Fatal(e)
 		}

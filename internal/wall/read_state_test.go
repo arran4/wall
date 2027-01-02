@@ -67,7 +67,7 @@ func TestReadStateProjectionAndDates(t *testing.T) {
 	state(b, "new", first)
 	*clock = clock.Add(time.Second)
 	status := "blocked"
-	_, e = s.Update(owner, Update{ID: c.ID, Status: &status})
+	_, e = s.Update(owner, Update{ID: c.ID, Status: &status, StatusReason: "Fixture waiting reason"})
 	must(e)
 	if v := get(owner); v.StatusChanged == nil || *v.StatusChanged != stamp() {
 		t.Fatal(v)

@@ -743,6 +743,11 @@ func (s *Store) applyWorkflowAction(tx *sql.Tx, target Card, action RelationActi
 	} else if terminalStatus(target.Status) && action.NextActor == "" {
 		next.NextActor = NextOwner
 	}
+	prospective := next
+	prospective.Labels = labels
+	if e = s.validateWaitingReason(tx, target, prospective, action.StatusReason, auth); e != nil {
+		return target, false, e
+	}
 	labelsChanged := !slices.Equal(labels, target.Labels)
 	if next.Status == target.Status && next.NextActor == target.NextActor && !labelsChanged {
 		if action.EmitEvent == "" {

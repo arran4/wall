@@ -108,7 +108,12 @@ func (s *Store) queueMatchCountLocked(p Principal, search string) (int, error) {
 	return count, e
 }
 
-type queueBlocker struct{ ID, Title, Status string }
+type queueBlocker struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Status   string `json:"status"`
+	Resource bool   `json:"resource,omitempty"`
+}
 
 // Only the canonical prerequisite projection and enabled incoming actions
 // that would actually release a blocked card can explain a dependency. Do not
@@ -120,7 +125,7 @@ func queueBlockersFrom(c Card, groups []PrerequisiteGroup, rules []RelationView)
 	out := []queueBlocker{}
 	add := func(id, title, status string) {
 		if !slices.ContainsFunc(out, func(v queueBlocker) bool { return v.ID == id }) {
-			out = append(out, queueBlocker{id, title, status})
+			out = append(out, queueBlocker{ID: id, Title: title, Status: status})
 		}
 	}
 	for _, g := range groups {
@@ -148,17 +153,13 @@ func (s *Store) queueBlockers(p Principal, cards []Card) (map[string][]queueBloc
 		if c.Status != "blocked" {
 			continue
 		}
-		rules, e := s.ListRelations(p, c.ID)
-		if e != nil {
-			return nil, e
-		}
 		s.mu.Lock()
-		groups, e := prerequisiteGroups(s.db, p, c.ID)
+		evidence, e := s.waitingEvidence(s.db, c, c, workflowStatusAuthority{Actor: p}, false)
 		s.mu.Unlock()
 		if e != nil {
 			return nil, e
 		}
-		out[c.ID] = queueBlockersFrom(c, groups, rules.Relations)
+		out[c.ID] = evidence
 	}
 	return out, nil
 }

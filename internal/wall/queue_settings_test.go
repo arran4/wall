@@ -123,7 +123,7 @@ func TestQueueSettingsAndTagCatalog(t *testing.T) {
 func TestQueueViewFormulaParity(t *testing.T) {
 	s, _ := newStore(t)
 	now := s.stamp()
-	for _, v := range []Put{{Title: "Inbox", Status: "inbox"}, {Title: "Deferred", Status: "inbox", DeferUntil: now + 86400000}, {Title: "Blocked", Status: "blocked"}, {Title: "Done", Status: "done"}} {
+	for _, v := range []Put{{Title: "Inbox", Status: "inbox"}, {Title: "Deferred", Status: "inbox", DeferUntil: now + 86400000}, {Title: "Blocked", Status: "blocked", StatusReason: "Fixture waiting reason"}, {Title: "Done", Status: "done"}} {
 		if _, e := s.Put(owner, v); e != nil {
 			t.Fatal(e)
 		}

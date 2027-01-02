@@ -89,7 +89,7 @@ func TestQueueBlockerProjectionAndReturnLinks(t *testing.T) {
 	p, _ := agent(t, s, "Visible peer", "project:visible")
 	create := func(title, status, tag string) Card {
 		t.Helper()
-		c, e := s.Put(owner, Put{Title: title, Status: status, Tags: []string{tag}})
+		c, e := s.Put(owner, Put{Title: title, Status: status, StatusReason: fixtureWaitingReason(status), Tags: []string{tag}})
 		if e != nil {
 			t.Fatal(e)
 		}

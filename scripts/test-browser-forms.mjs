@@ -1049,7 +1049,7 @@ try {
   const fixture=await send("Runtime.evaluate",{expression:`(async()=>{
     const csrf=document.querySelector('form[action="/cards"] input[name=csrf]').value;
     for(const suffix of ['A','B','C']){
-      const r=await fetch('/cards',{method:'POST',body:new URLSearchParams({csrf,title:'Origin fixture '+suffix,status:'blocked',body:'Fixture'})});
+      const r=await fetch('/cards',{method:'POST',body:new URLSearchParams({csrf,title:'Origin fixture '+suffix,status:'blocked',status_reason:'Fixture waiting reason',body:'Fixture'})});
       if(!r.ok)return false;
     }
     return true;

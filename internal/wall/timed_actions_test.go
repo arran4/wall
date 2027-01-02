@@ -186,7 +186,7 @@ func TestTimedActionDueUsesSharedRelationAndChangeFeed(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	dst, e := s.Put(owner, Put{Title: "waiting", Tags: []string{"access:a"}, Status: "blocked"})
+	dst, e := s.Put(owner, Put{Title: "waiting", Tags: []string{"access:a"}, Status: "blocked", StatusReason: "Fixture waiting reason"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -216,7 +216,7 @@ func TestTimedActionDueUsesSharedRelationAndChangeFeed(t *testing.T) {
 func TestHoldCanonicalCompatibilityAndExplicitOwnerResume(t *testing.T) {
 	s, now := v22Store(t)
 	a, _ := agent(t, s, "agent A", "access:a")
-	c, e := s.Put(owner, Put{Title: "parked", Status: "deferred", Tags: []string{"access:a"}})
+	c, e := s.Put(owner, Put{Title: "parked", Status: "deferred", StatusReason: "Fixture owner review", Tags: []string{"access:a"}})
 	if e != nil || c.Status != "hold" || c.DeferUntil != 0 {
 		t.Fatal(c, e)
 	}
@@ -347,7 +347,7 @@ func TestCancelDoesNotExecuteScheduledLabels(t *testing.T) {
 
 func TestBlockedRescheduleCannotInventCompletion(t *testing.T) {
 	s, now := newStore(t)
-	c, e := s.Put(owner, Put{Title: "Await a real prerequisite", Status: "blocked"})
+	c, e := s.Put(owner, Put{Title: "Await a real prerequisite", Status: "blocked", StatusReason: "Fixture waiting reason"})
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -224,6 +224,7 @@ type ImageRef struct {
 	URL  string `json:"url"`
 }
 type Thread struct {
+	WaitingEvidence []queueBlocker      `json:"waiting_evidence,omitempty"`
 	ExposureChanged bool                `json:"-"`
 	MetadataHistory MetadataHistory     `json:"metadata_history"`
 	Prerequisites   []PrerequisiteGroup `json:"prerequisites"`
@@ -266,7 +267,7 @@ type Put struct {
 	browserCapturePrincipal Principal
 	EventID                 string                   `json:"event_id,omitempty"`
 	Prerequisites           *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
-	StatusReason            string                   `json:"status_reason,omitempty"`
+	StatusReason            string                   `json:"status_reason,omitempty" jsonschema:"Reason required for new hold; blocked requires a reason or an active unsatisfied release prerequisite."`
 	WaitingKind             *string                  `json:"waiting_kind,omitempty" jsonschema:"Optional explicit blocked classification: external_reply, access_or_capability, agent_unavailable, manual_other, or unknown to clear. Requires status blocked and nonempty status_reason. Omission preserves current classification."`
 	NextActor               string                   `json:"-"`
 	Title                   string                   `json:"title"`
@@ -280,7 +281,7 @@ type Put struct {
 }
 type Update struct {
 	Prerequisites    *PrerequisiteDeclaration `json:"prerequisites,omitempty"`
-	StatusReason     string                   `json:"status_reason,omitempty"`
+	StatusReason     string                   `json:"status_reason,omitempty" jsonschema:"Reason required for new hold; blocked requires a reason or an active unsatisfied release prerequisite."`
 	NextActor        *string                  `json:"next_actor,omitempty" jsonschema:"Route to owner (human account owner, not creator), assigned_agent or none. Requires current expected_revision and stable event_id for agent updates."`
 	ExpectedRevision *int64                   `json:"expected_revision,omitempty" jsonschema:"Current card revision from wall_get_card; required when next_actor or event_id is set."`
 	EventID          string                   `json:"event_id,omitempty" jsonschema:"Stable caller-generated event ID; required with next_actor for agent updates. Reuse exact payload and ID when retrying."`
@@ -612,6 +613,10 @@ func (s *Store) Get(p Principal, id string, after int64, limit int, metadataBefo
 		return out, e
 	}
 	out.Card = c
+	out.WaitingEvidence, e = s.waitingEvidence(s.db, c, c, workflowStatusAuthority{Actor: p}, false)
+	if e != nil {
+		return out, e
+	}
 	// Browser title notifications use the whole card, not the paginated
 	// thread or the read cursor. Posts are append-only. Exclude the viewer's
 	// own actor (including owner CLI), and use the exact visibility predicate.
@@ -971,11 +976,18 @@ func (s *Store) putTx(tx *sql.Tx, p Principal, v Put, body string, assignment *C
 	if e = validateAssignment(tx, assignment); e != nil {
 		return c, e
 	}
+	waitStatus := v.Status
+	if restoreStatus != "" {
+		waitStatus = restoreStatus
+	}
+	if e = s.validateWaitingReason(tx, Card{}, Card{Status: waitStatus}, v.StatusReason, workflowStatusAuthority{Actor: p, Source: "manual", OwnerAuthorized: p.Owner}); e != nil {
+		return c, e
+	}
 	if _, e = tx.Exec("INSERT INTO cards(id,title,status,namespace,external_id,created,updated,next_actor) VALUES(?,?,?,?,?,?,?,?)", id, v.Title, v.Status, v.Namespace, v.ExternalID, now, now, next); e != nil {
 		return c, e
 	}
 	if restoreStatus != "" {
-		if _, e = appendTimer(tx, p, id, v.DeferUntil, now, Condition{}, RelationAction{Status: restoreStatus, NextActor: next}); e != nil {
+		if _, e = appendTimer(tx, p, id, v.DeferUntil, now, Condition{}, RelationAction{Status: restoreStatus, NextActor: next, StatusReason: v.StatusReason}); e != nil {
 			return c, e
 		}
 	}
@@ -1218,7 +1230,10 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 			if *v.DeferUntil <= s.stamp() || terminalStatus(c.Status) || c.Status == "hold" {
 				return c, ErrInvalid
 			}
-			action := RelationAction{Status: c.Status, NextActor: c.NextActor}
+			action := RelationAction{Status: c.Status, NextActor: c.NextActor, StatusReason: v.StatusReason}
+			if before.Status == "blocked" && action.StatusReason == "" {
+				action.StatusReason = before.StatusReason
+			}
 			if action.Status == "scheduled" && before.Status != "scheduled" {
 				action.Status = before.Status
 			}
@@ -1232,6 +1247,13 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 					return c, ErrConflict
 				}
 				action, cond = timer.Action, timer.Condition
+			}
+			if before.Status != "blocked" && before.Status != "scheduled" && action.Status == "blocked" {
+				prospective := c
+				prospective.Status = "blocked"
+				if e = s.validateWaitingReason(tx, before, prospective, action.StatusReason, auth); e != nil {
+					return c, e
+				}
 			}
 			if e = checkScheduleAuthority(p, action); e != nil {
 				return c, e
@@ -1332,9 +1354,12 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 		}
 	}
 	labelsChanged := !slices.Equal(labels, before.Labels)
-	blockerChanged := v.Status != nil && c.Status == "blocked" && before.Status == "blocked" && strings.TrimSpace(v.StatusReason) != "" && (strings.TrimSpace(v.StatusReason) != before.StatusReason || v.WaitingKind != nil && effectiveWaitingKind(before, c.Status, v.WaitingKind) != before.WaitingKind)
+	blockerChanged := v.Status != nil && (c.Status == "blocked" || c.Status == "hold") && before.Status == c.Status && strings.TrimSpace(v.StatusReason) != "" && (strings.TrimSpace(v.StatusReason) != before.StatusReason || v.WaitingKind != nil && effectiveWaitingKind(before, c.Status, v.WaitingKind) != before.WaitingKind)
 	if blockerChanged && (v.ExpectedRevision == nil || !p.Owner && v.EventID == "" && (len(batchReceipt) == 0 || !batchReceipt[0])) {
 		return c, ErrInvalid
+	}
+	if blockerChanged && c.Status == "hold" && !p.Owner {
+		return c, ErrScope
 	}
 	tagsChanged := v.Tags != nil && !slices.Equal(ts, previousTags)
 	changed := c.Title != before.Title || c.Status != before.Status || c.Link != before.Link ||
@@ -1389,6 +1414,13 @@ func (s *Store) updateTx(tx *sql.Tx, p Principal, v Update, batchReceipt ...bool
 			return c, err
 		}
 		if e = invalidateChangedScopes(tx, oldScope, newScope); e != nil {
+			return c, e
+		}
+	}
+	if v.Status != nil {
+		prospective := c
+		prospective.Labels = labels
+		if e = s.validateWaitingReason(tx, before, prospective, v.StatusReason, auth); e != nil {
 			return c, e
 		}
 	}

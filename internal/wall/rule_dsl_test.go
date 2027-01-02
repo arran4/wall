@@ -87,7 +87,7 @@ func TestRuleDSLTransitionAndReplacement(t *testing.T) {
 	if e != nil || len(views.Relations) != 1 || !views.Relations[0].Enabled {
 		t.Fatal(views, e)
 	}
-	relationUpdate(t, s, owner, Update{ID: source.ID, Status: &blocked})
+	relationUpdate(t, s, owner, Update{ID: source.ID, Status: &blocked, StatusReason: "Fixture waiting reason"})
 	labels = []string{}
 	relationUpdate(t, s, owner, Update{ID: source.ID, Status: &done, Labels: &labels})
 	if got := relationGet(t, s, target.ID); got.Status != "inbox" {
