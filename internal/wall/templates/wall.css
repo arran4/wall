@@ -62,6 +62,21 @@ input[type=checkbox][name=post_done]{width:auto}
 /* Keep the title, description and actionable labels together; let chips wrap. */
 .queue td:first-child{width:auto;min-width:0;font-weight:normal;vertical-align:top;overflow-wrap:anywhere}.queue-card-title{font-weight:600;margin-bottom:4px}.queue-card-description{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 5px;color:#56687e;font-size:13px;line-height:1.35}.queue-updated{width:1%;min-width:7rem;vertical-align:top;overflow-wrap:normal}.queue-filter-count{font-size:.85em;white-space:nowrap;font-variant-numeric:tabular-nums}.blocker-summary p{margin:4px 0 0}.blocker-summary:empty{display:none}@media(max-width:640px){.queue-updated{min-width:5rem;font-size:12px}}
 .agent-queue-options{max-height:65vh;overflow:auto}.agent-queue-options fieldset{border:1px solid var(--border);margin:3px;padding:5px;display:flex;flex-direction:column;gap:3px}.agent-queue-options legend{font-weight:600}
+/* Responsibility/notice callouts are independent of lifecycle and ordinary read chips. */
+.disposition-callout{border-inline-start:3px solid #7894ae;background:#eef3f8;padding:5px 9px;margin:5px 0;line-height:1.35;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.disposition-action{border-inline-start-color:#a16207;background:#fff4db;color:#654008}
+.disposition-complete{border-inline-start-color:#377a61;background:#e9f4ee;color:#25513f}
+.disposition-waiting{background:#f3f1ee;border-inline-start-color:#9b876a}
+.disposition-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px}
+.disposition-detail,.disposition-post{font-size:.94em;font-weight:400}
+.disposition-post,.disposition-notice{margin-top:3px}
+.disposition-post a,.disposition-notice a{white-space:nowrap;font-weight:600}
+.disposition-excerpt{display:block;font-weight:400;overflow-wrap:anywhere;margin-top:1px}
+.disposition-notice{border-inline-start:2px solid #a33340;color:#822231;background:#fce9ec;padding:3px 6px}
+.disposition-notice a{color:inherit}
+.post-disposition{font-size:13px;color:#4b657f;margin:0 0 7px;line-height:1.35}
+.post-disposition-notice{border-inline-start:2px solid #a33340;color:#822231;padding-inline-start:6px}
+.queue-report-count.pending{background:#fce9ec;color:#822231;border-radius:3px;padding:0 3px;font-weight:700}
 .card-header>.card-heading{display:block}.card-header>.card-heading h1{display:inline}.card-header>.card-heading .card-copy-control{display:inline-block;vertical-align:middle;margin-inline-start:.25em}.card-copy-menu-button{display:none}.has-card-copy .card-copy-menu-button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:6px 10px}.card-copy-menu-button:hover{background:#eef3f8}
 .card-copy-control{white-space:nowrap}.card-copy-button,.queue-source-reference{box-sizing:border-box;inline-size:1.8rem;block-size:1.7rem;align-items:center;justify-content:center;vertical-align:middle;padding:3px;line-height:1}.card-copy-button{display:none;position:relative}.has-card-copy .card-copy-button,.queue-source-reference{display:inline-flex}.card-copy-button .card-copy-success-icon,.card-copy-button[data-copy-state="copied"] .card-copy-icon{display:none}.card-copy-button[data-copy-state="copied"] .card-copy-success-icon{display:block}.queue-source-reference:focus-visible{outline:2px solid currentColor;outline-offset:1px}.card-copy-button svg,.queue-source-reference svg{flex:none;pointer-events:none}
 
